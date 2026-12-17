@@ -2545,7 +2545,9 @@ function buildDoubleBarrelModel(scale = 1.0) {
   makeOutlinedPart(r, 0.024, 0.034, 0.014, 0, -0.053, 0.01, dark);
   [-0.011, 0.011].forEach((x) => makeOutlinedPart(r, 0.008, 0.03, 0.008, x, -0.045, -0.02, steel, 0.3, 0, 0));
   rig.userData.magPivot = null;
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.79);
+  // sit the barrels at the same height in the hands as the other shotguns
+  r.position.y = -0.012;
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.024, -0.79);
   return rig;
 }
 
@@ -2601,7 +2603,9 @@ function buildMagnumModel(scale = 1.0) {
   }
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.056, -0.475);
+  // sit the revolver at the same height in the hands as the other pistols
+  r.position.y = -0.022;
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.034, -0.475);
   return rig;
 }
 
@@ -2658,7 +2662,9 @@ function buildM1911Model(scale = 1.0) {
   makeOutlinedPart(magPivot, 0.034, 0.012, 0.05, 0, -0.122, 0.024, steel, -0.2, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.05, -0.29);
+  // sit the pistol at the same height in the hands as the other pistols
+  r.position.y = -0.022;
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.028, -0.29);
   return rig;
 }
 
@@ -2713,7 +2719,9 @@ function buildM9Model(scale = 1.0) {
   makeOutlinedPart(magPivot, 0.036, 0.012, 0.054, 0, -0.128, 0.026, steel, -0.2, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.052, -0.3);
+  // sit the pistol at the same height in the hands as the other pistols
+  r.position.y = -0.022;
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.3);
   return rig;
 }
 
