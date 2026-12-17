@@ -9725,7 +9725,8 @@ function cycleEquippedLoadoutSlot(forceSlot = null) {
 // CLOTHES AND SKINS
 // ============================================================================
 const CLOTHES_COLORS = {
-  // FLEECE: black hood, shoulders and sleeves over a grey front panel
+  // FLEECE: red hood, shoulders and sleeves over a brighter red front panel
+  fleece: 0xc62828, fleeceTrim: 0x8e1a15, fleeceDark: 0x7a1410, fleecePanel: 0xd9483f,
   shirt: 0x1b1c1e, shirtTrim: 0x232528, shirtDark: 0x2a2c2f, shirtGrey: 0xb9bbbd,
   zip: 0x3a3d40, zipPull: 0x5a5e62,
   // SWEATPANTS G/B: grey waistband, hips and thighs, black knees down, split hem
@@ -9802,37 +9803,37 @@ function dressCharacter(character, look) {
     };
 
     if (look.shirt) {
-      // FLEECE hoodie: black shoulders, hood, back and sleeves over a grey
-      // front panel, with a full zip, a chest zip pocket and ribbed cuffs.
-      const shirtTorso = makeSmoothTorsoShell(d.torsoMesh, C.shirt, {
-        material: clothMat(C.shirt), offset: 0.012, hittable: false
+      // FLEECE hoodie: red shoulders, hood, back and sleeves over a brighter
+      // red front panel, with a full zip, a chest zip pocket and ribbed cuffs.
+      const shirtTorso = makeSmoothTorsoShell(d.torsoMesh, C.fleece, {
+        material: clothMat(C.fleece), offset: 0.012, hittable: false
       });
       d.extras.push(shirtTorso);
-      // grey colour-block front panel from the chest down to the hem
-      const front = add(d.torsoMesh, new THREE.CylinderGeometry(0.142, 0.128, 0.44, 18, 1, true, -0.95, 1.9), clothMat(C.shirtGrey), 0, -0.10, 0);
+      // colour-block front panel from the chest down to the hem
+      const front = add(d.torsoMesh, new THREE.CylinderGeometry(0.142, 0.128, 0.44, 18, 1, true, -0.95, 1.9), clothMat(C.fleecePanel), 0, -0.10, 0);
       front.scale.set(1, 1, 0.95);
       // collar: an arc round the neck, open at the front
-      const collar = add(d.torsoMesh, new THREE.TorusGeometry(0.094, 0.02, 8, 18, Math.PI * 1.35), clothMat(C.shirtTrim), 0, 0.322, 0.006, Math.PI * 0.5, 0, Math.PI * 0.825);
+      const collar = add(d.torsoMesh, new THREE.TorusGeometry(0.094, 0.02, 8, 18, Math.PI * 1.35), clothMat(C.fleeceTrim), 0, 0.322, 0.006, Math.PI * 0.5, 0, Math.PI * 0.825);
       collar.scale.set(1.06, 0.94, 1);
       // full zip down the front, with a pull at the top
       add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.5, 0.02), clothMat(C.zip), 0, -0.04, 0.132);
       add(d.torsoMesh, new THREE.BoxGeometry(0.03, 0.045, 0.028), clothMat(C.zipPull), 0, 0.225, 0.137);
-      // chest zip pocket on the grey panel
-      add(d.torsoMesh, new THREE.BoxGeometry(0.12, 0.085, 0.022), clothMat(C.shirtDark), 0.052, 0.025, 0.134);
+      // chest zip pocket on the front panel
+      add(d.torsoMesh, new THREE.BoxGeometry(0.12, 0.085, 0.022), clothMat(C.fleeceDark), 0.052, 0.025, 0.134);
       add(d.torsoMesh, new THREE.BoxGeometry(0.11, 0.014, 0.02), clothMat(C.zipPull), 0.052, 0.058, 0.141);
-      // black hem band round the bottom of the hoodie
-      addRing(d.torsoMesh, 0.118, 0.018, clothMat(C.shirt), -0.302, 1.04, 0.94);
-      // hood: black, round the back and top of the head, open at the face
-      const hood = add(d.headMesh, new THREE.SphereGeometry(S.headRadius + 0.04, 22, 16), clothMat(C.shirt), 0, 0.03, -0.085);
+      // hem band round the bottom of the hoodie
+      addRing(d.torsoMesh, 0.118, 0.018, clothMat(C.fleece), -0.302, 1.04, 0.94);
+      // hood: round the back and top of the head, open at the face
+      const hood = add(d.headMesh, new THREE.SphereGeometry(S.headRadius + 0.04, 22, 16), clothMat(C.fleece), 0, 0.03, -0.085);
       hood.scale.set(1.0, 1.08, 1.0);
-      add(d.headMesh, new THREE.TorusGeometry(S.headRadius + 0.01, 0.03, 8, 22), clothMat(C.shirtTrim), 0, 0.01, 0.09);
-      // sleeves: black shoulder seam, upper sleeve, elbow, forearm and cuff
+      add(d.headMesh, new THREE.TorusGeometry(S.headRadius + 0.01, 0.03, 8, 22), clothMat(C.fleeceTrim), 0, 0.01, 0.09);
+      // sleeves: shoulder seam, upper sleeve, elbow, forearm and cuff
       arms.forEach((a) => {
-        add(a.rootPivot, ball(S.armRadius + 0.018), clothMat(C.shirt), 0, 0, 0);
-        add(a.rootPivot, tube(S.armRadius + 0.014, S.armRadius + 0.012, S.armUpper * 0.98), clothMat(C.shirt), 0, -S.armUpper * 0.47, 0);
-        add(a.jointPivot, ball(S.armRadius + 0.014), clothMat(C.shirt), 0, 0, 0);
-        add(a.jointPivot, tube(S.armRadius + 0.010, S.armRadius + 0.006, S.armLower * 0.8), clothMat(C.shirt), 0, -S.armLower * 0.4, 0);
-        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.007, 0.012, 8, 16), clothMat(C.shirtTrim), 0, -S.armLower * 0.8, 0, Math.PI * 0.5);
+        add(a.rootPivot, ball(S.armRadius + 0.018), clothMat(C.fleece), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.014, S.armRadius + 0.012, S.armUpper * 0.98), clothMat(C.fleece), 0, -S.armUpper * 0.47, 0);
+        add(a.jointPivot, ball(S.armRadius + 0.014), clothMat(C.fleece), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.010, S.armRadius + 0.006, S.armLower * 0.8), clothMat(C.fleece), 0, -S.armLower * 0.4, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.007, 0.012, 8, 16), clothMat(C.fleeceTrim), 0, -S.armLower * 0.8, 0, Math.PI * 0.5);
       });
     }
 
@@ -9898,7 +9899,7 @@ function dressViewModel(look) {
   const pick = (normal, rock) => getCartoonMat(magma ? rock : normal);
   const paint = (obj, mat) => obj.traverse((o) => { if (o.isMesh) o.material = mat; });
   [spRifleLeftArm, spRifleRightArm, spKnifeLeftArm, spKnifeRightArm].forEach((arm) => {
-    paint(arm.sleeveLimb.group, pick(look.shirt ? CLOTHES_COLORS.shirt : base.body, MAGMA.rock));
+    paint(arm.sleeveLimb.group, pick(look.shirt ? CLOTHES_COLORS.fleece : base.body, MAGMA.rock));
     paint(arm.forearmLimb.group, pick(base.trim, MAGMA.rockDark));
     paint(arm.cuffTrimMesh, pick(base.trim, MAGMA.glow));
     paint(arm.handBall, pick(base.body, MAGMA.rock));
@@ -9916,8 +9917,8 @@ function dressViewModel(look) {
     const worn = !!look.shirt && !magma;
     kit.shoulder.visible = worn;
     kit.cuff.visible = worn;
-    kit.shoulder.material = pick(worn ? CLOTHES_COLORS.shirt : base.body, MAGMA.rock);
-    kit.cuff.material = pick(worn ? CLOTHES_COLORS.shirtTrim : base.trim, MAGMA.glow);
+    kit.shoulder.material = pick(worn ? CLOTHES_COLORS.fleece : base.body, MAGMA.rock);
+    kit.cuff.material = pick(worn ? CLOTHES_COLORS.fleeceTrim : base.trim, MAGMA.glow);
   });
   const legColor = look.pants ? CLOTHES_COLORS.pants : base.body;
   paint(slideThigh.group, pick(legColor, MAGMA.rock));
