@@ -2036,430 +2036,684 @@ function buildMachinePistolModel(scale = 1.0) {
   return rig;
 }
 
+// An accessory rail laid along Z at (x, y), with cross slots between z0 and z1.
+function gunRail(parent, x, y, z, len, col) {
+  makeOutlinedPart(parent, 0.03, 0.012, len, x, y, z, col);
+  const n = Math.max(2, Math.round(len / 0.06));
+  for (let i = 0; i < n; i++) {
+    const zz = z - len * 0.5 + (i + 0.5) * (len / n);
+    makeOutlinedPart(parent, 0.034, 0.007, 0.014, x, y + 0.008, zz, col);
+  }
+}
+// Trigger blade in a trigger guard, sitting at (0, y, z).
+function addGunTrigger(parent, z, y, col) {
+  makeOutlinedPart(parent, 0.012, 0.036, 0.012, 0, y, z, col, 0.35, 0, 0);
+  makeOutlinedPart(parent, 0.022, 0.012, 0.08, 0, y - 0.032, z + 0.008, col);
+  makeOutlinedPart(parent, 0.022, 0.034, 0.014, 0, y - 0.016, z + 0.044, col);
+}
+// A scope tube laid along Z with bells at both ends, coated lenses, and the
+// elevation and windage turrets.
+function gunScope(parent, x, y, z, tubeLen, tubeR, objR, eyeR, col) {
+  makeGunTube(parent, tubeR, tubeLen, x, y, z, col);
+  makeGunTube(parent, objR, 0.095, x, y, z - tubeLen * 0.5 - 0.03, col);
+  makeGunTube(parent, eyeR, 0.07, x, y, z + tubeLen * 0.5 + 0.025, col);
+  makeGunTube(parent, objR - 0.006, 0.008, x, y, z - tubeLen * 0.5 - 0.079, 0x4a7a8c);
+  makeGunTube(parent, eyeR - 0.005, 0.008, x, y, z + tubeLen * 0.5 + 0.062, 0x16262f);
+  makeGunTube(parent, 0.017, 0.03, x, y + tubeR + 0.011, z, col);
+  makeOutlinedPart(parent, 0.03, 0.018, 0.018, x + tubeR + 0.008, y, z, col);
+}
+
+// FN SCAR-H battle rifle: flat dark earth body, folding adjustable stock,
+// railed handguard, folding backup sights and a 20-round magazine.
 function buildScarHModel(scale = 1.0) {
   const rig = createWeaponRigShell('scarh_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const tan = 0x8a7a5c, dark = 0x2a2d31, mid = 0x4a5158;
-  // upper receiver, lower receiver and top rail
-  makeOutlinedPart(r, 0.062, 0.074, 0.28, 0, 0.014, -0.18, tan);
-  makeOutlinedPart(r, 0.058, 0.044, 0.19, 0, -0.03, -0.16, dark);
-  makeOutlinedPart(r, 0.056, 0.018, 0.34, 0, 0.058, -0.22, mid);
-  // solid stock with a cheek riser
-  makeOutlinedPart(r, 0.052, 0.09, 0.17, 0, -0.004, 0.16, tan);
-  makeOutlinedPart(r, 0.058, 0.03, 0.03, 0, 0.046, 0.24, dark);
-  makeOutlinedPart(r, 0.04, 0.02, 0.1, 0, 0.032, 0.045, dark);
-  // railed handguard
-  makeOutlinedPart(r, 0.06, 0.066, 0.22, 0, 0.012, -0.41, dark);
-  makeOutlinedPart(r, 0.064, 0.012, 0.22, 0, 0.046, -0.41, mid);
-  [-0.034, 0.034].forEach((x) => makeOutlinedPart(r, 0.012, 0.04, 0.21, x, 0.008, -0.41, dark));
-  // barrel and muzzle brake
-  makeGunTube(r, 0.016, 0.2, 0, 0.014, -0.6, mid);
-  makeOutlinedPart(r, 0.03, 0.03, 0.07, 0, 0.014, -0.71, dark);
-  makeGunTube(r, 0.011, 0.02, 0, 0.014, -0.75, 0x101214);
-  // front sight post and rear aperture
-  makeOutlinedPart(r, 0.008, 0.04, 0.008, 0, 0.076, -0.5, dark);
-  makeOutlinedPart(r, 0.03, 0.014, 0.016, 0, 0.076, -0.5, dark);
-  makeOutlinedPart(r, 0.04, 0.014, 0.02, 0, 0.084, -0.04, dark);
-  // pistol grip
-  makeOutlinedPart(r, 0.044, 0.11, 0.05, 0, -0.09, 0.03, dark, -0.28, 0, 0);
-  // magazine
+  const tan = 0x8d7f61, tanDark = 0x6f6349, dark = 0x23262a, steel = 0x4c5258;
+  // upper receiver, lower receiver and the folding-stock hinge block
+  makeOutlinedPart(r, 0.07, 0.088, 0.3, 0, 0.024, -0.13, tan);
+  makeOutlinedPart(r, 0.062, 0.052, 0.2, 0, -0.032, -0.12, dark);
+  makeOutlinedPart(r, 0.066, 0.12, 0.055, 0, 0.0, 0.06, dark);
+  // folding adjustable stock: cheek riser, two struts and a rubber butt pad
+  makeOutlinedPart(r, 0.05, 0.046, 0.24, 0, 0.086, 0.2, tan);
+  makeOutlinedPart(r, 0.046, 0.05, 0.25, 0, -0.03, 0.2, tanDark);
+  makeOutlinedPart(r, 0.056, 0.14, 0.03, 0, 0.026, 0.335, dark);
+  makeOutlinedPart(r, 0.05, 0.02, 0.045, 0, 0.07, 0.3, dark, 0.5, 0, 0);
+  // ejection port, brass deflector and charging handle (left side)
+  makeOutlinedPart(r, 0.012, 0.03, 0.075, 0.034, 0.04, -0.11, 0x14161a);
+  makeOutlinedPart(r, 0.014, 0.03, 0.025, 0.034, 0.04, -0.062, tanDark);
+  makeOutlinedPart(r, 0.022, 0.022, 0.06, -0.044, 0.032, -0.14, dark);
+  makeOutlinedPart(r, 0.03, 0.026, 0.024, -0.052, 0.032, -0.165, steel);
+  // top rail over the receiver, with the folded backup iron sights
+  gunRail(r, 0, 0.074, -0.12, 0.3, dark);
+  makeOutlinedPart(r, 0.044, 0.02, 0.04, 0, 0.094, 0.0, dark);
+  makeOutlinedPart(r, 0.036, 0.018, 0.05, 0, 0.108, -0.02, steel, 0.25, 0, 0);
+  makeOutlinedPart(r, 0.042, 0.02, 0.035, 0, 0.09, -0.5, dark);
+  // railed handguard (top, sides and bottom) with rail covers
+  makeOutlinedPart(r, 0.068, 0.072, 0.24, 0, 0.02, -0.39, tan);
+  gunRail(r, 0, 0.062, -0.39, 0.24, dark);
+  [-0.04, 0.04].forEach((x) => {
+    makeOutlinedPart(r, 0.014, 0.036, 0.22, x, 0.02, -0.39, tanDark);
+    makeOutlinedPart(r, 0.014, 0.022, 0.18, x * 1.3, 0.02, -0.39, dark);
+  });
+  makeOutlinedPart(r, 0.034, 0.014, 0.22, 0, -0.014, -0.39, tanDark);
+  // gas block, barrel and slotted muzzle brake
+  makeOutlinedPart(r, 0.034, 0.06, 0.045, 0, 0.044, -0.545, steel);
+  makeGunTube(r, 0.015, 0.17, 0, 0.026, -0.6, steel);
+  makeGunTube(r, 0.024, 0.075, 0, 0.026, -0.705, dark);
+  [-0.014, 0.014].forEach((z) => makeOutlinedPart(r, 0.05, 0.014, 0.012, 0, 0.026, -0.7 + z, 0x101214));
+  // pistol grip with a backstrap, and the trigger group
+  makeOutlinedPart(r, 0.044, 0.115, 0.052, 0, -0.095, 0.095, dark, -0.3, 0, 0);
+  makeOutlinedPart(r, 0.03, 0.09, 0.02, 0, -0.09, 0.12, tanDark, -0.3, 0, 0);
+  addGunTrigger(r, 0.02, -0.075, dark);
+  // 20-round magazine
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.035, -0.2);
+  magPivot.position.set(0, -0.05, -0.11);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.044, 0.1, 0.062, 0, -0.05, 0.0, dark, 0.12, 0, 0);
-  makeOutlinedPart(magPivot, 0.042, 0.08, 0.058, 0, -0.12, -0.01, mid, 0.12, 0, 0);
+  makeOutlinedPart(magPivot, 0.044, 0.11, 0.078, 0, -0.055, 0.004, dark, 0.08, 0, 0);
+  makeOutlinedPart(magPivot, 0.042, 0.085, 0.074, 0, -0.14, -0.006, steel, 0.26, 0, 0);
+  makeOutlinedPart(magPivot, 0.048, 0.022, 0.08, 0, -0.192, -0.024, tanDark, 0.26, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.014, -0.76);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.026, -0.745);
   return rig;
 }
 
+// H&K MP5 SMG: slim stamped receiver, cocking tube with the charging handle
+// on the left, ribbed handguard, hooded front sight and rotary rear drum
+// sight, retractable stock and a curved 30-round magazine.
 function buildMP5Model(scale = 1.0) {
   const rig = createWeaponRigShell('mp5_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const black = 0x23272b, dark = 0x1b1e21, mid = 0x4a5159;
-  // upper receiver and lower trigger housing
-  makeOutlinedPart(r, 0.05, 0.06, 0.26, 0, 0.02, -0.16, black);
-  makeOutlinedPart(r, 0.046, 0.036, 0.18, 0, -0.024, -0.14, dark);
-  // barrel inside the cocking tube, with a muzzle ring
-  makeGunTube(r, 0.015, 0.16, 0, 0.024, -0.36, mid);
-  makeGunTube(r, 0.013, 0.14, 0, 0.044, -0.35, dark);
-  makeOutlinedPart(r, 0.026, 0.026, 0.05, 0, 0.024, -0.45, dark);
-  makeOutlinedPart(r, 0.008, 0.02, 0.008, 0, 0.052, -0.42, dark);
-  // charging handle on the left of the cocking tube
-  makeOutlinedPart(r, 0.012, 0.02, 0.04, -0.034, 0.046, -0.32, mid);
-  // drum rear sight
-  makeOutlinedPart(r, 0.03, 0.03, 0.03, 0, 0.075, -0.06, dark);
-  // curved magazine
+  const black = 0x23272b, dark = 0x15181b, steel = 0x3f454b, paint = 0x5a626a;
+  // upper receiver tube and the stamped trigger housing below it
+  makeOutlinedPart(r, 0.05, 0.064, 0.3, 0, 0.022, -0.13, black);
+  makeOutlinedPart(r, 0.054, 0.05, 0.2, 0, -0.03, -0.11, black);
+  // ejection port, mag release paddle and the cocking tube above the barrel
+  makeOutlinedPart(r, 0.012, 0.03, 0.07, 0.026, 0.032, -0.1, 0x101214);
+  makeOutlinedPart(r, 0.012, 0.04, 0.028, 0, -0.03, -0.185, steel, 0.3, 0, 0);
+  makeGunTube(r, 0.013, 0.26, -0.006, 0.052, -0.3, dark);
+  makeOutlinedPart(r, 0.018, 0.018, 0.05, -0.03, 0.052, -0.33, steel);
+  makeOutlinedPart(r, 0.026, 0.024, 0.024, -0.046, 0.052, -0.36, paint);
+  // ribbed handguard round the barrel, with the barrel running through it
+  makeOutlinedPart(r, 0.054, 0.054, 0.19, 0, 0.02, -0.375, black);
+  for (let i = 0; i < 5; i++) {
+    makeOutlinedPart(r, 0.058, 0.024, 0.016, 0, 0.02, -0.31 - i * 0.034, dark);
+  }
+  makeGunTube(r, 0.016, 0.2, 0, 0.026, -0.44, steel);
+  makeGunTube(r, 0.028, 0.05, 0, 0.026, -0.53, dark);
+  // hooded front sight ring on its post, and the rotary rear drum sight
+  makeOutlinedPart(r, 0.022, 0.038, 0.024, 0, 0.064, -0.485, dark);
+  makeOutlinedPart(r, 0.008, 0.03, 0.008, 0, 0.08, -0.485, steel);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 8, 16), getStickMat(dark));
+  ring.position.set(0, 0.094, -0.485);
+  r.add(ring);
+  makeOutlinedPart(r, 0.03, 0.012, 0.035, 0, 0.08, -0.04, dark);
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.05, 14), getStickMat(paint));
+  drum.rotation.z = Math.PI * 0.5;
+  drum.position.set(0, 0.094, -0.04);
+  drum.add(new THREE.LineSegments(new THREE.EdgesGeometry(drum.geometry, 25), lineMat));
+  r.add(drum);
+  [0.026, 0.066].forEach((y) => makeOutlinedPart(r, 0.02, 0.016, 0.02, 0, y, -0.04, dark));
+  // slim retractable stock: two tubes and the butt plate
+  makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, 0.036, 0.14, dark);
+  makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, -0.02, 0.14, dark);
+  makeOutlinedPart(r, 0.05, 0.1, 0.026, 0, 0.006, 0.245, dark);
+  // pistol grip and the trigger group
+  makeOutlinedPart(r, 0.04, 0.105, 0.048, 0, -0.085, 0.085, black, -0.28, 0, 0);
+  addGunTrigger(r, 0.015, -0.068, dark);
+  // curved 30-round magazine
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.04, -0.2);
+  magPivot.position.set(0, -0.048, -0.1);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.036, 0.1, 0.044, 0, -0.05, 0.0, dark, 0.16, 0, 0);
-  makeOutlinedPart(magPivot, 0.034, 0.09, 0.042, 0, -0.135, -0.02, dark, 0.34, 0, 0);
-  // slim stock with a slim butt pad, and the pistol grip
-  makeOutlinedPart(r, 0.04, 0.03, 0.2, 0, 0.016, 0.11, dark);
-  makeOutlinedPart(r, 0.046, 0.08, 0.03, 0, 0.0, 0.22, dark);
-  makeOutlinedPart(r, 0.038, 0.095, 0.044, 0, -0.088, 0.02, black, -0.26, 0, 0);
+  makeOutlinedPart(magPivot, 0.036, 0.115, 0.052, 0, -0.06, 0.004, dark, 0.12, 0, 0);
+  makeOutlinedPart(magPivot, 0.034, 0.1, 0.05, 0, -0.155, -0.014, dark, 0.32, 0, 0);
+  makeOutlinedPart(magPivot, 0.04, 0.016, 0.056, 0, -0.212, -0.038, steel, 0.32, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.024, -0.48);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.026, -0.565);
   return rig;
 }
 
+// KRISS Vector: the boxy Super-V shell, high barrel inside a short shroud,
+// full-length top rail with folded sights, big trigger guard, a long magazine
+// ahead of the grip and a folding skeleton stock.
 function buildVectorModel(scale = 1.0) {
   const rig = createWeaponRigShell('vector_weapon_rig', scale);
   const r = rig.userData.modelRoot;
   const shell = 0x3a4046, dark = 0x1d2024, mid = 0x5a626b;
-  // boxy super-V upper body and the angled lower frame
-  makeOutlinedPart(r, 0.07, 0.085, 0.24, 0, 0.034, -0.1, shell);
-  makeOutlinedPart(r, 0.06, 0.05, 0.2, 0, -0.03, -0.06, dark);
-  makeProfilePart(r, [[-0.02, 0.01], [0.1, 0.01], [0.22, -0.03], [0.22, -0.11], [0.16, -0.11], [0.04, -0.05], [-0.02, -0.05]], 0.056, dark);
-  // long barrel shroud with a muzzle
-  makeOutlinedPart(r, 0.044, 0.044, 0.2, 0, 0.03, -0.34, shell);
-  makeGunTube(r, 0.014, 0.1, 0, 0.03, -0.48, dark);
-  makeOutlinedPart(r, 0.03, 0.03, 0.04, 0, 0.03, -0.52, dark);
-  // top rail and sights
-  makeOutlinedPart(r, 0.04, 0.014, 0.34, 0, 0.084, -0.12, dark);
-  makeOutlinedPart(r, 0.012, 0.03, 0.012, 0, 0.104, -0.42, dark);
-  makeOutlinedPart(r, 0.036, 0.02, 0.02, 0, 0.1, 0.02, dark);
-  // skeleton stock with a cheek rest and a butt pad
-  makeOutlinedPart(r, 0.03, 0.024, 0.2, 0, 0.04, 0.16, dark);
-  makeOutlinedPart(r, 0.036, 0.06, 0.03, 0, -0.01, 0.26, dark);
-  makeOutlinedPart(r, 0.044, 0.11, 0.026, 0, -0.03, 0.275, dark);
-  // stubby pistol grip and the magazine in front of it
-  makeOutlinedPart(r, 0.04, 0.1, 0.048, 0, -0.1, -0.02, dark, -0.3, 0, 0);
+  // upper body block and the angled lower Super-V frame
+  makeOutlinedPart(r, 0.074, 0.095, 0.26, 0, 0.03, -0.1, shell);
+  makeProfilePart(r, [
+    [-0.23, 0.02], [-0.06, 0.02], [0.03, -0.04], [0.03, -0.115],
+    [-0.08, -0.115], [-0.14, -0.06], [-0.23, -0.04]
+  ], 0.062, dark);
+  // ejection port on the right and the charging handle on the left
+  makeOutlinedPart(r, 0.012, 0.03, 0.06, 0.037, 0.055, -0.04, 0x101214);
+  makeOutlinedPart(r, 0.018, 0.018, 0.045, -0.042, 0.05, -0.02, mid);
+  // long barrel shroud with the barrel inside and a threaded muzzle
+  makeOutlinedPart(r, 0.05, 0.058, 0.24, 0, 0.03, -0.31, shell);
+  makeOutlinedPart(r, 0.034, 0.02, 0.22, 0, -0.012, -0.31, dark);
+  makeGunTube(r, 0.019, 0.06, 0, 0.03, -0.435, dark);
+  makeGunTube(r, 0.013, 0.014, 0, 0.03, -0.47, 0x101214);
+  // top rail over the whole gun, with the folded sights at both ends
+  gunRail(r, 0, 0.084, -0.1, 0.42, dark);
+  makeOutlinedPart(r, 0.042, 0.016, 0.04, 0, 0.1, 0.09, dark);
+  makeOutlinedPart(r, 0.042, 0.016, 0.035, 0, 0.1, -0.3, dark);
+  // folding skeleton stock: hinge block, two arms and a rubber butt pad
+  makeOutlinedPart(r, 0.066, 0.07, 0.03, 0, 0.04, 0.075, dark);
+  makeOutlinedPart(r, 0.028, 0.028, 0.22, 0, 0.056, 0.19, dark);
+  makeOutlinedPart(r, 0.03, 0.03, 0.22, 0, -0.026, 0.19, dark);
+  makeOutlinedPart(r, 0.05, 0.13, 0.026, 0, 0.018, 0.31, dark);
+  makeOutlinedPart(r, 0.048, 0.12, 0.014, 0, 0.018, 0.328, mid);
+  // fat trigger guard in front of the grip, and the trigger
+  makeOutlinedPart(r, 0.024, 0.012, 0.09, 0, -0.075, 0.005, dark);
+  makeOutlinedPart(r, 0.024, 0.04, 0.014, 0, -0.055, -0.036, dark);
+  makeOutlinedPart(r, 0.012, 0.034, 0.012, 0, -0.04, -0.02, shell, 0.3, 0, 0);
+  // stubby pistol grip behind the mag well
+  makeOutlinedPart(r, 0.042, 0.105, 0.048, 0, -0.095, 0.055, dark, -0.3, 0, 0);
+  // the long magazine in the well ahead of the trigger
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.055, -0.09);
+  magPivot.position.set(0, -0.065, -0.08);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.034, 0.2, 0.05, 0, -0.1, 0.01, 0x2b3036, -0.08, 0, 0);
-  makeOutlinedPart(magPivot, 0.038, 0.03, 0.054, 0, -0.02, 0.004, mid, -0.08, 0, 0);
+  makeOutlinedPart(magPivot, 0.036, 0.15, 0.055, 0, -0.075, 0.004, 0x2b3036, -0.06, 0, 0);
+  makeOutlinedPart(magPivot, 0.038, 0.11, 0.058, 0, -0.2, 0.016, 0x2b3036, -0.06, 0, 0);
+  makeOutlinedPart(magPivot, 0.044, 0.02, 0.062, 0, -0.262, 0.021, mid, -0.06, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.55);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.48);
   return rig;
 }
 
+// FN M249 SAW: feed cover with a top rail, ribbed handguard under the long
+// barrel, gas tube, carry handle folded to the side, folded bipod, front sight
+// tower with ears, fixed polymer stock, and the 200-round ammo box hanging
+// under the receiver with a linked belt.
 function buildM249Model(scale = 1.0) {
   const rig = createWeaponRigShell('m249_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const black = 0x262a2e, dark = 0x17191c, mid = 0x4c545c;
-  // receiver and feed cover
-  makeOutlinedPart(r, 0.068, 0.084, 0.3, 0, 0.014, -0.2, black);
-  makeOutlinedPart(r, 0.06, 0.022, 0.2, 0, 0.068, -0.22, dark);
-  // long barrel with a heat shield, gas tube and flash hider
-  makeGunTube(r, 0.017, 0.44, 0, 0.03, -0.66, mid);
-  makeOutlinedPart(r, 0.056, 0.03, 0.3, 0, 0.052, -0.6, dark);
-  makeGunTube(r, 0.011, 0.34, 0, 0.008, -0.62, dark);
-  makeGunTube(r, 0.022, 0.07, 0, 0.03, -0.9, dark);
-  // carry handle and the front sight
-  makeOutlinedPart(r, 0.02, 0.02, 0.16, 0, 0.105, -0.5, dark);
-  makeOutlinedPart(r, 0.02, 0.05, 0.02, 0, 0.085, -0.3, dark);
-  makeOutlinedPart(r, 0.012, 0.05, 0.012, 0, 0.092, -0.78, dark);
-  makeOutlinedPart(r, 0.03, 0.014, 0.016, 0, 0.092, -0.78, dark);
-  // folded bipod under the barrel
-  [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.014, 0.05, 0.16, x, -0.01, -0.74, mid));
-  // stock with a butt plate
-  makeOutlinedPart(r, 0.05, 0.09, 0.2, 0, 0.01, 0.16, black);
-  makeOutlinedPart(r, 0.056, 0.12, 0.03, 0, 0.0, 0.26, dark);
-  // pistol grip
-  makeOutlinedPart(r, 0.044, 0.11, 0.05, 0, -0.09, 0.0, dark, -0.26, 0, 0);
-  // the ammo box hanging under the receiver, with a feed belt
+  const black = 0x262a2e, dark = 0x17191c, steel = 0x4c545c, olive = 0x4a5238, brass = 0xc9a24a;
+  // receiver with the feed tray and the hinged feed cover over it
+  makeOutlinedPart(r, 0.07, 0.09, 0.3, 0, 0.018, -0.12, black);
+  makeOutlinedPart(r, 0.066, 0.028, 0.22, 0, 0.078, -0.14, steel);
+  makeOutlinedPart(r, 0.02, 0.02, 0.03, 0, 0.09, -0.03, dark);
+  gunRail(r, 0, 0.092, -0.15, 0.18, dark);
+  // ejection port under the receiver on the right, and the rear sight
+  makeOutlinedPart(r, 0.012, 0.03, 0.08, 0.036, -0.01, -0.1, 0x101214);
+  makeOutlinedPart(r, 0.03, 0.016, 0.016, 0, 0.1, -0.025, dark);
+  // long barrel, gas tube under it, and the slotted flash hider
+  makeGunTube(r, 0.017, 0.48, 0, 0.03, -0.52, steel);
+  makeGunTube(r, 0.011, 0.32, 0, -0.004, -0.48, dark);
+  makeOutlinedPart(r, 0.036, 0.06, 0.045, 0, 0.02, -0.66, steel);
+  makeGunTube(r, 0.022, 0.075, 0, 0.03, -0.8, dark);
+  [-0.016, 0.016].forEach((z) => makeOutlinedPart(r, 0.046, 0.012, 0.012, 0, 0.03, -0.79 + z, 0x101214));
+  // ribbed handguard under the barrel, which the support hand grips
+  makeOutlinedPart(r, 0.058, 0.052, 0.24, 0, -0.002, -0.44, black);
+  for (let i = 0; i < 5; i++) {
+    makeOutlinedPart(r, 0.062, 0.034, 0.018, 0, -0.002, -0.36 - i * 0.04, dark);
+  }
+  makeOutlinedPart(r, 0.05, 0.016, 0.22, 0, -0.03, -0.44, dark);
+  // carry handle folded down the right side of the barrel
+  makeGunTube(r, 0.014, 0.22, 0.056, 0.06, -0.44, dark);
+  makeOutlinedPart(r, 0.05, 0.06, 0.03, 0.04, 0.04, -0.34, steel);
+  makeOutlinedPart(r, 0.05, 0.06, 0.03, 0.04, 0.04, -0.54, steel);
+  // front sight tower with protective ears
+  makeOutlinedPart(r, 0.03, 0.05, 0.03, 0, 0.08, -0.64, dark);
+  [-0.016, 0.016].forEach((x) => makeOutlinedPart(r, 0.008, 0.036, 0.024, x, 0.114, -0.64, dark));
+  makeOutlinedPart(r, 0.008, 0.034, 0.008, 0, 0.1, -0.64, steel);
+  // folded bipod legs under the barrel, with their hinge block
+  [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.014, 0.05, 0.17, x, -0.04, -0.68, steel));
+  makeOutlinedPart(r, 0.07, 0.03, 0.04, 0, -0.035, -0.6, dark);
+  // fixed polymer stock with a rubber butt pad
+  makeOutlinedPart(r, 0.052, 0.1, 0.2, 0, 0.005, 0.17, black);
+  makeOutlinedPart(r, 0.056, 0.13, 0.03, 0, -0.01, 0.28, dark);
+  makeOutlinedPart(r, 0.022, 0.03, 0.03, 0, 0.065, 0.24, dark);
+  // pistol grip and the trigger group
+  makeOutlinedPart(r, 0.044, 0.11, 0.05, 0, -0.09, 0.09, dark, -0.26, 0, 0);
+  addGunTrigger(r, 0.02, -0.075, dark);
+  // the 200-round ammo box under the receiver, fed by a linked belt
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.06, -0.18);
+  magPivot.position.set(0, -0.06, -0.12);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.12, 0.15, 0.2, 0, -0.07, 0.0, 0x4a5238, 0, 0, 0);
-  makeOutlinedPart(magPivot, 0.126, 0.024, 0.206, 0, 0.01, 0.0, dark);
-  for (let i = 0; i < 3; i++) {
-    makeOutlinedPart(magPivot, 0.018, 0.04, 0.02, 0.045, 0.045 - i * 0.045, -0.1, (i % 2) ? 0xc9a24a : 0x8a8f6a);
+  makeOutlinedPart(magPivot, 0.12, 0.15, 0.2, 0, -0.075, 0.0, olive);
+  makeOutlinedPart(magPivot, 0.126, 0.02, 0.206, 0, 0.005, 0.0, dark);
+  makeOutlinedPart(magPivot, 0.03, 0.03, 0.03, -0.045, 0.02, -0.068, dark);
+  for (let i = 0; i < 5; i++) {
+    makeOutlinedPart(magPivot, 0.014, 0.03, 0.016, -0.045, 0.012 - i * 0.024, -0.05 - i * 0.02, (i % 2) ? brass : steel);
   }
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.94);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.845);
   return rig;
 }
 
-// Marksman rifle: a wood-stocked semi-auto rifle with open iron sights
-// (front post and rear aperture), no scope.
+// M14 marksman rifle: walnut stock with a long fore-end and steel butt plate,
+// open-top receiver, operating rod on the right, wooden handguard, gas
+// cylinder under the barrel, slotted flash hider, and open iron sights (front
+// post in protective wings, adjustable rear aperture). No scope.
 function buildM14Model(scale = 1.0) {
   const rig = createWeaponRigShell('m14_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const wood = 0x8a5a2e, metal = 0x2b3035, mid = 0x525a63;
-  // wooden stock: comb, wrist and fore-end
+  const wood = 0x8a5a2e, woodDark = 0x6e4522, metal = 0x2b3035, steel = 0x525a63;
+  // wooden stock: comb, wrist, semi-pistol grip bulge and the long fore-end
   makeProfilePart(r, [
-    [-0.44, 0.010], [-0.16, 0.020], [0.02, 0.010], [0.22, -0.02], [0.3, -0.04],
-    [0.3, -0.14], [0.2, -0.14], [0.05, -0.06], [-0.03, -0.085], [-0.1, -0.085],
-    [-0.16, -0.06], [-0.3, -0.06], [-0.44, -0.045]
+    [0.34, 0.025], [0.2, 0.035], [0.08, 0.02], [0.03, -0.01], [-0.06, -0.008],
+    [-0.44, -0.018], [-0.44, -0.052], [-0.1, -0.064], [-0.05, -0.05], [0.005, -0.055],
+    [0.03, -0.13], [0.07, -0.115], [0.13, -0.118], [0.22, -0.125], [0.34, -0.12]
   ], 0.05, wood);
-  // receiver, bolt and operating rod
-  makeOutlinedPart(r, 0.052, 0.04, 0.28, 0, 0.046, -0.16, metal);
-  makeOutlinedPart(r, 0.03, 0.02, 0.1, 0.014, 0.062, -0.1, mid);
-  makeGunTube(r, 0.011, 0.34, 0.03, 0.038, -0.42, mid);
-  // long barrel with a flash hider
-  makeGunTube(r, 0.015, 0.42, 0, 0.046, -0.53, metal);
-  makeGunTube(r, 0.018, 0.08, 0, 0.046, -0.78, metal);
-  makeOutlinedPart(r, 0.024, 0.03, 0.03, 0, 0.046, -0.74, metal);
-  // iron sights: front post in a protective wing, rear aperture on the receiver
-  makeOutlinedPart(r, 0.008, 0.042, 0.01, 0, 0.082, -0.58, metal);
-  [-0.018, 0.018].forEach((x) => makeOutlinedPart(r, 0.008, 0.042, 0.024, x, 0.082, -0.58, metal));
-  makeOutlinedPart(r, 0.022, 0.012, 0.012, 0, 0.072, -0.58, metal);
-  makeOutlinedPart(r, 0.042, 0.012, 0.03, 0, 0.076, -0.02, metal);
-  [-0.018, 0.018].forEach((x) => makeOutlinedPart(r, 0.012, 0.03, 0.014, x, 0.086, -0.02, metal));
-  makeOutlinedPart(r, 0.012, 0.014, 0.014, 0, 0.086, -0.02, mid);
-  // trigger guard and the 20-round box magazine
-  makeOutlinedPart(r, 0.02, 0.022, 0.06, 0, -0.07, 0.0, metal);
+  // steel butt plate and the rear sling swivel
+  makeOutlinedPart(r, 0.05, 0.13, 0.012, 0, -0.06, 0.345, metal);
+  const swivelRear = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.005, 8, 14), getStickMat(metal));
+  swivelRear.position.set(0, -0.125, 0.2);
+  r.add(swivelRear);
+  // open-top receiver, bolt and the operating rod along the right side
+  makeOutlinedPart(r, 0.052, 0.06, 0.28, 0, 0.03, -0.13, metal);
+  makeOutlinedPart(r, 0.034, 0.02, 0.13, 0, 0.05, -0.175, steel);
+  makeGunTube(r, 0.011, 0.36, 0.031, 0.026, -0.26, steel);
+  makeOutlinedPart(r, 0.022, 0.022, 0.04, 0.044, 0.026, -0.075, steel);
+  makeOutlinedPart(r, 0.03, 0.018, 0.09, 0.028, 0.05, -0.09, metal);
+  // wooden handguard over the barrel and the gas cylinder under it
+  makeOutlinedPart(r, 0.05, 0.036, 0.17, 0, 0.06, -0.33, woodDark);
+  for (let i = 0; i < 3; i++) makeOutlinedPart(r, 0.052, 0.008, 0.02, 0, 0.06, -0.27 - i * 0.05, wood);
+  makeGunTube(r, 0.016, 0.26, 0, -0.004, -0.4, steel);
+  makeOutlinedPart(r, 0.032, 0.032, 0.035, 0, -0.004, -0.56, metal);
+  // front sling swivel under the fore-end
+  const swivelFront = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0045, 8, 14), getStickMat(metal));
+  swivelFront.position.set(0, -0.07, -0.4);
+  r.add(swivelFront);
+  // long barrel, bayonet lug and the slotted flash hider
+  makeGunTube(r, 0.014, 0.4, 0, 0.03, -0.46, metal);
+  makeOutlinedPart(r, 0.022, 0.03, 0.04, 0, -0.024, -0.63, metal);
+  makeGunTube(r, 0.019, 0.08, 0, 0.03, -0.69, metal);
+  [-0.016, 0.016].forEach((z) => makeOutlinedPart(r, 0.04, 0.012, 0.012, 0, 0.03, -0.68 + z, 0x101214));
+  makeOutlinedPart(r, 0.012, 0.03, 0.012, 0, 0.05, -0.69, metal);
+  // iron sights: front post in protective wings, rear aperture with knobs
+  makeOutlinedPart(r, 0.03, 0.03, 0.024, 0, 0.056, -0.6, metal);
+  [-0.018, 0.018].forEach((x) => makeOutlinedPart(r, 0.008, 0.05, 0.024, x, 0.092, -0.6, metal));
+  makeOutlinedPart(r, 0.007, 0.03, 0.007, 0, 0.096, -0.6, steel);
+  makeOutlinedPart(r, 0.04, 0.014, 0.05, 0, 0.078, -0.015, metal);
+  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.01, 0.036, 0.024, x, 0.096, -0.015, metal));
+  makeOutlinedPart(r, 0.026, 0.03, 0.01, 0, 0.1, -0.04, metal);
+  makeOutlinedPart(r, 0.008, 0.008, 0.014, 0, 0.1, -0.04, 0x0c0d0f);
+  [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.012, 0.026, 0.02, x, 0.09, 0.012, steel));
+  // trigger group and the 20-round box magazine
+  addGunTrigger(r, -0.03, -0.045, metal);
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.045, -0.16);
+  magPivot.position.set(0, -0.05, -0.11);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.04, 0.085, 0.07, 0, -0.045, 0.0, 0x6d747c, -0.12, 0, 0);
-  makeOutlinedPart(magPivot, 0.044, 0.02, 0.074, 0, -0.01, 0.0, metal, -0.12, 0, 0);
+  makeOutlinedPart(magPivot, 0.04, 0.085, 0.078, 0, -0.045, 0.0, steel, -0.1, 0, 0);
+  makeOutlinedPart(magPivot, 0.036, 0.035, 0.072, 0, -0.105, -0.01, steel, -0.1, 0, 0);
+  makeOutlinedPart(magPivot, 0.046, 0.014, 0.082, 0, -0.13, -0.012, metal, -0.1, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.046, -0.82);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.75);
   return rig;
 }
 
-// AWP bolt-action sniper rifle with a scope.
+// AWP bolt-action sniper rifle: olive thumbhole stock with a cheek piece and
+// butt pad, free-floating heavy barrel with a target crown, big scope on two
+// mounts, bolt handle on the right, and a 5-round box magazine.
 function buildAWPModel(scale = 1.0) {
   const rig = createWeaponRigShell('awp_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const shell = 0x3d5a3f, dark = 0x1d2224, mid = 0x4a5158;
-  // thumbhole stock with a cheek pad and a butt pad
+  const shell = 0x3d5a3f, shellDark = 0x2c4430, dark = 0x1d2224, steel = 0x4a5158;
+  // thumbhole stock: butt, long fore-end, and the thumbhole cut straight through
   makeProfilePart(r, [
-    [0.02, 0.010], [0.2, 0.0], [0.3, -0.03], [0.3, -0.15], [0.22, -0.15],
-    [0.12, -0.07], [0.04, -0.09], [-0.02, -0.07], [-0.08, -0.075], [-0.08, -0.035],
-    [-0.02, -0.03], [0.02, -0.025]
-  ], 0.056, shell);
-  makeOutlinedPart(r, 0.05, 0.022, 0.2, 0, 0.056, 0.14, 0x2f3235);
-  makeOutlinedPart(r, 0.06, 0.13, 0.03, 0, -0.07, 0.3, 0x1a1c1e);
-  // receiver and bolt with a bent handle on the right
-  makeOutlinedPart(r, 0.054, 0.06, 0.24, 0, 0.024, -0.1, shell);
-  makeOutlinedPart(r, 0.04, 0.014, 0.1, 0.012, 0.056, -0.04, mid);
-  makeOutlinedPart(r, 0.05, 0.014, 0.02, 0.064, 0.04, -0.02, mid);
-  makeOutlinedPart(r, 0.018, 0.03, 0.018, 0.074, 0.02, -0.02, dark);
-  // free-floating heavy barrel with a muzzle brake
-  makeGunTube(r, 0.018, 0.62, 0, 0.036, -0.5, dark);
-  makeGunTube(r, 0.024, 0.09, 0, 0.036, -0.82, mid);
-  makeOutlinedPart(r, 0.05, 0.012, 0.06, 0, 0.056, -0.82, mid);
-  // scope: front bell, tube, rear bell, mounts and turrets
-  makeGunTube(r, 0.02, 0.3, 0, 0.118, -0.14, dark);
-  makeGunTube(r, 0.034, 0.1, 0, 0.118, -0.33, dark);
-  makeGunTube(r, 0.028, 0.07, 0, 0.118, 0.015, dark);
-  makeGunTube(r, 0.02, 0.006, 0, 0.118, -0.385, 0x66c8ff);
-  makeOutlinedPart(r, 0.024, 0.036, 0.026, 0, 0.088, -0.2, mid);
-  makeOutlinedPart(r, 0.024, 0.036, 0.026, 0, 0.088, -0.02, mid);
-  makeGunTube(r, 0.016, 0.03, 0, 0.14, -0.12, mid).rotation.set(Math.PI * 0.5, 0, 0);
-  makeOutlinedPart(r, 0.02, 0.016, 0.02, 0.028, 0.118, -0.12, mid);
-  // trigger guard and the small magazine
-  makeOutlinedPart(r, 0.02, 0.022, 0.06, 0, -0.075, 0.02, dark);
+    [0.36, 0.02], [0.22, 0.03], [0.1, 0.024], [0.03, -0.01], [-0.08, -0.002],
+    [-0.3, -0.01], [-0.3, -0.04], [-0.12, -0.05], [-0.02, -0.075], [0.04, -0.15],
+    [0.14, -0.15], [0.24, -0.145], [0.36, -0.135]
+  ], 0.056, shell, [
+    [[0.1, -0.015], [0.24, -0.012], [0.27, -0.055], [0.22, -0.105], [0.11, -0.09], [0.07, -0.05]]
+  ]);
+  // cheek piece and the rubber butt pad with its spacers
+  makeOutlinedPart(r, 0.054, 0.032, 0.2, 0, 0.055, 0.2, shellDark);
+  makeOutlinedPart(r, 0.06, 0.15, 0.028, 0, -0.045, 0.375, 0x14171a);
+  [0.352, 0.362].forEach((z) => makeOutlinedPart(r, 0.058, 0.14, 0.008, 0, -0.045, z, steel));
+  // receiver and the bolt with its handle bent over on the right
+  makeOutlinedPart(r, 0.058, 0.066, 0.26, 0, 0.03, -0.12, shell);
+  makeGunTube(r, 0.017, 0.16, 0, 0.046, -0.06, steel);
+  makeOutlinedPart(r, 0.016, 0.05, 0.016, 0.05, 0.05, -0.03, steel, 0, 0, -0.5);
+  makeOutlinedPart(r, 0.034, 0.034, 0.034, 0.066, 0.036, -0.03, dark);
+  // heavy free-floating barrel with a target crown
+  makeGunTube(r, 0.02, 0.56, 0, 0.032, -0.53, dark);
+  makeGunTube(r, 0.026, 0.085, 0, 0.032, -0.845, steel);
+  makeGunTube(r, 0.018, 0.01, 0, 0.032, -0.89, 0x0a0c0e);
+  // scope on two mounts: tubes, bells, coated lenses and turrets
+  gunScope(r, 0, 0.125, -0.1, 0.36, 0.022, 0.038, 0.032, dark);
+  [0.02, -0.22].forEach((z) => makeOutlinedPart(r, 0.03, 0.05, 0.03, 0, 0.085, z, steel));
+  // trigger and guard, and the 5-round box magazine
+  addGunTrigger(r, -0.03, -0.07, dark);
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.045, -0.13);
+  magPivot.position.set(0, -0.04, -0.11);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.04, 0.07, 0.08, 0, -0.035, 0.0, dark);
+  makeOutlinedPart(magPivot, 0.046, 0.085, 0.09, 0, -0.04, 0.0, dark);
+  makeOutlinedPart(magPivot, 0.05, 0.016, 0.094, 0, -0.088, 0.0, steel);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.87);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.032, -0.9);
   return rig;
 }
 
+// SVD Dragunov: skeletonised wooden stock with a cheek rest, long receiver
+// with its side rail on the left, PSO-1 style scope offset left, wooden
+// handguard with vent slots, gas tube, long barrel with the SVD's slotted
+// flash hider, hooded front sight, pistol grip and a short 10-round magazine.
 function buildSVDModel(scale = 1.0) {
   const rig = createWeaponRigShell('svd_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const wood = 0x7a4a26, dark = 0x23272b, mid = 0x4a5158;
-  // skeletonised wooden stock with a cheek rest
+  const wood = 0x7a4a26, woodDark = 0x5e391c, dark = 0x23272b, steel = 0x4a5158;
+  // skeletonised wooden stock with its cut-out, and a cheek rest pad
   makeProfilePart(r, [
-    [0.02, 0.02], [0.24, 0.0], [0.26, -0.04], [0.26, -0.13], [0.16, -0.13],
-    [0.06, -0.06], [0.0, -0.07], [-0.04, -0.05]
-  ], 0.046, wood);
-  // receiver and the long barrel with a flash hider
-  makeOutlinedPart(r, 0.05, 0.056, 0.26, 0, 0.03, -0.12, dark);
-  makeOutlinedPart(r, 0.036, 0.03, 0.2, 0, 0.024, -0.34, wood);
-  makeGunTube(r, 0.015, 0.48, 0, 0.036, -0.5, mid);
-  makeGunTube(r, 0.02, 0.08, 0, 0.036, -0.76, dark);
-  makeOutlinedPart(r, 0.008, 0.04, 0.008, 0, 0.066, -0.72, dark);
-  // scope on a side mount, with bells and turrets
-  makeGunTube(r, 0.018, 0.26, 0.02, 0.108, -0.12, dark);
-  makeGunTube(r, 0.03, 0.09, 0.02, 0.108, -0.3, dark);
-  makeGunTube(r, 0.026, 0.06, 0.02, 0.108, 0.005, dark);
-  makeGunTube(r, 0.018, 0.006, 0.02, 0.108, -0.35, 0x66c8ff);
-  makeOutlinedPart(r, 0.02, 0.032, 0.026, 0.045, 0.082, -0.12, mid);
-  makeGunTube(r, 0.014, 0.03, 0.02, 0.128, -0.1, mid).rotation.set(Math.PI * 0.5, 0, 0);
-  // pistol grip
-  makeOutlinedPart(r, 0.038, 0.1, 0.046, 0, -0.08, 0.02, wood, -0.26, 0, 0);
-  // short 10-round magazine
+    [0.36, 0.04], [0.26, 0.04], [0.1, 0.02], [0.02, -0.01], [-0.04, -0.02],
+    [-0.04, -0.06], [0.02, -0.08], [0.1, -0.1], [0.2, -0.13], [0.3, -0.14], [0.36, -0.14]
+  ], 0.046, wood, [
+    [[0.1, -0.01], [0.26, 0.0], [0.3, -0.05], [0.26, -0.11], [0.12, -0.075], [0.07, -0.04]]
+  ]);
+  makeOutlinedPart(r, 0.05, 0.12, 0.012, 0, -0.02, 0.365, dark);
+  makeOutlinedPart(r, 0.048, 0.026, 0.16, 0, 0.062, 0.2, woodDark);
+  // receiver with a top cover, and the side rail on the left for the scope
+  makeOutlinedPart(r, 0.05, 0.07, 0.26, 0, 0.03, -0.12, dark);
+  makeOutlinedPart(r, 0.04, 0.014, 0.22, 0, 0.072, -0.13, dark);
+  makeOutlinedPart(r, 0.012, 0.03, 0.16, -0.031, 0.04, -0.13, steel);
+  // wooden handguard with vent slots, and the gas tube over the barrel
+  makeOutlinedPart(r, 0.052, 0.046, 0.2, 0, 0.02, -0.35, wood);
+  [-0.027, 0.027].forEach((x) => {
+    for (let i = 0; i < 3; i++) makeOutlinedPart(r, 0.008, 0.014, 0.04, x, 0.02, -0.29 - i * 0.055, dark);
+  });
+  makeGunTube(r, 0.014, 0.3, 0, 0.058, -0.38, steel);
+  makeOutlinedPart(r, 0.03, 0.036, 0.035, 0, 0.056, -0.54, steel);
+  // long barrel with the SVD's long slotted flash hider, and the hooded front
+  makeGunTube(r, 0.015, 0.42, 0, 0.03, -0.52, steel);
+  makeGunTube(r, 0.021, 0.14, 0, 0.03, -0.78, dark);
+  for (let i = 0; i < 3; i++) {
+    [-0.018, 0.018].forEach((x) => makeOutlinedPart(r, 0.01, 0.016, 0.03, x, 0.03, -0.74 - i * 0.035, 0x0c0e10));
+  }
+  makeGunTube(r, 0.017, 0.012, 0, 0.03, -0.86, 0x0a0c0e);
+  makeOutlinedPart(r, 0.03, 0.026, 0.03, 0, 0.062, -0.66, dark);
+  [-0.017, 0.017].forEach((x) => makeOutlinedPart(r, 0.008, 0.036, 0.02, x, 0.086, -0.66, dark));
+  makeOutlinedPart(r, 0.007, 0.028, 0.007, 0, 0.088, -0.66, steel);
+  // PSO-1 style scope on the left side mount, offset left of the bore
+  gunScope(r, -0.026, 0.112, -0.1, 0.3, 0.02, 0.034, 0.03, dark);
+  makeOutlinedPart(r, 0.03, 0.04, 0.03, -0.026, 0.075, 0.02, steel);
+  makeOutlinedPart(r, 0.03, 0.04, 0.03, -0.026, 0.075, -0.22, steel);
+  // pistol grip and the trigger group
+  makeOutlinedPart(r, 0.04, 0.11, 0.048, 0, -0.085, 0.08, wood, -0.28, 0, 0);
+  addGunTrigger(r, 0.01, -0.068, dark);
+  // short curved 10-round magazine
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.045, -0.15);
+  magPivot.position.set(0, -0.05, -0.1);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.038, 0.08, 0.06, 0, -0.04, 0.0, dark, 0.14, 0, 0);
+  makeOutlinedPart(magPivot, 0.038, 0.09, 0.062, 0, -0.045, 0.0, dark, 0.14, 0, 0);
+  makeOutlinedPart(magPivot, 0.034, 0.05, 0.058, 0, -0.105, -0.02, dark, 0.4, 0, 0);
+  makeOutlinedPart(magPivot, 0.042, 0.016, 0.062, 0, -0.13, -0.04, steel, 0.4, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.81);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.87);
   return rig;
 }
 
-// SPAS-12 semi-auto shotgun: folded stock, perforated heat shield and a
-// detachable box magazine instead of a tube.
+// SPAS-12 shotgun: bulky receiver with a ribbed top, perforated heat shield
+// round the barrel, tube magazine under the barrel, the top-folding stock,
+// hooded front sight, ghost-ring rear sight and pistol grip. No box magazine:
+// shells load into the tube by hand.
 function buildSPASModel(scale = 1.0) {
   const rig = createWeaponRigShell('spas_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const black = 0x22262a, dark = 0x15181b, mid = 0x4a5159;
-  // blocky receiver and the heat shield with vent holes along the barrel
-  makeOutlinedPart(r, 0.062, 0.08, 0.24, 0, 0.008, -0.14, black);
-  makeGunTube(r, 0.022, 0.5, 0, 0.026, -0.44, mid);
-  for (let i = 0; i < 6; i++) {
-    makeOutlinedPart(r, 0.052, 0.016, 0.03, 0, 0.05, -0.26 - i * 0.06, dark);
-  }
-  makeGunTube(r, 0.028, 0.06, 0, 0.026, -0.72, dark);
-  // front sight and the rear sight on the receiver
-  makeOutlinedPart(r, 0.01, 0.04, 0.01, 0, 0.07, -0.66, dark);
-  makeOutlinedPart(r, 0.03, 0.02, 0.03, 0, 0.076, -0.04, dark);
-  // folded wire stock over the top, and the pistol grip
-  makeOutlinedPart(r, 0.02, 0.018, 0.3, 0, 0.074, 0.1, mid);
-  makeOutlinedPart(r, 0.034, 0.09, 0.026, 0, 0.03, 0.26, mid);
-  makeOutlinedPart(r, 0.04, 0.1, 0.046, 0, -0.075, 0.04, black, -0.3, 0, 0);
-  // box magazine
-  const magPivot = new THREE.Group();
-  magPivot.position.set(0, -0.045, -0.19);
-  r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.046, 0.12, 0.07, 0, -0.06, 0.0, dark);
-  makeOutlinedPart(magPivot, 0.05, 0.022, 0.074, 0, -0.008, 0.0, mid);
-  rig.userData.magPivot = magPivot;
-  rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.026, -0.76);
+  const black = 0x22262a, dark = 0x15181b, steel = 0x4a5159;
+  // bulky receiver with its ribbed top
+  makeOutlinedPart(r, 0.066, 0.09, 0.3, 0, 0.008, -0.1, black);
+  makeOutlinedPart(r, 0.05, 0.02, 0.26, 0, 0.06, -0.12, dark);
+  for (let i = 0; i < 4; i++) makeOutlinedPart(r, 0.046, 0.012, 0.025, 0, 0.074, -0.03 - i * 0.06, dark);
+  // ejection port on the right
+  makeOutlinedPart(r, 0.012, 0.03, 0.09, 0.034, 0.02, -0.07, 0x101214);
+  // the barrel, its perforated heat shield and the tube magazine under it
+  makeGunTube(r, 0.02, 0.5, 0, 0.032, -0.46, steel);
+  makeOutlinedPart(r, 0.062, 0.012, 0.44, 0, 0.066, -0.44, dark);
+  [-0.031, 0.031].forEach((x) => {
+    makeOutlinedPart(r, 0.012, 0.05, 0.42, x, 0.03, -0.44, dark);
+    for (let i = 0; i < 5; i++) makeOutlinedPart(r, 0.008, 0.026, 0.04, x * 1.05, 0.03, -0.27 - i * 0.085, 0x0c0e10);
+  });
+  makeOutlinedPart(r, 0.064, 0.014, 0.44, 0, -0.006, -0.44, dark);
+  makeGunTube(r, 0.019, 0.5, 0, -0.022, -0.46, dark);
+  makeGunTube(r, 0.024, 0.04, 0, -0.022, -0.72, steel);
+  makeOutlinedPart(r, 0.03, 0.02, 0.04, 0, -0.03, -0.56, dark);
+  // hooded front sight at the muzzle, and the ghost-ring rear on the receiver
+  makeOutlinedPart(r, 0.024, 0.036, 0.024, 0, 0.06, -0.68, dark);
+  const ringF = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 8, 16), getStickMat(dark));
+  ringF.position.set(0, 0.086, -0.68);
+  r.add(ringF);
+  makeOutlinedPart(r, 0.008, 0.03, 0.008, 0, 0.076, -0.68, steel);
+  makeOutlinedPart(r, 0.03, 0.012, 0.03, 0, 0.084, -0.02, dark);
+  const ringR = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.005, 8, 16), getStickMat(steel));
+  ringR.position.set(0, 0.096, -0.02);
+  r.add(ringR);
+  // the top-folding stock: hinge at the receiver, frame over the top, pad
+  makeOutlinedPart(r, 0.06, 0.06, 0.035, 0, 0.05, 0.045, steel);
+  makeOutlinedPart(r, 0.03, 0.022, 0.34, 0, 0.1, -0.11, dark);
+  makeOutlinedPart(r, 0.03, 0.022, 0.1, 0, 0.1, 0.075, dark, 0.35, 0, 0);
+  makeOutlinedPart(r, 0.05, 0.024, 0.1, 0, 0.085, 0.09, dark, 0.35, 0, 0);
+  makeOutlinedPart(r, 0.056, 0.05, 0.03, 0, 0.115, -0.29, dark);
+  // pistol grip and the large trigger guard
+  makeOutlinedPart(r, 0.042, 0.115, 0.05, 0, -0.09, 0.09, black, -0.3, 0, 0);
+  addGunTrigger(r, 0.0, -0.08, dark);
+  rig.userData.magPivot = null;
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.032, -0.73);
   return rig;
 }
 
-// Double-barrel shotgun: two side-by-side barrels, a wooden stock and a
-// break-action hinge. No detachable magazine: shells are fed in by hand.
+// Classic side-by-side double-barrel shotgun: two long barrels with a top
+// rib, bead sight and bottom rib, a boxlock action with the hinge pin, top
+// lever, two exposed hammers and two triggers, a wooden splinter fore-end and
+// a walnut straight-hand stock with a steel butt plate. No magazine: shells
+// load by hand.
 function buildDoubleBarrelModel(scale = 1.0) {
   const rig = createWeaponRigShell('double_barrel_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const steel = 0x2b3035, wood = 0x6e4526, dark = 0x16191c;
-  // two barrels side by side on a shared rib, with a bead sight
-  [-0.026, 0.026].forEach((x) => {
-    makeGunTube(r, 0.02, 0.6, x, 0.036, -0.42, steel);
-    makeGunTube(r, 0.013, 0.012, x, 0.036, -0.72, dark);
+  const steel = 0x2b3035, dark = 0x16191c, wood = 0x6e4526, woodDark = 0x4f3018, brass = 0xd6b86a;
+  // two side-by-side barrels with bores, a top rib with a bead sight, a bottom rib
+  [-0.027, 0.027].forEach((x) => {
+    makeGunTube(r, 0.021, 0.72, x, 0.036, -0.42, steel);
+    makeGunTube(r, 0.014, 0.02, x, 0.036, -0.775, 0x0a0c0e);
+    makeGunTube(r, 0.022, 0.05, x, 0.036, -0.055, steel);
   });
-  makeOutlinedPart(r, 0.07, 0.012, 0.5, 0, 0.056, -0.42, 0x3a4046);
-  makeOutlinedPart(r, 0.01, 0.02, 0.01, 0, 0.07, -0.7, 0xd6b86a);
-  // breech block and the hinge pin
-  makeOutlinedPart(r, 0.09, 0.062, 0.07, 0, 0.028, -0.1, steel);
-  makeGunTube(r, 0.012, 0.1, 0, -0.004, -0.1, 0x6d747c).rotation.set(0, 0, Math.PI * 0.5);
-  // wooden fore-end under the barrels
-  makeOutlinedPart(r, 0.07, 0.036, 0.2, 0, -0.012, -0.34, wood);
-  // wooden pistol-grip stock with a dark butt pad
+  makeOutlinedPart(r, 0.07, 0.01, 0.68, 0, 0.058, -0.42, steel);
+  makeOutlinedPart(r, 0.01, 0.016, 0.01, 0, 0.07, -0.74, brass);
+  makeOutlinedPart(r, 0.056, 0.012, 0.66, 0, 0.013, -0.42, dark);
+  // boxlock action: the breech, hinge pin and the top lever
+  makeOutlinedPart(r, 0.094, 0.064, 0.075, 0, 0.028, -0.075, steel);
+  makeGunTube(r, 0.013, 0.1, 0, -0.002, -0.085, 0x6d747c).rotation.set(0, 0, Math.PI * 0.5);
+  makeOutlinedPart(r, 0.03, 0.012, 0.055, 0.03, 0.068, -0.02, 0x6d747c);
+  makeOutlinedPart(r, 0.014, 0.018, 0.02, 0.03, 0.072, 0.008, steel);
+  // two exposed hammers with rounded spurs
+  [-0.032, 0.032].forEach((x) => {
+    makeOutlinedPart(r, 0.014, 0.036, 0.022, x, 0.072, -0.03, steel, -0.35, 0, 0);
+    makeOutlinedPart(r, 0.02, 0.016, 0.026, x, 0.094, -0.048, steel, -0.35, 0, 0);
+  });
+  // wooden splinter fore-end under the barrels, with its latch
   makeProfilePart(r, [
-    [0.0, 0.02], [0.16, -0.01], [0.28, -0.04], [0.3, -0.15], [0.22, -0.15],
-    [0.08, -0.06], [0.02, -0.09], [-0.04, -0.06], [-0.04, -0.02]
+    [-0.24, 0.015], [-0.56, 0.015], [-0.56, -0.02], [-0.42, -0.04], [-0.24, -0.03]
+  ], 0.088, wood);
+  makeOutlinedPart(r, 0.026, 0.02, 0.035, 0, -0.015, -0.24, steel);
+  // walnut straight-hand stock with a darker grip and a steel butt plate
+  makeProfilePart(r, [
+    [-0.04, 0.035], [0.1, 0.005], [0.22, -0.015], [0.36, -0.03], [0.36, -0.155],
+    [0.24, -0.135], [0.12, -0.1], [0.04, -0.075], [0.0, -0.045], [-0.04, -0.005]
   ], 0.052, wood);
-  makeOutlinedPart(r, 0.054, 0.1, 0.026, 0, -0.065, 0.3, dark);
-  // hammers and the top lever
-  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.012, 0.03, 0.02, x, 0.072, -0.055, 0x6d747c));
-  makeOutlinedPart(r, 0.03, 0.012, 0.05, 0.03, 0.066, 0.0, 0x6d747c);
-  // trigger guard under the breech
-  makeOutlinedPart(r, 0.02, 0.016, 0.07, 0, -0.03, 0.01, dark);
+  makeOutlinedPart(r, 0.054, 0.11, 0.026, 0, -0.085, 0.36, steel);
+  makeOutlinedPart(r, 0.05, 0.06, 0.06, 0, -0.075, 0.12, woodDark);
+  // two triggers in the guard under the breech
+  makeOutlinedPart(r, 0.024, 0.012, 0.08, 0, -0.07, -0.03, dark);
+  makeOutlinedPart(r, 0.024, 0.034, 0.014, 0, -0.053, 0.01, dark);
+  [-0.011, 0.011].forEach((x) => makeOutlinedPart(r, 0.008, 0.03, 0.008, x, -0.045, -0.02, steel, 0.3, 0, 0));
   rig.userData.magPivot = null;
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.73);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.79);
   return rig;
 }
 
-// .357 Magnum revolver: the swing-out cylinder reloads like a magazine.
+// .357 Magnum double-action revolver: brushed steel frame, barrel with a
+// full-length underlug and vented rib, ramp front sight with a red insert,
+// adjustable rear sight, fluted swing-out cylinder, hammer spur, cylinder
+// release on the left, walnut grip and the bore. The cylinder swings out to
+// the left when it reloads.
 function buildMagnumModel(scale = 1.0) {
   const rig = createWeaponRigShell('magnum_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const steel = 0xb8c2cc, dark = 0x2a2e33, wood = 0x5a3220;
-  // frame, barrel with a full-length vent rib and a front ramp sight
-  makeOutlinedPart(r, 0.036, 0.06, 0.2, 0, 0.03, -0.12, steel);
-  makeGunTube(r, 0.015, 0.3, 0, 0.05, -0.35, steel);
-  makeOutlinedPart(r, 0.022, 0.016, 0.28, 0, 0.07, -0.35, steel);
-  makeOutlinedPart(r, 0.012, 0.026, 0.018, 0, 0.086, -0.48, dark);
-  makeGunTube(r, 0.009, 0.01, 0, 0.05, -0.505, dark);
-  // ventilated rib slots
-  for (let i = 0; i < 4; i++) makeOutlinedPart(r, 0.02, 0.01, 0.02, 0, 0.062, -0.24 - i * 0.06, dark);
-  // rear sight and hammer spur
-  makeOutlinedPart(r, 0.03, 0.02, 0.02, 0, 0.078, -0.02, dark);
-  makeOutlinedPart(r, 0.014, 0.04, 0.024, 0, 0.078, 0.08, steel, -0.5, 0, 0);
-  // trigger and guard
-  makeOutlinedPart(r, 0.014, 0.036, 0.018, 0, 0.0, 0.01, steel, 0.3, 0, 0);
-  makeOutlinedPart(r, 0.02, 0.014, 0.07, 0, -0.024, 0.02, steel);
-  // wooden grip
+  const steel = 0xb0bac4, steelDark = 0x6d7680, dark = 0x23272b, wood = 0x5a3220;
+  // frame: top strap, standing breech, frame front and the grip frame
+  makeOutlinedPart(r, 0.032, 0.02, 0.2, 0, 0.082, -0.13, steel);
+  makeOutlinedPart(r, 0.04, 0.07, 0.02, 0, 0.05, -0.02, steel);
+  makeOutlinedPart(r, 0.032, 0.07, 0.05, 0, 0.05, -0.145, steel);
+  makeOutlinedPart(r, 0.036, 0.07, 0.07, 0, 0.045, 0.055, steel);
+  // barrel, full underlug with the ejector rod, vent rib with slots, muzzle
+  makeGunTube(r, 0.016, 0.3, 0, 0.056, -0.31, steel);
+  makeOutlinedPart(r, 0.03, 0.032, 0.3, 0, 0.03, -0.31, steel);
+  makeGunTube(r, 0.009, 0.27, 0, 0.02, -0.3, steelDark);
+  makeOutlinedPart(r, 0.024, 0.01, 0.3, 0, 0.077, -0.31, steel);
+  for (let i = 0; i < 5; i++) makeOutlinedPart(r, 0.026, 0.012, 0.02, 0, 0.08, -0.2 - i * 0.055, dark);
+  makeGunTube(r, 0.012, 0.012, 0, 0.056, -0.466, 0x0a0c0e);
+  // ramp front sight with a red insert, and the adjustable rear sight
+  makeOutlinedPart(r, 0.01, 0.018, 0.05, 0, 0.088, -0.42, steel, 0.4, 0, 0);
+  makeOutlinedPart(r, 0.008, 0.014, 0.02, 0, 0.09, -0.44, 0xc8472f);
+  makeOutlinedPart(r, 0.03, 0.014, 0.022, 0, 0.086, -0.02, dark);
+  makeOutlinedPart(r, 0.036, 0.008, 0.018, 0, 0.094, -0.02, dark);
+  // hammer with its spur, the trigger guard and trigger
+  makeOutlinedPart(r, 0.014, 0.046, 0.028, 0, 0.05, 0.095, steel, -0.45, 0, 0);
+  makeOutlinedPart(r, 0.024, 0.012, 0.02, 0, 0.088, 0.11, steel, -0.45, 0, 0);
+  addGunTrigger(r, -0.015, -0.005, steel);
+  // cylinder release latch on the left of the frame
+  makeOutlinedPart(r, 0.012, 0.018, 0.05, -0.02, 0.05, 0.05, steelDark);
+  // walnut grip with a finger groove
   makeProfilePart(r, [
-    [-0.04, 0.0], [0.02, 0.0], [0.09, -0.1], [0.1, -0.22], [0.04, -0.24],
-    [-0.01, -0.18], [-0.03, -0.08]
+    [-0.005, 0.0], [0.04, 0.0], [0.085, -0.09], [0.09, -0.2], [0.04, -0.23],
+    [-0.005, -0.18], [-0.025, -0.08]
   ], 0.04, wood);
-  // swing-out cylinder on its crane, under the frame
+  // fluted swing-out cylinder on its crane: six chambers, dark at the face
   const magPivot = new THREE.Group();
-  magPivot.position.set(0, 0.02, -0.07);
+  magPivot.position.set(0.04, 0.046, -0.085);
   r.add(magPivot);
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.075, 12), getStickMat(steel));
-  cyl.rotation.x = Math.PI * 0.5;
-  cyl.position.set(0, 0.03, -0.07);
-  cyl.add(new THREE.LineSegments(new THREE.EdgesGeometry(cyl.geometry, 25), lineMat));
+  const cyl = new THREE.Group();
+  cyl.position.set(-0.04, 0, 0);
   magPivot.add(cyl);
+  makeGunTube(cyl, 0.036, 0.086, 0, 0, 0, steel);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    makeOutlinedPart(magPivot, 0.01, 0.01, 0.012, Math.cos(a) * 0.017, 0.03 + Math.sin(a) * 0.017, -0.11, dark);
+    makeOutlinedPart(cyl, 0.014, 0.014, 0.07, Math.cos(a) * 0.03, Math.sin(a) * 0.03, 0, steelDark);
+    makeGunTube(cyl, 0.006, 0.09, Math.cos(a + 0.52) * 0.018, Math.sin(a + 0.52) * 0.018, 0, 0x0a0c0e);
   }
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.05, -0.51);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.056, -0.475);
   return rig;
 }
 
+// M1911 pistol: slim steel slide with rear cocking serrations, ejection port
+// on the right, exposed barrel bushing and recoil spring plug at the muzzle,
+// hammer spur, grip safety with a beavertail, thumb safety and slide stop on
+// the left, three-dot sights, walnut grip panels with a lanyard loop, and the
+// single-stack magazine.
 function buildM1911Model(scale = 1.0) {
   const rig = createWeaponRigShell('m1911_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const steel = 0x5a626b, dark = 0x22262a, wood = 0x6e4526;
-  // slide over the frame, with the ejection port, sights and the hammer
-  makeOutlinedPart(r, 0.036, 0.038, 0.24, 0, 0.036, -0.15, steel);
-  makeOutlinedPart(r, 0.028, 0.022, 0.06, 0, 0.04, -0.055, dark);
-  makeOutlinedPart(r, 0.012, 0.016, 0.012, 0, 0.06, -0.26, dark);
-  makeOutlinedPart(r, 0.03, 0.016, 0.016, 0, 0.058, 0.045, dark);
-  makeOutlinedPart(r, 0.012, 0.026, 0.016, 0, 0.042, 0.07, steel, -0.4, 0, 0);
-  // frame, trigger guard and trigger
-  makeOutlinedPart(r, 0.032, 0.024, 0.2, 0, 0.006, -0.13, dark);
-  makeOutlinedPart(r, 0.02, 0.016, 0.06, 0, -0.016, -0.005, dark);
-  makeOutlinedPart(r, 0.012, 0.03, 0.014, 0, -0.002, -0.01, steel, 0.3, 0, 0);
-  // barrel end
-  makeGunTube(r, 0.013, 0.02, 0, 0.036, -0.275, dark);
-  // wooden grip panels
-  makeProfilePart(r, [[-0.03, 0.0], [0.02, 0.0], [0.07, -0.1], [0.07, -0.22], [0.01, -0.22], [-0.02, -0.1]], 0.04, wood);
-  // magazine
+  const steel = 0x5f6771, dark = 0x23272c, wood = 0x6e4526;
+  // slide with rear cocking serrations, the ejection port and the top rib
+  makeOutlinedPart(r, 0.036, 0.036, 0.255, 0, 0.05, -0.14, steel);
+  for (let i = 0; i < 5; i++) makeOutlinedPart(r, 0.038, 0.034, 0.008, 0, 0.05, -0.026 - i * 0.014, dark);
+  makeOutlinedPart(r, 0.01, 0.018, 0.07, 0.018, 0.06, -0.09, 0x0e1013);
+  makeOutlinedPart(r, 0.014, 0.01, 0.2, 0, 0.07, -0.14, steel);
+  // barrel bushing and the recoil spring plug at the muzzle
+  const bushing = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.005, 8, 16), getStickMat(steel));
+  bushing.position.set(0, 0.05, -0.268);
+  r.add(bushing);
+  makeGunTube(r, 0.012, 0.028, 0, 0.05, -0.272, dark);
+  makeOutlinedPart(r, 0.02, 0.02, 0.03, 0, 0.026, -0.262, steel);
+  // frame, dust cover and the trigger group
+  makeOutlinedPart(r, 0.034, 0.03, 0.2, 0, 0.014, -0.12, dark);
+  makeOutlinedPart(r, 0.026, 0.016, 0.08, 0, 0.004, -0.2, dark);
+  addGunTrigger(r, 0.02, -0.03, steel);
+  // hammer spur, and the grip safety with a beavertail
+  makeOutlinedPart(r, 0.014, 0.04, 0.024, 0, 0.064, 0.03, steel, -0.5, 0, 0);
+  makeOutlinedPart(r, 0.024, 0.014, 0.02, 0, 0.086, 0.045, steel, -0.5, 0, 0);
+  makeOutlinedPart(r, 0.024, 0.1, 0.022, 0, -0.06, 0.085, steel, -0.3, 0, 0);
+  makeOutlinedPart(r, 0.036, 0.014, 0.05, 0, 0.02, 0.075, steel);
+  // thumb safety and slide stop on the left side
+  makeOutlinedPart(r, 0.01, 0.014, 0.034, -0.022, 0.03, 0.03, steel);
+  makeOutlinedPart(r, 0.01, 0.02, 0.06, -0.022, 0.024, -0.05, steel);
+  makeOutlinedPart(r, 0.014, 0.014, 0.02, -0.028, 0.024, -0.05, dark);
+  // three-dot sights
+  makeOutlinedPart(r, 0.01, 0.018, 0.022, 0, 0.076, -0.24, dark);
+  makeOutlinedPart(r, 0.03, 0.016, 0.022, 0, 0.076, -0.03, dark);
+  makeOutlinedPart(r, 0.006, 0.006, 0.006, 0, 0.079, -0.23, 0xe8edf1);
+  [-0.009, 0.009].forEach((x) => makeOutlinedPart(r, 0.006, 0.006, 0.006, x, 0.079, -0.038, 0xe8edf1));
+  // walnut grip panels and the lanyard loop at the butt
+  makeProfilePart(r, [
+    [-0.02, 0.0], [0.03, 0.0], [0.075, -0.1], [0.075, -0.21], [0.02, -0.225], [-0.015, -0.11]
+  ], 0.04, wood);
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.004, 8, 14), getStickMat(steel));
+  loop.position.set(0, -0.228, 0.05);
+  r.add(loop);
+  // single-stack magazine
   const magPivot = new THREE.Group();
   magPivot.position.set(0, -0.016, -0.06);
   r.add(magPivot);
   makeOutlinedPart(magPivot, 0.028, 0.12, 0.044, 0, -0.06, 0.012, dark, -0.2, 0, 0);
+  makeOutlinedPart(magPivot, 0.034, 0.012, 0.05, 0, -0.122, 0.024, steel, -0.2, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.29);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.05, -0.29);
   return rig;
 }
 
+// M9 (Beretta 92FS) pistol: open-top slide with the barrel showing through
+// it, the slide-mounted decocker levers, large ejection port, curved trigger
+// guard, ribbed polymer grip, lanyard loop, three-dot sights and the
+// 15-round magazine.
 function buildM9Model(scale = 1.0) {
   const rig = createWeaponRigShell('m9_weapon_rig', scale);
   const r = rig.userData.modelRoot;
-  const black = 0x2f3338, dark = 0x1b1e21, mid = 0x6d747c;
-  // open-top slide with the exposed barrel, front sight and rear sight
-  makeOutlinedPart(r, 0.036, 0.03, 0.24, 0, 0.044, -0.15, black);
-  makeOutlinedPart(r, 0.024, 0.018, 0.16, 0, 0.052, -0.19, mid);
-  makeOutlinedPart(r, 0.032, 0.024, 0.2, 0, 0.018, -0.13, black);
-  makeOutlinedPart(r, 0.01, 0.016, 0.012, 0, 0.066, -0.26, dark);
-  makeOutlinedPart(r, 0.03, 0.016, 0.016, 0, 0.066, 0.04, dark);
-  makeOutlinedPart(r, 0.012, 0.024, 0.016, 0, 0.052, 0.065, dark, -0.4, 0, 0);
-  // trigger guard, trigger and barrel end
-  makeOutlinedPart(r, 0.02, 0.016, 0.06, 0, -0.016, -0.005, black);
-  makeOutlinedPart(r, 0.012, 0.03, 0.014, 0, -0.002, -0.01, mid, 0.3, 0, 0);
-  makeGunTube(r, 0.013, 0.02, 0, 0.046, -0.275, dark);
-  // polymer grip with ribs
-  makeProfilePart(r, [[-0.03, 0.0], [0.02, 0.0], [0.075, -0.1], [0.075, -0.23], [0.015, -0.23], [-0.025, -0.1]], 0.042, dark);
-  for (let i = 0; i < 3; i++) makeOutlinedPart(r, 0.026, 0.012, 0.04, 0, -0.11 - i * 0.035, 0.012 - i * 0.07, black);
-  // magazine
+  const black = 0x2f3338, dark = 0x1b1e21, steel = 0x6d747c;
+  // open-top slide: two side rails joined at the rear and at the muzzle,
+  // with the exposed barrel running between them
+  [-0.019, 0.019].forEach((x) => makeOutlinedPart(r, 0.012, 0.032, 0.25, x, 0.06, -0.14, black));
+  makeOutlinedPart(r, 0.05, 0.032, 0.035, 0, 0.06, -0.025, black);
+  makeOutlinedPart(r, 0.05, 0.03, 0.035, 0, 0.06, -0.25, black);
+  makeGunTube(r, 0.014, 0.26, 0, 0.052, -0.13, steel);
+  makeGunTube(r, 0.016, 0.03, 0, 0.052, -0.275, dark);
+  makeGunTube(r, 0.009, 0.03, 0, 0.052, -0.292, 0x0a0c0e);
+  // large ejection port on the right side of the slide
+  makeOutlinedPart(r, 0.012, 0.02, 0.085, 0.02, 0.062, -0.1, 0x0e1013);
+  // slide-mounted decocker levers on both sides at the rear
+  [-0.028, 0.028].forEach((x) => makeOutlinedPart(r, 0.008, 0.018, 0.04, x, 0.06, -0.01, dark, 0, 0, x < 0 ? 0.45 : -0.45));
+  // slide serrations at the rear
+  for (let i = 0; i < 4; i++) makeOutlinedPart(r, 0.044, 0.03, 0.006, 0, 0.06, -0.055 - i * 0.014, dark);
+  // frame, dust cover and the curved trigger guard
+  makeOutlinedPart(r, 0.032, 0.026, 0.2, 0, 0.022, -0.13, black);
+  makeOutlinedPart(r, 0.028, 0.016, 0.07, 0, 0.008, -0.215, black);
+  makeOutlinedPart(r, 0.024, 0.012, 0.09, 0, -0.036, -0.02, black);
+  makeOutlinedPart(r, 0.024, 0.036, 0.014, 0, -0.018, 0.025, black);
+  makeOutlinedPart(r, 0.012, 0.032, 0.012, 0, -0.018, -0.015, steel, 0.3, 0, 0);
+  // hammer and the lanyard loop at the butt
+  makeOutlinedPart(r, 0.014, 0.036, 0.022, 0, 0.052, 0.035, steel, -0.45, 0, 0);
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.004, 8, 14), getStickMat(steel));
+  loop.position.set(0, -0.245, 0.065);
+  r.add(loop);
+  // three-dot sights on the slide
+  makeOutlinedPart(r, 0.01, 0.014, 0.018, 0, 0.08, -0.255, dark);
+  makeOutlinedPart(r, 0.03, 0.014, 0.018, 0, 0.08, -0.012, dark);
+  makeOutlinedPart(r, 0.006, 0.006, 0.006, 0, 0.082, -0.26, 0xe8edf1);
+  [-0.009, 0.009].forEach((x) => makeOutlinedPart(r, 0.006, 0.006, 0.006, x, 0.082, -0.02, 0xe8edf1));
+  // ribbed polymer grip
+  makeProfilePart(r, [
+    [-0.02, 0.0], [0.03, 0.0], [0.08, -0.1], [0.08, -0.225], [0.03, -0.24], [-0.01, -0.12]
+  ], 0.044, dark);
+  for (let i = 0; i < 4; i++) makeOutlinedPart(r, 0.048, 0.014, 0.08, 0, -0.06 - i * 0.045, 0.032, black);
+  // 15-round magazine
   const magPivot = new THREE.Group();
   magPivot.position.set(0, -0.016, -0.06);
   r.add(magPivot);
-  makeOutlinedPart(magPivot, 0.028, 0.125, 0.046, 0, -0.06, 0.012, black, -0.2, 0, 0);
+  makeOutlinedPart(magPivot, 0.028, 0.125, 0.046, 0, -0.062, 0.012, black, -0.2, 0, 0);
+  makeOutlinedPart(magPivot, 0.036, 0.012, 0.054, 0, -0.128, 0.026, steel, -0.2, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.046, -0.29);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.052, -0.3);
   return rig;
 }
 
@@ -2783,7 +3037,7 @@ const WEAPON_CATALOG = {
     reloadTime: 4.0, magSize: 100, reserveAmmo: 200, fireInterval: 0.07,
     recoilZHip: 0.046, recoilZAds: 0.03, recoilPitchHip: 0.013, recoilPitchAds: 0.0055,
     damage: { head: 92, body: 54, legs: 38 },
-    leftHandZ: -0.42,
+    leftHandZ: -0.46,
     build: () => buildM249Model(1.0)
   },
   m14: {
@@ -2793,7 +3047,7 @@ const WEAPON_CATALOG = {
     recoilZHip: 0.085, recoilZAds: 0.05, recoilPitchHip: 0.03, recoilPitchAds: 0.012,
     marksman: true, ironSights: true, adsFov: 40, spreadHip: 0.022,
     damage: { head: 175, body: 105, legs: 70 },
-    leftHandZ: -0.44,
+    leftHandZ: -0.40,
     build: () => buildM14Model(1.0)
   },
   awp: {
@@ -2802,7 +3056,7 @@ const WEAPON_CATALOG = {
     recoilZHip: 0.14, recoilZAds: 0.085, recoilPitchHip: 0.06, recoilPitchAds: 0.012,
     sniper: true, scoped: true, spreadHip: 0.05,
     damage: { head: 300, body: 160, legs: 110 },
-    leftHandZ: -0.44,
+    leftHandZ: -0.22,
     build: () => buildAWPModel(1.0)
   },
   svd: {
@@ -2811,7 +3065,7 @@ const WEAPON_CATALOG = {
     recoilZHip: 0.09, recoilZAds: 0.055, recoilPitchHip: 0.038, recoilPitchAds: 0.01,
     sniper: true, scoped: true, spreadHip: 0.045,
     damage: { head: 300, body: 130, legs: 92 },
-    leftHandZ: -0.44,
+    leftHandZ: -0.40,
     build: () => buildSVDModel(1.0)
   },
   spas: {
@@ -2831,7 +3085,7 @@ const WEAPON_CATALOG = {
     pellets: 12, spreadHip: 0.07, spreadAds: 0.055,
     pointBlank: 3.0, falloffStart: 7.5, maxRange: 15,
     pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 150,
-    leftHandZ: -0.42,
+    leftHandZ: -0.40,
     build: () => buildDoubleBarrelModel(1.0)
   },
   magnum: {
@@ -3956,21 +4210,21 @@ const GUN_HOLDS = {
   akm:     { fore: 0.27 },
   shotgun: { fore: 0.28 },
   sniper:  { fore: 0.28 },
-  scarh:   { fore: 0.28 },
-  mp5:     { fore: 0.2 },
-  vector:  { fore: 0.11 },
-  m249:    { fore: 0.34 },
-  m14:     { fore: 0.3 },
-  awp:     { fore: 0.3 },
-  svd:     { fore: 0.3 },
-  spas:    { fore: 0.3 },
-  db:      { fore: 0.26 },
+  scarh:   { fore: 0.27 },
+  mp5:     { fore: 0.27 },
+  vector:  { fore: 0.27 },
+  m249:    { fore: 0.35 },
+  m14:     { fore: 0.29 },
+  awp:     { fore: 0.11 },
+  svd:     { fore: 0.29 },
+  spas:    { fore: 0.31 },
+  db:      { fore: 0.29 },
   g17:      { fore: 0.09, reach: 0.20 },
   heavy:    { fore: 0.09, reach: 0.20 },
   machine:  { fore: 0.09, reach: 0.20 },
-  magnum:   { fore: 0.07, reach: 0.20 },
-  m1911:    { fore: 0.07, reach: 0.20 },
-  m9:       { fore: 0.07, reach: 0.20 }
+  magnum:   { fore: 0.09, reach: 0.20 },
+  m1911:    { fore: 0.09, reach: 0.20 },
+  m9:       { fore: 0.09, reach: 0.20 }
 };
 
 function setCharacterWeapon(d, weaponId, skinId = null) {
