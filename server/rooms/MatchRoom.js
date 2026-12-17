@@ -17,6 +17,8 @@ import { MatchState, NetPlayer } from "./MatchState.js";
 const MODE_LIMITS = {
   "battle-royale": { maxClients: 25, minHumans: 2 },
   "free-for-all": { maxClients: 7, minHumans: 2 },
+  // duel: maxClients = teamSize * 2, filled in onCreate
+  "duel": { maxClients: 6, minHumans: 1 },
 };
 
 // ---- matchmaking -----------------------------------------------------------
@@ -28,13 +30,18 @@ const LOADING_MAX_WAIT = 30;         // seconds for clients to report the map lo
 const FFA_MATCH_TIME = 240;           // seconds
 const FFA_KILLS_TO_WIN = 20;
 const RECONNECT_GRACE = 20;           // seconds a dropped player's seat is held
+// Duel: team deathmatch on the Shooting Range. First team to 10 kills wins.
+// A dead player respawns at their team spawn after 3 s with 5 s of protection.
+const DUEL_KILLS_TO_WIN = 10;
+const DUEL_RESPAWN_MS = 3000;
+const SPAWN_PROTECT_MS = 5000;
 
 // ---- Battle Royale storm (same code/shape as the client) --------------------
 const STORM_PHASE_TIME = 120;
 const STORM_SHRINK_TIME = 35;
 const STORM_DAMAGE = 25;
 const STORM_DAMAGE_INTERVAL = 6;
-const STORM_RINGS = [1.42, 1.0, 0.68, 0.46, 0.30, 0.19, 0.11, 0.06];
+const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22 };
 
 // ---- validation limits -----------------------------------------------------
@@ -78,25 +85,31 @@ export class MatchRoom extends Room {
 
   onCreate(options) {
     const opts = options || {};
-    const mode = opts.mode === "free-for-all" ? "free-for-all" : "battle-royale";
+    let mode = "battle-royale";
+    if (opts.mode === "free-for-all") mode = "free-for-all";
+    else if (opts.mode === "duel") mode = "duel";
     let map = typeof opts.map === "string" ? opts.map : "projects";
     if (mode === "free-for-all") map = "city-lights";
+    if (mode === "duel") map = "shooting-range";
     if (mode === "battle-royale" && map !== "harbor") map = "projects";
     const limits = MODE_LIMITS[mode];
+    const teamSize = mode === "duel" ? clamp(Math.floor(Number(opts.teamSize) || 1), 1, 3) : 0;
 
     this.mode = mode;
     this.map = map;
+    this.teamSize = teamSize;
     this.minHumans = limits.minHumans;
-    this.maxClients = limits.maxClients;
+    this.maxClients = mode === "duel" ? teamSize * 2 : limits.maxClients;
 
     this.state.mode = mode;
     this.state.map = map;
+    this.state.teamSize = teamSize;
     this.state.phase = "lobby";
     this.state.maxPlayers = this.maxClients;
     this.state.minHumans = this.minHumans;
     this.state.timeLeft = LOBBY_MAX_WAIT;
     this.state.queueDeadline = 0;
-    this.metadata = { mode, map, phase: "lobby" };
+    this.metadata = { mode, map, teamSize, phase: "lobby" };
 
     this.hostId = "";
     this.queueStart = 0;
@@ -166,7 +179,22 @@ export class MatchRoom extends Room {
     const usedSlots = new Set();
     this.state.players.forEach((p) => usedSlots.add(p.spawnIndex));
     let slot = 0;
-    while (usedSlots.has(slot) && slot < this.maxClients) slot++;
+    let team = 0;
+    if (this.mode === "duel") {
+      // join the team with fewer humans (a tie goes to team 0), in its next free seat
+      let h0 = 0;
+      let h1 = 0;
+      this.state.players.forEach((p) => {
+        if (p.isBot || !p.connected) return;
+        if (p.team === 0) h0++;
+        else h1++;
+      });
+      team = h0 <= h1 ? 0 : 1;
+      slot = team * this.teamSize;
+      while (usedSlots.has(slot) && slot < (team + 1) * this.teamSize) slot++;
+    } else {
+      while (usedSlots.has(slot) && slot < this.maxClients) slot++;
+    }
 
     const player = new NetPlayer({
       name: cleanName(opts.name),
@@ -178,6 +206,7 @@ export class MatchRoom extends Room {
       connected: true,
       weapon: "knife",
       spawnIndex: slot,
+      team: team,
     });
     this.state.players.set(client.sessionId, player);
     client.userData = { name: player.name, joinedAt: Date.now() };
@@ -192,6 +221,8 @@ export class MatchRoom extends Room {
       sessionId: client.sessionId,
       mode: this.mode,
       map: this.map,
+      teamSize: this.teamSize,
+      team: team,
       hostId: this.hostId,
       maxWait: LOBBY_MAX_WAIT,
     });
@@ -311,6 +342,7 @@ export class MatchRoom extends Room {
         connected: true,
         weapon: "knife",
         spawnIndex: slot,
+        team: this.mode === "duel" ? Math.floor(slot / this.teamSize) : 0,
       });
       this.state.players.set(id, bot);
     }
@@ -322,7 +354,7 @@ export class MatchRoom extends Room {
     this.readyClients.clear();
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
     this.lock();
-    this.setMetadata({ mode: this.mode, map: this.map, phase: "loading" });
+    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, phase: "loading" });
     this.broadcast("match-start", {
       mode: this.mode,
       map: this.map,
@@ -355,11 +387,15 @@ export class MatchRoom extends Room {
     const half = MAP_HALF[this.map] || 190;
     this.state.stormRadius = STORM_RINGS[0] * half;
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
+    this.state.killsA = 0;
+    this.state.killsB = 0;
+    const spawnNow = Date.now();
     this.state.players.forEach((p) => {
       p.alive = true;
       p.hp = p.maxHp;
+      p.spawnAt = spawnNow;
     });
-    this.setMetadata({ mode: this.mode, map: this.map, phase: "playing" });
+    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, phase: "playing" });
     this.broadcast("match-begin", { startAt: Date.now() });
   }
 
@@ -487,6 +523,8 @@ export class MatchRoom extends Room {
     if (!targetId || targetId === client.sessionId) return;
     const target = this.state.players.get(targetId);
     if (!target || !target.alive) return;
+    // duel: no friendly fire
+    if (this.mode === "duel" && target.team === attacker.team) return;
     const now = Date.now();
     if (now - (this.lastHitAt.get(client.sessionId) || 0) < HIT_COOLDOWN_MS) return;
     this.lastHitAt.set(client.sessionId, now);
@@ -513,6 +551,7 @@ export class MatchRoom extends Room {
     if (!attacker || !attacker.alive) return;
     if (target.isBot && target.host !== client.sessionId) return;
     if (attacker.isBot && attacker.host !== client.sessionId) return;
+    if (this.mode === "duel" && target.team === attacker.team) return;
     const now = Date.now();
     if (now - (this.lastHitAt.get(attackerId) || 0) < HIT_COOLDOWN_MS) return;
     this.lastHitAt.set(attackerId, now);
@@ -528,6 +567,9 @@ export class MatchRoom extends Room {
   applyDamage(targetId, dmg, attackerId, zone) {
     const target = this.state.players.get(targetId);
     if (!target || !target.alive) return;
+    // duel: 5 s of spawn protection after every spawn and respawn
+    if (this.mode === "duel" && zone !== "storm" &&
+        Date.now() < (target.spawnAt || 0) + SPAWN_PROTECT_MS) return;
     const amount = clamp(Math.round(dmg), 1, MAX_HIT_DAMAGE);
     target.hp = Math.max(0, target.hp - amount);
     if (target.hp > 0) return;
@@ -546,6 +588,33 @@ export class MatchRoom extends Room {
       vk: target.isBot ? "BOT" : "PLAYER",
       kk: killer ? (killer.isBot ? "BOT" : "PLAYER") : "",
     });
+
+    if (this.mode === "duel") {
+      // team kill count: the first team to 10 kills wins
+      if (killer) {
+        if (killer.team === 1) this.state.killsB += 1;
+        else this.state.killsA += 1;
+      }
+      if (this.state.killsA >= DUEL_KILLS_TO_WIN) {
+        this.endMatch(this.teamMateId(0));
+        return;
+      }
+      if (this.state.killsB >= DUEL_KILLS_TO_WIN) {
+        this.endMatch(this.teamMateId(1));
+        return;
+      }
+      // back in after 3 s on the same team seat, with fresh spawn protection
+      const victimId = targetId;
+      this.clock.setTimeout(() => {
+        if (this.state.phase !== "playing") return;
+        const p = this.state.players.get(victimId);
+        if (!p || p.alive) return;
+        p.alive = true;
+        p.hp = p.maxHp;
+        p.spawnAt = Date.now();
+      }, DUEL_RESPAWN_MS);
+      return;
+    }
 
     // Free For All: first to the kill target ends the match
     if (this.mode === "free-for-all" && killer && killer.kills >= FFA_KILLS_TO_WIN) {
@@ -567,6 +636,19 @@ export class MatchRoom extends Room {
     this.checkWinAfterElim();
   }
 
+  // a player on the given duel team, to name the winner (a living one first)
+  teamMateId(team) {
+    const want = (team | 0) === 1 ? 1 : 0;
+    let aliveId = "";
+    let anyId = "";
+    this.state.players.forEach((p, id) => {
+      if ((p.team | 0) !== want) return;
+      if (!anyId) anyId = id;
+      if (!aliveId && p.alive) aliveId = id;
+    });
+    return aliveId || anyId;
+  }
+
   checkWinAfterElim() {
     if (this.state.phase !== "playing" || this.mode !== "battle-royale") return;
     let alive = 0;
@@ -583,20 +665,25 @@ export class MatchRoom extends Room {
     const winner = winnerId ? this.state.players.get(winnerId) : null;
     this.state.winnerId = winner ? winnerId : "";
     this.state.winnerName = winner ? winner.name : "";
+    this.state.winnerTeam = winner ? winner.team : 0;
     this.endedAt = Date.now();
-    this.setMetadata({ mode: this.mode, map: this.map, phase: "ended" });
+    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, phase: "ended" });
 
     const results = [];
     this.state.players.forEach((p, id) => {
-      results.push({ id, name: p.name, kills: p.kills, bot: p.isBot });
+      results.push({ id, name: p.name, kills: p.kills, bot: p.isBot, team: p.team });
     });
     results.sort((a, b) => b.kills - a.kills);
     this.broadcast("match-end", {
       winnerId: this.state.winnerId,
       winnerName: this.state.winnerName,
       winnerIsBot: winner ? winner.isBot : false,
+      winnerTeam: this.state.winnerTeam,
       time: this.state.matchTime,
       mode: this.mode,
+      teamSize: this.teamSize,
+      killsA: this.state.killsA,
+      killsB: this.state.killsB,
       results: results.slice(0, 10),
     });
 

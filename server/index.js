@@ -24,7 +24,7 @@ const server = defineServer({
   rooms: {
     // matchmaking is filtered by game mode and map, so Battle Royale and Free
     // For All never land in the same room, and each map has its own rooms
-    stick_mayhem: defineRoom(MatchRoom).filterBy(["mode", "map"]),
+    stick_mayhem: defineRoom(MatchRoom).filterBy(["mode", "map", "teamSize"]),
   },
   express: (app) => {
     app.use((req, res, next) => {

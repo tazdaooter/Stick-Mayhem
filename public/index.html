@@ -353,14 +353,14 @@
   }
   #hud-custom-bar.open { display: flex; }
 
-  #title-screen, #game-mode-screen, #map-select-screen, #loadout-screen, #skins-screen {
+  #title-screen, #game-mode-screen, #map-select-screen, #loadout-screen, #skins-screen, #duel-screen {
     display: none; position: fixed; inset: 0; z-index: 210;
     pointer-events: auto; touch-action: manipulation;
     background: rgba(242, 239, 233, 0.72);
     align-items: center; justify-content: center; padding: 14px;
   }
   #loadout-screen { z-index: 235; background: rgba(242, 239, 233, 0.84); }
-  #title-screen.open, #game-mode-screen.open, #map-select-screen.open, #loadout-screen.open, #skins-screen.open { display: flex; }
+  #title-screen.open, #game-mode-screen.open, #map-select-screen.open, #loadout-screen.open, #skins-screen.open, #duel-screen.open { display: flex; }
 
   .title-panel {
     width: 370px; max-width: 94vw; max-height: 88vh; overflow-y: auto;
@@ -804,6 +804,13 @@
       </div>
       <div class="mode-card-sub">300 HP FFA PvP with range target bots that fight you &amp; each other using full movement and weapons.</div>
     </button>
+    <button id="btn-mode-duel" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>DUEL</span>
+        <span class="mode-card-tag">1V1 · 2V2 · 3V3</span>
+      </div>
+      <div class="mode-card-sub">Team PvP on the Shooting Range. Pick a team size, play online against players or take on bots.</div>
+    </button>
     <button id="btn-mode-battle-royale" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>BATTLE ROYALE</span>
@@ -812,6 +819,22 @@
       <div class="mode-card-sub">Large Manhattan-inspired Section 8 projects. Enterable buildings, furniture, ~100 loot cases, antibiotic heals. No loadout — pick up what you find. Last one standing wins.</div>
     </button>
     <button id="btn-modes-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
+  </div>
+</div>
+
+<div id="duel-screen">
+  <div class="title-panel" style="display: flex; flex-direction: column; gap: 10px;">
+    <div class="menu-title">DUEL</div>
+    <div class="category-heading">TEAM SIZE</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-duel-1" class="mode-opt-btn active" type="button">1 V 1</button>
+      <button id="btn-duel-2" class="mode-opt-btn" type="button">2 V 2</button>
+      <button id="btn-duel-3" class="mode-opt-btn" type="button">3 V 3</button>
+    </div>
+    <div class="category-desc" id="duel-desc">1 v 1 on the Shooting Range, first team wiped out loses.</div>
+    <button id="btn-duel-online" class="menu-btn title-play-btn" type="button" style="width: 100%;">FIND ONLINE MATCH</button>
+    <button id="btn-duel-bots" class="menu-btn" type="button" style="width: 100%;">PLAY VS BOTS</button>
+    <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
   </div>
 </div>
 
@@ -2660,6 +2683,8 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
     grounded: true,
     dir: Math.random() < 0.5 ? -1 : 1,
     hitFlashTimer: 0,
+    // 5 s of spawn protection on every PvP bot (duel / FFA / BR)
+    spawnProtectTimer: isPvP ? SPAWN_PROTECT_TIME : 0,
     respawnTimer: 0,
     isDead: false,
     dropSpawned: false,
@@ -3473,7 +3498,9 @@ function buildShootingRangeMap(isFreeForAll = false) {
   createSketchBox(3.2, 1.1, 1.2, 4.2, 0.55, -2, crateMat);
   createSketchBox(2.0, 1.2, 2.0, 6.5, 0.6, 9, crateMat);
 
-  if (isFreeForAll) {
+  if (smNetSuppressBots) {
+    // online or duel: the network / duel spawn brings the bots
+  } else if (isFreeForAll) {
     spawnFreeForAllBots('shooting-range');
   } else {
     spawnTarget(-4, -14, 'bhop', { maxHp: 300 });
@@ -4425,8 +4452,9 @@ const STORM_PHASE_TIME = 120;
 const STORM_SHRINK_TIME = 35;
 const STORM_DAMAGE = 25;
 const STORM_DAMAGE_INTERVAL = 6;
-// each ring as a fraction of the map half size; the first one wraps the map
-const STORM_RING_FACTORS = [1.42, 1.0, 0.68, 0.46, 0.30, 0.19, 0.11, 0.06];
+// each ring as a fraction of the map half size. The first ring already holds
+// everyone who spawned, so players meet within the first couple of minutes.
+const STORM_RING_FACTORS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 const stormGroup = new THREE.Group();
 stormGroup.visible = false;
 scene.add(stormGroup);
@@ -4761,11 +4789,11 @@ function buildProjectsMap(isBattleRoyale = false) {
     const botSpawns = [];
     for (let i = 0; i < 44; i++) {
       const ang = i * 2.399963229728653;
-      const rad = 166 * Math.sqrt((i + 0.5) / 44);
+      const rad = 130 * Math.sqrt((i + 0.5) / 44);
       let sx = Math.cos(ang) * rad;
       let sz = Math.sin(ang) * rad;
       // keep them clear of the middle of the player's drop (0, 28)
-      if (Math.hypot(sx, sz - 28) < 26) { sx *= 1.2; sz *= 1.2; }
+      if (Math.hypot(sx, sz - 28) < 22) { sx *= 1.24; sz *= 1.24; }
       sx = Math.max(-176, Math.min(176, sx));
       sz = Math.max(-176, Math.min(176, sz));
       botSpawns.push([sx, sz]);
@@ -7052,24 +7080,28 @@ function buildHarborCityMap(isBattleRoyale = false) {
   if (isBattleRoyale && !smNetSuppressBots) {
     const botSpawns = [];
     let guard = 0;
+    const isClear = (x, z) => {
+      const y = getSupportHeightAtPoint(x, z, 1.2);
+      if (y > 0.6) return false;
+      return !blocksPointAt(x, z, y + 0.2, y + 1.9, 0.5);
+    };
+    // all bots land in a 420 m ring round the middle of the city (the same
+    // area the first storm ring holds), kept off the water, out of walls and
+    // away from the player's drop at (0, 640), so a fight is close by
     while (botSpawns.length < 44 && guard < 8000) {
       guard++;
-      const bx = (Math.random() - 0.5) * 2520;
-      const bz = -1240 + Math.random() * 2500;
-      // the harbor water fills the north-west corner
+      const ang = (botSpawns.length * 2.399963229728653) + Math.random() * 0.4;
+      const rad = 420 * Math.sqrt((botSpawns.length + 0.4) / 44);
+      const bx = Math.sin(ang) * rad;
+      const bz = Math.cos(ang) * rad;
       if (bz < northQuayZ + 40 && bx < basin.x1 + 40) continue;
-      // well clear of the player's drop so nobody is in sight at the start
-      if (Math.hypot(bx, bz - 820) < 300) continue;
-      // and spread out from each other
+      if (Math.hypot(bx, bz - 640) < 110) continue;
       let tooClose = false;
       for (let k = 0; k < botSpawns.length; k++) {
-        if (Math.hypot(bx - botSpawns[k][0], bz - botSpawns[k][1]) < 55) { tooClose = true; break; }
+        if (Math.hypot(bx - botSpawns[k][0], bz - botSpawns[k][1]) < 28) { tooClose = true; break; }
       }
       if (tooClose) continue;
-      // stand on the street, not inside a wall or up on a roof
-      const gy = getSupportHeightAtPoint(bx, bz, 0.5);
-      if (gy > 0.45) continue;
-      if (blocksPointAt(bx, bz, gy + 0.15, gy + 1.85, 0.45)) continue;
+      if (!isClear(bx, bz)) continue;
       botSpawns.push([bx, bz]);
     }
     botSpawns.forEach((sp, i) => {
@@ -8645,6 +8677,12 @@ function updateHUD() {
   if (state.activeMode === 'battle-royale') {
     const alive = typeof countAliveBots === 'function' ? countAliveBots() : state.brAliveCount;
     document.getElementById('score-val').textContent = `${state.score}  ·  ALIVE ${alive + (state.playerDead ? 0 : 1)}`;
+  } else if (state.activeMode === 'duel') {
+    const myTeam = duelMyTeam();
+    const a = duelTeamKills(0);
+    const b = duelTeamKills(1);
+    document.getElementById('score-val').textContent =
+      `A ${a} — ${b} B  ·  YOU: TEAM ${myTeam === 0 ? 'A' : 'B'}  ·  FIRST TO ${DUEL_KILLS_TO_WIN}`;
   } else {
     document.getElementById('score-val').textContent = state.score;
   }
@@ -8709,7 +8747,9 @@ function hideFirstPersonViewModel() {
 
 function damagePlayer(dmg) {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
-  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale') return;
+  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale' && state.activeMode !== 'duel') return;
+  // 5 seconds of spawn protection after a spawn or respawn
+  if ((state.spawnProtectTimer || 0) > 0) return;
   // Online: the server owns health. Damage from a local input (e.g. storm while
   // offline only) is ignored here; online damage arrives through the room state.
   if (typeof SMNet !== 'undefined' && SMNet.online) return;
@@ -8738,17 +8778,32 @@ function damagePlayer(dmg) {
     if (state.activeMode === 'battle-royale') {
       showBREndScreen(false);
     } else {
-      state.playerRespawnTimer = 2.2;
+      // Free For All respawns after 2.2 s. In Duel the other team gets the kill
+      // and you are back at your team spawn after 3 s with spawn protection.
+      if (state.activeMode === 'duel' && typeof isDuelMode === 'function' && isDuelMode()) {
+        duel.kills[1 - duelMyTeam()]++;
+        checkDuelWin();
+      }
+      state.playerRespawnTimer = (typeof isDuelMode === 'function' && isDuelMode()) ? DUEL_RESPAWN_TIME : 2.2;
     }
   }
 }
 
 function respawnPlayerInFFA() {
   const spec = getEquippedWeaponSpec();
-  const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
-  const pick = spawns[Math.floor(Math.random() * spawns.length)];
+  const duelNow = typeof isDuelMode === 'function' && isDuelMode();
+  let pick;
+  if (duelNow) {
+    // back at your own team's spawn, looking across the range
+    const sp = duelSpawnAt(state.duelTeamSize || 1, duelMyTeam(), 0);
+    pick = [sp[0], sp[2]];
+  } else {
+    const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
+    pick = spawns[Math.floor(Math.random() * spawns.length)];
+  }
   const floorY = getSupportHeightAtPoint(pick[0], pick[1], 20);
   state.playerDead = false;
+  state.playerRespawnTimer = 0;
   state.maxHp = 300;
   state.hp = 300;
   cancelHealing();
@@ -8767,6 +8822,9 @@ function respawnPlayerInFFA() {
   state.wallKickBoostX = 0;
   state.wallKickBoostZ = 0;
   state.kickedWalls.clear();
+  if (duelNow) state.yaw = duelMyTeam() === 0 ? 0 : Math.PI;
+  // 5 seconds of spawn protection after every spawn and respawn
+  state.spawnProtectTimer = SPAWN_PROTECT_TIME;
   head.position.set(pick[0], floorY + 1.65, pick[1]);
   updateHUD();
 }
@@ -9037,6 +9095,8 @@ function showTitleScreen() {
   state.activeMode = null;
   state.activeMap = null;
   updateProgressUI();
+  const duelScreenEl = document.getElementById('duel-screen');
+  if (duelScreenEl) duelScreenEl.classList.remove('open');
   document.body.classList.remove('in-harbor');
   if (harborSky) harborSky.visible = false;
   state.stormActive = false;
@@ -9080,6 +9140,8 @@ function openModeSelect() {
   titleScreen.classList.remove('open');
   loadoutScreen.classList.remove('open');
   mapSelectScreen.classList.remove('open');
+  const duelScreenEl = document.getElementById('duel-screen');
+  if (duelScreenEl) duelScreenEl.classList.remove('open');
   gameModeScreen.classList.add('open');
 }
 
@@ -9137,12 +9199,14 @@ var smNetSuppressBots = false;
 function enterMatchLocal(modeKey, mapKey, net) {
   const isFFA = modeKey === 'free-for-all';
   const isBR = modeKey === 'battle-royale';
+  const isDuel = modeKey === 'duel';
   const spec = getEquippedWeaponSpec();
   state.activeMode = modeKey;
   state.activeMap = mapKey;
   state.screen = mapKey === 'city-lights' ? 'city-lights' : (mapKey === 'projects' ? 'projects' : (mapKey === 'harbor' ? 'harbor' : 'range'));
   state.brNoBots = false;
   state.xpMatchAwarded = false;
+  state.spawnProtectTimer = 0;
   document.body.classList.toggle('in-harbor', mapKey === 'harbor');
   if (isBR && !(net && net.online)) showMapLoadingScreen(mapKey);
   state.isPaused = false;
@@ -9151,7 +9215,7 @@ function enterMatchLocal(modeKey, mapKey, net) {
   state.playerRespawnTimer = 0;
   state.grappleCharges = GRAPPLE_MAX_CHARGES;
   state.grappleCooldown = 0;
-  state.maxHp = (isFFA || isBR) ? 300 : 100;
+  state.maxHp = (isFFA || isBR || isDuel) ? 300 : 100;
   state.hp = state.maxHp;
   state.brHeals = isFFA ? 1 : 0;
   state.brEnded = false;
@@ -9207,8 +9271,32 @@ function enterMatchLocal(modeKey, mapKey, net) {
     state.pitch = 0;
   } else if (mapKey === 'harbor') {
     buildHarborCityMap(isBR);
-    head.position.set(0, 1.65, 820);
+    // drop a little nearer the middle of the city (the storm is tight too)
+    head.position.set(0, 1.65, 640);
     state.yaw = 0;
+    state.pitch = 0;
+  } else if (isDuel) {
+    // DUEL on the Shooting Range: no built-in bots, two teams spawn at
+    // opposite ends; offline the enemy team (and your allies) are bots, online
+    // the server hands out the seats and the weapons are your loadout.
+    duel.online = !!(net && net.online);
+    state.duelTeamSize = duel.teamSize || 1;
+    state.duelTeam = (net && net.team !== undefined) ? (net.team | 0) : 0;
+    duel.team = state.duelTeam;
+    const team = state.duelTeam;
+    smNetSuppressBots = true;
+    try {
+      buildShootingRangeMap(false);
+    } finally {
+      smNetSuppressBots = false;
+    }
+    state.brHasPrimary = true;
+    state.brHasSecondary = true;
+    state.ammo = spec.magSize || MAG_SIZE;
+    if (!duel.online) duelSpawnBots();
+    const ds = duelSpawnAt(state.duelTeamSize, team, 0);
+    head.position.set(ds[0], ds[1] + 1.65, ds[2]);
+    state.yaw = team === 0 ? 0 : Math.PI;    // look across the range at the other team
     state.pitch = 0;
   } else {
     buildShootingRangeMap(isFFA);
@@ -9229,6 +9317,17 @@ function enterMatchLocal(modeKey, mapKey, net) {
     const spawnY = getSupportHeightAtPoint(net.spawn[0], net.spawn[1], 20);
     head.position.set(net.spawn[0], spawnY + 1.65, net.spawn[1]);
   }
+  if (isDuel) state.yaw = duelMyTeam() === 0 ? 0 : Math.PI;
+  // duel: a fresh match, team kills from zero; 5 s of spawn protection
+  if (isDuel) {
+    duel.teamSize = state.duelTeamSize;
+    duel.team = state.duelTeam;
+    duel.kills[0] = 0;
+    duel.kills[1] = 0;
+  }
+  state.spawnProtectTimer = SPAWN_PROTECT_TIME;
+  const duelOverlay = document.getElementById('duel-screen');
+  if (duelOverlay) duelOverlay.classList.remove('open');
   // the storm ring belongs to Battle Royale only (both maps share it)
   initStorm();
   updateHUD();
@@ -9237,7 +9336,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
   const brOverlay = document.getElementById('br-end-overlay');
   if (brOverlay) brOverlay.classList.remove('open');
 
-  const modeTitle = isBR ? 'BATTLE ROYALE' : (isFFA ? 'FREE FOR ALL' : 'SHOOTING RANGE');
+  const modeTitle = isBR ? 'BATTLE ROYALE'
+    : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'));
   const mapTitle = mapKey === 'city-lights'
     ? 'CITY LIGHTS'
     : (mapKey === 'projects' ? 'THE PROJECTS' : (mapKey === 'harbor' ? 'HARBOR CITY' : 'SHOOTING RANGE'));
@@ -10792,7 +10892,6 @@ function castExactAimRay(maxDist, spread = 0) {
 }
 
 function triggerAttack() {
-  if (typeof SMNet !== 'undefined') SMNet.onLocalAttack();
   const spec = getEquippedWeaponSpec();
   if (state.usingKnife) {
     const isScythe = spec.id === 'scythe';
@@ -10801,11 +10900,15 @@ function triggerAttack() {
     applyShotHits(hits, spec.damage || { head: 150, body: 100, legs: 85 });
     return;
   }
+  // Nothing fires while reloading or with an empty magazine (holding fire
+  // only starts the reload). The network shot is sent only for a real shot,
+  // so nobody sees or hears a shot that never happened.
   if (state.isReloading) return;
   if (state.ammo <= 0) {
     startReload();
     return;
   }
+  if (typeof SMNet !== 'undefined') SMNet.onLocalAttack();
   playM4ShotSound();
   state.shotCount = (state.shotCount || 0) + 1;
   state.ammo = Math.max(0, state.ammo - 1);
@@ -10853,6 +10956,10 @@ function getHitBot(hit) {
 }
 
 function damageTarget(obj, dmg, zone, point) {
+  // duel: no friendly fire (a shot on a team-mate does nothing)
+  if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
+  // 5 s of spawn protection after a spawn or respawn
+  if ((obj.userData.spawnProtectTimer || 0) > 0) return;
   spawnImpactMark(point);
   playHitDingSound(zone);
   flashWhiteHitmarker(zone);
@@ -10914,7 +11021,8 @@ function eliminateBot(obj, zone = 'body') {
   triggerKillFlash();
   if (obj.userData.isPvP) {
     dropWeaponFromBot(obj);
-    showFFAKillCard(obj.userData.name, zone);
+    if (state.activeMode === 'duel') showDuelKillCard(obj.userData.name, zone);
+    else showFFAKillCard(obj.userData.name, zone);
     obj.userData.isDead = true;
     obj.userData.respawnTimer = 3.0;
     obj.userData.aiIsGrappling = false;
@@ -10922,6 +11030,10 @@ function eliminateBot(obj, zone = 'body') {
     obj.visible = false;
     if (state.activeMode === 'battle-royale') {
       checkBRWinCondition();
+    } else if (state.activeMode === 'duel') {
+      // the player's team gets the kill; first team to 10 kills wins
+      duel.kills[duelMyTeam()]++;
+      checkDuelWin();
     }
   } else {
     obj.userData.hp = obj.userData.maxHp;
@@ -10940,7 +11052,12 @@ function applyShotHits(hits, zoneDamage) {
     const zone = hitMesh.userData.hitZone || 'body';
     playHitDingSound(zone);
     flashWhiteHitmarker(zone);
+    // duel: no friendly fire, and 5 s of spawn protection on the target
+    if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
+    if ((obj.userData.spawnProtectTimer || 0) > 0) return;
     const dmg = zoneDamage[zone] ?? zoneDamage.body;
+    // online: the server validates the hit and owns the target's health
+    if (typeof SMNet !== 'undefined' && SMNet.hitTarget(obj, dmg, zone)) return;
     obj.userData.hp -= dmg;
     obj.userData.hitFlashTimer = 0.09;
 
@@ -11037,6 +11154,9 @@ function tryBotGrapple(botGroup, targetPos) {
 // A bot's hit on the local player. Offline this is the normal damage path;
 // online it is reported to the server as a validated bot hit.
 function damagePlayerFromBot(botGroup, dmg) {
+  // duel: a team-mate's bot never hurts you
+  if (typeof isDuelMode === 'function' && isDuelMode() && botGroup &&
+      botGroup.userData && botGroup.userData.team === duelMyTeam()) return;
   if (typeof SMNet !== 'undefined' && SMNet.playerDamagedByBot(botGroup, dmg)) return;
   damagePlayer(dmg);
 }
@@ -11044,6 +11164,10 @@ function damagePlayerFromBot(botGroup, dmg) {
 function damageBotFromBot(victimBot, dmg, attackerBot) {
   const vd = victimBot.userData;
   if (vd.isDead) return;
+  // duel: no friendly fire between team-mates, and 5 s of spawn protection
+  if (typeof isDuelMode === 'function' && isDuelMode() && attackerBot &&
+      attackerBot.userData && attackerBot.userData.team === vd.team) return;
+  if ((vd.spawnProtectTimer || 0) > 0) return;
   // Online: bot health is owned by the server (reported by the bot host client).
   if (typeof SMNet !== 'undefined' && SMNet.botDamagedByBot(victimBot, dmg, attackerBot)) return;
   vd.hp -= dmg;
@@ -11055,11 +11179,17 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
     vd.aiIsGrappling = false;
     if (vd.ropeMesh) vd.ropeMesh.visible = false;
     victimBot.visible = false;
+    // duel: a team-mate's kill counts for that team
+    if (typeof isDuelMode === 'function' && isDuelMode() && attackerBot &&
+        attackerBot.userData && attackerBot !== victimBot) {
+      duel.kills[(attackerBot.userData.team | 0) === 1 ? 1 : 0]++;
+      checkDuelWin();
+    }
   }
 }
 
 function updateBotsArticulationAndAI(dt) {
-  const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale';
+  const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel';
   const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
 
   for (let i = 0; i < targets.length; i++) {
@@ -11093,6 +11223,7 @@ function updateBotsArticulationAndAI(dt) {
       d.aiUsingKnife = (d.netFlags & 32) !== 0;
       if (d.knifeMesh) d.knifeMesh.visible = d.aiUsingKnife;
       d.hitFlashTimer = Math.max(0, (d.hitFlashTimer || 0) - dt);
+      d.spawnProtectTimer = Math.max(0, (d.spawnProtectTimer || 0) - dt);
       animateBotArticulation(bot, dt);
       continue;
     }
@@ -11103,8 +11234,17 @@ function updateBotsArticulationAndAI(dt) {
       // In Battle Royale dead bots stay eliminated (no respawn)
       if (state.activeMode === 'battle-royale') continue;
       if (d.respawnTimer <= 0) {
-        const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
-        const sp = spawns[(i + Math.floor(Math.random() * spawns.length)) % spawns.length];
+        const duelNow = state.activeMode === 'duel' && typeof isDuelMode === 'function' && isDuelMode();
+        let sp;
+        if (duelNow) {
+          // duel: back at your own team's spawn column
+          const n = Math.max(1, Math.min(3, state.duelTeamSize | 0));
+          const c = duelSpawnAt(n, (d.team | 0) === 1 ? 1 : 0, i % n);
+          sp = [c[0], c[2]];
+        } else {
+          const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
+          sp = spawns[(i + Math.floor(Math.random() * spawns.length)) % spawns.length];
+        }
         const floorY = getSupportHeightAtPoint(sp[0], sp[1], 20);
         d.isDead = false;
         d.hp = d.maxHp;
@@ -11118,6 +11258,8 @@ function updateBotsArticulationAndAI(dt) {
         d.dropSpawned = false;
         d.kickedWalls.clear();
         bot.position.set(sp[0], floorY, sp[1]);
+        // 5 s of spawn protection after a respawn
+        d.spawnProtectTimer = SPAWN_PROTECT_TIME;
         bot.visible = true;
       }
       continue;
@@ -11203,6 +11345,7 @@ function updateBotsArticulationAndAI(dt) {
     d.aiFireCooldown = Math.max(0, d.aiFireCooldown - dt);
     d.aiSlashAnim = Math.max(0, d.aiSlashAnim - dt);
     d.wallPushTimer = Math.max(0, d.wallPushTimer - dt);
+    d.spawnProtectTimer = Math.max(0, (d.spawnProtectTimer || 0) - dt);
 
     if (d.aiStrafeTimer <= 0) {
       d.aiStrafeDir = Math.random() < 0.5 ? -1 : 1;
@@ -11274,17 +11417,22 @@ function updateBotsArticulationAndAI(dt) {
         d.aiLootCase = null;
         let nearestOtherBot = null;
         let nearestOtherDist = Infinity;
+        const duel = isDuelMode();
+        const myDuelTeam = duel ? duelMyTeam() : 0;
         for (let j = 0; j < targets.length; j++) {
           if (i === j) continue;
           const other = targets[j];
           if (!other.visible || other.userData.isDead) continue;
+          // duel: only the other team is a target (never your own team-mates)
+          if (duel && other.userData.team === d.team) continue;
           const dist = bot.position.distanceTo(other.position);
           if (dist < nearestOtherDist) {
             nearestOtherDist = dist;
             nearestOtherBot = other;
           }
         }
-        const distToPlayer = !state.playerDead ? bot.position.distanceTo(playerPos) : Infinity;
+        const playerIsEnemy = !duel || myDuelTeam !== d.team;
+        const distToPlayer = !state.playerDead && playerIsEnemy ? bot.position.distanceTo(playerPos) : Infinity;
         if (nearestOtherBot && nearestOtherDist < distToPlayer * 0.92 && nearestOtherDist < 42) {
           d.aiTargetType = 'bot';
           d.aiTargetBot = nearestOtherBot;
@@ -11655,6 +11803,8 @@ function updatePlayer(dt) {
 
   const spec = getEquippedWeaponSpec();
   const cap = spec.magSize || MAG_SIZE;
+
+  state.spawnProtectTimer = Math.max(0, (state.spawnProtectTimer || 0) - dt);
 
   if (state.isReloading) {
     state.reloadTimer -= dt;
@@ -12139,6 +12289,7 @@ const smAutoDetect = { promise: null, url: '' };
 const SM_MODE_TITLES = {
   'battle-royale': 'BATTLE ROYALE',
   'free-for-all': 'FREE FOR ALL',
+  'duel': 'DUEL',
   'shooting-range': 'SHOOTING RANGE'
 };
 const SM_MAP_TITLES = {
@@ -12298,10 +12449,12 @@ function smSpawnFor(mapKey, slot, total) {
     return !blocksPointAt(x, z, y + 0.2, y + 1.9, 0.5);
   };
   if (mapKey === 'harbor') {
-    const ring = 1040;
+    // spawn slots sit in a 620 m ring round the middle (the first storm ring),
+    // snapped to the nearest street so everyone is on open road
+    const ring = 620;
     for (let pass = 0; pass < 6; pass++) {
       const ang = (s / n) * Math.PI * 2 + pass * 0.37;
-      const r = ring - pass * 70;
+      const r = ring - pass * 60;
       let x = Math.sin(ang) * r;
       let z = Math.cos(ang) * r;
       if (z < -900 && x < -280) x = 320 + Math.abs(x) * 0.25;
@@ -12332,10 +12485,20 @@ function smSpawnFor(mapKey, slot, total) {
     }
     return [fixed[0][0], fixed[0][1]];
   }
+  // duel spawn slot on the Shooting Range: the first half of the slots are
+  // team A's columns, the second half team B's
+  if (mapKey === 'shooting-range') {
+    const duelNow = SMNet.mode === 'duel' || state.activeMode === 'duel';
+    if (!duelNow) return [0, 14];
+    const n = Math.max(1, Math.min(3, SMNet.teamSize || state.duelTeamSize || 1));
+    const team = s < n ? 0 : 1;
+    const sp = duelSpawnAt(n, team, s % n);
+    return [sp[0], sp[2]];
+  }
   // projects: a ring just inside the map edge, snapped clear of blocks
   for (let pass = 0; pass < 6; pass++) {
     const ang = (s / n) * Math.PI * 2 + pass * 0.37;
-    const r = 168 - pass * 14;
+    const r = 130 - pass * 12;
     const x = Math.max(-176, Math.min(176, Math.sin(ang) * r));
     const z = Math.max(-176, Math.min(176, Math.cos(ang) * r));
     if (isClear(x, z)) return [x, z];
@@ -12369,6 +12532,11 @@ const SMNet = {
   stormTime: 0,
   stormRadius: 0,
   gameStarted: false,
+  // duel: team size picked on the Duel screen, your team and the team kills
+  teamSize: 1,
+  team: 0,
+  killsA: 0,
+  killsB: 0,
 
   entities: new Map(),
   hostedBots: [],
@@ -12454,9 +12622,15 @@ const SMNet = {
   },
 
   // ---- matchmaking / connecting -------------------------------------------
+  queueDuel(teamSize) {
+    this.teamSize = Math.max(1, Math.min(3, teamSize | 0));
+    this.queue('duel', 'shooting-range');
+  },
+
   async queue(modeKey, mapKey) {
-    if (modeKey === 'shooting-range' || mapKey === 'shooting-range') {
-      // the Shooting Range is always solo and never touches the server
+    // the solo Shooting Range never touches the server (a DUEL uses the range
+    // as its map and does go online)
+    if (modeKey === 'shooting-range' || (mapKey === 'shooting-range' && modeKey !== 'duel')) {
       enterMatchLocal('shooting-range', 'shooting-range');
       return;
     }
@@ -12464,7 +12638,9 @@ const SMNet = {
     this.wantedMap = mapKey;
     this.mode = modeKey;
     this.map = mapKey;
-    this.maxPlayers = SM_MAX_PLAYERS[modeKey] || 25;
+    const duelSize = modeKey === 'duel' ? Math.max(1, Math.min(3, this.teamSize | 0)) : 0;
+    if (modeKey === 'duel') this.teamSize = duelSize;
+    this.maxPlayers = modeKey === 'duel' ? duelSize * 2 : (SM_MAX_PLAYERS[modeKey] || 25);
     this.humans = 0;
     this.bots = 0;
     this.timeLeft = 120;
@@ -12560,6 +12736,7 @@ const SMNet = {
         mode: this.mode,
         map: this.map,
         name: smPlayerName(),
+        teamSize: this.mode === 'duel' ? (this.teamSize | 0) : 0,
       });
       clearTimeout(guard);
       if (seq !== this.connectSeq) {
@@ -12578,6 +12755,8 @@ const SMNet = {
         if (!msg) return;
         if (msg.sessionId) this.sessionId = msg.sessionId;
         if (msg.hostId) this.hostId = msg.hostId;
+        if (typeof msg.team === 'number') this.team = msg.team | 0;
+        if (typeof msg.teamSize === 'number' && msg.teamSize > 0) this.teamSize = msg.teamSize | 0;
       });
       room.onMessage('match-start', (msg) => this.onMatchStart(msg));
       room.onMessage('match-begin', () => this.onMatchBegin());
@@ -12634,6 +12813,7 @@ const SMNet = {
     this.map = (msg && msg.map) || this.map;
     this.maxPlayers = (msg && msg.maxPlayers) || this.maxPlayers;
     this.hostId = (msg && msg.hostId) || this.hostId;
+    if (msg && typeof msg.teamSize === 'number' && msg.teamSize > 0) this.teamSize = msg.teamSize | 0;
     this.phase = 'loading';
     this.gameStarted = false;
     const mm = smEl('mm-overlay');
@@ -12656,7 +12836,15 @@ const SMNet = {
 
       smNetSuppressBots = true;
       try {
-        enterMatchLocal(this.mode, this.map, { online: true, spawn: null });
+        if (this.mode === 'duel') {
+          // the team the server gave us (seat order: Team A seats first)
+          duel.teamSize = Math.max(1, Math.min(3, this.teamSize || 1));
+          duel.team = this.team | 0;
+        }
+        enterMatchLocal(this.mode, this.map, {
+          online: true, spawn: null,
+          team: this.team | 0, teamSize: this.teamSize | 0,
+        });
       } finally {
         smNetSuppressBots = false;
       }
@@ -12766,6 +12954,7 @@ const SMNet = {
         nd.maxHp = p.maxHp || 300;
         nd.isDead = !p.alive;
         nd.hasFirearm = false;
+        nd.team = (p.team | 0) === 1 ? 1 : 0;
         // A bot hosted here in a Free For All goes in with a random gun
         // (a Battle Royale bot loots for its own gun instead). Its weapon is
         // reported up, so every client in the room sees the same gun.
@@ -12775,6 +12964,19 @@ const SMNet = {
           setCharacterWeapon(nd, gunId, 'default');
           nd.hasFirearm = true;
           if (nd.knifeMesh) nd.knifeMesh.visible = false;
+        }
+        // A duel bot hosted here spawns on its own team's spot with a gun and
+        // 5 s of spawn protection; its weapon and position are reported up.
+        if (isMine && state.activeMode === 'duel') {
+          const n = Math.max(1, Math.min(3, this.teamSize || state.duelTeamSize || 1));
+          const sp = duelSpawnAt(n, nd.team, (p.spawnIndex | 0) % n);
+          group.position.set(sp[0], sp[1], sp[2]);
+          nd.netPos.set(sp[0], sp[1], sp[2]);
+          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'g17', 'heavy', 'machine'];
+          setCharacterWeapon(nd, guns[Math.floor(Math.random() * guns.length)], 'default');
+          nd.hasFirearm = true;
+          if (nd.knifeMesh) nd.knifeMesh.visible = false;
+          nd.spawnProtectTimer = SPAWN_PROTECT_TIME;
         }
         group.visible = !!p.alive;
         if (isMine) {
@@ -12822,6 +13024,25 @@ const SMNet = {
           d.aiIsGrappling = false;
           if (d.ropeMesh) d.ropeMesh.visible = false;
           group.visible = false;
+        } else if (p.alive && d.isDead) {
+          // the server put this bot back in (duel respawn / FFA)
+          d.isDead = false;
+          d.hp = p.hp || d.maxHp;
+          d.aiIsGrappling = false;
+          if (d.ropeMesh) d.ropeMesh.visible = false;
+          if (state.activeMode === 'duel') {
+            const n = Math.max(1, Math.min(3, this.teamSize || state.duelTeamSize || 1));
+            const sp = duelSpawnAt(n, d.team, (p.spawnIndex | 0) % n);
+            group.position.set(sp[0], sp[1], sp[2]);
+            d.netPos.set(sp[0], sp[1], sp[2]);
+          } else if (state.activeMode === 'free-for-all') {
+            const spawns = FFA_SPAWN_POINTS['city-lights'] || [[0, 0]];
+            const c = spawns[(p.spawnIndex | 0) % spawns.length];
+            group.position.set(c[0], 0, c[1]);
+            d.netPos.set(c[0], 0, c[1]);
+          }
+          d.spawnProtectTimer = SPAWN_PROTECT_TIME;
+          group.visible = true;
         }
       } else if (!p.alive) {
         if (!d.isDead) {
@@ -12831,12 +13052,14 @@ const SMNet = {
           group.visible = false;
         }
       } else if (d.isDead) {
-        // Free For All: the server put this player back in
+        // the server put this player back in (duel respawn / Free For All)
         d.isDead = false;
         d.netPos.set(p.x, p.y, p.z);
         d.netYaw = p.ry || 0;
         group.position.set(p.x, p.y, p.z);
         group.rotation.y = p.ry || 0;
+        // 5 s of spawn protection after a respawn
+        d.spawnProtectTimer = SPAWN_PROTECT_TIME;
         group.visible = true;
       }
     });
@@ -12943,6 +13166,8 @@ const SMNet = {
     state.wallKickBoostX = 0;
     state.wallKickBoostZ = 0;
     state.kickedWalls.clear();
+    // 5 seconds of spawn protection after a respawn
+    state.spawnProtectTimer = SPAWN_PROTECT_TIME;
     head.position.set(spawn[0], floorY + 1.65, spawn[1]);
     updateHUD();
   },
@@ -13011,7 +13236,14 @@ const SMNet = {
       const titleEl = smEl('kill-card-title');
       const subEl = smEl('kill-card-sub');
       if (titleEl) titleEl.textContent = 'ELIMINATED ' + (msg.vn || 'PLAYER');
-      if (subEl) subEl.textContent = 'ONLINE KILL · ' + (msg.vk || 'PLAYER');
+      if (subEl) {
+        if (state.activeMode === 'duel') {
+          subEl.textContent = (msg.z === 'head' ? 'HEADSHOT · ' : 'DUEL KILL · ') +
+            'A ' + this.killsA + ' — ' + this.killsB + ' B';
+        } else {
+          subEl.textContent = 'ONLINE KILL · ' + (msg.vk || 'PLAYER');
+        }
+      }
       const card = smEl('kill-card');
       if (card) {
         card.classList.add('show');
@@ -13025,10 +13257,24 @@ const SMNet = {
   onMatchEnd(msg) {
     this.phase = 'ended';
     this.gameStarted = false;
-    const won = !!msg && msg.winnerId === this.sessionId;
+    const isDuel = !!msg && msg.mode === 'duel';
+    const won = !!msg && (isDuel
+      ? (msg.winnerTeam | 0) === (this.team | 0)
+      : msg.winnerId === this.sessionId);
     let sub = '';
     let title = '';
-    if (msg && msg.mode === 'free-for-all') {
+    if (isDuel) {
+      const a = msg.killsA | 0;
+      const b = msg.killsB | 0;
+      const winnerTeam = (msg.winnerTeam | 0) === 1 ? 1 : 0;
+      if (won) {
+        sub = 'Team A ' + a + ' — ' + b + ' Team B. Your team reached ' + DUEL_KILLS_TO_WIN + ' kills.';
+      } else {
+        title = 'TEAM LOST';
+        sub = 'Team A ' + a + ' — ' + b + ' Team B. Team ' + (winnerTeam === 0 ? 'A' : 'B') +
+          ' reached ' + DUEL_KILLS_TO_WIN + ' kills.';
+      }
+    } else if (msg && msg.mode === 'free-for-all') {
       const top = msg.results && msg.results[0];
       const topKills = top ? top.kills : 0;
       if (won) {
@@ -13118,6 +13364,8 @@ const SMNet = {
     if (st) {
       this.stormTime = typeof st.stormTime === 'number' ? st.stormTime : this.stormTime;
       this.stormRadius = typeof st.stormRadius === 'number' ? st.stormRadius : this.stormRadius;
+      this.killsA = typeof st.killsA === 'number' ? st.killsA : this.killsA;
+      this.killsB = typeof st.killsB === 'number' ? st.killsB : this.killsB;
       if (st.phase === 'lobby' || this.phase === 'lobby') {
         this.humans = typeof st.humans === 'number' ? st.humans : this.humans;
         this.bots = typeof st.bots === 'number' ? st.bots : this.bots;
@@ -13358,6 +13606,133 @@ function awardKillXP(zone) {
 
 loadProgress();
 updateProgressUI();
+
+// ============================================================================
+// DUEL — 1v1, 2v2, 3v3 team PvP on the Shooting Range
+// ----------------------------------------------------------------------------
+// Two teams spawn at opposite ends of the range. First team to 10 kills wins.
+// A dead player is back at their own team's spawn after 3 seconds, with 5
+// seconds of spawn protection so nobody is spawn-killed. No friendly fire.
+// ============================================================================
+const DUEL_KILLS_TO_WIN = 10;
+const DUEL_RESPAWN_TIME = 3.0;
+const SPAWN_PROTECT_TIME = 5.0;
+const duel = { teamSize: 1, team: 0, online: false, kills: [0, 0] };
+
+function isDuelMode() { return state.activeMode === 'duel'; }
+function duelMyTeam() { return (state.duelTeam | 0) === 1 ? 1 : 0; }
+function duelIsMate(obj) {
+  if (!isDuelMode()) return false;
+  const d = obj && obj.userData;
+  return !!d && (d.team | 0) === duelMyTeam();
+}
+function duelTeamKills(team) {
+  const t = (team | 0) === 1 ? 1 : 0;
+  if (typeof SMNet !== 'undefined' && SMNet.online) {
+    return t === 1 ? (SMNet.killsB | 0) : (SMNet.killsA | 0);
+  }
+  return duel.kills[t] | 0;
+}
+// Team 0 spawns at +Z (and looks down -Z), team 1 at -Z facing +Z.
+function duelSpawnAt(teamSize, team, slot) {
+  const n = Math.max(1, Math.min(3, teamSize | 0));
+  const s = Math.max(0, Math.min(n - 1, slot | 0));
+  const x = (s - (n - 1) * 0.5) * 3.2;
+  const z = (team | 0) === 0 ? 15 : -15;
+  return [x, 0, z];
+}
+function duelSpawnBots() {
+  const n = Math.max(1, Math.min(3, state.duelTeamSize | 0));
+  const myTeam = duelMyTeam();
+  let k = 0;
+  for (let team = 0; team <= 1; team++) {
+    for (let slot = 0; slot < n; slot++) {
+      if (team === myTeam && slot === 0) continue; // the player's own seat
+      const sp = duelSpawnAt(n, team, slot);
+      const bot = spawnTarget(sp[0], sp[2], 'pvp', {
+        isPvP: true, maxHp: 300,
+        name: 'BOT-' + String.fromCharCode(65 + (k % 26)),
+      });
+      bot.userData.team = team;
+      bot.userData.spawnProtectTimer = SPAWN_PROTECT_TIME;
+      k++;
+    }
+  }
+}
+function showDuelKillCard(name, zone) {
+  if (!isDuelMode()) return;
+  const title = document.getElementById('kill-card-title');
+  const sub = document.getElementById('kill-card-sub');
+  if (title) title.textContent = 'DROPPED ' + (name || 'BOT');
+  if (sub) {
+    sub.textContent = (zone === 'head' ? 'HEADSHOT · ' : 'DUEL KILL · ') +
+      'A ' + duelTeamKills(0) + ' — ' + duelTeamKills(1) + ' B';
+  }
+  const card = document.getElementById('kill-card');
+  if (!card) return;
+  card.classList.add('show');
+  if (killCardTimeout) clearTimeout(killCardTimeout);
+  killCardTimeout = setTimeout(() => card.classList.remove('show'), 1500);
+}
+function checkDuelWin() {
+  if (!isDuelMode()) return;
+  // online the server calls the result (DUEL_KILLS_TO_WIN kills by a team)
+  if (typeof SMNet !== 'undefined' && SMNet.online) return;
+  const a = duel.kills[0] | 0;
+  const b = duel.kills[1] | 0;
+  if (a < DUEL_KILLS_TO_WIN && b < DUEL_KILLS_TO_WIN) return;
+  const myTeam = duelMyTeam();
+  const winnerTeam = a >= DUEL_KILLS_TO_WIN ? 0 : 1;
+  const won = winnerTeam === myTeam;
+  const score = 'Team A ' + a + ' — ' + b + ' Team B.';
+  showBREndScreen(
+    won,
+    score + ' Team ' + (winnerTeam === 0 ? 'A' : 'B') + ' reached ' + DUEL_KILLS_TO_WIN + ' kills.',
+    won ? 'YOU WON' : 'TEAM LOST'
+  );
+}
+
+function openDuelMenu() {
+  state.screen = 'duel';
+  titleScreen.classList.remove('open');
+  gameModeScreen.classList.remove('open');
+  mapSelectScreen.classList.remove('open');
+  document.getElementById('duel-screen').classList.add('open');
+  refreshDuelUI();
+}
+function refreshDuelUI() {
+  const size = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
+  [1, 2, 3].forEach((n) => {
+    const b = document.getElementById('btn-duel-' + n);
+    if (b) b.classList.toggle('active', n === size);
+  });
+  const desc = document.getElementById('duel-desc');
+  if (desc) {
+    desc.textContent = size + ' v ' + size + ' on the Shooting Range. First team to ' +
+      DUEL_KILLS_TO_WIN + ' kills wins. Dead players respawn in ' + DUEL_RESPAWN_TIME +
+      ' s with ' + SPAWN_PROTECT_TIME + ' s of spawn protection. No friendly fire.';
+  }
+}
+refreshDuelUI();
+bindAction(document.getElementById('btn-mode-duel'), openDuelMenu);
+[1, 2, 3].forEach((n) => {
+  bindAction(document.getElementById('btn-duel-' + n), () => {
+    state.duelTeamSize = n;
+    refreshDuelUI();
+  });
+});
+bindAction(document.getElementById('btn-duel-online'), () => SMNet.queueDuel(state.duelTeamSize || 1));
+bindAction(document.getElementById('btn-duel-bots'), () => {
+  if (state.screen === 'duel') document.getElementById('duel-screen').classList.remove('open');
+  duel.online = false;
+  state.duelTeamSize = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
+  state.duelTeam = 0;
+  enterMatchLocal('duel', 'shooting-range');
+});
+bindAction(document.getElementById('btn-duel-back'), () => {
+  document.getElementById('duel-screen').classList.remove('open');
+  openModeSelect();
+});
 
 let lastTime = performance.now();
 function animate(now) {

@@ -22,6 +22,10 @@ export const NetPlayer = schema({
   alive: t.boolean().default(true),
   connected: t.boolean().default(true),
   spawnIndex: t.uint8().default(0),
+  // duel team: 0 or 1 (everyone else is 0)
+  team: t.uint8().default(0),
+  // server clock (ms) of this player's last spawn (spawn protection in duel)
+  spawnAt: t.float64().default(0),
   // server clock (ms) of the last state message from this player's client
   seenAt: t.float32().default(0),
 }, "NetPlayer");
@@ -43,5 +47,10 @@ export const MatchState = schema({
   stormRadius: t.float32().default(0),
   winnerId: t.string().default(""),
   winnerName: t.string().default(""),
+  winnerTeam: t.uint8().default(0),
+  // duel team size (1, 2 or 3); 0 for other modes, and duel team kills
+  teamSize: t.uint8().default(0),
+  killsA: t.uint8().default(0),
+  killsB: t.uint8().default(0),
   players: t.map(NetPlayer),
 }, "MatchState");
