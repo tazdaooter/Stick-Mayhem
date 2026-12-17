@@ -9640,12 +9640,13 @@ function dressViewModel(look) {
 
     // jacket details on the first-person arms: a shoulder seam ball on the
     // sleeve and a ribbed cuff at the sleeve end (built once per arm)
-    if (!arm.userData.sleeveKit) {
+    const holder = arm.sleeveLimb.group.userData;
+    if (!holder.sleeveKit) {
       const shoulder = makeCartoonMesh(arm.sleeveLimb.group, new THREE.SphereGeometry(VIEW_ARM_RADIUS * 1.06, 10, 8), 0, 0, 0, PLAYER_SKIN.body);
       const cuff = makeCartoonMesh(arm.sleeveLimb.endCap, new THREE.TorusGeometry(VIEW_ARM_RADIUS * 1.02, 0.011, 8, 16), 0, 0, 0, PLAYER_SKIN.body);
-      arm.userData.sleeveKit = { shoulder, cuff };
+      holder.sleeveKit = { shoulder, cuff };
     }
-    const kit = arm.userData.sleeveKit;
+    const kit = holder.sleeveKit;
     const worn = !!look.shirt && !magma;
     kit.shoulder.visible = worn;
     kit.cuff.visible = worn;
