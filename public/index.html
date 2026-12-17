@@ -1072,6 +1072,25 @@
       <div class="settings-category">
         <div class="category-heading">GRAPHICS</div>
         <div class="category-desc">Draw distance: only the part of the map inside this radius is drawn. Shorter = smoother, longer = more city in view.</div>
+        <div class="mode-switch-row">
+          <span class="mode-switch-label">GRAPHICS QUALITY</span>
+          <div class="mode-toggle-group">
+            <button id="btn-gfx-low" class="mode-opt-btn" type="button">LOW</button>
+            <button id="btn-gfx-medium" class="mode-opt-btn active" type="button">MEDIUM</button>
+            <button id="btn-gfx-high" class="mode-opt-btn" type="button">HIGH</button>
+          </div>
+        </div>
+        <div class="category-desc" id="gfx-quality-desc">Medium: sharp on most phones. Low drops the resolution for the smoothest play; High is sharpest on strong phones.</div>
+        <div class="mode-switch-row">
+          <span class="mode-switch-label">FPS</span>
+          <div class="mode-toggle-group">
+            <button id="btn-fps-30" class="mode-opt-btn" type="button">30</button>
+            <button id="btn-fps-60" class="mode-opt-btn active" type="button">60</button>
+            <button id="btn-fps-90" class="mode-opt-btn" type="button">90</button>
+            <button id="btn-fps-0" class="mode-opt-btn" type="button">MAX</button>
+          </div>
+        </div>
+        <div class="category-desc" id="fps-cap-desc">60 FPS: smooth and light on battery. 30 saves the most battery; 90 / MAX are for phones that can hold it.</div>
         <div class="sens-row">
           <div class="sens-header"><span>DRAW DISTANCE</span><span id="val-draw-distance">220 m</span></div>
           <input id="slider-draw-distance" class="sens-slider" type="range" min="90" max="420" step="10" value="220" />
@@ -1195,21 +1214,123 @@ function playM4ShotSound() {
   slapSrc.stop(now + 0.13);
 }
 
+// ---- small sound building blocks -------------------------------------------
+// A filtered burst of noise (air, friction, scrapes, clicks) and a pitched tone
+// with a fast attack and a natural decay. Layers of these make the grapple and
+// reload sounds, so each one is built from the parts you really hear.
+function soundNoise(ctx, out, o) {
+  if (!noiseBuffer) return;
+  const t = o.t || 0;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = o.type || 'bandpass';
+  filter.frequency.setValueAtTime(Math.max(20, o.freq), t);
+  if (o.freqTo) filter.frequency.exponentialRampToValueAtTime(Math.max(20, o.freqTo), t + o.decay);
+  filter.Q.setValueAtTime(o.q || 1, t);
+  const gain = ctx.createGain();
+  const peak = Math.max(0.0002, o.gain);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(peak, t + (o.attack || 0.003));
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + o.decay);
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(out);
+  src.start(t, Math.random() * 0.25);
+  src.stop(t + o.decay + 0.03);
+}
+
+function soundTone(ctx, out, o) {
+  const t = o.t || 0;
+  const osc = ctx.createOscillator();
+  osc.type = o.type || 'sine';
+  osc.frequency.setValueAtTime(Math.max(20, o.freq), t);
+  if (o.freqTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.freqTo), t + o.decay);
+  const gain = ctx.createGain();
+  const peak = Math.max(0.0002, o.gain);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(peak, t + (o.attack || 0.004));
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + o.decay);
+  osc.connect(gain);
+  gain.connect(out);
+  osc.start(t);
+  osc.stop(t + o.decay + 0.03);
+}
+
+// Grapple launcher: the spring-loaded hook leaves the barrel with a puff of air
+// and a metallic clank, the line hisses out, and the reel whirrs.
+function playGrappleLaunchSound() {
+  const ctx = ensureAudio();
+  if (!ctx || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.42, now);
+  master.connect(ctx.destination);
+
+  // air puff out of the launcher
+  soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 940, freqTo: 360, decay: 0.09, gain: 0.6, q: 0.9, attack: 0.004 });
+  // launcher body thunk
+  soundTone(ctx, master, { t: now, type: 'triangle', freq: 130, freqTo: 58, decay: 0.085, gain: 0.55 });
+  // hook leaving the barrel: short metal clank (two inharmonic partials)
+  soundTone(ctx, master, { t: now + 0.008, type: 'square', freq: 1340, freqTo: 1180, decay: 0.055, gain: 0.16 });
+  soundTone(ctx, master, { t: now + 0.012, type: 'square', freq: 2090, freqTo: 1840, decay: 0.04, gain: 0.1 });
+  soundNoise(ctx, master, { t: now + 0.006, type: 'bandpass', freq: 2800, decay: 0.035, gain: 0.22, q: 2.2 });
+  // line zipping out
+  soundNoise(ctx, master, { t: now + 0.03, type: 'bandpass', freq: 1700, freqTo: 5200, decay: 0.2, gain: 0.2, q: 3.0, attack: 0.02 });
+  // reel whirr
+  soundTone(ctx, master, { t: now + 0.05, type: 'sawtooth', freq: 240, freqTo: 310, decay: 0.26, gain: 0.06, attack: 0.02 });
+  soundTone(ctx, master, { t: now + 0.05, type: 'sine', freq: 480, freqTo: 570, decay: 0.24, gain: 0.03, attack: 0.02 });
+}
+
+// Grapple release: the latch snaps, the line zips back in and the reel spins down.
+function playGrappleCutSound() {
+  const ctx = ensureAudio();
+  if (!ctx || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.34, now);
+  master.connect(ctx.destination);
+
+  // latch click
+  soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 2600, decay: 0.02, gain: 0.5, q: 2.4 });
+  soundTone(ctx, master, { t: now, type: 'square', freq: 1620, freqTo: 1400, decay: 0.03, gain: 0.14 });
+  // line snapping back
+  soundNoise(ctx, master, { t: now + 0.01, type: 'bandpass', freq: 5200, freqTo: 1600, decay: 0.14, gain: 0.26, q: 2.6, attack: 0.01 });
+  // reel spinning down
+  soundTone(ctx, master, { t: now + 0.02, type: 'sawtooth', freq: 430, freqTo: 150, decay: 0.22, gain: 0.08, attack: 0.01 });
+  soundTone(ctx, master, { t: now + 0.04, type: 'triangle', freq: 95, freqTo: 55, decay: 0.1, gain: 0.22 });
+}
+
+// Magazine out: the release catch clicks, the magazine scrapes out of the well
+// and is caught; magazine in: it slides home with a solid thunk and locks.
 function playReloadSnapSound(isSeat = false) {
   const ctx = ensureAudio();
-  if (!ctx) return;
+  if (!ctx || !noiseBuffer) return;
   const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(isSeat ? 540 : 340, now);
-  osc.frequency.exponentialRampToValueAtTime(isSeat ? 920 : 180, now + 0.065);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.16, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.08);
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.5, now);
+  master.connect(ctx.destination);
+
+  if (!isSeat) {
+    soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 2500, decay: 0.018, gain: 0.5, q: 2.8 });
+    soundTone(ctx, master, { t: now, type: 'square', freq: 1900, freqTo: 1650, decay: 0.03, gain: 0.1 });
+    // magazine sliding out of the mag well (friction scrape)
+    soundNoise(ctx, master, { t: now + 0.03, type: 'bandpass', freq: 1500, freqTo: 520, decay: 0.13, gain: 0.3, q: 1.1, attack: 0.01 });
+    // light plastic rattle and the catch
+    soundNoise(ctx, master, { t: now + 0.12, type: 'bandpass', freq: 900, decay: 0.03, gain: 0.14, q: 1.4 });
+    soundTone(ctx, master, { t: now + 0.14, type: 'triangle', freq: 170, freqTo: 110, decay: 0.06, gain: 0.2 });
+  } else {
+    // magazine sliding back up into the well
+    soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 700, freqTo: 1900, decay: 0.11, gain: 0.3, q: 1.2, attack: 0.01 });
+    // it seats home: solid thunk
+    soundTone(ctx, master, { t: now + 0.1, type: 'triangle', freq: 150, freqTo: 70, decay: 0.075, gain: 0.62 });
+    soundNoise(ctx, master, { t: now + 0.1, type: 'lowpass', freq: 620, freqTo: 240, decay: 0.06, gain: 0.4, q: 0.8 });
+    // locking click and a small spring ping
+    soundNoise(ctx, master, { t: now + 0.135, type: 'bandpass', freq: 3100, decay: 0.016, gain: 0.34, q: 3.0 });
+    soundTone(ctx, master, { t: now + 0.14, type: 'square', freq: 2400, freqTo: 2250, decay: 0.035, gain: 0.09 });
+    soundTone(ctx, master, { t: now + 0.16, type: 'sine', freq: 340, freqTo: 260, decay: 0.07, gain: 0.06 });
+  }
 }
 
 function playHitDingSound(zone = 'body') {
@@ -1243,49 +1364,8 @@ function playHitDingSound(zone = 'body') {
   osc2.stop(now + 0.115);
 }
 
-function playGrappleLaunchSound() {
-  const ctx = ensureAudio();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  osc.type = 'sawtooth';
-  osc.frequency.setValueAtTime(420, now);
-  osc.frequency.exponentialRampToValueAtTime(980, now + 0.075);
-
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.setValueAtTime(1400, now);
-  filter.Q.setValueAtTime(2.2, now);
-
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.16, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-
-  osc.connect(filter);
-  filter.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.09);
-}
-
-function playGrappleCutSound() {
-  const ctx = ensureAudio();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(760, now);
-  osc.frequency.exponentialRampToValueAtTime(220, now + 0.055);
-
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.14, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.065);
-}
+// (the grapple launch and cut sounds are built from layers higher up, next to
+// the other sound helpers)
 
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
@@ -4248,7 +4328,7 @@ function updateCaseProximity() {
 
 function useAntibiotic() {
   if (state.isCustomizingHUD) return;
-  if (state.activeMode !== 'battle-royale' && state.activeMode !== 'free-for-all') return;
+  if (state.activeMode !== 'battle-royale' && state.activeMode !== 'free-for-all' && state.activeMode !== 'duel') return;
   if (state.playerDead || state.brEnded) return;
   if (state.isHealing) return;
   if ((state.brHeals || 0) <= 0) return;
@@ -4386,7 +4466,7 @@ function updateAntibioticUI() {
     btn.classList.toggle('empty', n <= 0);
     btn.classList.remove('healing');
   }
-  btn.style.display = (state.activeMode === 'battle-royale' || state.activeMode === 'free-for-all') ? 'flex' : 'none';
+  btn.style.display = (state.activeMode === 'battle-royale' || state.activeMode === 'free-for-all' || state.activeMode === 'duel') ? 'flex' : 'none';
 }
 
 function countAliveBots() {
@@ -5393,7 +5473,9 @@ function hcFinalize() {
 // off entirely (no geometry, no shadows, no draw calls), so the map can look
 // dense without melting the phone.
 function applyDrawDistance() {
-  const dd = Math.max(80, Math.min(460, state.drawDistance || 220));
+  // Low graphics quality keeps the city inside 180 m so it stays smooth
+  const ddCap = state.graphicsQuality === 'low' ? 180 : 460;
+  const dd = Math.max(80, Math.min(ddCap, state.drawDistance || 220));
   if (harborSky) harborSky.scale.setScalar(Math.max(60, dd + 30));
   if (state.activeMap === 'harbor') {
     scene.fog.near = Math.max(18, dd * 0.2);
@@ -9014,6 +9096,70 @@ try { loadDrawDistance(); } catch (_) {}
 loadAdsMode();
 loadAdsFire();
 
+// ---- graphics quality & FPS cap ---------------------------------------------
+// Keeps the game playable on any phone: quality sets the render resolution (and
+// a shorter draw distance on Low), the FPS cap limits how often a frame is drawn.
+const GFX_QUALITY_KEY = 'sketch_fps_graphics_quality_v1';
+const FPS_CAP_KEY = 'sketch_fps_fps_cap_v1';
+function applyGraphicsQuality() {
+  const q = (state.graphicsQuality === 'low' || state.graphicsQuality === 'high') ? state.graphicsQuality : 'medium';
+  state.graphicsQuality = q;
+  const dpr = window.devicePixelRatio || 1;
+  if (q === 'low') renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, 1) * 0.7));
+  else if (q === 'high') renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, 2)));
+  else renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, 1.2)));
+  ['low', 'medium', 'high'].forEach((k) => {
+    const b = document.getElementById('btn-gfx-' + k);
+    if (b) b.classList.toggle('active', k === q);
+  });
+  const desc = document.getElementById('gfx-quality-desc');
+  if (desc) {
+    desc.textContent = q === 'low'
+      ? 'Low: lowest resolution and a 180 m draw distance — the lightest on the phone. Pick this if the game stutters or warms up.'
+      : (q === 'high'
+        ? 'High: full resolution for strong phones.'
+        : 'Medium: sharp on most phones. Low drops the resolution and draw distance for the smoothest play.');
+  }
+  try { localStorage.setItem(GFX_QUALITY_KEY, q); } catch (_) {}
+  if (typeof applyDrawDistance === 'function') applyDrawDistance();
+}
+function applyFpsCap() {
+  const cap = state.fpsCap | 0;
+  state.fpsCap = (cap === 0 || cap === 30 || cap === 60 || cap === 90) ? cap : 60;
+  [30, 60, 90, 0].forEach((k) => {
+    const b = document.getElementById('btn-fps-' + k);
+    if (b) b.classList.toggle('active', k === state.fpsCap);
+  });
+  const desc = document.getElementById('fps-cap-desc');
+  if (desc) {
+    desc.textContent = state.fpsCap === 0
+      ? 'MAX: every frame the phone can draw. Best on new phones, hottest on battery.'
+      : (state.fpsCap === 30
+        ? '30 FPS: the lightest on battery, good for older phones.'
+        : (state.fpsCap === 60 ? '60 FPS: smooth and light on battery.' : '90 FPS: extra smooth for strong phones.'));
+  }
+  try { localStorage.setItem(FPS_CAP_KEY, String(state.fpsCap)); } catch (_) {}
+}
+function loadGraphicsSettings() {
+  try {
+    const q = localStorage.getItem(GFX_QUALITY_KEY);
+    if (q === 'low' || q === 'medium' || q === 'high') state.graphicsQuality = q;
+    const f = parseInt(localStorage.getItem(FPS_CAP_KEY) || '', 10);
+    if (f === 0 || f === 30 || f === 60 || f === 90) state.fpsCap = f;
+  } catch (_) {}
+  applyGraphicsQuality();
+  applyFpsCap();
+}
+['low', 'medium', 'high'].forEach((k) => {
+  const b = document.getElementById('btn-gfx-' + k);
+  if (b) b.addEventListener('click', () => { state.graphicsQuality = k; applyGraphicsQuality(); });
+});
+[30, 60, 90, 0].forEach((k) => {
+  const b = document.getElementById('btn-fps-' + k);
+  if (b) b.addEventListener('click', () => { state.fpsCap = k; applyFpsCap(); });
+});
+try { loadGraphicsSettings(); } catch (_) {}
+
 function updateGrappleButtonUI() {
   if (state.isGrappling) {
     btnGrapple.textContent = 'CUT';
@@ -9217,7 +9363,7 @@ function enterMatchLocal(modeKey, mapKey, net) {
   state.grappleCooldown = 0;
   state.maxHp = (isFFA || isBR || isDuel) ? 300 : 100;
   state.hp = state.maxHp;
-  state.brHeals = isFFA ? 1 : 0;
+  state.brHeals = (isFFA || isDuel) ? 1 : 0;
   state.brEnded = false;
   state.brAliveCount = 0;
   state.nearCase = null;
@@ -13737,6 +13883,10 @@ bindAction(document.getElementById('btn-duel-back'), () => {
 let lastTime = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
+  // FPS cap: skip the whole frame (logic + draw) when it is not time yet, so a
+  // lower cap really saves the phone. MAX (0) draws every frame.
+  const cap = state.fpsCap | 0;
+  if (cap > 0 && now - lastTime < (1000 / cap) - 1.2) return;
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
