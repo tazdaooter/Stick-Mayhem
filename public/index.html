@@ -13058,14 +13058,19 @@ const SMNet = {
 
     this.syncEntities();
 
-    // local player state, 20 Hz (position, yaw, animation flags, weapon)
+    // local player state, 20 Hz (position, facing, animation flags, weapon)
     this.stateSendAcc += dt;
     if (this.stateSendAcc >= 0.05) {
       this.stateSendAcc = 0;
       const feetY = head.position.y - getEyeHeightForCurrentPose();
+      // The camera looks down -Z at state.yaw, but a character rig faces +Z at
+      // rotation 0, so the body is turned half a turn from the camera yaw.
+      let bodyYaw = state.yaw + Math.PI;
+      while (bodyYaw > Math.PI) bodyYaw -= Math.PI * 2;
+      while (bodyYaw < -Math.PI) bodyYaw += Math.PI * 2;
       this.room.send('s', [
         head.position.x, feetY, head.position.z,
-        state.yaw, this.flagsOfLocal(),
+        bodyYaw, this.flagsOfLocal(),
         state.usingKnife ? 'knife' : getEquippedWeaponSpec().id,
       ]);
     }
