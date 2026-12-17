@@ -1,0 +1,21 @@
+{
+  "name": "stick-mayhem",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stick Mayhem — the game page plus its Colyseus multiplayer backend (Battle Royale + Free For All)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "dependencies": {
+    "@colyseus/core": "^0.18.10",
+    "@colyseus/schema": "^5.0.8",
+    "@colyseus/ws-transport": "^0.18.0",
+    "colyseus": "^0.18.12",
+    "express": "^4.19.2"
+  }
+}

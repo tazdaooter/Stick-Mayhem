@@ -1,0 +1,106 @@
+name: Stick Mayhem — check & deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: Check the server & game page
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Syntax check
+        run: |
+          node --check server/index.js
+          node --check server/rooms/MatchRoom.js
+          node --check server/rooms/MatchState.js
+
+      - name: Game page sanity
+        run: |
+          test -s public/index.html
+          grep -q 'STICK MAYHEM' public/index.html
+          grep -q 'vendor/colyseus.js' public/index.html
+          grep -q 'smResolveServerUrl' public/index.html
+          test -s public/vendor/colyseus.js
+          test -s public/net-config.json
+
+      - name: Boot the server and hit it
+        env:
+          PORT: 2599
+        run: |
+          node server/index.js > server.log 2>&1 &
+          PID=$!
+          OK=0
+          for i in $(seq 1 40); do
+            sleep 1
+            if curl -fsS http://localhost:2599/health -o health.json; then OK=1; break; fi
+          done
+          echo "--- server.log ---"
+          cat server.log
+          echo "--- /health ---"
+          cat health.json || true
+          if [ "$OK" != "1" ]; then echo "Server did not come up"; kill $PID; exit 1; fi
+          grep -q '"ok":true' health.json
+          grep -q '"game":"stick-mayhem"' health.json
+          curl -fsS http://localhost:2599/api/info > info.json
+          grep -q '"room":"stick_mayhem"' info.json
+          curl -fsS http://localhost:2599/ > page.html
+          grep -q 'STICK MAYHEM' page.html
+          curl -fsS http://localhost:2599/vendor/colyseus.js | head -c 120
+          kill $PID
+
+  deploy:
+    name: Deploy to Render and verify the live URL
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+    steps:
+      # Optional. Render already redeploys on push once the Blueprint is connected
+      # (autoDeploy: true). Set the RENDER_DEPLOY_HOOK_URL secret to trigger it
+      # from here as well.
+      - name: Trigger Render deploy hook
+        if: env.RENDER_DEPLOY_HOOK_URL != ''
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+
+      # Optional. Set RENDER_API_KEY and RENDER_SERVICE_ID to read the live URL
+      # from Render and check that the deployed server and game page answer.
+      - name: Resolve the live URL from Render and verify it
+        if: env.RENDER_API_KEY != '' && env.RENDER_SERVICE_ID != ''
+        run: |
+          URL=""
+          for i in $(seq 1 30); do
+            BODY=$(curl -fsS -H "Authorization: Bearer $RENDER_API_KEY" "https://api.render.com/v1/services/$RENDER_SERVICE_ID") || BODY=""
+            URL=$(printf '%s' "$BODY" | tr ',' '\n' | grep -Eo '"url":"https://[^"]+"' | head -n 1 | sed -E 's/.*"(https:[^"]+)"/\1/')
+            if [ -n "$URL" ]; then break; fi
+            sleep 5
+          done
+          echo "Server URL: $URL"
+          if [ -z "$URL" ]; then echo "Render did not report a URL yet"; exit 1; fi
+          for i in $(seq 1 40); do
+            if curl -fsS "$URL/health" -o health.json 2>/dev/null && grep -q '"game":"stick-mayhem"' health.json; then
+              echo "Live: $URL"
+              if curl -fsS "$URL/" | grep -q 'STICK MAYHEM'; then
+                echo "Game page is served from the same URL"
+              fi
+              echo "Open $URL in your browser to play online."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Deployed server did not answer /health in time"
+          exit 1
