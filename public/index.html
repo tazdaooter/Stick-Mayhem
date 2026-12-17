@@ -9762,6 +9762,11 @@ function respawnPlayerInFFA() {
   state.wallKickBoostZ = 0;
   state.kickedWalls.clear();
   if (duelNow) state.yaw = duelMyTeam() === 0 ? 0 : Math.PI;
+  else if (state.activeMap === 'overhaul') {
+    // face into the container yard from the outer lane you respawn in
+    if (Math.abs(pick[0]) > Math.abs(pick[1])) state.yaw = pick[0] > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    else state.yaw = pick[1] > 0 ? 0 : Math.PI;
+  }
   // 5 seconds of spawn protection after every spawn and respawn
   state.spawnProtectTimer = SPAWN_PROTECT_TIME;
   head.position.set(pick[0], floorY + 1.65, pick[1]);
