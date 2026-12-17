@@ -42,10 +42,10 @@ const STORM_SHRINK_TIME = 35;
 const STORM_DAMAGE = 25;
 const STORM_DAMAGE_INTERVAL = 6;
 const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
-const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22 };
+const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22 };
 
 // ---- validation limits -----------------------------------------------------
-const MAX_HIT_DAMAGE = 160;
+const MAX_HIT_DAMAGE = 320;
 const HIT_COOLDOWN_MS = 45;
 const MAX_HIT_DISTANCE = 140;
 const MAX_SPEED = 60;                 // m/s, anything faster than a grapple is dropped
@@ -89,9 +89,9 @@ export class MatchRoom extends Room {
     if (opts.mode === "free-for-all") mode = "free-for-all";
     else if (opts.mode === "duel") mode = "duel";
     let map = typeof opts.map === "string" ? opts.map : "projects";
-    if (mode === "free-for-all") map = "city-lights";
-    if (mode === "duel") map = "shooting-range";
-    if (mode === "battle-royale" && map !== "harbor") map = "projects";
+    if (mode === "free-for-all") map = opts.map === "overhaul" ? "overhaul" : "city-lights";
+    if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : "shooting-range";
+    if (mode === "battle-royale" && map !== "harbor" && map !== "overhaul") map = "projects";
     const limits = MODE_LIMITS[mode];
     const teamSize = mode === "duel" ? clamp(Math.floor(Number(opts.teamSize) || 1), 1, 3) : 0;
 
