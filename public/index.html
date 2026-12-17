@@ -9823,10 +9823,17 @@ function dressCharacter(character, look) {
       add(d.torsoMesh, new THREE.BoxGeometry(0.11, 0.014, 0.02), clothMat(C.zipPull), 0.052, 0.058, 0.141);
       // hem band round the bottom of the hoodie
       addRing(d.torsoMesh, 0.118, 0.018, clothMat(C.fleece), -0.302, 1.04, 0.94);
-      // hood: round the back and top of the head, open at the face
-      const hood = add(d.headMesh, new THREE.SphereGeometry(S.headRadius + 0.04, 22, 16), clothMat(C.fleece), 0, 0.03, -0.085);
-      hood.scale.set(1.0, 1.08, 1.0);
-      add(d.headMesh, new THREE.TorusGeometry(S.headRadius + 0.01, 0.03, 8, 22), clothMat(C.fleeceTrim), 0, 0.01, 0.09);
+      // hood: round the back, sides and top of the head, with a wide opening
+      // in front so the face shows. The crown is a full cap; below it the
+      // shell is cut away over a wedge at the front.
+      const hoodR = S.headRadius + 0.045;
+      const faceHalf = 0.62;   // half-angle of the face opening (around the front)
+      const faceTop = 1.02;    // polar angle where the opening starts (over the brow)
+      const faceBottom = 2.4;  // where the hood ends at the neck
+      add(d.headMesh, new THREE.SphereGeometry(hoodR, 24, 8, 0, Math.PI * 2, 0, faceTop), clothMat(C.fleece), 0, 0, 0);
+      add(d.headMesh, new THREE.SphereGeometry(hoodR, 24, 12, Math.PI * 0.5 + faceHalf, Math.PI * 2 - faceHalf * 2, faceTop, faceBottom - faceTop), clothMat(C.fleece), 0, 0, 0);
+      // ribbed rim along the top edge of the face opening
+      add(d.headMesh, new THREE.TorusGeometry(hoodR * Math.sin(faceTop), 0.018, 8, 18, faceHalf * 2), clothMat(C.fleeceTrim), 0, hoodR * Math.cos(faceTop), 0, Math.PI * 0.5, 0, -Math.PI * 0.5 - faceHalf);
       // sleeves: shoulder seam, upper sleeve, elbow, forearm and cuff
       arms.forEach((a) => {
         add(a.rootPivot, ball(S.armRadius + 0.018), clothMat(C.fleece), 0, 0, 0);
