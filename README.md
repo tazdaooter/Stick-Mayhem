@@ -88,7 +88,7 @@ deaths and kills, and moves bot hosting to the next human if the host leaves.
 | Mode | Max players | Early start | Max wait | Win |
 |---|---|---|---|---|
 | Battle Royale | 25 | 2+ humans after 18 s | 120 s | last one standing |
-| Free For All | 10 | 2+ humans after 18 s | 120 s | 20 kills or 4 min |
+| Free For All | 7 | 2+ humans after 18 s | 120 s | 20 kills or 4 min |
 
 When the 120 s deadline hits, empty seats are filled with AI bots. The room locks
 when the match starts, so nobody joins a running match. A dropped player's seat is

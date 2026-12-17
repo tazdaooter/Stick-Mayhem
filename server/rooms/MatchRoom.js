@@ -16,7 +16,7 @@ import { MatchState, NetPlayer } from "./MatchState.js";
 
 const MODE_LIMITS = {
   "battle-royale": { maxClients: 25, minHumans: 2 },
-  "free-for-all": { maxClients: 10, minHumans: 2 },
+  "free-for-all": { maxClients: 7, minHumans: 2 },
 };
 
 // ---- matchmaking -----------------------------------------------------------

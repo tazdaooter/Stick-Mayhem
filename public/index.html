@@ -677,20 +677,20 @@
         <div class="sm-panel">
           <div class="sm-panel-title">PROGRESSION</div>
           <div class="sm-level-row">
-            <div class="sm-level-badge">1</div>
+            <div class="sm-level-badge" id="sm-level-badge">1</div>
             <div>
-              <div class="sm-level-label">LEVEL 1</div>
-              <div class="sm-xp-bar"><div class="sm-xp-fill" style="width:12%"></div></div>
-              <div class="sm-xp-text">XP: 0 / 750</div>
+              <div class="sm-level-label" id="sm-level-label">LEVEL 1</div>
+              <div class="sm-xp-bar"><div class="sm-xp-fill" id="sm-xp-fill" style="width:0%"></div></div>
+              <div class="sm-xp-text" id="sm-xp-text">XP: 0 / 500</div>
             </div>
           </div>
-          <div class="sm-rank">★  RANK  UNRANKED</div>
+          <div class="sm-rank" id="sm-rank">★  RANK  UNRANKED</div>
         </div>
         <div class="sm-panel">
           <div class="sm-panel-title">STATS</div>
-          <div class="sm-stat"><span>KILLS</span><span>0</span></div>
-          <div class="sm-stat"><span>WINS</span><span>0</span></div>
-          <div class="sm-stat"><span>K/D</span><span>0.00</span></div>
+          <div class="sm-stat"><span>KILLS</span><span id="sm-stat-kills">0</span></div>
+          <div class="sm-stat"><span>WINS</span><span id="sm-stat-wins">0</span></div>
+          <div class="sm-stat"><span>K/D</span><span id="sm-stat-kd">0.00</span></div>
         </div>
       </div>
     </div>
@@ -3952,6 +3952,7 @@ function openNearbyCase() {
   if (c.userData.hasHeal) {
     state.brHeals = (state.brHeals || 0) + 1;
   }
+  awardXP(XP_CASE);
   updateHUD();
   updateAntibioticUI();
   state.nearCase = null;
@@ -4378,16 +4379,29 @@ function showBREndScreen(won, subOverride, titleOverride) {
   cancelHealing();
   hideFirstPersonViewModel();
   hideLootPrompt();
+  // XP is given once per match, whichever path ended it
+  let gained = 0;
+  if (!state.xpMatchAwarded) {
+    state.xpMatchAwarded = true;
+    if (won) {
+      progress.wins++;
+      gained = awardXP(XP_WIN);
+    } else {
+      if (state.activeMode === 'battle-royale') progress.deaths++;
+      gained = awardXP(XP_MATCH);
+    }
+  }
+  let subText = subOverride || (won ? 'Last one standing.' : 'Return to lobby to queue again.');
+  if (gained > 0) subText += '  +' + gained + ' XP';
   const overlay = document.getElementById('br-end-overlay');
   const title = document.getElementById('br-end-title');
   const sub = document.getElementById('br-end-sub');
   if (won) {
     title.textContent = titleOverride || 'YOU WON';
-    sub.textContent = subOverride || 'Last one standing. XP screen coming soon.';
   } else {
     title.textContent = titleOverride || 'ELIMINATED';
-    sub.textContent = subOverride || 'XP screen coming soon. Return to lobby to queue again.';
   }
+  sub.textContent = subText;
   overlay.classList.add('open');
 }
 
@@ -4741,21 +4755,21 @@ function buildProjectsMap(isBattleRoyale = false) {
     spawnLootCase(cx, cz, cy);
   }
 
-  // BR bots — more of them, no respawn handled elsewhere
+  // BR bots — no respawn handled elsewhere. The 44 bots sit on a sunflower
+  // spiral so they are spread evenly over the whole map instead of in clumps.
   if (isBattleRoyale && !smNetSuppressBots) {
-    const botSpawns = [
-      [-30, -25], [32, -20], [-28, 30], [30, 28], [0, -40], [0, 40],
-      [-50, 0], [50, 0], [-90, -80], [90, -80], [-90, 80], [90, 80],
-      [-140, -20], [140, 20], [-20, -140], [20, 140],
-      [-60, -60], [60, 60], [-60, 60], [60, -60],
-      [-110, 0], [110, 0], [0, -110], [0, 110],
-      // extra ~20 bots for a fuller BR lobby
-      [-160, -90], [160, -90], [-160, 90], [160, 90],
-      [-40, -100], [40, -100], [-40, 100], [40, 100],
-      [-100, -40], [100, -40], [-100, 40], [100, 40],
-      [-170, 0], [170, 0], [0, -170], [0, 170],
-      [-75, -150], [75, -150], [-75, 150], [75, 150]
-    ];
+    const botSpawns = [];
+    for (let i = 0; i < 44; i++) {
+      const ang = i * 2.399963229728653;
+      const rad = 166 * Math.sqrt((i + 0.5) / 44);
+      let sx = Math.cos(ang) * rad;
+      let sz = Math.sin(ang) * rad;
+      // keep them clear of the middle of the player's drop (0, 28)
+      if (Math.hypot(sx, sz - 28) < 26) { sx *= 1.2; sz *= 1.2; }
+      sx = Math.max(-176, Math.min(176, sx));
+      sz = Math.max(-176, Math.min(176, sz));
+      botSpawns.push([sx, sz]);
+    }
     botSpawns.forEach((sp, i) => {
       spawnTarget(sp[0], sp[1], 'roam', {
         maxHp: 300, isPvP: true, startWithMelee: true,
@@ -9022,6 +9036,7 @@ function showTitleScreen() {
   state.screen = 'title';
   state.activeMode = null;
   state.activeMap = null;
+  updateProgressUI();
   document.body.classList.remove('in-harbor');
   if (harborSky) harborSky.visible = false;
   state.stormActive = false;
@@ -9127,6 +9142,7 @@ function enterMatchLocal(modeKey, mapKey, net) {
   state.activeMap = mapKey;
   state.screen = mapKey === 'city-lights' ? 'city-lights' : (mapKey === 'projects' ? 'projects' : (mapKey === 'harbor' ? 'harbor' : 'range'));
   state.brNoBots = false;
+  state.xpMatchAwarded = false;
   document.body.classList.toggle('in-harbor', mapKey === 'harbor');
   if (isBR && !(net && net.online)) showMapLoadingScreen(mapKey);
   state.isPaused = false;
@@ -10825,6 +10841,7 @@ function fireShotgun(spec) {
 
 function eliminateBot(obj, zone = 'body') {
   state.score++;
+  awardKillXP(zone);
   updateHUD();
   triggerKillFlash();
   if (obj.userData.isPvP) {
@@ -12062,7 +12079,7 @@ const SM_MAP_TITLES = {
   'city-lights': 'CITY LIGHTS',
   'shooting-range': 'SHOOTING RANGE'
 };
-const SM_MAX_PLAYERS = { 'battle-royale': 25, 'free-for-all': 10, 'shooting-range': 1 };
+const SM_MAX_PLAYERS = { 'battle-royale': 25, 'free-for-all': 7, 'shooting-range': 1 };
 const SM_TOTAL_LOAD_STEPS = 8;
 const smDirTmp = new THREE.Vector3();
 const smShotStart = new THREE.Vector3();
@@ -12911,6 +12928,7 @@ const SMNet = {
     if (!this.online || !msg) return;
     if (msg.k === this.sessionId && msg.v !== this.sessionId) {
       state.score = (state.score || 0) + 1;
+      awardKillXP(msg.z);
       updateHUD();
       const titleEl = smEl('kill-card-title');
       const subEl = smEl('kill-card-sub');
@@ -13138,6 +13156,125 @@ function enterMatch(modeKey, mapKey) {
     });
   }
 })();
+
+// ============================================================================
+// XP / PROGRESSION — the Battlepass panel on the title screen
+// ----------------------------------------------------------------------------
+// You earn XP for real things in a match: every kill (more for a headshot, a
+// little more for a melee kill), opening a loot case, finishing a match, and a
+// bonus for winning. The XP each level needs grows with your level, so higher
+// levels take more kills to climb. Saved on the device.
+// ============================================================================
+const PROGRESS_KEY = 'sketch_fps_progress_v1';
+const XP_KILL = 60;
+const XP_HEADSHOT = 25;
+const XP_MELEE_KILL = 20;
+const XP_WIN = 300;
+const XP_MATCH = 60;
+const XP_CASE = 15;
+const progress = { xp: 0, level: 1, kills: 0, wins: 0, deaths: 0 };
+
+// XP needed to go up one level: it climbs every level (500, 840, 1260, ...), so
+// the cap keeps raising and each level takes more kills than the last
+function xpNeededForLevel(level) {
+  const l = Math.max(1, Math.floor(level));
+  return 500 + (l - 1) * 300 + (l - 1) * (l - 1) * 40;
+}
+
+function rankForLevel(level) {
+  if (level >= 20) return 'DIAMOND';
+  if (level >= 15) return 'PLATINUM';
+  if (level >= 10) return 'GOLD';
+  if (level >= 6) return 'SILVER';
+  if (level >= 3) return 'BRONZE';
+  return 'UNRANKED';
+}
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    progress.xp = Math.max(0, Number(p.xp) || 0);
+    progress.level = Math.max(1, Math.floor(Number(p.level) || 1));
+    progress.kills = Math.max(0, Math.floor(Number(p.kills) || 0));
+    progress.wins = Math.max(0, Math.floor(Number(p.wins) || 0));
+    progress.deaths = Math.max(0, Math.floor(Number(p.deaths) || 0));
+  } catch (_) {}
+}
+
+function saveProgress() {
+  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch (_) {}
+}
+
+function updateProgressUI() {
+  const need = xpNeededForLevel(progress.level);
+  const pct = Math.max(0, Math.min(100, Math.round((progress.xp / need) * 100)));
+  const badge = document.getElementById('sm-level-badge');
+  const label = document.getElementById('sm-level-label');
+  const fill = document.getElementById('sm-xp-fill');
+  const text = document.getElementById('sm-xp-text');
+  const rank = document.getElementById('sm-rank');
+  if (badge) badge.textContent = String(progress.level);
+  if (label) label.textContent = 'LEVEL ' + progress.level;
+  if (fill) fill.style.width = pct + '%';
+  if (text) text.textContent = 'XP: ' + Math.floor(progress.xp) + ' / ' + need;
+  if (rank) rank.textContent = '★  RANK  ' + rankForLevel(progress.level);
+  const kEl = document.getElementById('sm-stat-kills');
+  const wEl = document.getElementById('sm-stat-wins');
+  const kdEl = document.getElementById('sm-stat-kd');
+  if (kEl) kEl.textContent = String(progress.kills);
+  if (wEl) wEl.textContent = String(progress.wins);
+  if (kdEl) {
+    const kd = progress.deaths > 0 ? progress.kills / progress.deaths : progress.kills;
+    kdEl.textContent = kd.toFixed(2);
+  }
+}
+
+function showProgressToast(title, sub) {
+  if (!killCardEl) return;
+  killCardTitleEl.textContent = title;
+  killCardSubEl.textContent = sub;
+  killCardEl.classList.add('show');
+  if (killCardTimeout) clearTimeout(killCardTimeout);
+  killCardTimeout = setTimeout(() => killCardEl.classList.remove('show'), 1500);
+}
+
+// Adds XP and levels up (possibly several times). Returns the XP given.
+function awardXP(amount) {
+  const gained = Math.max(0, Math.round(amount));
+  if (gained <= 0) return 0;
+  progress.xp += gained;
+  let leveled = 0;
+  let need = xpNeededForLevel(progress.level);
+  while (progress.xp >= need) {
+    progress.xp -= need;
+    progress.level++;
+    leveled++;
+    need = xpNeededForLevel(progress.level);
+  }
+  saveProgress();
+  updateProgressUI();
+  if (leveled > 0) {
+    showProgressToast(
+      'LEVEL UP · ' + progress.level,
+      'RANK ' + rankForLevel(progress.level) + ' · NEXT LEVEL NEEDS ' + xpNeededForLevel(progress.level) + ' XP'
+    );
+  }
+  return gained;
+}
+
+function awardKillXP(zone) {
+  progress.kills++;
+  let gain = XP_KILL;
+  if (zone === 'head') gain += XP_HEADSHOT;
+  if (state.usingKnife) gain += XP_MELEE_KILL;
+  return awardXP(gain);
+}
+
+loadProgress();
+updateProgressUI();
 
 let lastTime = performance.now();
 function animate(now) {
