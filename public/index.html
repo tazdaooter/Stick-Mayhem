@@ -757,12 +757,12 @@
     <div class="skins-column">
       <div class="menu-title">SKINS</div>
       <div class="settings-category">
-        <div class="category-heading">CLOTHES SLOT (DEFAULT)</div>
+        <div class="category-heading">CLOTHES — FLEECE · SWEATPANTS G/B · SPORTS SHOES</div>
         <div class="category-desc" id="clothes-note">Tap to put on or take off.</div>
         <div class="mode-toggle-group" style="flex-wrap: wrap;">
-          <button id="btn-wear-shirt" class="mode-opt-btn" type="button">SHIRT</button>
-          <button id="btn-wear-pants" class="mode-opt-btn" type="button">PANTS</button>
-          <button id="btn-wear-shoes" class="mode-opt-btn" type="button">SHOES</button>
+          <button id="btn-wear-shirt" class="mode-opt-btn" type="button">FLEECE</button>
+          <button id="btn-wear-pants" class="mode-opt-btn" type="button">SWEATPANTS G/B</button>
+          <button id="btn-wear-shoes" class="mode-opt-btn" type="button">SPORTS SHOES</button>
         </div>
       </div>
       <div class="settings-category">
@@ -9725,11 +9725,14 @@ function cycleEquippedLoadoutSlot(forceSlot = null) {
 // CLOTHES AND SKINS
 // ============================================================================
 const CLOTHES_COLORS = {
-  shirt: 0x2f6fb0, pants: 0x33415c, shoes: 0x22262b, sole: 0xf4f1ea,
-  // model details: jacket collar/cuffs/pockets, zip, belt, cargo pockets, shoes
-  shirtTrim: 0x244f7d, shirtDark: 0x2a639e, zip: 0xcfd6dd, zipPull: 0xe8edf1,
-  belt: 0x1f2838, buckle: 0xc9a24a, pantsTrim: 0x3d4c6b, pantsDark: 0x2c374f,
-  accent: 0xc8472f, shoeUpper: 0x22262b, toeCap: 0x3a4048, lace: 0xffffff, tongue: 0x1b1f24
+  // FLEECE: black hood, shoulders and sleeves over a grey front panel
+  shirt: 0x1b1c1e, shirtTrim: 0x232528, shirtDark: 0x2a2c2f, shirtGrey: 0xb9bbbd,
+  zip: 0x3a3d40, zipPull: 0x5a5e62,
+  // SWEATPANTS G/B: grey waistband, hips and thighs, black knees down, split hem
+  pants: 0xb9bbbd, pantsTrim: 0x97999c, pantsDark: 0x1b1c1e, pantsSplit: 0x0c0d0e,
+  // SPORTS SHOES: black upper, dark laces and a neon green sole
+  shoes: 0x1b1c1e, sole: 0xc8f230, accent: 0xc8f230, shoeUpper: 0x1b1c1e,
+  toeCap: 0x1b1c1e, lace: 0x3a3d40, tongue: 0x1b1c1e
 };
 const clothMatCache = {};
 function clothMat(hex) {
@@ -9799,26 +9802,31 @@ function dressCharacter(character, look) {
     };
 
     if (look.shirt) {
-      // Jacket: a shirt shell over the torso, with a collar, zip and pull, two
-      // chest pockets with flaps, a hem band and sleeved arms with cuffs.
+      // FLEECE hoodie: black shoulders, hood, back and sleeves over a grey
+      // front panel, with a full zip, a chest zip pocket and ribbed cuffs.
       const shirtTorso = makeSmoothTorsoShell(d.torsoMesh, C.shirt, {
         material: clothMat(C.shirt), offset: 0.012, hittable: false
       });
       d.extras.push(shirtTorso);
+      // grey colour-block front panel from the chest down to the hem
+      const front = add(d.torsoMesh, new THREE.CylinderGeometry(0.142, 0.128, 0.44, 18, 1, true, -0.95, 1.9), clothMat(C.shirtGrey), 0, -0.10, 0);
+      front.scale.set(1, 1, 0.95);
       // collar: an arc round the neck, open at the front
       const collar = add(d.torsoMesh, new THREE.TorusGeometry(0.094, 0.02, 8, 18, Math.PI * 1.35), clothMat(C.shirtTrim), 0, 0.322, 0.006, Math.PI * 0.5, 0, Math.PI * 0.825);
       collar.scale.set(1.06, 0.94, 1);
-      // zip down the front, with a pull at the top
-      add(d.torsoMesh, new THREE.BoxGeometry(0.022, 0.5, 0.016), clothMat(C.zip), 0, -0.02, 0.132);
-      add(d.torsoMesh, new THREE.BoxGeometry(0.03, 0.04, 0.024), clothMat(C.zipPull), 0, 0.235, 0.136);
-      // chest pockets with flaps
-      [-0.062, 0.062].forEach((x) => {
-        add(d.torsoMesh, new THREE.BoxGeometry(0.085, 0.1, 0.02), clothMat(C.shirtDark), x, 0.09, 0.13);
-        add(d.torsoMesh, new THREE.BoxGeometry(0.089, 0.026, 0.024), clothMat(C.shirtTrim), x, 0.148, 0.132);
-      });
-      // hem band round the bottom of the jacket
-      addRing(d.torsoMesh, 0.118, 0.018, clothMat(C.shirtTrim), -0.302, 1.04, 0.94);
-      // sleeves: shoulder seam, upper sleeve, elbow, forearm sleeve and cuff
+      // full zip down the front, with a pull at the top
+      add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.5, 0.02), clothMat(C.zip), 0, -0.04, 0.132);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.03, 0.045, 0.028), clothMat(C.zipPull), 0, 0.225, 0.137);
+      // chest zip pocket on the grey panel
+      add(d.torsoMesh, new THREE.BoxGeometry(0.12, 0.085, 0.022), clothMat(C.shirtDark), 0.052, 0.025, 0.134);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.11, 0.014, 0.02), clothMat(C.zipPull), 0.052, 0.058, 0.141);
+      // black hem band round the bottom of the hoodie
+      addRing(d.torsoMesh, 0.118, 0.018, clothMat(C.shirt), -0.302, 1.04, 0.94);
+      // hood: black, round the back and top of the head, open at the face
+      const hood = add(d.headMesh, new THREE.SphereGeometry(S.headRadius + 0.04, 22, 16), clothMat(C.shirt), 0, 0.03, -0.085);
+      hood.scale.set(1.0, 1.08, 1.0);
+      add(d.headMesh, new THREE.TorusGeometry(S.headRadius + 0.01, 0.03, 8, 22), clothMat(C.shirtTrim), 0, 0.01, 0.09);
+      // sleeves: black shoulder seam, upper sleeve, elbow, forearm and cuff
       arms.forEach((a) => {
         add(a.rootPivot, ball(S.armRadius + 0.018), clothMat(C.shirt), 0, 0, 0);
         add(a.rootPivot, tube(S.armRadius + 0.014, S.armRadius + 0.012, S.armUpper * 0.98), clothMat(C.shirt), 0, -S.armUpper * 0.47, 0);
@@ -9829,35 +9837,47 @@ function dressCharacter(character, look) {
     }
 
     if (look.pants) {
-      // Cargo pants: waistband, belt with a brass buckle, tapered legs with
-      // knee patches, side cargo pockets and cuffs.
+      // SWEATPANTS G/B: elastic grey waistband, grey hips and thighs, black
+      // knees down with split hems, and a small swoosh on the left thigh.
       add(d.bodyRig, tube(0.132, 0.132, 0.05), clothMat(C.pants), 0, 0.05, 0, 0, 0, Math.PI * 0.5);
       [-0.05, 0.05].forEach((x) => add(d.bodyRig, ball(0.132), clothMat(C.pants), x, 0.05, 0));
-      addRing(d.bodyRig, 0.122, 0.016, clothMat(C.belt), 0.105, 1.32, 0.94);
-      add(d.bodyRig, new THREE.BoxGeometry(0.05, 0.05, 0.022), clothMat(C.buckle), 0, 0.105, 0.124);
+      addRing(d.bodyRig, 0.122, 0.018, clothMat(C.pantsTrim), 0.105, 1.32, 0.94);
+      // drawstring ends at the front of the waistband
+      [-0.03, 0.03].forEach((x) => add(d.bodyRig, new THREE.BoxGeometry(0.012, 0.075, 0.012), clothMat(C.pantsDark), x, 0.075, 0.124, 0.2));
       legs.forEach((l) => {
         const side = l === d.leftLeg ? -1 : 1;
         add(l.rootPivot, ball(S.legRadius + 0.016), clothMat(C.pants), 0, 0, 0);
-        add(l.rootPivot, tube(S.legRadius + 0.02, S.legRadius + 0.012, S.legUpper), clothMat(C.pants), 0, -S.legUpper * 0.5, 0);
-        add(l.jointPivot, ball(S.legRadius + 0.014), clothMat(C.pantsTrim), 0, 0, 0);
-        add(l.jointPivot, tube(S.legRadius + 0.012, S.legRadius + 0.006, S.legLower * 0.94), clothMat(C.pants), 0, -S.legLower * 0.47, 0);
-        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.008, 0.012, 8, 16), clothMat(C.pantsTrim), 0, -S.legLower * 0.92, 0, Math.PI * 0.5);
-        // cargo pocket on the outside of the thigh, with a flap
-        add(l.rootPivot, new THREE.BoxGeometry(0.03, 0.12, 0.115), clothMat(C.pantsTrim), side * (S.legRadius + 0.026), -S.legUpper * 0.55, 0.01);
-        add(l.rootPivot, new THREE.BoxGeometry(0.034, 0.03, 0.12), clothMat(C.pantsDark), side * (S.legRadius + 0.027), -S.legUpper * 0.45, 0.01);
+        add(l.rootPivot, tube(S.legRadius + 0.02, S.legRadius + 0.014, S.legUpper), clothMat(C.pants), 0, -S.legUpper * 0.5, 0);
+        // the knee turns black
+        add(l.jointPivot, ball(S.legRadius + 0.014), clothMat(C.pantsDark), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.012, S.legRadius + 0.006, S.legLower * 0.94), clothMat(C.pantsDark), 0, -S.legLower * 0.47, 0);
+        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.008, 0.012, 8, 16), clothMat(C.pantsDark), 0, -S.legLower * 0.92, 0, Math.PI * 0.5);
+        // split hem: a dark notch up the front of each ankle
+        add(l.jointPivot, new THREE.ConeGeometry(0.032, 0.15, 6), clothMat(C.pantsSplit), 0, -S.legLower * 0.82, S.legRadius + 0.004);
+        // small swoosh on the front of the left thigh
+        if (l === d.leftLeg) {
+          add(l.rootPivot, new THREE.TorusGeometry(0.045, 0.009, 6, 12, Math.PI * 0.95), clothMat(C.pantsDark), 0, -S.legUpper * 0.42, S.legRadius + 0.002, 0, 0, -Math.PI * 0.55);
+        }
       });
     }
 
     if (look.shoes) {
-      // Sneakers: white rubber sole with a red stripe, shoe upper, toe cap,
-      // heel counter, tongue and laces, and an ankle collar.
+      // SPORTS SHOES: black upper and dark laces on a neon green sole with a
+      // neon toe tip and heel tab.
       legs.forEach((l) => {
-        add(l.jointPivot, new THREE.BoxGeometry(0.145, 0.042, 0.335), clothMat(C.sole), 0, -0.545, 0.07);
-        add(l.jointPivot, new THREE.BoxGeometry(0.149, 0.014, 0.339), clothMat(C.accent), 0, -0.527, 0.07);
-        add(l.jointPivot, new THREE.CylinderGeometry(0.092, 0.1, 0.16, 14), clothMat(C.shoeUpper), 0, -0.445, 0.02);
-        add(l.jointPivot, ball(0.075), clothMat(C.toeCap), 0, -0.492, 0.185).scale.set(1.05, 0.75, 1.3);
-        add(l.jointPivot, ball(0.075), clothMat(C.shoeUpper), 0, -0.49, -0.045).scale.set(1.0, 0.9, 0.8);
-        add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.075, 0.02), clothMat(C.shoeUpper), 0, -0.415, 0.085, -0.45);
+        // neon green sole, black midsole above it
+        add(l.jointPivot, new THREE.BoxGeometry(0.148, 0.034, 0.338), clothMat(C.sole), 0, -0.548, 0.07);
+        add(l.jointPivot, new THREE.BoxGeometry(0.15, 0.022, 0.34), clothMat(C.shoeUpper), 0, -0.522, 0.07);
+        // black upper
+        add(l.jointPivot, new THREE.CylinderGeometry(0.094, 0.102, 0.17, 14), clothMat(C.shoeUpper), 0, -0.44, 0.02);
+        // black toe cap with a neon tip under it
+        add(l.jointPivot, ball(0.078), clothMat(C.toeCap), 0, -0.488, 0.185).scale.set(1.05, 0.78, 1.3);
+        add(l.jointPivot, new THREE.BoxGeometry(0.11, 0.03, 0.07), clothMat(C.sole), 0, -0.536, 0.2);
+        // black heel counter with a neon tab
+        add(l.jointPivot, ball(0.076), clothMat(C.shoeUpper), 0, -0.488, -0.05).scale.set(1.0, 0.92, 0.82);
+        add(l.jointPivot, new THREE.BoxGeometry(0.07, 0.055, 0.03), clothMat(C.accent), 0, -0.47, -0.115);
+        // tongue and dark laces
+        add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.075, 0.02), clothMat(C.tongue), 0, -0.415, 0.085, -0.45);
         [-0.405, -0.435, -0.462].forEach((ly, i) => {
           add(l.jointPivot, new THREE.BoxGeometry(0.07, 0.008, 0.012), clothMat(C.lace), 0, ly, 0.1 + i * 0.014, -0.45);
         });
@@ -9902,7 +9922,7 @@ function dressViewModel(look) {
   const legColor = look.pants ? CLOTHES_COLORS.pants : base.body;
   paint(slideThigh.group, pick(legColor, MAGMA.rock));
   paint(slideShin.group, pick(legColor, MAGMA.rock));
-  paint(slideKnee, pick(look.pants ? CLOTHES_COLORS.pantsTrim : base.trim, MAGMA.glow));
+  paint(slideKnee, pick(look.pants ? CLOTHES_COLORS.pants : base.trim, MAGMA.glow));
   paint(slideBoot, pick(look.shoes ? CLOTHES_COLORS.sole : base.trim, MAGMA.rockDark));
 }
 
@@ -10096,7 +10116,7 @@ function applyEquippedLook() {
   skinBtn.textContent = magma ? 'UNEQUIP MAGMA BRUTE' : 'EQUIP MAGMA BRUTE';
   document.getElementById('clothes-note').textContent = magma
     ? 'Unequip the skin to wear clothes.'
-    : 'Tap to put on or take off.';
+    : 'Fleece, Sweatpants G/B and Sports Shoes: tap to put on or take off.';
   try { localStorage.setItem('sketchFpsLook', JSON.stringify(equippedLook)); } catch (_) {}
 }
 
