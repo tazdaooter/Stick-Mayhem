@@ -12698,6 +12698,16 @@ const SMNet = {
         nd.maxHp = p.maxHp || 300;
         nd.isDead = !p.alive;
         nd.hasFirearm = false;
+        // A bot hosted here in a Free For All goes in with a random gun
+        // (a Battle Royale bot loots for its own gun instead). Its weapon is
+        // reported up, so every client in the room sees the same gun.
+        if (isMine && state.activeMode === 'free-for-all') {
+          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'g17', 'heavy', 'machine'];
+          const gunId = guns[Math.floor(Math.random() * guns.length)];
+          setCharacterWeapon(nd, gunId, 'default');
+          nd.hasFirearm = true;
+          if (nd.knifeMesh) nd.knifeMesh.visible = false;
+        }
         group.visible = !!p.alive;
         if (isMine) {
           this.hostedBots.push(group);
