@@ -21,6 +21,14 @@
   #hud { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 10; }
   body.in-match #hud { display: block; }
 
+  /* Overhaul minimap: the container yard from above, top right of the HUD. */
+  #overhaul-minimap {
+    display: none; position: absolute; right: 12px; top: 46px;
+    width: 112px; height: 112px; border: 2px solid #1a1a1a;
+    background: rgba(26, 26, 26, 0.62); z-index: 12;
+  }
+  body.in-match.in-overhaul #overhaul-minimap { display: block; }
+
   /* Cinematic vignette over the warzone map. */
   #harbor-vignette {
     display: none; position: fixed; inset: 0; pointer-events: none; z-index: 3;
@@ -715,6 +723,15 @@
         <button id="btn-pick-akm" class="mode-opt-btn" type="button">AKM</button>
         <button id="btn-pick-shotgun" class="mode-opt-btn" type="button">PUMP SHOTGUN</button>
         <button id="btn-pick-sniper" class="mode-opt-btn" type="button">SNIPER</button>
+        <button id="btn-pick-scarh" class="mode-opt-btn" type="button">SCAR-H</button>
+        <button id="btn-pick-mp5" class="mode-opt-btn" type="button">MP5</button>
+        <button id="btn-pick-vector" class="mode-opt-btn" type="button">VECTOR</button>
+        <button id="btn-pick-m249" class="mode-opt-btn" type="button">M249 SAW</button>
+        <button id="btn-pick-m14" class="mode-opt-btn" type="button">M14 MARKSMAN</button>
+        <button id="btn-pick-awp" class="mode-opt-btn" type="button">AWP</button>
+        <button id="btn-pick-svd" class="mode-opt-btn" type="button">SVD DRAGUNOV</button>
+        <button id="btn-pick-spas" class="mode-opt-btn" type="button">SPAS-12</button>
+        <button id="btn-pick-db" class="mode-opt-btn" type="button">DOUBLE BARREL</button>
       </div>
     </div>
 
@@ -728,6 +745,9 @@
         <button id="btn-pick-g17" class="mode-opt-btn active" type="button">G17 PISTOL</button>
         <button id="btn-pick-heavy" class="mode-opt-btn" type="button">HEAVY PISTOL</button>
         <button id="btn-pick-machine" class="mode-opt-btn" type="button">MACHINE PISTOL</button>
+        <button id="btn-pick-magnum" class="mode-opt-btn" type="button">.357 MAGNUM</button>
+        <button id="btn-pick-m1911" class="mode-opt-btn" type="button">M1911</button>
+        <button id="btn-pick-m9" class="mode-opt-btn" type="button">M9</button>
       </div>
     </div>
 
@@ -764,6 +784,7 @@
           <button id="btn-wear-pants" class="mode-opt-btn" type="button">BOTTOMS</button>
           <button id="btn-wear-shoes" class="mode-opt-btn" type="button">SHOES</button>
           <button id="btn-wear-hat" class="mode-opt-btn" type="button">HEAD</button>
+          <button id="btn-wear-back" class="mode-opt-btn" type="button">BACK</button>
         </div>
       </div>
       <div class="settings-category">
@@ -833,6 +854,11 @@
       <button id="btn-duel-3" class="mode-opt-btn" type="button">3 V 3</button>
     </div>
     <div class="category-desc" id="duel-desc">1 v 1 on the Shooting Range, first team wiped out loses.</div>
+    <div class="category-heading">MAP</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-duel-map-range" class="mode-opt-btn active" type="button">SHOOTING RANGE</button>
+      <button id="btn-duel-map-overhaul" class="mode-opt-btn" type="button">OVERHAUL</button>
+    </div>
     <button id="btn-duel-online" class="menu-btn title-play-btn" type="button" style="width: 100%;">FIND ONLINE MATCH</button>
     <button id="btn-duel-bots" class="menu-btn" type="button" style="width: 100%;">PLAY VS BOTS</button>
     <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
@@ -857,6 +883,13 @@
         </div>
         <div class="mode-card-sub">Compact sketch training arena with cover walls, crates, and target bots.</div>
       </button>
+      <button id="btn-map-overhaul" class="mode-card-btn" type="button">
+        <div class="mode-card-top">
+          <span>OVERHAUL</span>
+          <span class="mode-card-tag">SHIPMENT SIZE</span>
+        </div>
+        <div class="mode-card-sub">A 44 m container yard built like Shipment: stacked shipping containers, tight lanes, barriers, crates and a wire fence round the edge.</div>
+      </button>
     </div>
     <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
       <button id="btn-map-projects" class="mode-card-btn" type="button">
@@ -873,6 +906,13 @@
         </div>
         <div class="mode-card-sub">2.90 km city: enterable 2–3 floor buildings with stairwells, hinged doors, jump-through windows, furnished rooms, docks, containers and floor loot. No bots yet.</div>
       </button>
+      <button id="btn-map-overhaul-br" class="mode-card-btn" type="button">
+        <div class="mode-card-top">
+          <span>OVERHAUL</span>
+          <span class="mode-card-tag">BR · TINY</span>
+        </div>
+        <div class="mode-card-sub">The 44 m container yard as a tiny last-one-standing arena: a tight storm ring, loot cases and 20 bots.</div>
+      </button>
     </div>
     <button id="btn-maps-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
   </div>
@@ -888,6 +928,7 @@
 <div id="storm-vignette"></div>
 
 <div id="hud">
+  <canvas id="overhaul-minimap" width="224" height="224"></canvas>
   <div id="top-bar">
     <span id="hud-mode-label" class="score-blue">SHOOTING RANGE</span>
     <span>|</span>
@@ -1995,6 +2036,433 @@ function buildMachinePistolModel(scale = 1.0) {
   return rig;
 }
 
+function buildScarHModel(scale = 1.0) {
+  const rig = createWeaponRigShell('scarh_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const tan = 0x8a7a5c, dark = 0x2a2d31, mid = 0x4a5158;
+  // upper receiver, lower receiver and top rail
+  makeOutlinedPart(r, 0.062, 0.074, 0.28, 0, 0.014, -0.18, tan);
+  makeOutlinedPart(r, 0.058, 0.044, 0.19, 0, -0.03, -0.16, dark);
+  makeOutlinedPart(r, 0.056, 0.018, 0.34, 0, 0.058, -0.22, mid);
+  // solid stock with a cheek riser
+  makeOutlinedPart(r, 0.052, 0.09, 0.17, 0, -0.004, 0.16, tan);
+  makeOutlinedPart(r, 0.058, 0.03, 0.03, 0, 0.046, 0.24, dark);
+  makeOutlinedPart(r, 0.04, 0.02, 0.1, 0, 0.032, 0.045, dark);
+  // railed handguard
+  makeOutlinedPart(r, 0.06, 0.066, 0.22, 0, 0.012, -0.41, dark);
+  makeOutlinedPart(r, 0.064, 0.012, 0.22, 0, 0.046, -0.41, mid);
+  [-0.034, 0.034].forEach((x) => makeOutlinedPart(r, 0.012, 0.04, 0.21, x, 0.008, -0.41, dark));
+  // barrel and muzzle brake
+  makeGunTube(r, 0.016, 0.2, 0, 0.014, -0.6, mid);
+  makeOutlinedPart(r, 0.03, 0.03, 0.07, 0, 0.014, -0.71, dark);
+  makeGunTube(r, 0.011, 0.02, 0, 0.014, -0.75, 0x101214);
+  // front sight post and rear aperture
+  makeOutlinedPart(r, 0.008, 0.04, 0.008, 0, 0.076, -0.5, dark);
+  makeOutlinedPart(r, 0.03, 0.014, 0.016, 0, 0.076, -0.5, dark);
+  makeOutlinedPart(r, 0.04, 0.014, 0.02, 0, 0.084, -0.04, dark);
+  // pistol grip
+  makeOutlinedPart(r, 0.044, 0.11, 0.05, 0, -0.09, 0.03, dark, -0.28, 0, 0);
+  // magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.035, -0.2);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.044, 0.1, 0.062, 0, -0.05, 0.0, dark, 0.12, 0, 0);
+  makeOutlinedPart(magPivot, 0.042, 0.08, 0.058, 0, -0.12, -0.01, mid, 0.12, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.014, -0.76);
+  return rig;
+}
+
+function buildMP5Model(scale = 1.0) {
+  const rig = createWeaponRigShell('mp5_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const black = 0x23272b, dark = 0x1b1e21, mid = 0x4a5159;
+  // upper receiver and lower trigger housing
+  makeOutlinedPart(r, 0.05, 0.06, 0.26, 0, 0.02, -0.16, black);
+  makeOutlinedPart(r, 0.046, 0.036, 0.18, 0, -0.024, -0.14, dark);
+  // barrel inside the cocking tube, with a muzzle ring
+  makeGunTube(r, 0.015, 0.16, 0, 0.024, -0.36, mid);
+  makeGunTube(r, 0.013, 0.14, 0, 0.044, -0.35, dark);
+  makeOutlinedPart(r, 0.026, 0.026, 0.05, 0, 0.024, -0.45, dark);
+  makeOutlinedPart(r, 0.008, 0.02, 0.008, 0, 0.052, -0.42, dark);
+  // charging handle on the left of the cocking tube
+  makeOutlinedPart(r, 0.012, 0.02, 0.04, -0.034, 0.046, -0.32, mid);
+  // drum rear sight
+  makeOutlinedPart(r, 0.03, 0.03, 0.03, 0, 0.075, -0.06, dark);
+  // curved magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.04, -0.2);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.036, 0.1, 0.044, 0, -0.05, 0.0, dark, 0.16, 0, 0);
+  makeOutlinedPart(magPivot, 0.034, 0.09, 0.042, 0, -0.135, -0.02, dark, 0.34, 0, 0);
+  // slim stock with a slim butt pad, and the pistol grip
+  makeOutlinedPart(r, 0.04, 0.03, 0.2, 0, 0.016, 0.11, dark);
+  makeOutlinedPart(r, 0.046, 0.08, 0.03, 0, 0.0, 0.22, dark);
+  makeOutlinedPart(r, 0.038, 0.095, 0.044, 0, -0.088, 0.02, black, -0.26, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.024, -0.48);
+  return rig;
+}
+
+function buildVectorModel(scale = 1.0) {
+  const rig = createWeaponRigShell('vector_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const shell = 0x3a4046, dark = 0x1d2024, mid = 0x5a626b;
+  // boxy super-V upper body and the angled lower frame
+  makeOutlinedPart(r, 0.07, 0.085, 0.24, 0, 0.034, -0.1, shell);
+  makeOutlinedPart(r, 0.06, 0.05, 0.2, 0, -0.03, -0.06, dark);
+  makeProfilePart(r, [[-0.02, 0.01], [0.1, 0.01], [0.22, -0.03], [0.22, -0.11], [0.16, -0.11], [0.04, -0.05], [-0.02, -0.05]], 0.056, dark);
+  // long barrel shroud with a muzzle
+  makeOutlinedPart(r, 0.044, 0.044, 0.2, 0, 0.03, -0.34, shell);
+  makeGunTube(r, 0.014, 0.1, 0, 0.03, -0.48, dark);
+  makeOutlinedPart(r, 0.03, 0.03, 0.04, 0, 0.03, -0.52, dark);
+  // top rail and sights
+  makeOutlinedPart(r, 0.04, 0.014, 0.34, 0, 0.084, -0.12, dark);
+  makeOutlinedPart(r, 0.012, 0.03, 0.012, 0, 0.104, -0.42, dark);
+  makeOutlinedPart(r, 0.036, 0.02, 0.02, 0, 0.1, 0.02, dark);
+  // skeleton stock with a cheek rest and a butt pad
+  makeOutlinedPart(r, 0.03, 0.024, 0.2, 0, 0.04, 0.16, dark);
+  makeOutlinedPart(r, 0.036, 0.06, 0.03, 0, -0.01, 0.26, dark);
+  makeOutlinedPart(r, 0.044, 0.11, 0.026, 0, -0.03, 0.275, dark);
+  // stubby pistol grip and the magazine in front of it
+  makeOutlinedPart(r, 0.04, 0.1, 0.048, 0, -0.1, -0.02, dark, -0.3, 0, 0);
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.055, -0.09);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.034, 0.2, 0.05, 0, -0.1, 0.01, 0x2b3036, -0.08, 0, 0);
+  makeOutlinedPart(magPivot, 0.038, 0.03, 0.054, 0, -0.02, 0.004, mid, -0.08, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.55);
+  return rig;
+}
+
+function buildM249Model(scale = 1.0) {
+  const rig = createWeaponRigShell('m249_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const black = 0x262a2e, dark = 0x17191c, mid = 0x4c545c;
+  // receiver and feed cover
+  makeOutlinedPart(r, 0.068, 0.084, 0.3, 0, 0.014, -0.2, black);
+  makeOutlinedPart(r, 0.06, 0.022, 0.2, 0, 0.068, -0.22, dark);
+  // long barrel with a heat shield, gas tube and flash hider
+  makeGunTube(r, 0.017, 0.44, 0, 0.03, -0.66, mid);
+  makeOutlinedPart(r, 0.056, 0.03, 0.3, 0, 0.052, -0.6, dark);
+  makeGunTube(r, 0.011, 0.34, 0, 0.008, -0.62, dark);
+  makeGunTube(r, 0.022, 0.07, 0, 0.03, -0.9, dark);
+  // carry handle and the front sight
+  makeOutlinedPart(r, 0.02, 0.02, 0.16, 0, 0.105, -0.5, dark);
+  makeOutlinedPart(r, 0.02, 0.05, 0.02, 0, 0.085, -0.3, dark);
+  makeOutlinedPart(r, 0.012, 0.05, 0.012, 0, 0.092, -0.78, dark);
+  makeOutlinedPart(r, 0.03, 0.014, 0.016, 0, 0.092, -0.78, dark);
+  // folded bipod under the barrel
+  [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.014, 0.05, 0.16, x, -0.01, -0.74, mid));
+  // stock with a butt plate
+  makeOutlinedPart(r, 0.05, 0.09, 0.2, 0, 0.01, 0.16, black);
+  makeOutlinedPart(r, 0.056, 0.12, 0.03, 0, 0.0, 0.26, dark);
+  // pistol grip
+  makeOutlinedPart(r, 0.044, 0.11, 0.05, 0, -0.09, 0.0, dark, -0.26, 0, 0);
+  // the ammo box hanging under the receiver, with a feed belt
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.06, -0.18);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.12, 0.15, 0.2, 0, -0.07, 0.0, 0x4a5238, 0, 0, 0);
+  makeOutlinedPart(magPivot, 0.126, 0.024, 0.206, 0, 0.01, 0.0, dark);
+  for (let i = 0; i < 3; i++) {
+    makeOutlinedPart(magPivot, 0.018, 0.04, 0.02, 0.045, 0.045 - i * 0.045, -0.1, (i % 2) ? 0xc9a24a : 0x8a8f6a);
+  }
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.03, -0.94);
+  return rig;
+}
+
+// Marksman rifle: a wood-stocked semi-auto rifle with open iron sights
+// (front post and rear aperture), no scope.
+function buildM14Model(scale = 1.0) {
+  const rig = createWeaponRigShell('m14_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const wood = 0x8a5a2e, metal = 0x2b3035, mid = 0x525a63;
+  // wooden stock: comb, wrist and fore-end
+  makeProfilePart(r, [
+    [-0.44, 0.010], [-0.16, 0.020], [0.02, 0.010], [0.22, -0.02], [0.3, -0.04],
+    [0.3, -0.14], [0.2, -0.14], [0.05, -0.06], [-0.03, -0.085], [-0.1, -0.085],
+    [-0.16, -0.06], [-0.3, -0.06], [-0.44, -0.045]
+  ], 0.05, wood);
+  // receiver, bolt and operating rod
+  makeOutlinedPart(r, 0.052, 0.04, 0.28, 0, 0.046, -0.16, metal);
+  makeOutlinedPart(r, 0.03, 0.02, 0.1, 0.014, 0.062, -0.1, mid);
+  makeGunTube(r, 0.011, 0.34, 0.03, 0.038, -0.42, mid);
+  // long barrel with a flash hider
+  makeGunTube(r, 0.015, 0.42, 0, 0.046, -0.53, metal);
+  makeGunTube(r, 0.018, 0.08, 0, 0.046, -0.78, metal);
+  makeOutlinedPart(r, 0.024, 0.03, 0.03, 0, 0.046, -0.74, metal);
+  // iron sights: front post in a protective wing, rear aperture on the receiver
+  makeOutlinedPart(r, 0.008, 0.042, 0.01, 0, 0.082, -0.58, metal);
+  [-0.018, 0.018].forEach((x) => makeOutlinedPart(r, 0.008, 0.042, 0.024, x, 0.082, -0.58, metal));
+  makeOutlinedPart(r, 0.022, 0.012, 0.012, 0, 0.072, -0.58, metal);
+  makeOutlinedPart(r, 0.042, 0.012, 0.03, 0, 0.076, -0.02, metal);
+  [-0.018, 0.018].forEach((x) => makeOutlinedPart(r, 0.012, 0.03, 0.014, x, 0.086, -0.02, metal));
+  makeOutlinedPart(r, 0.012, 0.014, 0.014, 0, 0.086, -0.02, mid);
+  // trigger guard and the 20-round box magazine
+  makeOutlinedPart(r, 0.02, 0.022, 0.06, 0, -0.07, 0.0, metal);
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.045, -0.16);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.04, 0.085, 0.07, 0, -0.045, 0.0, 0x6d747c, -0.12, 0, 0);
+  makeOutlinedPart(magPivot, 0.044, 0.02, 0.074, 0, -0.01, 0.0, metal, -0.12, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.046, -0.82);
+  return rig;
+}
+
+// AWP bolt-action sniper rifle with a scope.
+function buildAWPModel(scale = 1.0) {
+  const rig = createWeaponRigShell('awp_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const shell = 0x3d5a3f, dark = 0x1d2224, mid = 0x4a5158;
+  // thumbhole stock with a cheek pad and a butt pad
+  makeProfilePart(r, [
+    [0.02, 0.010], [0.2, 0.0], [0.3, -0.03], [0.3, -0.15], [0.22, -0.15],
+    [0.12, -0.07], [0.04, -0.09], [-0.02, -0.07], [-0.08, -0.075], [-0.08, -0.035],
+    [-0.02, -0.03], [0.02, -0.025]
+  ], 0.056, shell);
+  makeOutlinedPart(r, 0.05, 0.022, 0.2, 0, 0.056, 0.14, 0x2f3235);
+  makeOutlinedPart(r, 0.06, 0.13, 0.03, 0, -0.07, 0.3, 0x1a1c1e);
+  // receiver and bolt with a bent handle on the right
+  makeOutlinedPart(r, 0.054, 0.06, 0.24, 0, 0.024, -0.1, shell);
+  makeOutlinedPart(r, 0.04, 0.014, 0.1, 0.012, 0.056, -0.04, mid);
+  makeOutlinedPart(r, 0.05, 0.014, 0.02, 0.064, 0.04, -0.02, mid);
+  makeOutlinedPart(r, 0.018, 0.03, 0.018, 0.074, 0.02, -0.02, dark);
+  // free-floating heavy barrel with a muzzle brake
+  makeGunTube(r, 0.018, 0.62, 0, 0.036, -0.5, dark);
+  makeGunTube(r, 0.024, 0.09, 0, 0.036, -0.82, mid);
+  makeOutlinedPart(r, 0.05, 0.012, 0.06, 0, 0.056, -0.82, mid);
+  // scope: front bell, tube, rear bell, mounts and turrets
+  makeGunTube(r, 0.02, 0.3, 0, 0.118, -0.14, dark);
+  makeGunTube(r, 0.034, 0.1, 0, 0.118, -0.33, dark);
+  makeGunTube(r, 0.028, 0.07, 0, 0.118, 0.015, dark);
+  makeGunTube(r, 0.02, 0.006, 0, 0.118, -0.385, 0x66c8ff);
+  makeOutlinedPart(r, 0.024, 0.036, 0.026, 0, 0.088, -0.2, mid);
+  makeOutlinedPart(r, 0.024, 0.036, 0.026, 0, 0.088, -0.02, mid);
+  makeGunTube(r, 0.016, 0.03, 0, 0.14, -0.12, mid).rotation.set(Math.PI * 0.5, 0, 0);
+  makeOutlinedPart(r, 0.02, 0.016, 0.02, 0.028, 0.118, -0.12, mid);
+  // trigger guard and the small magazine
+  makeOutlinedPart(r, 0.02, 0.022, 0.06, 0, -0.075, 0.02, dark);
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.045, -0.13);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.04, 0.07, 0.08, 0, -0.035, 0.0, dark);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.87);
+  return rig;
+}
+
+function buildSVDModel(scale = 1.0) {
+  const rig = createWeaponRigShell('svd_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const wood = 0x7a4a26, dark = 0x23272b, mid = 0x4a5158;
+  // skeletonised wooden stock with a cheek rest
+  makeProfilePart(r, [
+    [0.02, 0.02], [0.24, 0.0], [0.26, -0.04], [0.26, -0.13], [0.16, -0.13],
+    [0.06, -0.06], [0.0, -0.07], [-0.04, -0.05]
+  ], 0.046, wood);
+  // receiver and the long barrel with a flash hider
+  makeOutlinedPart(r, 0.05, 0.056, 0.26, 0, 0.03, -0.12, dark);
+  makeOutlinedPart(r, 0.036, 0.03, 0.2, 0, 0.024, -0.34, wood);
+  makeGunTube(r, 0.015, 0.48, 0, 0.036, -0.5, mid);
+  makeGunTube(r, 0.02, 0.08, 0, 0.036, -0.76, dark);
+  makeOutlinedPart(r, 0.008, 0.04, 0.008, 0, 0.066, -0.72, dark);
+  // scope on a side mount, with bells and turrets
+  makeGunTube(r, 0.018, 0.26, 0.02, 0.108, -0.12, dark);
+  makeGunTube(r, 0.03, 0.09, 0.02, 0.108, -0.3, dark);
+  makeGunTube(r, 0.026, 0.06, 0.02, 0.108, 0.005, dark);
+  makeGunTube(r, 0.018, 0.006, 0.02, 0.108, -0.35, 0x66c8ff);
+  makeOutlinedPart(r, 0.02, 0.032, 0.026, 0.045, 0.082, -0.12, mid);
+  makeGunTube(r, 0.014, 0.03, 0.02, 0.128, -0.1, mid).rotation.set(Math.PI * 0.5, 0, 0);
+  // pistol grip
+  makeOutlinedPart(r, 0.038, 0.1, 0.046, 0, -0.08, 0.02, wood, -0.26, 0, 0);
+  // short 10-round magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.045, -0.15);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.038, 0.08, 0.06, 0, -0.04, 0.0, dark, 0.14, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.81);
+  return rig;
+}
+
+// SPAS-12 semi-auto shotgun: folded stock, perforated heat shield and a
+// detachable box magazine instead of a tube.
+function buildSPASModel(scale = 1.0) {
+  const rig = createWeaponRigShell('spas_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const black = 0x22262a, dark = 0x15181b, mid = 0x4a5159;
+  // blocky receiver and the heat shield with vent holes along the barrel
+  makeOutlinedPart(r, 0.062, 0.08, 0.24, 0, 0.008, -0.14, black);
+  makeGunTube(r, 0.022, 0.5, 0, 0.026, -0.44, mid);
+  for (let i = 0; i < 6; i++) {
+    makeOutlinedPart(r, 0.052, 0.016, 0.03, 0, 0.05, -0.26 - i * 0.06, dark);
+  }
+  makeGunTube(r, 0.028, 0.06, 0, 0.026, -0.72, dark);
+  // front sight and the rear sight on the receiver
+  makeOutlinedPart(r, 0.01, 0.04, 0.01, 0, 0.07, -0.66, dark);
+  makeOutlinedPart(r, 0.03, 0.02, 0.03, 0, 0.076, -0.04, dark);
+  // folded wire stock over the top, and the pistol grip
+  makeOutlinedPart(r, 0.02, 0.018, 0.3, 0, 0.074, 0.1, mid);
+  makeOutlinedPart(r, 0.034, 0.09, 0.026, 0, 0.03, 0.26, mid);
+  makeOutlinedPart(r, 0.04, 0.1, 0.046, 0, -0.075, 0.04, black, -0.3, 0, 0);
+  // box magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.045, -0.19);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.046, 0.12, 0.07, 0, -0.06, 0.0, dark);
+  makeOutlinedPart(magPivot, 0.05, 0.022, 0.074, 0, -0.008, 0.0, mid);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.026, -0.76);
+  return rig;
+}
+
+// Double-barrel shotgun: two side-by-side barrels, a wooden stock and a
+// break-action hinge. No detachable magazine: shells are fed in by hand.
+function buildDoubleBarrelModel(scale = 1.0) {
+  const rig = createWeaponRigShell('double_barrel_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const steel = 0x2b3035, wood = 0x6e4526, dark = 0x16191c;
+  // two barrels side by side on a shared rib, with a bead sight
+  [-0.026, 0.026].forEach((x) => {
+    makeGunTube(r, 0.02, 0.6, x, 0.036, -0.42, steel);
+    makeGunTube(r, 0.013, 0.012, x, 0.036, -0.72, dark);
+  });
+  makeOutlinedPart(r, 0.07, 0.012, 0.5, 0, 0.056, -0.42, 0x3a4046);
+  makeOutlinedPart(r, 0.01, 0.02, 0.01, 0, 0.07, -0.7, 0xd6b86a);
+  // breech block and the hinge pin
+  makeOutlinedPart(r, 0.09, 0.062, 0.07, 0, 0.028, -0.1, steel);
+  makeGunTube(r, 0.012, 0.1, 0, -0.004, -0.1, 0x6d747c).rotation.set(0, 0, Math.PI * 0.5);
+  // wooden fore-end under the barrels
+  makeOutlinedPart(r, 0.07, 0.036, 0.2, 0, -0.012, -0.34, wood);
+  // wooden pistol-grip stock with a dark butt pad
+  makeProfilePart(r, [
+    [0.0, 0.02], [0.16, -0.01], [0.28, -0.04], [0.3, -0.15], [0.22, -0.15],
+    [0.08, -0.06], [0.02, -0.09], [-0.04, -0.06], [-0.04, -0.02]
+  ], 0.052, wood);
+  makeOutlinedPart(r, 0.054, 0.1, 0.026, 0, -0.065, 0.3, dark);
+  // hammers and the top lever
+  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.012, 0.03, 0.02, x, 0.072, -0.055, 0x6d747c));
+  makeOutlinedPart(r, 0.03, 0.012, 0.05, 0.03, 0.066, 0.0, 0x6d747c);
+  // trigger guard under the breech
+  makeOutlinedPart(r, 0.02, 0.016, 0.07, 0, -0.03, 0.01, dark);
+  rig.userData.magPivot = null;
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.73);
+  return rig;
+}
+
+// .357 Magnum revolver: the swing-out cylinder reloads like a magazine.
+function buildMagnumModel(scale = 1.0) {
+  const rig = createWeaponRigShell('magnum_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const steel = 0xb8c2cc, dark = 0x2a2e33, wood = 0x5a3220;
+  // frame, barrel with a full-length vent rib and a front ramp sight
+  makeOutlinedPart(r, 0.036, 0.06, 0.2, 0, 0.03, -0.12, steel);
+  makeGunTube(r, 0.015, 0.3, 0, 0.05, -0.35, steel);
+  makeOutlinedPart(r, 0.022, 0.016, 0.28, 0, 0.07, -0.35, steel);
+  makeOutlinedPart(r, 0.012, 0.026, 0.018, 0, 0.086, -0.48, dark);
+  makeGunTube(r, 0.009, 0.01, 0, 0.05, -0.505, dark);
+  // ventilated rib slots
+  for (let i = 0; i < 4; i++) makeOutlinedPart(r, 0.02, 0.01, 0.02, 0, 0.062, -0.24 - i * 0.06, dark);
+  // rear sight and hammer spur
+  makeOutlinedPart(r, 0.03, 0.02, 0.02, 0, 0.078, -0.02, dark);
+  makeOutlinedPart(r, 0.014, 0.04, 0.024, 0, 0.078, 0.08, steel, -0.5, 0, 0);
+  // trigger and guard
+  makeOutlinedPart(r, 0.014, 0.036, 0.018, 0, 0.0, 0.01, steel, 0.3, 0, 0);
+  makeOutlinedPart(r, 0.02, 0.014, 0.07, 0, -0.024, 0.02, steel);
+  // wooden grip
+  makeProfilePart(r, [
+    [-0.04, 0.0], [0.02, 0.0], [0.09, -0.1], [0.1, -0.22], [0.04, -0.24],
+    [-0.01, -0.18], [-0.03, -0.08]
+  ], 0.04, wood);
+  // swing-out cylinder on its crane, under the frame
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, 0.02, -0.07);
+  r.add(magPivot);
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.075, 12), getStickMat(steel));
+  cyl.rotation.x = Math.PI * 0.5;
+  cyl.position.set(0, 0.03, -0.07);
+  cyl.add(new THREE.LineSegments(new THREE.EdgesGeometry(cyl.geometry, 25), lineMat));
+  magPivot.add(cyl);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    makeOutlinedPart(magPivot, 0.01, 0.01, 0.012, Math.cos(a) * 0.017, 0.03 + Math.sin(a) * 0.017, -0.11, dark);
+  }
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.05, -0.51);
+  return rig;
+}
+
+function buildM1911Model(scale = 1.0) {
+  const rig = createWeaponRigShell('m1911_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const steel = 0x5a626b, dark = 0x22262a, wood = 0x6e4526;
+  // slide over the frame, with the ejection port, sights and the hammer
+  makeOutlinedPart(r, 0.036, 0.038, 0.24, 0, 0.036, -0.15, steel);
+  makeOutlinedPart(r, 0.028, 0.022, 0.06, 0, 0.04, -0.055, dark);
+  makeOutlinedPart(r, 0.012, 0.016, 0.012, 0, 0.06, -0.26, dark);
+  makeOutlinedPart(r, 0.03, 0.016, 0.016, 0, 0.058, 0.045, dark);
+  makeOutlinedPart(r, 0.012, 0.026, 0.016, 0, 0.042, 0.07, steel, -0.4, 0, 0);
+  // frame, trigger guard and trigger
+  makeOutlinedPart(r, 0.032, 0.024, 0.2, 0, 0.006, -0.13, dark);
+  makeOutlinedPart(r, 0.02, 0.016, 0.06, 0, -0.016, -0.005, dark);
+  makeOutlinedPart(r, 0.012, 0.03, 0.014, 0, -0.002, -0.01, steel, 0.3, 0, 0);
+  // barrel end
+  makeGunTube(r, 0.013, 0.02, 0, 0.036, -0.275, dark);
+  // wooden grip panels
+  makeProfilePart(r, [[-0.03, 0.0], [0.02, 0.0], [0.07, -0.1], [0.07, -0.22], [0.01, -0.22], [-0.02, -0.1]], 0.04, wood);
+  // magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.016, -0.06);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.028, 0.12, 0.044, 0, -0.06, 0.012, dark, -0.2, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.036, -0.29);
+  return rig;
+}
+
+function buildM9Model(scale = 1.0) {
+  const rig = createWeaponRigShell('m9_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const black = 0x2f3338, dark = 0x1b1e21, mid = 0x6d747c;
+  // open-top slide with the exposed barrel, front sight and rear sight
+  makeOutlinedPart(r, 0.036, 0.03, 0.24, 0, 0.044, -0.15, black);
+  makeOutlinedPart(r, 0.024, 0.018, 0.16, 0, 0.052, -0.19, mid);
+  makeOutlinedPart(r, 0.032, 0.024, 0.2, 0, 0.018, -0.13, black);
+  makeOutlinedPart(r, 0.01, 0.016, 0.012, 0, 0.066, -0.26, dark);
+  makeOutlinedPart(r, 0.03, 0.016, 0.016, 0, 0.066, 0.04, dark);
+  makeOutlinedPart(r, 0.012, 0.024, 0.016, 0, 0.052, 0.065, dark, -0.4, 0, 0);
+  // trigger guard, trigger and barrel end
+  makeOutlinedPart(r, 0.02, 0.016, 0.06, 0, -0.016, -0.005, black);
+  makeOutlinedPart(r, 0.012, 0.03, 0.014, 0, -0.002, -0.01, mid, 0.3, 0, 0);
+  makeGunTube(r, 0.013, 0.02, 0, 0.046, -0.275, dark);
+  // polymer grip with ribs
+  makeProfilePart(r, [[-0.03, 0.0], [0.02, 0.0], [0.075, -0.1], [0.075, -0.23], [0.015, -0.23], [-0.025, -0.1]], 0.042, dark);
+  for (let i = 0; i < 3; i++) makeOutlinedPart(r, 0.026, 0.012, 0.04, 0, -0.11 - i * 0.035, 0.012 - i * 0.07, black);
+  // magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.016, -0.06);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.028, 0.125, 0.046, 0, -0.06, 0.012, black, -0.2, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.046, -0.29);
+  return rig;
+}
+
 // Knives: handle sits at the origin, blade points forward (-z).
 function buildKnifeModel(kind = 'knife') {
   const g = new THREE.Group();
@@ -2247,14 +2715,16 @@ const WEAPON_CATALOG = {
     recoilZHip: 0.12, recoilZAds: 0.09, recoilPitchHip: 0.05, recoilPitchAds: 0.011,
     pellets: 8, spreadHip: 0.055, spreadAds: 0.038,
     pointBlank: 3.5, falloffStart: 10, maxRange: 20,
+    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 150,
     leftHandZ: -0.42,
     build: () => buildShotgunModel(1.0)
   },
   sniper: {
     id: 'sniper', name: 'SNIPER', slot: 'primary',
-    magSize: 5, reserveAmmo: 25, fireInterval: 1.35,
+    magSize: 5, reserveAmmo: 25, fireInterval: 1.35, reloadTime: 2.6,
     recoilZHip: 0.13, recoilZAds: 0.08, recoilPitchHip: 0.055, recoilPitchAds: 0.011,
-    sniper: true, spreadHip: 0.04, reloadTime: 2.6,
+    sniper: true, scoped: true, spreadHip: 0.04,
+    damage: { head: 300, body: 160, legs: 110 },
     leftHandZ: -0.40,
     build: () => buildSniperModel(1.0)
   },
@@ -2285,6 +2755,108 @@ const WEAPON_CATALOG = {
     reloadTime: 2.0,
     recoilZHip: 0.034, recoilZAds: 0.022, recoilPitchHip: 0.008, recoilPitchAds: 0.0036, leftHandZ: -0.17,
     damage: { head: 56, body: 34, legs: 24 }, build: () => buildMachinePistolModel(1.0)
+  },
+  // ---- the new guns ---------------------------------------------------------
+  scarh: {
+    id: 'scarh', name: 'SCAR-H', slot: 'primary',
+    reloadTime: 2.2, magSize: 20, reserveAmmo: 60, fireInterval: 0.135,
+    recoilZHip: 0.078, recoilZAds: 0.045, recoilPitchHip: 0.019, recoilPitchAds: 0.0085,
+    damage: { head: 130, body: 88, legs: 60 },
+    build: () => buildScarHModel(1.0)
+  },
+  mp5: {
+    id: 'mp5', name: 'MP5', slot: 'primary',
+    reloadTime: 2.0, magSize: 30, reserveAmmo: 120, fireInterval: 0.08,
+    recoilZHip: 0.034, recoilZAds: 0.02, recoilPitchHip: 0.009, recoilPitchAds: 0.004,
+    damage: { head: 82, body: 48, legs: 34 },
+    build: () => buildMP5Model(1.0)
+  },
+  vector: {
+    id: 'vector', name: 'VECTOR', slot: 'primary',
+    reloadTime: 2.1, magSize: 33, reserveAmmo: 132, fireInterval: 0.05,
+    recoilZHip: 0.028, recoilZAds: 0.018, recoilPitchHip: 0.007, recoilPitchAds: 0.003,
+    damage: { head: 64, body: 38, legs: 27 },
+    build: () => buildVectorModel(1.0)
+  },
+  m249: {
+    id: 'm249', name: 'M249 SAW', slot: 'primary',
+    reloadTime: 4.0, magSize: 100, reserveAmmo: 200, fireInterval: 0.07,
+    recoilZHip: 0.046, recoilZAds: 0.03, recoilPitchHip: 0.013, recoilPitchAds: 0.0055,
+    damage: { head: 92, body: 54, legs: 38 },
+    leftHandZ: -0.42,
+    build: () => buildM249Model(1.0)
+  },
+  m14: {
+    // Marksman rifle with iron sights: precise, semi-auto, three body shots.
+    id: 'm14', name: 'M14 MARKSMAN', slot: 'primary',
+    reloadTime: 2.3, magSize: 20, reserveAmmo: 60, fireInterval: 0.2,
+    recoilZHip: 0.085, recoilZAds: 0.05, recoilPitchHip: 0.03, recoilPitchAds: 0.012,
+    marksman: true, ironSights: true, adsFov: 40, spreadHip: 0.022,
+    damage: { head: 175, body: 105, legs: 70 },
+    leftHandZ: -0.44,
+    build: () => buildM14Model(1.0)
+  },
+  awp: {
+    id: 'awp', name: 'AWP', slot: 'primary',
+    reloadTime: 3.0, magSize: 5, reserveAmmo: 20, fireInterval: 1.45,
+    recoilZHip: 0.14, recoilZAds: 0.085, recoilPitchHip: 0.06, recoilPitchAds: 0.012,
+    sniper: true, scoped: true, spreadHip: 0.05,
+    damage: { head: 300, body: 160, legs: 110 },
+    leftHandZ: -0.44,
+    build: () => buildAWPModel(1.0)
+  },
+  svd: {
+    id: 'svd', name: 'SVD DRAGUNOV', slot: 'primary',
+    reloadTime: 2.6, magSize: 10, reserveAmmo: 40, fireInterval: 0.32,
+    recoilZHip: 0.09, recoilZAds: 0.055, recoilPitchHip: 0.038, recoilPitchAds: 0.01,
+    sniper: true, scoped: true, spreadHip: 0.045,
+    damage: { head: 300, body: 130, legs: 92 },
+    leftHandZ: -0.44,
+    build: () => buildSVDModel(1.0)
+  },
+  spas: {
+    id: 'spas', name: 'SPAS-12', slot: 'primary',
+    reloadTime: 2.7, magSize: 7, reserveAmmo: 28, fireInterval: 0.45,
+    recoilZHip: 0.11, recoilZAds: 0.085, recoilPitchHip: 0.045, recoilPitchAds: 0.011,
+    pellets: 8, spreadHip: 0.055, spreadAds: 0.04,
+    pointBlank: 3.5, falloffStart: 10, maxRange: 20,
+    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 95,
+    leftHandZ: -0.42,
+    build: () => buildSPASModel(1.0)
+  },
+  db: {
+    id: 'db', name: 'DOUBLE BARREL', slot: 'primary',
+    reloadTime: 2.4, magSize: 2, reserveAmmo: 16, fireInterval: 0.35,
+    recoilZHip: 0.17, recoilZAds: 0.13, recoilPitchHip: 0.07, recoilPitchAds: 0.016,
+    pellets: 12, spreadHip: 0.07, spreadAds: 0.055,
+    pointBlank: 3.0, falloffStart: 7.5, maxRange: 15,
+    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 150,
+    leftHandZ: -0.42,
+    build: () => buildDoubleBarrelModel(1.0)
+  },
+  magnum: {
+    id: 'magnum', name: '.357 MAGNUM', slot: 'secondary',
+    reloadTime: 2.5, magSize: 6, reserveAmmo: 30, fireInterval: 0.4,
+    recoilZHip: 0.095, recoilZAds: 0.06, recoilPitchHip: 0.035, recoilPitchAds: 0.014,
+    damage: { head: 210, body: 120, legs: 86 },
+    leftHandZ: -0.17,
+    build: () => buildMagnumModel(1.0)
+  },
+  m1911: {
+    id: 'm1911', name: 'M1911', slot: 'secondary',
+    reloadTime: 1.9, magSize: 7, reserveAmmo: 28, fireInterval: 0.17,
+    recoilZHip: 0.052, recoilZAds: 0.032, recoilPitchHip: 0.014, recoilPitchAds: 0.006,
+    damage: { head: 108, body: 64, legs: 46 },
+    leftHandZ: -0.17,
+    build: () => buildM1911Model(1.0)
+  },
+  m9: {
+    id: 'm9', name: 'M9', slot: 'secondary',
+    reloadTime: 2.0, magSize: 15, reserveAmmo: 60, fireInterval: 0.15,
+    recoilZHip: 0.044, recoilZAds: 0.026, recoilPitchHip: 0.011, recoilPitchAds: 0.005,
+    damage: { head: 94, body: 55, legs: 39 },
+    leftHandZ: -0.17,
+    build: () => buildM9Model(1.0)
   },
   karambit: {
     id: 'karambit', name: 'KARAMBIT', slot: 'melee', fireInterval: 0.45,
@@ -2359,7 +2931,8 @@ const WEAPON_SKINS = {
 };
 const WEAPON_SKIN_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
-  'g17', 'heavy', 'machine',
+  'scarh', 'mp5', 'vector', 'm249', 'm14', 'awp', 'svd', 'spas', 'db',
+  'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9',
   'knife', 'karambit', 'tanto', 'butterfly', 'scythe'
 ];
 const watchModels = [];
@@ -3383,9 +3956,21 @@ const GUN_HOLDS = {
   akm:     { fore: 0.27 },
   shotgun: { fore: 0.28 },
   sniper:  { fore: 0.28 },
+  scarh:   { fore: 0.28 },
+  mp5:     { fore: 0.2 },
+  vector:  { fore: 0.11 },
+  m249:    { fore: 0.34 },
+  m14:     { fore: 0.3 },
+  awp:     { fore: 0.3 },
+  svd:     { fore: 0.3 },
+  spas:    { fore: 0.3 },
+  db:      { fore: 0.26 },
   g17:      { fore: 0.09, reach: 0.20 },
   heavy:    { fore: 0.09, reach: 0.20 },
-  machine:  { fore: 0.09, reach: 0.20 }
+  machine:  { fore: 0.09, reach: 0.20 },
+  magnum:   { fore: 0.07, reach: 0.20 },
+  m1911:    { fore: 0.07, reach: 0.20 },
+  m9:       { fore: 0.07, reach: 0.20 }
 };
 
 function setCharacterWeapon(d, weaponId, skinId = null) {
@@ -3535,6 +4120,17 @@ const FFA_SPAWN_POINTS = {
     [0, 40],
     [-50, 0],
     [50, 0]
+  ],
+  // Overhaul: the outer lanes of the container yard, clear of the containers
+  'overhaul': [
+    [-20.0, -10],
+    [-20.0, 10],
+    [20.0, -10],
+    [20.0, 10],
+    [-8, -20.0],
+    [8, -20.0],
+    [-8, 20.0],
+    [8, 20.0]
   ]
 };
 
@@ -3707,7 +4303,11 @@ function buildCityLightsMap(isFreeForAll = false) {
 // ============================================================================
 const lootCases = [];
 const groundLoot = [];
-const LOOT_WEAPON_IDS = ['m4','p90','ak47','akm','shotgun','sniper','g17','heavy','machine'];
+const LOOT_WEAPON_IDS = [
+  'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
+  'scarh', 'mp5', 'vector', 'm249', 'm14', 'awp', 'svd', 'spas', 'db',
+  'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'
+];
 const LOOT_RARITIES = [
   { label: 'COMMON WEAPON', color: '#cbd5e1' },
   { label: 'UNCOMMON WEAPON', color: '#4ade80' },
@@ -4570,8 +5170,9 @@ function initStorm() {
   if (state.activeMode !== 'battle-royale') return;
 
   const isHarbor = state.activeMap === 'harbor';
-  const mapHalf = isHarbor ? HARBOR_HALF : 190;
-  const height = isHarbor ? 90 : 50;
+  const isOverhaul = state.activeMap === 'overhaul';
+  const mapHalf = isHarbor ? HARBOR_HALF : (isOverhaul ? OVERHAUL_HALF : 190);
+  const height = isHarbor ? 90 : (isOverhaul ? 26 : 50);
   const startR = mapHalf * STORM_RING_FACTORS[0];
 
   // the wall of the storm: a big open cylinder, yellow and slightly see-through
@@ -4891,6 +5492,259 @@ function buildProjectsMap(isBattleRoyale = false) {
   }
 }
 
+
+// ============================================================================
+// OVERHAUL — a tiny Shipment-style container yard (44 m × 44 m)
+// ----------------------------------------------------------------------------
+// Modelled on Call of Duty's Shipment and scaled like it: 44 m square (about
+// three and a half seconds to cross at a full sprint), 6.2 m × 2.5 m × 2.6 m
+// shipping containers, some stacked two high, packed into tight lanes round
+// the middle. Low barriers, crates and barrels fill the gaps, painted lanes
+// run down the concrete floor, and a wire fence with posts rounds the edge.
+// Played in Free For All, Duel (1v1, 2v2, 3v3) and Battle Royale.
+// ============================================================================
+const OVERHAUL_SIZE = 44;
+const OVERHAUL_HALF = OVERHAUL_SIZE * 0.5;
+const OVERHAUL_BR_BOTS = 20;
+// The yard layout, shared by the map builder and the minimap:
+// shipping containers [x, z, alongX, colour, stack]
+const OVERHAUL_CONTAINERS = [
+  // north edge with a gap in the middle, one stack two high
+  [-12.0, -17.0, true, 0, 1], [12.0, -17.0, true, 1, 2],
+  // south edge with a gap in the middle, one stack two high
+  [-12.0, 17.0, true, 2, 2], [12.0, 17.0, true, 3, 1],
+  // west side lane, the middle one stacked two high
+  [-17.0, -10.0, false, 4, 1], [-17.0, 1.0, false, 5, 2], [-17.0, 12.0, false, 6, 1],
+  // east side lane, the middle one stacked two high
+  [17.0, -11.0, false, 7, 1], [17.0, 0.0, false, 0, 2], [17.0, 11.0, false, 1, 1],
+  // inner containers making tight lanes round the middle
+  [-5.5, -6.0, false, 2, 1], [5.5, 6.0, false, 3, 2],
+  [-6.0, 7.0, true, 4, 1], [6.0, -7.0, true, 5, 1],
+  // the long container dead in the middle
+  [0.0, 0.0, true, 6, 1],
+];
+const OVERHAUL_CONTAINER_PALETTE = [0x8a3b2e, 0x2f5a7a, 0x3f6a44, 0x9a742f, 0x6a6f74, 0xa8905a, 0x3f6a68, 0x7a3a52];
+// low barriers [x, z, alongX]
+const OVERHAUL_BARRIERS = [
+  [-9.8, 0.0, false], [9.8, 0.0, false],
+  [-9.6, -12.0, true], [9.6, 12.0, true],
+  [0.0, 13.4, true], [0.0, -13.4, true],
+  [-19.6, -17.6, true], [19.6, 17.6, true],
+];
+// crates [x, z, size] and barrels [x, z]
+const OVERHAUL_CRATES = [
+  [-13.4, -13.4, 1.2], [13.4, 13.4, 1.2], [-7.6, 3.4, 1.0], [7.6, -3.4, 1.0],
+  [-2.6, 13.0, 1.15], [2.6, -13.0, 1.15], [0.0, 6.6, 0.95], [0.0, -6.6, 0.95],
+];
+const OVERHAUL_BARRELS = [
+  [-3.9, -3.9], [3.9, 3.9], [-13.9, 12.6], [13.9, -12.6],
+  [-18.6, 19.4], [18.6, -19.4], [11.4, 19.0], [-11.4, -19.0],
+];
+const overhaulMatCache = new Map();
+function overhaulMat(hex) {
+  let m = overhaulMatCache.get(hex);
+  if (!m) {
+    m = new THREE.MeshLambertMaterial({ color: hex });
+    overhaulMatCache.set(hex, m);
+  }
+  return m;
+}
+function overhaulShade(hex, k) {
+  return new THREE.Color(hex).multiplyScalar(k).getHex();
+}
+
+// One shipping container: corrugated ribs down both long sides, steel corner
+// posts, a frame all round the roof and lock bars on the door end. Its base
+// sits at yBase; stacked containers go on top of it.
+function overhaulContainer(cx, cz, alongX, colorIndex, stack = 1) {
+  const LEN = 6.2, WID = 2.5, HGT = 2.6;
+  const palette = [0x8a3b2e, 0x2f5a7a, 0x3f6a44, 0x9a742f, 0x6a6f74, 0xa8905a, 0x3f6a68, 0x7a3a52];
+  const base = palette[((colorIndex % palette.length) + palette.length) % palette.length];
+  const steel = 0x2c3034;
+  const w = alongX ? LEN : WID;
+  const d = alongX ? WID : LEN;
+  for (let s = 0; s < stack; s++) {
+    const y0 = s * HGT;
+    const col = overhaulShade(base, s === 0 ? 1.0 : 0.84);
+    const rib = overhaulShade(col, 0.76);
+    // the container body
+    createSketchBox(w, HGT - 0.08, d, cx, y0 + HGT * 0.5, cz, overhaulMat(col));
+    // corrugated ribs down both long sides
+    const span = LEN - 0.7;
+    for (let i = 0; i < 9; i++) {
+      const t = -span * 0.5 + (i / 8) * span;
+      if (alongX) {
+        createSketchBox(0.17, HGT - 0.36, 0.06, cx + t, y0 + HGT * 0.5, cz + WID * 0.5 + 0.022, overhaulMat(rib), false, false, false);
+        createSketchBox(0.17, HGT - 0.36, 0.06, cx + t, y0 + HGT * 0.5, cz - WID * 0.5 - 0.022, overhaulMat(rib), false, false, false);
+      } else {
+        createSketchBox(0.06, HGT - 0.36, 0.17, cx + WID * 0.5 + 0.022, y0 + HGT * 0.5, cz + t, overhaulMat(rib), false, false, false);
+        createSketchBox(0.06, HGT - 0.36, 0.17, cx - WID * 0.5 - 0.022, y0 + HGT * 0.5, cz + t, overhaulMat(rib), false, false, false);
+      }
+    }
+    // steel corner posts and roof rails all the way round
+    const hx = w * 0.5 - 0.09, hz = d * 0.5 - 0.09;
+    [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]].forEach(([ox, oz]) => {
+      createSketchBox(0.18, HGT, 0.18, cx + ox, y0 + HGT * 0.5, cz + oz, overhaulMat(steel), false, false, false);
+    });
+    createSketchBox(w + 0.04, 0.1, 0.12, cx, y0 + HGT - 0.05, cz + d * 0.5 - 0.06, overhaulMat(steel), false, false, false);
+    createSketchBox(w + 0.04, 0.1, 0.12, cx, y0 + HGT - 0.05, cz - d * 0.5 + 0.06, overhaulMat(steel), false, false, false);
+    createSketchBox(0.12, 0.1, d + 0.04, cx + w * 0.5 - 0.06, y0 + HGT - 0.05, cz, overhaulMat(steel), false, false, false);
+    createSketchBox(0.12, 0.1, d + 0.04, cx - w * 0.5 + 0.06, y0 + HGT - 0.05, cz, overhaulMat(steel), false, false, false);
+    // door end: two lock bars, and a white panel on the door
+    const doorZ = cz + d * 0.5 + 0.03;
+    const doorX = cx + w * 0.5 + 0.03;
+    [-0.14, 0.14].forEach((off) => {
+      if (alongX) {
+        createSketchBox(0.05, HGT - 0.5, 0.05, cx + off, y0 + HGT * 0.5, doorZ, overhaulMat(steel), false, false, false);
+      } else {
+        createSketchBox(0.05, HGT - 0.5, 0.05, doorX, y0 + HGT * 0.5, cz + off, overhaulMat(steel), false, false, false);
+      }
+    });
+    if (alongX) {
+      createSketchBox(0.78, 0.5, 0.04, cx + 0.5, y0 + HGT * 0.62, doorZ, overhaulMat(0xd8d5cc), false, false, false);
+    } else {
+      createSketchBox(0.04, 0.5, 0.78, doorX, y0 + HGT * 0.62, cz + 0.5, overhaulMat(0xd8d5cc), false, false, false);
+    }
+  }
+}
+
+// Low concrete barrier, crate or barrel placed in a lane.
+function overhaulBarrier(x, z, alongX, len = 2.0) {
+  const w = alongX ? len : 0.5;
+  const d = alongX ? 0.5 : len;
+  createSketchBox(w, 0.7, d, x, 0.35, z, overhaulMat(0x8a8c8c));
+  createSketchBox(w * 0.94, 0.28, d * 0.8, x, 0.94 - 0.14, z, overhaulMat(0x8a8c8c), false, false, false);
+  // hazard stripe along the top
+  createSketchBox(alongX ? len * 0.9 : 0.08, 0.06, alongX ? 0.08 : len * 0.9, x, 0.95, z, overhaulMat(0xd8b23c), false, false, false);
+}
+function overhaulCrate(x, z, size = 1.1) {
+  createSketchBox(size, size * 0.95, size, x, size * 0.475, z, crateMat);
+  // dark steel corners
+  const h = size * 0.5 - 0.04;
+  [[-h, -h], [h, -h], [-h, h], [h, h]].forEach(([ox, oz]) => {
+    createSketchBox(0.08, size * 0.95, 0.08, x + ox, size * 0.475, z + oz, overhaulMat(0x3a3e42), false, false, false);
+  });
+  createSketchBox(size * 0.9, 0.06, size * 0.9, x, size * 0.95 - 0.02, z, overhaulMat(0x3a3e42), false, false, false);
+}
+function overhaulBarrel(x, z) {
+  const cols = [0x3f6a44, 0x2f5a7a, 0x8a3b2e, 0x9a742f];
+  const col = cols[Math.abs(Math.round(x * 3 + z * 5)) % cols.length];
+  createSketchBox(0.86, 1.1, 0.86, x, 0.55, z, overhaulMat(col));
+  [0.34, 0.86].forEach((y) => {
+    createSketchBox(0.9, 0.07, 0.9, x, y, z, overhaulMat(0x2a2d31), false, false, false);
+  });
+}
+
+function buildOverhaulMap(modeKey = 'free-for-all') {
+  clearCurrentMap();
+  lootCases.length = 0;
+  groundLoot.length = 0;
+  scene.fog.near = 18;
+  scene.fog.far = 96;
+  scene.fog.color.setHex(0x9c9488);
+  scene.background = new THREE.Color(0x9c9488);
+  const isBattleRoyale = modeKey === 'battle-royale';
+  const isFreeForAll = modeKey === 'free-for-all';
+
+  // concrete yard floor
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(OVERHAUL_SIZE, OVERHAUL_SIZE), overhaulMat(0x6d7073));
+  floor.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(floor);
+  grappleableMeshes.push(floor);
+
+  // painted floor markings: expansion joints, white bay lines and yellow boxes
+  const paint = (w, d, x, z, col) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), overhaulMat(col));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.016, z);
+    mapWorldGroup.add(m);
+  };
+  for (let i = -2; i <= 2; i++) {
+    paint(OVERHAUL_SIZE, 0.07, 0, i * 8.8, 0x4a4d50);
+    paint(0.07, OVERHAUL_SIZE, i * 8.8, 0, 0x4a4d50);
+  }
+  // dashed white lines down the two outer side lanes
+  for (let i = -8; i <= 8; i++) {
+    paint(0.12, 1.4, -20.0, i * 2.4, 0xd8d5cc);
+    paint(0.12, 1.4, 20.0, i * 2.4, 0xd8d5cc);
+  }
+  // yellow hazard boxes at the ends of the yard
+  [-20.0, 20.0].forEach((z) => {
+    for (let i = -5; i <= 5; i++) paint(1.5, 0.9, i * 3.0, z, 0xd8b23c);
+  });
+
+  // shipping containers, low barriers, crates and barrels in the lanes
+  OVERHAUL_CONTAINERS.forEach(([x, z, alongX, col, stack]) => overhaulContainer(x, z, alongX, col, stack));
+  OVERHAUL_BARRIERS.forEach(([x, z, alongX]) => overhaulBarrier(x, z, alongX));
+  OVERHAUL_CRATES.forEach(([x, z, s]) => overhaulCrate(x, z, s));
+  OVERHAUL_BARRELS.forEach(([x, z]) => overhaulBarrel(x, z));
+
+  // the wire fence round the edge: posts every 2.2 m, rails, and a mesh panel
+  const fenceMat = new THREE.MeshLambertMaterial({ color: 0x8a8f94, transparent: true, opacity: 0.3 });
+  const frameMat = overhaulMat(0x3a3e42);
+  const wireH = 3.4;
+  const half = OVERHAUL_HALF;
+  // mesh panels (and their colliders) on all four sides
+  createSketchBox(OVERHAUL_SIZE, wireH, 0.08, 0, wireH * 0.5, -half, fenceMat);
+  createSketchBox(OVERHAUL_SIZE, wireH, 0.08, 0, wireH * 0.5, half, fenceMat);
+  createSketchBox(0.08, wireH, OVERHAUL_SIZE, -half, wireH * 0.5, 0, fenceMat);
+  createSketchBox(0.08, wireH, OVERHAUL_SIZE, half, wireH * 0.5, 0, fenceMat);
+  // posts, top / middle / bottom rails
+  for (let i = -half; i <= half + 0.01; i += 2.2) {
+    const p = Math.max(-half, Math.min(half, Math.round(i * 10) / 10));
+    [[p, -half], [p, half], [-half, p], [half, p]].forEach(([x, z]) => {
+      createSketchBox(0.16, wireH + 0.3, 0.16, x, (wireH + 0.3) * 0.5, z, frameMat, false, false, false);
+    });
+  }
+  [0.16, wireH * 0.5, wireH - 0.08].forEach((y) => {
+    createSketchBox(OVERHAUL_SIZE, 0.1, 0.12, 0, y, -half, frameMat, false, false, false);
+    createSketchBox(OVERHAUL_SIZE, 0.1, 0.12, 0, y, half, frameMat, false, false, false);
+    createSketchBox(0.12, 0.1, OVERHAUL_SIZE, -half, y, 0, frameMat, false, false, false);
+    createSketchBox(0.12, 0.1, OVERHAUL_SIZE, half, y, 0, frameMat, false, false, false);
+  });
+  // floodlight masts in the corners
+  [[-21.2, -21.2], [21.2, -21.2], [-21.2, 21.2], [21.2, 21.2]].forEach(([x, z]) => {
+    createSketchBox(0.22, 6.4, 0.22, x, 3.2, z, frameMat);
+    createSketchBox(0.9, 0.38, 0.7, x, 6.5, z, frameMat, false, false, false);
+    createSketchBox(0.66, 0.12, 0.5, x, 6.26, z, overhaulMat(0xfff0c0), false, false, false);
+  });
+
+  // Battle Royale: loot cases on clear floor, and bots spread over the yard
+  if (isBattleRoyale) {
+    const caseSpots = [
+      [-9.9, 0.0], [9.9, 0.0], [-13.4, -13.3], [13.4, 13.2], [-7.6, 3.4], [7.6, -3.4],
+      [0.0, 13.3], [0.0, -13.3], [-19.4, 19.2], [19.4, -19.2],
+    ];
+    caseSpots.forEach(([cx, cz]) => spawnLootCase(cx, cz, 0.35));
+  }
+  if (isBattleRoyale && !smNetSuppressBots) {
+    const botSpawns = [];
+    for (let i = 0; i < OVERHAUL_BR_BOTS; i++) {
+      // a sunflower spiral over the yard, nudged to the nearest free spot
+      const ang = i * 2.399963229728653;
+      const rad = 3.0 + 16.0 * Math.sqrt((i + 0.5) / OVERHAUL_BR_BOTS);
+      let sx = Math.max(-20.4, Math.min(20.4, Math.cos(ang) * rad));
+      let sz = Math.max(-20.4, Math.min(20.4, Math.sin(ang) * rad));
+      for (let pass = 0; pass < 24; pass++) {
+        const a2 = ang + pass * 0.71;
+        const r2 = Math.max(2.0, rad - pass * 0.5);
+        const tx = Math.max(-20.4, Math.min(20.4, Math.cos(a2) * r2));
+        const tz = Math.max(-20.4, Math.min(20.4, Math.sin(a2) * r2));
+        const sy = getSupportHeightAtPoint(tx, tz, 2.0);
+        if (sy <= 0.3 && !blocksPointAt(tx, tz, sy + 0.25, sy + 1.85, 0.6)) { sx = tx; sz = tz; break; }
+      }
+      botSpawns.push([sx, sz]);
+    }
+    botSpawns.forEach((sp, i) => {
+      spawnTarget(sp[0], sp[1], 'roam', {
+        maxHp: 300, isPvP: true, startWithMelee: true,
+        name: `BOT-${String.fromCharCode(65 + (i % 26))}${i >= 26 ? i : ''}`
+      });
+    });
+    state.brAliveCount = botSpawns.length;
+  }
+  if (isFreeForAll && !smNetSuppressBots) spawnFreeForAllBots('overhaul');
+}
 
 // ============================================================================
 // BATTLE ROYALE MAP 2 — HARBOR CITY (2.90 km × 2.90 km)
@@ -9247,6 +10101,7 @@ function showTitleScreen() {
   const duelScreenEl = document.getElementById('duel-screen');
   if (duelScreenEl) duelScreenEl.classList.remove('open');
   document.body.classList.remove('in-harbor');
+  document.body.classList.remove('in-overhaul');
   if (harborSky) harborSky.visible = false;
   state.stormActive = false;
   if (typeof stormGroup !== 'undefined') stormGroup.visible = false;
@@ -9321,6 +10176,9 @@ function showMapLoadingScreen(mapKey) {
   if (mapKey === 'harbor') {
     if (desc) desc.textContent = 'A fast-paced urban battleground. Fight for control across the rooftops, streets, and buildings.';
     if (size) size.textContent = 'LARGE';
+  } else if (mapKey === 'overhaul') {
+    if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
+    if (size) size.textContent = 'TINY';
   } else {
     if (desc) desc.textContent = 'Section 8 style projects. Enterable blocks, rooftop paths, loot cases and a full bot lobby.';
     if (size) size.textContent = 'MEDIUM';
@@ -9352,11 +10210,15 @@ function enterMatchLocal(modeKey, mapKey, net) {
   const spec = getEquippedWeaponSpec();
   state.activeMode = modeKey;
   state.activeMap = mapKey;
-  state.screen = mapKey === 'city-lights' ? 'city-lights' : (mapKey === 'projects' ? 'projects' : (mapKey === 'harbor' ? 'harbor' : 'range'));
+  state.screen = mapKey === 'city-lights' ? 'city-lights'
+    : (mapKey === 'projects' ? 'projects'
+    : (mapKey === 'harbor' ? 'harbor'
+    : (mapKey === 'overhaul' ? 'overhaul' : 'range')));
   state.brNoBots = false;
   state.xpMatchAwarded = false;
   state.spawnProtectTimer = 0;
   document.body.classList.toggle('in-harbor', mapKey === 'harbor');
+  document.body.classList.toggle('in-overhaul', mapKey === 'overhaul');
   if (isBR && !(net && net.online)) showMapLoadingScreen(mapKey);
   state.isPaused = false;
   state.isCustomizingHUD = false;
@@ -9425,9 +10287,10 @@ function enterMatchLocal(modeKey, mapKey, net) {
     state.yaw = 0;
     state.pitch = 0;
   } else if (isDuel) {
-    // DUEL on the Shooting Range: no built-in bots, two teams spawn at
-    // opposite ends; offline the enemy team (and your allies) are bots, online
-    // the server hands out the seats and the weapons are your loadout.
+    // DUEL on the Shooting Range or Overhaul: no built-in bots, two teams
+    // spawn at opposite ends; offline the enemy team (and your allies) are
+    // bots, online the server hands out the seats and the weapons are your
+    // loadout.
     duel.online = !!(net && net.online);
     state.duelTeamSize = duel.teamSize || 1;
     state.duelTeam = (net && net.team !== undefined) ? (net.team | 0) : 0;
@@ -9435,7 +10298,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
     const team = state.duelTeam;
     smNetSuppressBots = true;
     try {
-      buildShootingRangeMap(false);
+      if (mapKey === 'overhaul') buildOverhaulMap('duel');
+      else buildShootingRangeMap(false);
     } finally {
       smNetSuppressBots = false;
     }
@@ -9443,9 +10307,16 @@ function enterMatchLocal(modeKey, mapKey, net) {
     state.brHasSecondary = true;
     state.ammo = spec.magSize || MAG_SIZE;
     if (!duel.online) duelSpawnBots();
-    const ds = duelSpawnAt(state.duelTeamSize, team, 0);
+    const ds = duelSpawnAt(state.duelTeamSize, team, 0, mapKey);
     head.position.set(ds[0], ds[1] + 1.65, ds[2]);
-    state.yaw = team === 0 ? 0 : Math.PI;    // look across the range at the other team
+    state.yaw = team === 0 ? 0 : Math.PI;    // look across the map at the other team
+    state.pitch = 0;
+  } else if (mapKey === 'overhaul') {
+    // OVERHAUL: the tiny Shipment-style container yard (Free For All, or
+    // Battle Royale with the knife start below)
+    buildOverhaulMap(isFFA ? 'free-for-all' : 'battle-royale');
+    head.position.set(0, 1.65, 20);
+    state.yaw = 0;
     state.pitch = 0;
   } else {
     buildShootingRangeMap(isFFA);
@@ -9489,7 +10360,9 @@ function enterMatchLocal(modeKey, mapKey, net) {
     : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'));
   const mapTitle = mapKey === 'city-lights'
     ? 'CITY LIGHTS'
-    : (mapKey === 'projects' ? 'THE PROJECTS' : (mapKey === 'harbor' ? 'HARBOR CITY' : 'SHOOTING RANGE'));
+    : (mapKey === 'projects' ? 'THE PROJECTS'
+    : (mapKey === 'harbor' ? 'HARBOR CITY'
+    : (mapKey === 'overhaul' ? 'OVERHAUL' : 'SHOOTING RANGE')));
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
 
   document.body.classList.add('in-match');
@@ -9605,10 +10478,10 @@ function refreshLoadoutMenuUI() {
   document.getElementById('loadout-active-summary').textContent =
     `Equipped: ${pSpec.name} · ${sSpec.name} · ${mSpec.name}`;
 
-  ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper'].forEach((id) => {
+  ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'vector', 'm249', 'm14', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
     document.getElementById(`btn-pick-${id}`)?.classList.toggle('active', loadoutState.primary === id);
   });
-  ['g17', 'heavy', 'machine'].forEach((id) => {
+  ['g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'].forEach((id) => {
     document.getElementById(`btn-pick-${id}`)?.classList.toggle('active', loadoutState.secondary === id);
   });
   ['knife', 'karambit', 'tanto', 'butterfly', 'scythe'].forEach((id) => {
@@ -9747,26 +10620,38 @@ const CLOTHES_COLORS = {
   boot: 0x7a5a3a, bootTrim: 0x4d3826, bootSole: 0x181a1c, bootLace: 0x2a2d31,
   // CAP, BEANIE and SHADES
   cap: 0xc8472f, capBrim: 0x2a2d31, beanie: 0x2f8f9d, beanieTrim: 0x246f7a,
-  shadeFrame: 0x15171a, shadeLens: 0x39d4e8
+  shadeFrame: 0x15171a, shadeLens: 0x39d4e8,
+  // BASKETBALL JERSEY: white mesh jersey with red trim and a dark number
+  jersey: 0xf2f0ea, jerseyTrim: 0xc8472f, jerseyNum: 0x1b1c1e, jerseySide: 0xc8472f,
+  // PULLOVER HOODIE: purple hoodie with a dark hood, pocket and cream cords
+  hoodie: 0x5a3a9c, hoodieTrim: 0x3c2468, hoodieDark: 0x2a1846, hoodieCord: 0xe8e3d8,
+  // SAGGING PANTS: dark jeans worn low with the boxers showing above the belt
+  sagging: 0x3a4a6b, saggingTrim: 0x2c3a55, saggingBelt: 0x1b1d20, saggingBuckle: 0xc9a24a,
+  boxer: 0xe8e4dc, boxerStripe: 0xc8472f,
+  // BACKPACKS: red school pack; olive tactical pack with webbing and a roll
+  pack: 0xc8472f, packTrim: 0x1b1c1e, packStripe: 0xf2f0ea, packZip: 0xc9ccd2,
+  tacticalPack: 0x5d6242, tacticalPackTrim: 0x3e4129, tacticalWeb: 0x2c2e1c, tacticalRoll: 0x8a8f6a
 };
 // What each clothes slot can wear, in the order the slot button cycles through.
 const CLOTHES_SLOTS = {
-  shirt: ['jacket', 'tee', 'vest'],
-  pants: ['cargo', 'shorts', 'tactical'],
+  shirt: ['jacket', 'tee', 'vest', 'jersey', 'hoodie'],
+  pants: ['cargo', 'shorts', 'tactical', 'sagging'],
   shoes: ['sneakers', 'boots'],
-  hat: ['cap', 'beanie', 'shades']
+  hat: ['cap', 'beanie', 'shades'],
+  back: ['schoolpack', 'tacticalpack']
 };
-const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap' };
+const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap', back: 'schoolpack' };
 const CLOTHES_LABELS = {
-  jacket: 'JACKET', tee: 'TEE', vest: 'TACTICAL VEST',
-  cargo: 'CARGO PANTS', shorts: 'SHORTS', tactical: 'TACTICAL PANTS',
+  jacket: 'JACKET', tee: 'TEE', vest: 'TACTICAL VEST', jersey: 'JERSEY', hoodie: 'HOODIE',
+  cargo: 'CARGO PANTS', shorts: 'SHORTS', tactical: 'TACTICAL PANTS', sagging: 'SAGGING PANTS',
   sneakers: 'SNEAKERS', boots: 'COMBAT BOOTS',
-  cap: 'CAP', beanie: 'BEANIE', shades: 'SHADES'
+  cap: 'CAP', beanie: 'BEANIE', shades: 'SHADES',
+  schoolpack: 'SCHOOL BACKPACK', tacticalpack: 'TACTICAL PACK'
 };
 // Older saves stored true/false per slot (and the old FLEECE hoodie); turn any
-// look into { shirt, pants, shoes, hat, skin } with a variant name or null.
+// look into { shirt, pants, shoes, hat, back, skin } with a variant name or null.
 function normalizeLook(look) {
-  const out = { shirt: null, pants: null, shoes: null, hat: null, skin: null };
+  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, skin: null };
   if (!look) return out;
   if (look.skin === 'magma') { out.skin = 'magma'; return out; }
   Object.keys(CLOTHES_SLOTS).forEach((slot) => {
@@ -9782,7 +10667,7 @@ function clothMat(hex) {
   return clothMatCache[hex];
 }
 const MAGMA = { rock: 0x2a201d, rockDark: 0x17110f, glow: 0xff6a00, hot: 0xffc233 };
-const equippedLook = { shirt: null, pants: null, shoes: null, hat: null, skin: null };
+const equippedLook = { shirt: null, pants: null, shoes: null, hat: null, back: null, skin: null };
 try {
   Object.assign(equippedLook, normalizeLook(JSON.parse(localStorage.getItem('sketchFpsLook') || '{}')));
 } catch (_) {}
@@ -9933,6 +10818,75 @@ function dressCharacter(character, look) {
       addRing(d.torsoMesh, 0.14, 0.02, clothMat(C.vestTrim), -0.26, 1.0, 0.93);
     }
 
+    if (L.shirt === 'jersey') {
+      // BASKETBALL JERSEY: a white mesh jersey with red trim round the neck,
+      // armholes and hem, red side panels and a big dark number 23 on the
+      // chest. It is sleeveless, so the arms stay bare.
+      const jerseyTorso = makeSmoothTorsoShell(d.torsoMesh, C.jersey, {
+        material: clothMat(C.jersey), offset: 0.014, hittable: false
+      });
+      d.extras.push(jerseyTorso);
+      // neck trim
+      const neck = add(d.torsoMesh, new THREE.TorusGeometry(0.09, 0.017, 8, 20), clothMat(C.jerseyTrim), 0, 0.32, 0.004, Math.PI * 0.5);
+      neck.scale.set(1.08, 0.98, 1);
+      // armhole trims round the shoulders
+      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.014, 8, 16), clothMat(C.jerseyTrim), 0, 0.015, 0));
+      // red side panels down each side
+      [-0.136, 0.136].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.5, 0.22), clothMat(C.jerseySide), x, -0.03, 0));
+      // hem trim
+      addRing(d.torsoMesh, 0.118, 0.016, clothMat(C.jerseyTrim), -0.302, 1.04, 0.94);
+      // big team number 23 on the chest, drawn in chunky strokes
+      const numSeg = (x, y, w, h) => add(d.torsoMesh, new THREE.BoxGeometry(w, h, 0.026), clothMat(C.jerseyNum), x, y, 0.136);
+      numSeg(-0.052, 0.09, 0.09, 0.022); numSeg(-0.018, 0.055, 0.022, 0.068); numSeg(-0.052, 0.02, 0.09, 0.022);
+      numSeg(-0.086, -0.015, 0.022, 0.068); numSeg(-0.052, -0.05, 0.09, 0.022);
+      numSeg(0.052, 0.09, 0.09, 0.022); numSeg(0.086, 0.055, 0.022, 0.068); numSeg(0.052, 0.02, 0.09, 0.022);
+      numSeg(0.086, -0.015, 0.022, 0.068); numSeg(0.052, -0.05, 0.09, 0.022);
+      // small team bar under the number
+      add(d.torsoMesh, new THREE.BoxGeometry(0.17, 0.02, 0.024), clothMat(C.jerseyTrim), 0, -0.12, 0.134);
+    }
+
+    if (L.shirt === 'hoodie') {
+      // PULLOVER HOODIE: a purple fleece hoodie with the hood worn back over
+      // the head (open at the face), a kangaroo pocket, cream drawstrings,
+      // long sleeves and ribbed cuffs.
+      const hoodTorso = makeSmoothTorsoShell(d.torsoMesh, C.hoodie, {
+        material: clothMat(C.hoodie), offset: 0.014, hittable: false
+      });
+      d.extras.push(hoodTorso);
+      // collar: an arc round the neck, open at the front
+      const collar = add(d.torsoMesh, new THREE.TorusGeometry(0.094, 0.02, 8, 18, Math.PI * 1.35), clothMat(C.hoodieTrim), 0, 0.322, 0.006, Math.PI * 0.5, 0, Math.PI * 0.825);
+      collar.scale.set(1.06, 0.94, 1);
+      // cream drawstrings hanging down the chest, with dark tips
+      [-0.035, 0.035].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.16, 0.012), clothMat(C.hoodieCord), x, 0.06, 0.137);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.016, 0.022, 0.016), clothMat(C.hoodieDark), x, -0.03, 0.137);
+      });
+      // kangaroo pocket across the belly, with a dark opening along the top
+      addBand(d.torsoMesh, 0.145, 0.13, clothMat(C.hoodieTrim), -0.16, 1.15);
+      addBand(d.torsoMesh, 0.148, 0.018, clothMat(C.hoodieDark), -0.095, 1.15);
+      // hem band round the bottom of the hoodie
+      addRing(d.torsoMesh, 0.118, 0.018, clothMat(C.hoodie), -0.302, 1.04, 0.94);
+      // hood: round the back, sides and top of the head, with a wide opening
+      // in front so the face shows
+      const hoodR = S.headRadius + 0.045;
+      const faceHalf = 0.62;
+      const faceTop = 1.02;
+      const faceBottom = 2.4;
+      add(d.headMesh, new THREE.SphereGeometry(hoodR, 24, 8, 0, Math.PI * 2, 0, faceTop), clothMat(C.hoodie), 0, 0, 0);
+      add(d.headMesh, new THREE.SphereGeometry(hoodR, 24, 12, Math.PI * 0.5 + faceHalf, Math.PI * 2 - faceHalf * 2, faceTop, faceBottom - faceTop), clothMat(C.hoodie), 0, 0, 0);
+      addArc(d.headMesh, hoodR * Math.sin(faceTop), 0.018, clothMat(C.hoodieTrim), hoodR * Math.cos(faceTop), faceHalf * 2);
+      // sleeves: shoulder seam, upper sleeve, elbow, forearm and ribbed cuff
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.018), clothMat(C.hoodie), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.016, S.armRadius + 0.014, S.armUpper * 0.98), clothMat(C.hoodie), 0, -S.armUpper * 0.47, 0);
+        add(a.jointPivot, ball(S.armRadius + 0.016), clothMat(C.hoodie), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.012, S.armRadius + 0.008, S.armLower * 0.8), clothMat(C.hoodie), 0, -S.armLower * 0.4, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.009, 0.013, 8, 16), clothMat(C.hoodieTrim), 0, -S.armLower * 0.8, 0, Math.PI * 0.5);
+      });
+      // small chest flash
+      add(d.torsoMesh, ball(0.05), clothMat(C.hoodieTrim), 0.07, 0.05, 0.137).scale.set(1, 1, 0.25);
+    }
+
     if (L.pants === 'cargo') {
       // CARGO PANTS: navy trousers with a waistband, a belt with a brass
       // buckle, tapered legs with knee patches, side cargo pockets and cuffs.
@@ -9991,6 +10945,35 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.BoxGeometry(0.104, 0.15, 0.045), clothMat(C.tacticalPad), 0, -0.01, S.legRadius + 0.004);
         add(l.jointPivot, tube(S.legRadius + 0.012, S.legRadius + 0.007, S.legLower * 0.94), clothMat(C.tactical), 0, -S.legLower * 0.47, 0);
         add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.009, 0.014, 8, 16), clothMat(C.tacticalStrap), 0, -S.legLower * 0.92, 0, Math.PI * 0.5);
+      });
+    }
+
+    if (L.pants === 'sagging') {
+      // SAGGING PANTS: dark jeans worn low on the hips. The boxer waistband
+      // and the lower torso show above the jeans waistband, the belt sits
+      // under the hips, and the legs hang baggy with stacked folds at the
+      // ankles and back pockets.
+      // boxer waistband with a red stripe, showing above the jeans
+      addRing(d.bodyRig, 0.128, 0.02, clothMat(C.boxer), 0.096, 1.16, 0.97);
+      addRing(d.bodyRig, 0.13, 0.008, clothMat(C.boxerStripe), 0.096, 1.16, 0.97);
+      // jeans waistband and belt, worn low below the hips
+      add(d.bodyRig, tube(0.132, 0.132, 0.055), clothMat(C.sagging), 0, 0.02, 0, 0, 0, Math.PI * 0.5);
+      [-0.055, 0.055].forEach((x) => add(d.bodyRig, ball(0.132), clothMat(C.sagging), x, 0.02, 0));
+      addRing(d.bodyRig, 0.128, 0.018, clothMat(C.saggingBelt), 0.02, 1.16, 0.97);
+      add(d.bodyRig, new THREE.BoxGeometry(0.05, 0.045, 0.022), clothMat(C.saggingBuckle), 0, 0.02, 0.13);
+      // dropped crotch between the baggy thighs
+      add(d.bodyRig, ball(0.1), clothMat(C.sagging), 0, -0.02, 0.01).scale.set(1.2, 0.75, 0.9);
+      legs.forEach((l) => {
+        add(l.rootPivot, ball(S.legRadius + 0.03), clothMat(C.sagging), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.04, S.legRadius + 0.028, S.legUpper), clothMat(C.sagging), 0, -S.legUpper * 0.5, 0);
+        add(l.jointPivot, ball(S.legRadius + 0.028), clothMat(C.sagging), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.026, S.legRadius + 0.032, S.legLower * 0.95), clothMat(C.sagging), 0, -S.legLower * 0.475, 0);
+        // stacked folds: the trouser legs bunch up at the ankle
+        [-0.7, -0.82, -0.93].forEach((f, i) => {
+          add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.03 - i * 0.003, 0.015, 8, 16), clothMat(C.saggingTrim), 0, S.legLower * f, 0, Math.PI * 0.5);
+        });
+        // back pocket on the jeans
+        add(l.rootPivot, new THREE.BoxGeometry(0.09, 0.11, 0.02), clothMat(C.saggingTrim), 0, -S.legUpper * 0.28, -(S.legRadius + 0.045));
       });
     }
 
@@ -10072,6 +11055,56 @@ function dressCharacter(character, look) {
       });
       add(d.headMesh, new THREE.BoxGeometry(0.024, 0.024, 0.026), clothMat(C.shadeFrame), 0, 0.02, 0.19);
     }
+
+    if (L.back === 'schoolpack') {
+      // SCHOOL BACKPACK: a red pack on the back with a zip pocket on the
+      // outside, reflective stripes, a grab handle and shoulder straps down
+      // the front of the chest. It faces the character's back (-Z).
+      add(d.torsoMesh, new THREE.BoxGeometry(0.26, 0.33, 0.16), clothMat(C.pack), 0, 0.02, -0.21);
+      // rounded top of the pack
+      add(d.torsoMesh, new THREE.SphereGeometry(0.13, 12, 8), clothMat(C.pack), 0, 0.185, -0.21).scale.set(1, 0.5, 0.62);
+      // zip pocket on the outside of the pack, with its zip
+      add(d.torsoMesh, new THREE.BoxGeometry(0.19, 0.15, 0.05), clothMat(C.packTrim), 0, -0.06, -0.28);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.17, 0.012, 0.016), clothMat(C.packZip), 0, -0.005, -0.308);
+      // reflective stripes across the pack
+      add(d.torsoMesh, new THREE.BoxGeometry(0.24, 0.03, 0.014), clothMat(C.packStripe), 0, 0.1, -0.293);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.2, 0.025, 0.014), clothMat(C.packStripe), 0, -0.15, -0.293);
+      // grab handle at the top
+      add(d.torsoMesh, new THREE.TorusGeometry(0.045, 0.012, 8, 14, Math.PI), clothMat(C.packTrim), 0, 0.2, -0.16);
+      // shoulder straps: over the shoulders and down the chest
+      [-0.075, 0.075].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.05, 0.32, 0.03), clothMat(C.packTrim), x, 0.03, 0.136);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.05, 0.03, 0.3), clothMat(C.packTrim), x, 0.295, -0.01, 0, 0, x < 0 ? 0.3 : -0.3);
+      });
+    }
+
+    if (L.back === 'tacticalpack') {
+      // TACTICAL PACK: an olive rucksack with molle webbing, side pouches
+      // with flaps, a rolled mat strapped across the top, a radio on a strap
+      // and shoulder straps. It faces the character's back (-Z).
+      add(d.torsoMesh, new THREE.BoxGeometry(0.28, 0.36, 0.18), clothMat(C.tacticalPack), 0, 0.02, -0.22);
+      add(d.torsoMesh, new THREE.SphereGeometry(0.14, 12, 8), clothMat(C.tacticalPack), 0, 0.2, -0.22).scale.set(1, 0.45, 0.65);
+      // molle webbing rows across the back face
+      [0.12, 0.06, 0.0, -0.06, -0.12].forEach((y) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.24, 0.016, 0.012), clothMat(C.tacticalWeb), 0, y, -0.312);
+      });
+      // side pouches with flaps
+      [-0.175, 0.175].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.055, 0.2, 0.12), clothMat(C.tacticalPackTrim), x, -0.02, -0.22);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.06, 0.035, 0.13), clothMat(C.tacticalWeb), x, 0.085, -0.22);
+      });
+      // rolled mat strapped across the top
+      add(d.torsoMesh, new THREE.CylinderGeometry(0.05, 0.05, 0.3, 12), clothMat(C.tacticalRoll), 0, 0.245, -0.21, 0, 0, Math.PI * 0.5);
+      [-0.09, 0.09].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.025, 0.11, 0.11), clothMat(C.tacticalWeb), x, 0.245, -0.21));
+      // radio on the left strap with an antenna
+      add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.085, 0.03), clothMat(C.tacticalWeb), -0.075, 0.14, 0.14);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.008, 0.09, 0.008), clothMat(C.tacticalWeb), -0.075, 0.225, 0.14);
+      // shoulder straps
+      [-0.075, 0.075].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.055, 0.34, 0.03), clothMat(C.tacticalPackTrim), x, 0.02, 0.136);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.055, 0.03, 0.32), clothMat(C.tacticalPackTrim), x, 0.297, -0.01, 0, 0, x < 0 ? 0.3 : -0.3);
+      });
+    }
   }
 
   // New pieces must use the same layer as the body, so your own camera never draws them.
@@ -10087,10 +11120,13 @@ function dressViewModel(look) {
   const base = CHARACTER_SKINS.default;
   const pick = (normal, rock) => getCartoonMat(magma ? rock : normal);
   const paint = (obj, mat) => obj.traverse((o) => { if (o.isMesh) o.material = mat; });
-  // jacket sleeves are full length with a cuff kit; a tee has short sleeves and
-  // a vest is sleeveless, so both leave the arms bare below the shoulder
-  const sleeveColor = L.shirt === 'jacket' ? C.shirt : (L.shirt === 'tee' ? C.tee : base.body);
-  const jacketed = L.shirt === 'jacket' && !magma;
+  // jacket and hoodie sleeves are full length with a cuff kit; a tee has short
+  // sleeves and a vest or jersey is sleeveless, so both leave the arms bare
+  const longSleeve = L.shirt === 'jacket' || L.shirt === 'hoodie';
+  const topColor = L.shirt === 'hoodie' ? C.hoodie : C.shirt;
+  const topTrim = L.shirt === 'hoodie' ? C.hoodieTrim : C.shirtTrim;
+  const sleeveColor = longSleeve ? topColor : (L.shirt === 'tee' ? C.tee : base.body);
+  const jacketed = longSleeve && !magma;
   [spRifleLeftArm, spRifleRightArm, spKnifeLeftArm, spKnifeRightArm].forEach((arm) => {
     paint(arm.sleeveLimb.group, pick(sleeveColor, MAGMA.rock));
     paint(arm.forearmLimb.group, pick(base.trim, MAGMA.rockDark));
@@ -10098,7 +11134,7 @@ function dressViewModel(look) {
     paint(arm.handBall, pick(base.body, MAGMA.rock));
     if (arm === spKnifeLeftArm || arm === spKnifeRightArm) paint(arm.palm, pick(base.trim, MAGMA.rockDark));
 
-    // jacket details on the first-person arms: a shoulder seam ball on the
+    // sleeve details on the first-person arms: a shoulder seam ball on the
     // sleeve and a ribbed cuff at the sleeve end (built once per arm)
     const holder = arm.sleeveLimb.group.userData;
     if (!holder.sleeveKit) {
@@ -10109,14 +11145,20 @@ function dressViewModel(look) {
     const kit = holder.sleeveKit;
     kit.shoulder.visible = jacketed;
     kit.cuff.visible = jacketed;
-    kit.shoulder.material = pick(jacketed ? C.shirt : base.body, MAGMA.rock);
-    kit.cuff.material = pick(jacketed ? C.shirtTrim : base.trim, MAGMA.glow);
+    kit.shoulder.material = pick(jacketed ? topColor : base.body, MAGMA.rock);
+    kit.cuff.material = pick(jacketed ? topTrim : base.trim, MAGMA.glow);
   });
-  // slide leg: full-length trousers (cargo, tactical) color the thigh and shin,
-  // shorts color only the thigh, bare legs stay the base body
-  const fullPants = L.pants === 'cargo' || L.pants === 'tactical';
-  const legColor = L.pants === 'cargo' ? C.pants : (L.pants === 'tactical' ? C.tactical : (L.pants === 'shorts' ? C.shorts : base.body));
-  const kneeColor = L.pants === 'cargo' ? C.pantsTrim : (L.pants === 'tactical' ? C.tacticalPad : (L.pants === 'shorts' ? C.shortsTrim : base.trim));
+  // slide leg: full-length trousers (cargo, tactical, sagging) color the
+  // thigh and shin, shorts color only the thigh, bare legs stay the base body
+  const fullPants = L.pants === 'cargo' || L.pants === 'tactical' || L.pants === 'sagging';
+  const legColor = L.pants === 'cargo' ? C.pants
+    : (L.pants === 'tactical' ? C.tactical
+    : (L.pants === 'sagging' ? C.sagging
+    : (L.pants === 'shorts' ? C.shorts : base.body)));
+  const kneeColor = L.pants === 'cargo' ? C.pantsTrim
+    : (L.pants === 'tactical' ? C.tacticalPad
+    : (L.pants === 'sagging' ? C.saggingTrim
+    : (L.pants === 'shorts' ? C.shortsTrim : base.trim)));
   paint(slideThigh.group, pick(legColor, MAGMA.rock));
   paint(slideShin.group, pick(fullPants ? legColor : base.body, MAGMA.rock));
   paint(slideKnee, pick(kneeColor, MAGMA.glow));
@@ -10308,18 +11350,18 @@ function applyEquippedLook() {
   if (skinPreview) dressCharacter(skinPreview.model, equippedLook);
   if (lobbyPreview) dressCharacter(lobbyPreview.model, equippedLook);
   const magma = equippedLook.skin === 'magma';
-  ['shirt', 'pants', 'shoes', 'hat'].forEach((id) => {
+  ['shirt', 'pants', 'shoes', 'hat', 'back'].forEach((id) => {
     const btn = document.getElementById(`btn-wear-${id}`);
     const worn = !magma && !!equippedLook[id];
     btn.classList.toggle('active', worn);
-    btn.textContent = worn ? CLOTHES_LABELS[equippedLook[id]] : id === 'shirt' ? 'TOP' : id === 'pants' ? 'BOTTOMS' : id === 'shoes' ? 'SHOES' : 'HEAD';
+    btn.textContent = worn ? CLOTHES_LABELS[equippedLook[id]] : id === 'shirt' ? 'TOP' : id === 'pants' ? 'BOTTOMS' : id === 'shoes' ? 'SHOES' : id === 'hat' ? 'HEAD' : 'BACK';
   });
   const skinBtn = document.getElementById('btn-skin-magma');
   skinBtn.classList.toggle('active', magma);
   skinBtn.textContent = magma ? 'UNEQUIP MAGMA BRUTE' : 'EQUIP MAGMA BRUTE';
   document.getElementById('clothes-note').textContent = magma
     ? 'Unequip the skin to wear clothes.'
-    : 'Tap a slot to cycle: TOP (jacket, tee, tactical vest), BOTTOMS (cargo pants, shorts, tactical pants), SHOES (sneakers, combat boots), HEAD (cap, beanie, shades).';
+    : 'Tap a slot to cycle: TOP (jacket, tee, tactical vest, basketball jersey, hoodie), BOTTOMS (cargo pants, shorts, tactical pants, sagging pants), SHOES (sneakers, combat boots), HEAD (cap, beanie, shades), BACK (school backpack, tactical pack).';
   try { localStorage.setItem('sketchFpsLook', JSON.stringify(equippedLook)); } catch (_) {}
 }
 
@@ -10335,7 +11377,7 @@ function closeSkinsMenu() {
   document.getElementById('skins-screen').classList.remove('open');
 }
 
-['shirt', 'pants', 'shoes', 'hat'].forEach((id) => {
+['shirt', 'pants', 'shoes', 'hat', 'back'].forEach((id) => {
   bindAction(document.getElementById(`btn-wear-${id}`), () => {
     if (equippedLook.skin) return;
     const list = CLOTHES_SLOTS[id];
@@ -10370,11 +11412,13 @@ bindAction(document.getElementById('btn-map-city-lights'), () => enterMatch(stat
 bindAction(document.getElementById('btn-map-shooting-range'), () => enterMatch(state.activeMode || 'shooting-range', 'shooting-range'));
 bindAction(document.getElementById('btn-map-projects'), () => enterMatch('battle-royale', 'projects'));
 bindAction(document.getElementById('btn-map-harbor'), () => enterMatch('battle-royale', 'harbor'));
+bindAction(document.getElementById('btn-map-overhaul'), () => enterMatch(state.activeMode || 'free-for-all', 'overhaul'));
+bindAction(document.getElementById('btn-map-overhaul-br'), () => enterMatch('battle-royale', 'overhaul'));
 
-['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper'].forEach((id) => {
+['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'vector', 'm249', 'm14', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('primary', id));
 });
-['g17', 'heavy', 'machine'].forEach((id) => {
+['g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('secondary', id));
 });
 ['knife', 'karambit', 'tanto', 'butterfly', 'scythe'].forEach((id) => {
@@ -10794,7 +11838,8 @@ function getActiveSensitivityMultiplier() {
   let mult = state.sens.regular;
   if (state.isADS) {
     mult *= state.sens.ads;
-    if (getEquippedWeaponSpec().sniper) mult *= 0.4;
+    if (getEquippedWeaponSpec().scoped) mult *= 0.4;
+    else if (getEquippedWeaponSpec().marksman) mult *= 0.68;
   }
   if (state.isFiring) {
     mult *= state.sens.shooting;
@@ -11301,8 +12346,8 @@ function triggerAttack() {
     fireShotgun(spec);
     return;
   }
-  const spread = spec.sniper && !state.isADS ? spec.spreadHip : 0; // no-scope is inaccurate
-  const hits = castExactAimRay(spec.sniper ? 110 : 75, spread);
+  const spread = ((spec.sniper || spec.marksman) && !state.isADS) ? (spec.spreadHip || 0) : 0;
+  const hits = castExactAimRay(spec.sniper ? 110 : (spec.marksman ? 95 : 75), spread);
   muzzleWorldPos.copy(rifleMuzzleLocal);
   activeWeaponModelRig.localToWorld(muzzleWorldPos);
   if (hits.length > 0) {
@@ -11313,7 +12358,7 @@ function triggerAttack() {
   spawnBulletProjectile(muzzleWorldPos, bulletEndPos);
 
   if (spec.sniper) {
-    applySniperHit(hits);
+    applySniperHit(hits, spec);
   } else {
     applyShotHits(hits, spec.damage || { head: 95, body: 60, legs: 42 });
   }
@@ -11342,13 +12387,18 @@ function damageTarget(obj, dmg, zone, point) {
   if (obj.userData.hp <= 0) eliminateBot(obj, zone);
 }
 
-// Sniper: headshot kills, two body or leg shots kill.
-function applySniperHit(hits) {
+// Sniper rifles deal their own zone damage: a headshot kills, and the body and
+// legs take what the rifle's damage table says (so a leg hit is weaker).
+function applySniperHit(hits, spec) {
   const obj = getHitBot(hits[0]);
   if (!obj) return;
   const zone = hits[0].object.userData.hitZone || 'body';
   const max = obj.userData.maxHp;
-  damageTarget(obj, zone === 'head' ? max : Math.ceil(max / 2), zone, hits[0].point);
+  const table = spec && spec.damage;
+  const dmg = table
+    ? (zone === 'head' ? (table.head || max) : (zone === 'legs' ? (table.legs || Math.ceil(max / 2)) : (table.body || Math.ceil(max / 2))))
+    : (zone === 'head' ? max : Math.ceil(max / 2));
+  damageTarget(obj, dmg, zone, hits[0].point);
 }
 
 // Shotgun: point blank kills, a solid head blast kills, two solid body blasts kill.
@@ -11374,12 +12424,18 @@ function fireShotgun(spec) {
   tally.forEach((t, obj) => {
     const max = obj.userData.maxHp;
     const falloff = THREE.MathUtils.clamp((spec.maxRange - t.dist) / (spec.maxRange - spec.falloffStart), 0, 1);
+    // Each shotgun carries its own blast damage: a point-blank hit, a full
+    // head blast, and a body blast that drops off with distance. Older guns
+    // with no numbers keep the point-blank / half-health rule.
+    const pbDmg = spec.pointBlankDamage || max;
+    const headDmg = spec.headBlastDamage || max;
+    const blastDmg = spec.blastDamage || Math.ceil(max / 2);
     if (t.dist <= spec.pointBlank && t.pellets >= 2) {
-      damageTarget(obj, max, t.head ? 'head' : 'body', t.point);
+      damageTarget(obj, pbDmg, t.head ? 'head' : 'body', t.point);
     } else if (t.head >= 3 && t.dist <= spec.falloffStart) {
-      damageTarget(obj, max, 'head', t.point);
+      damageTarget(obj, headDmg, 'head', t.point);
     } else {
-      const dmg = Math.ceil((max / 2) * Math.min(1, t.pellets / 4) * falloff);
+      const dmg = Math.max(1, Math.ceil(blastDmg * Math.min(1, t.pellets / 4) * falloff));
       if (dmg > 0) damageTarget(obj, dmg, 'body', t.point);
     }
   });
@@ -12390,7 +13446,7 @@ function updatePlayer(dt) {
     state.bobTimer += dt * 1.5;
   }
 
-  const targetFov = state.isSliding ? 84 : (state.isADS ? (spec.sniper ? 24 : 56) : (isTacSprinting ? 87 : (isRegularSprinting ? 82 : 78)));
+  const targetFov = state.isSliding ? 84 : (state.isADS ? (spec.adsFov || (spec.scoped ? 24 : 56)) : (isTacSprinting ? 87 : (isRegularSprinting ? 82 : 78)));
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, 14 * dt));
   camera.updateProjectionMatrix();
 
@@ -12616,7 +13672,7 @@ function updatePlayer(dt) {
   );
   wristGrappleRifle.scale.setScalar(1 - watchAdsBlend * 0.14);
 
-  const scoped = !!spec.sniper && state.isADS && !state.isReloading && !state.usingKnife;
+  const scoped = !!spec.scoped && state.isADS && !state.isReloading && !state.usingKnife;
   document.getElementById('scope').style.display = scoped ? 'block' : 'none';
   weaponPivot.visible = !scoped;
   if (scoped) {
@@ -12667,7 +13723,8 @@ const SM_MAP_TITLES = {
   projects: 'THE PROJECTS',
   harbor: 'HARBOR CITY',
   'city-lights': 'CITY LIGHTS',
-  'shooting-range': 'SHOOTING RANGE'
+  'shooting-range': 'SHOOTING RANGE',
+  overhaul: 'OVERHAUL'
 };
 const SM_MAX_PLAYERS = { 'battle-royale': 25, 'free-for-all': 7, 'shooting-range': 1 };
 const SM_TOTAL_LOAD_STEPS = 8;
@@ -12856,14 +13913,31 @@ function smSpawnFor(mapKey, slot, total) {
     }
     return [fixed[0][0], fixed[0][1]];
   }
-  // duel spawn slot on the Shooting Range: the first half of the slots are
-  // team A's columns, the second half team B's
-  if (mapKey === 'shooting-range') {
+  // Overhaul: the outer lanes of the 44 m container yard, kept clear of the
+  // containers and the fence (used by FFA spawns and online rooms).
+  if (mapKey === 'overhaul') {
+    const fixed = FFA_SPAWN_POINTS['overhaul'];
+    if (s < fixed.length) {
+      const fx = fixed[s][0], fz = fixed[s][1];
+      if (isClear(fx, fz)) return [fx, fz];
+    }
+    for (let pass = 0; pass < 12; pass++) {
+      const ang = (s / n) * Math.PI * 2 + pass * 0.52;
+      const r = 20.0 - pass * 1.1;
+      const x = Math.max(-20.2, Math.min(20.2, Math.sin(ang) * r));
+      const z = Math.max(-20.2, Math.min(20.2, Math.cos(ang) * r));
+      if (isClear(x, z)) return [x, z];
+    }
+    return [0, 20];
+  }
+  // duel spawn slot on the Shooting Range or Overhaul: the first half of the
+  // slots are team A's seats, the second half team B's
+  if (mapKey === 'shooting-range' || mapKey === 'overhaul') {
     const duelNow = SMNet.mode === 'duel' || state.activeMode === 'duel';
     if (!duelNow) return [0, 14];
     const n = Math.max(1, Math.min(3, SMNet.teamSize || state.duelTeamSize || 1));
     const team = s < n ? 0 : 1;
-    const sp = duelSpawnAt(n, team, s % n);
+    const sp = duelSpawnAt(n, team, s % n, mapKey);
     return [sp[0], sp[2]];
   }
   // projects: a ring just inside the map edge, snapped clear of blocks
@@ -12955,6 +14029,9 @@ const SMNet = {
     if (this.map === 'harbor') {
       if (desc) desc.textContent = 'A fast-paced urban battleground. Fight for control across the rooftops, streets, and buildings.';
       if (size) size.textContent = 'LARGE';
+    } else if (this.map === 'overhaul') {
+      if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
+      if (size) size.textContent = 'TINY';
     } else if (this.map === 'city-lights') {
       if (desc) desc.textContent = 'City Lights: tight streets and rooftops. Free For All, first to 20 kills.';
       if (size) size.textContent = 'SMALL';
@@ -12993,9 +14070,9 @@ const SMNet = {
   },
 
   // ---- matchmaking / connecting -------------------------------------------
-  queueDuel(teamSize) {
+  queueDuel(teamSize, mapKey) {
     this.teamSize = Math.max(1, Math.min(3, teamSize | 0));
-    this.queue('duel', 'shooting-range');
+    this.queue('duel', mapKey === 'overhaul' ? 'overhaul' : 'shooting-range');
   },
 
   async queue(modeKey, mapKey) {
@@ -13330,7 +14407,7 @@ const SMNet = {
         // (a Battle Royale bot loots for its own gun instead). Its weapon is
         // reported up, so every client in the room sees the same gun.
         if (isMine && state.activeMode === 'free-for-all') {
-          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'g17', 'heavy', 'machine'];
+          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'vector', 'm249', 'm14', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'];
           const gunId = guns[Math.floor(Math.random() * guns.length)];
           setCharacterWeapon(nd, gunId, 'default');
           nd.hasFirearm = true;
@@ -13343,7 +14420,7 @@ const SMNet = {
           const sp = duelSpawnAt(n, nd.team, (p.spawnIndex | 0) % n);
           group.position.set(sp[0], sp[1], sp[2]);
           nd.netPos.set(sp[0], sp[1], sp[2]);
-          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'g17', 'heavy', 'machine'];
+          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'vector', 'm249', 'm14', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'];
           setCharacterWeapon(nd, guns[Math.floor(Math.random() * guns.length)], 'default');
           nd.hasFirearm = true;
           if (nd.knifeMesh) nd.knifeMesh.visible = false;
@@ -14005,10 +15082,16 @@ function duelTeamKills(team) {
   return duel.kills[t] | 0;
 }
 // Team 0 spawns at +Z (and looks down -Z), team 1 at -Z facing +Z.
-function duelSpawnAt(teamSize, team, slot) {
+// On Overhaul the two teams start at opposite ends of the container yard.
+function duelSpawnAt(teamSize, team, slot, mapKey = null) {
   const n = Math.max(1, Math.min(3, teamSize | 0));
   const s = Math.max(0, Math.min(n - 1, slot | 0));
   const x = (s - (n - 1) * 0.5) * 3.2;
+  const key = mapKey || (state && state.activeMap) || 'shooting-range';
+  if (key === 'overhaul') {
+    const z = (team | 0) === 0 ? 20.0 : -20.0;
+    return [x, 0, z];
+  }
   const z = (team | 0) === 0 ? 15 : -15;
   return [x, 0, z];
 }
@@ -14077,9 +15160,15 @@ function refreshDuelUI() {
     const b = document.getElementById('btn-duel-' + n);
     if (b) b.classList.toggle('active', n === size);
   });
+  const duelMap = state.duelMap === 'overhaul' ? 'overhaul' : 'shooting-range';
+  const rangeBtn = document.getElementById('btn-duel-map-range');
+  const overBtn = document.getElementById('btn-duel-map-overhaul');
+  if (rangeBtn) rangeBtn.classList.toggle('active', duelMap === 'shooting-range');
+  if (overBtn) overBtn.classList.toggle('active', duelMap === 'overhaul');
   const desc = document.getElementById('duel-desc');
   if (desc) {
-    desc.textContent = size + ' v ' + size + ' on the Shooting Range. First team to ' +
+    desc.textContent = size + ' v ' + size + ' on the ' +
+      (duelMap === 'overhaul' ? 'Overhaul container yard' : 'Shooting Range') + '. First team to ' +
       DUEL_KILLS_TO_WIN + ' kills wins. Dead players respawn in ' + DUEL_RESPAWN_TIME +
       ' s with ' + SPAWN_PROTECT_TIME + ' s of spawn protection. No friendly fire.';
   }
@@ -14092,18 +15181,103 @@ bindAction(document.getElementById('btn-mode-duel'), openDuelMenu);
     refreshDuelUI();
   });
 });
-bindAction(document.getElementById('btn-duel-online'), () => SMNet.queueDuel(state.duelTeamSize || 1));
+bindAction(document.getElementById('btn-duel-online'), () => SMNet.queueDuel(state.duelTeamSize || 1, state.duelMap));
 bindAction(document.getElementById('btn-duel-bots'), () => {
   if (state.screen === 'duel') document.getElementById('duel-screen').classList.remove('open');
   duel.online = false;
   state.duelTeamSize = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
   state.duelTeam = 0;
-  enterMatchLocal('duel', 'shooting-range');
+  enterMatchLocal('duel', state.duelMap === 'overhaul' ? 'overhaul' : 'shooting-range');
+});
+bindAction(document.getElementById('btn-duel-map-range'), () => {
+  state.duelMap = 'shooting-range';
+  refreshDuelUI();
+});
+bindAction(document.getElementById('btn-duel-map-overhaul'), () => {
+  state.duelMap = 'overhaul';
+  refreshDuelUI();
 });
 bindAction(document.getElementById('btn-duel-back'), () => {
   document.getElementById('duel-screen').classList.remove('open');
   openModeSelect();
 });
+
+// ---- Overhaul minimap: draws the container yard from above every frame -----
+const overhaulMinimapEl = document.getElementById('overhaul-minimap');
+const overhaulMinimapCtx = overhaulMinimapEl ? overhaulMinimapEl.getContext('2d') : null;
+function drawOverhaulMinimap() {
+  const ctx = overhaulMinimapCtx;
+  if (!ctx || !overhaulMinimapEl) return;
+  const w = overhaulMinimapEl.width, h = overhaulMinimapEl.height;
+  const scale = w / OVERHAUL_SIZE;
+  const tx = (x) => (x + OVERHAUL_HALF) * scale;
+  const tz = (z) => (z + OVERHAUL_HALF) * scale;
+  ctx.clearRect(0, 0, w, h);
+  // the concrete yard
+  ctx.fillStyle = 'rgba(60, 63, 66, 0.85)';
+  ctx.fillRect(0, 0, w, h);
+  // fence
+  ctx.strokeStyle = '#c8cdd2';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+  // low barriers
+  OVERHAUL_BARRIERS.forEach(([x, z, alongX]) => {
+    const bw = (alongX ? 2.0 : 0.5) * scale, bd = (alongX ? 0.5 : 2.0) * scale;
+    ctx.fillStyle = '#c9b458';
+    ctx.fillRect(tx(x) - bw * 0.5, tz(z) - bd * 0.5, bw, bd);
+  });
+  // crates and barrels
+  OVERHAUL_CRATES.forEach(([x, z, size]) => {
+    const s = size * scale;
+    ctx.fillStyle = '#b8b0a0';
+    ctx.fillRect(tx(x) - s * 0.5, tz(z) - s * 0.5, s, s);
+  });
+  OVERHAUL_BARRELS.forEach(([x, z]) => {
+    ctx.fillStyle = '#6f8f70';
+    ctx.beginPath();
+    ctx.arc(tx(x), tz(z), 0.43 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  // shipping containers (stacked ones ringed inside)
+  const pal = OVERHAUL_CONTAINER_PALETTE;
+  OVERHAUL_CONTAINERS.forEach(([x, z, alongX, col, stack]) => {
+    const cw = (alongX ? 6.2 : 2.5) * scale, cd = (alongX ? 2.5 : 6.2) * scale;
+    const hex = pal[((col % pal.length) + pal.length) % pal.length];
+    ctx.fillStyle = '#' + new THREE.Color(hex).getHexString();
+    ctx.fillRect(tx(x) - cw * 0.5, tz(z) - cd * 0.5, cw, cd);
+    if (stack > 1) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(tx(x) - cw * 0.5 + 2, tz(z) - cd * 0.5 + 2, cw - 4, cd - 4);
+    }
+  });
+  // bots
+  for (let i = 0; i < targets.length; i++) {
+    const b = targets[i];
+    if (!b.visible || b.userData.isDead) continue;
+    ctx.fillStyle = b.userData.isPvP ? '#ff5a4a' : '#ffd75e';
+    ctx.beginPath();
+    ctx.arc(tx(b.position.x), tz(b.position.z), 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // you: a white arrow pointing the way you face
+  if (!state.playerDead) {
+    const px = tx(head.position.x), pz = tz(head.position.z);
+    const ax = -Math.sin(state.yaw), az = -Math.cos(state.yaw);
+    ctx.save();
+    ctx.translate(px, pz);
+    ctx.rotate(Math.atan2(ax, -az));
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(5, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
 
 let lastTime = performance.now();
 function animate(now) {
@@ -14124,6 +15298,7 @@ function animate(now) {
   }
   applyDrawDistance();
   updateStorm(dt);
+  if (state.activeMap === 'overhaul') drawOverhaulMinimap();
   updatePlayerCharacter(dt);
   updateBotsArticulationAndAI(dt);
   SMNet.frame(dt);
