@@ -1,0 +1,44 @@
+name: Publish the game page on GitHub Pages
+
+# The game page (public/) is plain files with no build step, so GitHub Pages
+# serves it straight from an artifact: a push to main is live about a minute
+# later, without waiting for the Render Docker build. Online play still uses the
+# Render server: open the page with ?server=https://stick-mayhem.onrender.com
+# (the game reads it from the link and remembers it).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the page
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Turn GitHub Pages on (first run only)
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Pack the game page
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Publish it
+        id: deployment
+        uses: actions/deploy-pages@v4
