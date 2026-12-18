@@ -16,6 +16,7 @@
     "@colyseus/schema": "^5.0.8",
     "@colyseus/ws-transport": "^0.18.0",
     "colyseus": "^0.18.12",
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "ws": "8.23.3"
   }
 }
