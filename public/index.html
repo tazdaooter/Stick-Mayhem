@@ -10763,7 +10763,9 @@ function respawnPlayerInFFA() {
     const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
     pick = spawns[Math.floor(Math.random() * spawns.length)];
   }
-  const floorY = getSupportHeightAtPoint(pick[0], pick[1], 20);
+  // the respawn is on the floor: looking up from 20 m would find a ceiling
+  // slab (the Neon hall roof) and stand her on top of it
+  const floorY = getSupportHeightAtPoint(pick[0], pick[1], 0.05);
   state.playerDead = false;
   state.playerRespawnTimer = 0;
   state.maxHp = 300;
@@ -11364,7 +11366,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
   }
   // Online: the spawn point is the street slot the server handed out.
   if (net && net.spawn) {
-    const spawnY = getSupportHeightAtPoint(net.spawn[0], net.spawn[1], 20);
+    // the street slot is at floor level, never on a ceiling slab
+    const spawnY = getSupportHeightAtPoint(net.spawn[0], net.spawn[1], 0.05);
     head.position.set(net.spawn[0], spawnY + 1.65, net.spawn[1]);
   }
   if (isDuel) state.yaw = duelMyTeam() === 0 ? 0 : Math.PI;
@@ -13732,7 +13735,8 @@ function updateBotsArticulationAndAI(dt) {
           const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
           sp = spawns[(i + Math.floor(Math.random() * spawns.length)) % spawns.length];
         }
-        const floorY = getSupportHeightAtPoint(sp[0], sp[1], 20);
+        // the bot's respawn is on the floor, below any ceiling slab
+        const floorY = getSupportHeightAtPoint(sp[0], sp[1], 0.05);
         d.isDead = false;
         d.hp = d.maxHp;
         d.velX = 0;
@@ -15369,7 +15373,8 @@ const SMNet = {
         const me = st.players.get(this.sessionId);
         if (me) {
           const spawn = smSpawnFor(this.map, me.spawnIndex, this.maxPlayers);
-          const spawnY = getSupportHeightAtPoint(spawn[0], spawn[1], 20);
+          // the slot is at floor level, never on a ceiling slab
+          const spawnY = getSupportHeightAtPoint(spawn[0], spawn[1], 0.05);
           head.position.set(spawn[0], spawnY + 1.65, spawn[1]);
           state.velX = 0;
           state.velY = 0;
@@ -15656,7 +15661,8 @@ const SMNet = {
 
   localRespawn(p) {
     const spawn = smSpawnFor(this.map, p.spawnIndex, this.maxPlayers);
-    const floorY = getSupportHeightAtPoint(spawn[0], spawn[1], 20);
+    // the slot is at floor level, never on a ceiling slab
+    const floorY = getSupportHeightAtPoint(spawn[0], spawn[1], 0.05);
     const spec = getEquippedWeaponSpec();
     state.playerDead = false;
     state.playerRespawnTimer = 0;
