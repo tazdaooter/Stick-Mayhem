@@ -704,7 +704,7 @@
 
   /* mode / map cards: dark card, a gold bar down the left, a gold icon ring */
   .mode-card-btn {
-    position: relative; overflow: hidden;
+    position: relative; overflow: hidden; flex: none;
     background: linear-gradient(100deg, rgba(48, 41, 31, 0.95) 0%, rgba(26, 23, 18, 0.96) 52%, rgba(15, 13, 11, 0.97) 100%);
     border: 1px solid var(--fx-line);
     border-left: 5px solid var(--fx-gold);
@@ -871,6 +871,20 @@
   .sm-xp-text { color: var(--fx-ink-dim); }
   .sm-rank { color: var(--fx-gold-hi); }
   .sm-stat { color: var(--fx-ink); }
+
+  /* a landscape phone is short: tighten the cards so the whole list fits */
+  @media (max-height: 480px) {
+    .title-panel { padding: 12px; gap: 8px; }
+    .menu-title { font-size: 16px; }
+    .menu-title::after { width: 40px; height: 6px; }
+    .mode-card-btn { padding: 8px 10px 8px 48px; gap: 3px; }
+    .mode-card-btn::before { left: 11px; width: 24px; height: 24px; margin-top: -12px; border-width: 1.5px; }
+    .mode-card-top > span:first-child { font-size: 15px; }
+    .mode-card-tag { font-size: 9px; padding: 2px 6px; }
+    .mode-card-sub { font-size: 10px; }
+    .menu-btn { padding: 7px 10px; }
+    .settings-category { padding: 8px 10px; gap: 6px; }
+  }
 
 </style>
 </head>
