@@ -11541,6 +11541,16 @@ function showTitleScreen() {
   state.screen = 'title';
   state.activeMode = null;
   state.activeMap = null;
+  // Quitting really ends the match: an online room is left, and the bots and
+  // the map are taken out of the world, so nothing keeps playing behind the
+  // title screen. (The lobby preview is its own little scene.)
+  state.playerDead = false;
+  state.playerRespawnTimer = 0;
+  state.nearCase = null;
+  try {
+    if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
+  } catch (_) {}
+  if (typeof clearCurrentMap === 'function') clearCurrentMap();
   updateProgressUI();
   const duelScreenEl = document.getElementById('duel-screen');
   if (duelScreenEl) duelScreenEl.classList.remove('open');
@@ -14052,9 +14062,17 @@ function tryBotGrapple(botGroup, targetPos) {
   const horizDist = Math.hypot(toTarget.x, toTarget.z);
   if (horizDist < 11.0 || horizDist > 38.0) return false;
 
+  // The anchor is kept under any ceiling above the bot (the Neon hall roof):
+  // a pull aimed through a slab would try to drag the bot out over the roof.
+  const ceilAbove = getCeilingHeightAbove(botGroup.position.x, botGroup.position.z, botGroup.position.y);
+  const anchorY = Math.min(Math.max(4.5, targetPos.y + 4.2), ceilAbove - 2.4);
+  if (anchorY < botGroup.position.y + 1.8) {
+    d.aiGrappleCooldown = 4.0 + Math.random() * 3.0;
+    return false;
+  }
   const anchor = new THREE.Vector3(
     botGroup.position.x + toTarget.x * 0.65,
-    Math.max(4.5, targetPos.y + 4.2),
+    anchorY,
     botGroup.position.z + toTarget.z * 0.65
   );
   d.aiIsGrappling = true;
@@ -14546,6 +14564,19 @@ function updateBotsArticulationAndAI(dt) {
     }
 
     bot.position.y += d.velY * dt;
+    // A ceiling (the Neon hall roof) stops the bot's head, just like it stops
+    // the player: the grapple pull can't carry it up through the slab and out
+    // on top of the roof.
+    const botH = d.aiSlideTimer > 0 ? 0.85 : 1.75;
+    const botCeilY = getCeilingHeightAbove(bot.position.x, bot.position.z, bot.position.y);
+    if (d.velY > 0 && bot.position.y + botH > botCeilY) {
+      bot.position.y = botCeilY - botH;
+      d.velY = 0;
+      if (d.aiIsGrappling) {
+        d.aiIsGrappling = false;
+        if (d.ropeMesh) d.ropeMesh.visible = false;
+      }
+    }
     const floorY = getSupportHeightAtPoint(bot.position.x, bot.position.z, bot.position.y + 0.35);
     if (bot.position.y <= floorY && d.velY <= 0) {
       bot.position.y = floorY;
