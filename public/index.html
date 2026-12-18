@@ -4238,19 +4238,25 @@ const clMats = {};
 let clMapToken = 0;
 let clReady = false;
 
-// Every scan is cut down to 512 px on the way in: a full 1K set per surface
-// would cost a phone several hundred megabytes of texture memory.
+// Every scan is cut down on the way in — 512 px for colour, 256 px for the
+// normal and roughness maps: the full 1K source maps cost the phone several
+// hundred megabytes of image and texture memory and the page was killed on
+// the first City Lights frame with them.
 const clSmallCache = new Map();
-function clSmallTex(tex) {
+function clSmallTex(tex, size = 512) {
   if (!tex || !tex.image) return tex;
-  if (clSmallCache.has(tex)) return clSmallCache.get(tex);
+  const key = tex.uuid + '|' + size;
+  if (clSmallCache.has(key)) return clSmallCache.get(key);
   const img = tex.image;
   const w = img.width || 0;
   const h = img.height || 0;
-  if (!w || !h || (w <= 512 && h <= 512)) return tex;
+  if (!w || !h || (w <= size && h <= size)) {
+    clSmallCache.set(key, tex);
+    return tex;
+  }
   const cv = document.createElement('canvas');
-  cv.width = cv.height = 512;
-  cv.getContext('2d').drawImage(img, 0, 0, 512, 512);
+  cv.width = cv.height = size;
+  cv.getContext('2d').drawImage(img, 0, 0, size, size);
   const out = new THREE.CanvasTexture(cv);
   out.wrapS = tex.wrapS;
   out.wrapT = tex.wrapT;
@@ -4258,7 +4264,7 @@ function clSmallTex(tex) {
   out.flipY = tex.flipY;
   out.anisotropy = 4;
   out.needsUpdate = true;
-  clSmallCache.set(tex, out);
+  clSmallCache.set(key, out);
   return out;
 }
 
@@ -4267,10 +4273,11 @@ function clLoadImage(url) {
     new THREE.TextureLoader().load(
       url,
       (tex) => {
-        tex.encoding = /_diff\./.test(url) ? THREE.sRGBEncoding : THREE.LinearEncoding;
+        const diff = /_diff\./.test(url);
+        tex.encoding = diff ? THREE.sRGBEncoding : THREE.LinearEncoding;
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
         tex.anisotropy = 4;
-        resolve(tex);
+        resolve(clSmallTex(tex, diff ? 512 : 256));
       },
       undefined,
       () => resolve(null)
@@ -4296,7 +4303,7 @@ async function clPreload() {
           if (!o.isMesh || !o.material) return;
           const m = o.material;
           for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
-            if (m[key]) m[key] = clSmallTex(m[key]);
+            if (m[key]) m[key] = clSmallTex(m[key], key === 'map' ? 512 : 256);
           }
           m.needsUpdate = true;
         });
@@ -4317,7 +4324,7 @@ async function clPreload() {
           if (o.isMesh && o.material) {
             const m = o.material;
             for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
-              if (m[k]) m[k] = clSmallTex(m[k]);
+              if (m[k]) m[k] = clSmallTex(m[k], k === 'map' ? 512 : 256);
             }
             m.needsUpdate = true;
           }
@@ -4516,23 +4523,24 @@ function clFrameMat() {
 const CL_WINDOW_NAMES = {
   urban: [
     'window_centered_small_01', 'window_centered_small_02',
-    'window_centered_small_03', 'window_centered_large_01',
-    'window_centered_large_02', 'window_centered_large_03',
-    'window_centered_double_01', 'window_centered_double_02',
+    'window_centered_small_03', 'window_centered_large_03',
     'window_centered_double_03', 'window_offset_small_01',
     'window_offset_small_02', 'window_offset_small_03',
     'window_offset_small_04', 'window_offset_small_05',
-    'window_offset_small_06'
+    'window_offset_small_06', 'window_angled_small_01',
+    'window_angled_small_02'
   ],
   factory: [
     'window_centered_small_01', 'window_centered_small_02',
     'window_centered_small_03', 'window_centered_small_04',
     'window_centered_medium_01', 'window_centered_medium_02',
     'window_centered_medium_03', 'window_centered_medium_04',
-    'window_centered_large_01', 'window_centered_large_02',
     'window_centered_large_03', 'window_centered_large_04',
-    'window_centered_double_01', 'window_centered_double_02',
-    'window_centered_double_03', 'window_centered_double_04'
+    'window_centered_double_03', 'window_centered_double_04',
+    'window_offset_small_01', 'window_offset_small_02',
+    'window_offset_small_03', 'window_offset_small_04',
+    'window_offset_small_05', 'window_offset_small_06',
+    'window_offset_small_07', 'window_offset_small_08'
   ]
 };
 let clWindowPick = 0;
@@ -4619,10 +4627,12 @@ function clWindows(sill, side, x, z, w, d, yBase, yTop, rows, cols, kit = 'urban
   const wallT = 0.7;
   const along = (side === 'n' || side === 's') ? w - 2.0 : d - 2.0;
   if (along < 0.8) return;
-  const rowsN = Math.max(1, rows);
-  const colsN = Math.max(1, cols);
-  const winW = Math.min(1.35, (along / colsN) * 0.45);
-  const winH = Math.min(1.45, ((yTop - yBase) / rowsN) * 0.45);
+  // Two windows across and at most four rows of tall windows keep the merged
+  // scan set small enough for a phone.
+  const rowsN = Math.min(4, Math.max(1, rows));
+  const colsN = Math.min(2, Math.max(1, cols));
+  const winW = Math.min(1.45, (along / colsN) * 0.45);
+  const winH = Math.min(1.55, ((yTop - yBase) / rowsN) * 0.45);
   if (winW < 0.3 || winH < 0.3) return;
   const k = kit === 'factory' ? 'factory' : 'urban';
   if (!clKit[k]) return;
