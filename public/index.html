@@ -13703,11 +13703,14 @@ function doJump() {
     state.adsJumpBoost = state.isADS;
     // CoD jump: strong initial pop, less floaty (pairs with higher gravity)
     const baseJump = state.isADS ? 8.35 : 8.15;
-    // Bunnyhop: small speed carry when chaining jumps in the window
+    // Bunnyhop: small speed carry when chaining jumps in the window. The
+    // carry is measured from the pace you are hopping at, so a hop chained
+    // with the sights up still gains a little instead of losing speed.
     if (state.bhopWindow > 0) {
       const horiz = Math.hypot(state.velX, state.velZ);
       if (horiz > 1.0) {
-        const boost = Math.min(1.12, 1.0 + (horiz - 6.0) * 0.012);
+        const pace = state.isADS ? 4.0 : 6.0;
+        const boost = Math.min(1.12, 1.0 + Math.max(0.008, (horiz - pace) * 0.012));
         state.velX *= boost;
         state.velZ *= boost;
       }
@@ -14816,8 +14819,16 @@ function updatePlayer(dt) {
           state.velZ += state.wallNormalZ * (4.5 - away);
         }
       }
-      const targetVx = wishDir.x * moveSpeed;
-      const targetVz = wishDir.z * moveSpeed;
+      // Aiming down the sights walks on the ground, but in the air a hop's
+      // carried speed is kept instead of being dragged back down to the
+      // aim-walk pace, so chained hops still carry you while aiming.
+      let airSpeed = moveSpeed;
+      if (!state.grounded && state.isADS) {
+        const carried = Math.hypot(state.velX, state.velZ);
+        if (carried > airSpeed) airSpeed = carried;
+      }
+      const targetVx = wishDir.x * airSpeed;
+      const targetVz = wishDir.z * airSpeed;
 
       if (state.wallPushTimer > 0) {
         state.wallPushTimer = Math.max(0, state.wallPushTimer - dt);
