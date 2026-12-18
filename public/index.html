@@ -10001,6 +10001,11 @@ function attachStandaloneWeaponModel(newWeaponRig) {
   if (muzzleFlashGroup.parent) {
     muzzleFlashGroup.parent.remove(muzzleFlashGroup);
   }
+  if (activeWeaponModelRig) {
+    // free the glow halo material of the gun being put away
+    const oldGlow = activeWeaponModelRig.userData && activeWeaponModelRig.userData.glowSprite;
+    if (oldGlow && oldGlow.material && oldGlow.material.dispose) oldGlow.material.dispose();
+  }
   if (activeWeaponModelRig && activeWeaponModelRig.parent) {
     activeWeaponModelRig.parent.remove(activeWeaponModelRig);
   }
@@ -16173,16 +16178,18 @@ const SMNet = {
       state.score = (state.score || 0) + 1;
       awardKillXP(msg.z);
       updateHUD();
-      // fluorescent white AK-47: pop the victim where their body stood
+      // fluorescent white AK-47: the victim pops into dust where they stood —
+      // whoever they are, a person or a bot, never the one holding the gun
       if (typeof isWhiteoutKillEquipped === 'function' && isWhiteoutKillEquipped()) {
-        for (let i = 0; i < targets.length; i++) {
-          const victim = targets[i];
-          if (victim.userData && victim.userData.netId === msg.v) {
-            const popPos = whiteoutKillPointForBot(victim);
-            if (popPos) spawnWhiteoutKillFX(popPos);
-            break;
+        let victim = (this.entities && this.entities.get) ? this.entities.get(msg.v) : null;
+        if (!victim) {
+          for (let i = 0; i < targets.length; i++) {
+            const t = targets[i];
+            if (t.userData && t.userData.netId === msg.v) { victim = t; break; }
           }
         }
+        const popPos = victim ? whiteoutKillPointForBot(victim) : null;
+        if (popPos) spawnWhiteoutKillFX(popPos);
       }
       const titleEl = smEl('kill-card-title');
       const subEl = smEl('kill-card-sub');
