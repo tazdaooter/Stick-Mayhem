@@ -644,6 +644,234 @@
     .sm-left { width: 150px; }
   }
 
+  /* ==========================================================================
+     WARZONE MENUS — dark steel and gold
+     The mode, map, loadout (customize), skins, duel and settings screens get
+     the dark card look of the game-mode mockup: near-black panels, a gold bar
+     down the left of every card, gold chips, a gold icon ring and a heavy
+     italic title. Only the look changes: the markup and every control stay
+     exactly where they were.
+     ========================================================================== */
+  :root {
+    --fx-gold: #f2b13a;
+    --fx-gold-hi: #f9d36c;
+    --fx-gold-lo: #d58f1c;
+    --fx-ink: #f2ead9;
+    --fx-ink-dim: #b4ac9d;
+    --fx-card-a: rgba(40, 35, 27, 0.96);
+    --fx-card-b: rgba(18, 16, 13, 0.97);
+    --fx-line: rgba(245, 190, 80, 0.32);
+  }
+
+  /* dark backdrops instead of the plain beige sheet */
+  #game-mode-screen, #map-select-screen, #loadout-screen,
+  #skins-screen, #duel-screen {
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(96, 78, 46, 0.42) 0%, rgba(16, 14, 12, 0.94) 58%, #090807 100%);
+  }
+  #loadout-screen, #skins-screen {
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(90, 72, 42, 0.38) 0%, rgba(12, 11, 9, 0.96) 60%, #070606 100%);
+  }
+  #title-screen {
+    background:
+      radial-gradient(ellipse at 50% 0%, #3a2f1e 0%, #1a1612 46%, #0a0908 100%) !important;
+  }
+  #pause-overlay, #br-end-overlay, #mm-overlay { background: rgba(7, 6, 5, 0.74); }
+
+  /* the panel itself */
+  .title-panel, .menu-panel {
+    background: linear-gradient(180deg, var(--fx-card-a) 0%, var(--fx-card-b) 100%);
+    border: 1px solid var(--fx-line);
+    border-radius: 10px;
+    color: var(--fx-ink);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(0, 0, 0, 0.55) inset, 0 0 26px rgba(242, 177, 58, 0.08);
+  }
+
+  /* heavy italic title with the gold hatch from the mockup */
+  .menu-title {
+    color: #f8f3e8; font-weight: 900; font-style: italic;
+    text-transform: uppercase; letter-spacing: 1.6px;
+    border-bottom: none; padding-bottom: 2px;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+  }
+  .menu-title::after {
+    content: ""; display: inline-block; width: 52px; height: 8px;
+    margin-left: 10px; vertical-align: middle; border-radius: 1px;
+    background: repeating-linear-gradient(115deg, var(--fx-gold) 0 6px, transparent 6px 13px);
+    opacity: 0.9;
+  }
+
+  /* mode / map cards: dark card, a gold bar down the left, a gold icon ring */
+  .mode-card-btn {
+    position: relative; overflow: hidden;
+    background: linear-gradient(100deg, rgba(48, 41, 31, 0.95) 0%, rgba(26, 23, 18, 0.96) 52%, rgba(15, 13, 11, 0.97) 100%);
+    border: 1px solid var(--fx-line);
+    border-left: 5px solid var(--fx-gold);
+    border-radius: 7px;
+    padding: 12px 14px 12px 60px;
+    color: var(--fx-ink);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 16px rgba(242, 177, 58, 0.08);
+  }
+  .mode-card-btn::before {
+    content: ""; position: absolute; left: 14px; top: 50%;
+    width: 30px; height: 30px; margin-top: -15px; border-radius: 50%;
+    border: 2px solid var(--fx-gold);
+    background:
+      radial-gradient(circle at 50% 50%, var(--fx-gold) 0 3px, transparent 3.5px),
+      linear-gradient(var(--fx-gold), var(--fx-gold)) 50% 0 / 2px 100% no-repeat,
+      linear-gradient(var(--fx-gold), var(--fx-gold)) 0 50% / 100% 2px no-repeat;
+    box-shadow: 0 0 12px rgba(242, 177, 58, 0.4);
+  }
+  .mode-card-btn::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(115deg, transparent 58%, rgba(249, 211, 108, 0.12) 68%, transparent 78%);
+  }
+  .mode-card-btn:active {
+    background: linear-gradient(100deg, rgba(90, 70, 34, 0.95), rgba(34, 28, 18, 0.96));
+    color: #fff6e2;
+  }
+  .mode-card-top { gap: 10px; }
+  .mode-card-top > span:first-child {
+    font-size: 19px; font-weight: 900; font-style: italic;
+    letter-spacing: 1.4px; text-transform: uppercase;
+    color: #f8f3e8; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+  }
+  .mode-card-tag {
+    font-size: 10px; font-weight: 800; letter-spacing: 0.7px;
+    color: var(--fx-gold-hi); border: 1px solid rgba(245, 190, 80, 0.8);
+    background: rgba(242, 177, 58, 0.12); border-radius: 4px;
+    padding: 3px 8px; white-space: nowrap;
+    box-shadow: 0 0 10px rgba(242, 177, 58, 0.22) inset;
+  }
+  .mode-card-sub { color: var(--fx-ink-dim); font-size: 11px; line-height: 1.42; opacity: 1; }
+
+  /* buttons: dark steel, gold when pressed; the primary one is solid gold */
+  .menu-btn {
+    background: linear-gradient(180deg, #332c21 0%, #1b1711 100%);
+    border: 1px solid rgba(245, 190, 80, 0.42);
+    border-radius: 6px; color: var(--fx-ink);
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.55) inset;
+    letter-spacing: 0.9px;
+  }
+  .menu-btn:active {
+    transform: translateY(1px);
+    background: linear-gradient(180deg, var(--fx-gold-hi), var(--fx-gold-lo));
+    color: #17130c; border-color: var(--fx-gold-hi);
+  }
+  .title-play-btn {
+    background: linear-gradient(180deg, var(--fx-gold-hi) 0%, var(--fx-gold-lo) 100%);
+    color: #17130c; border-color: #f8d87e;
+    box-shadow: 0 7px 22px rgba(242, 177, 58, 0.38), 0 0 0 1px rgba(120, 70, 10, 0.4) inset;
+    font-weight: 900; letter-spacing: 1.2px;
+  }
+  .title-play-btn:active { background: #fff1cc; color: #17130c; }
+
+  /* settings / loadout / skins / duel cards */
+  .settings-category {
+    background: linear-gradient(160deg, rgba(38, 33, 26, 0.92) 0%, rgba(18, 16, 13, 0.94) 100%);
+    border: 1px solid rgba(245, 190, 80, 0.26);
+    border-left: 4px solid var(--fx-gold);
+    border-radius: 6px; padding: 10px 12px;
+    color: var(--fx-ink);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  }
+  .category-heading {
+    color: var(--fx-gold-hi); font-weight: 900; font-style: italic;
+    text-transform: uppercase; letter-spacing: 1.1px;
+    border-bottom: 1px solid rgba(245, 185, 70, 0.28); padding-bottom: 5px;
+  }
+  .category-desc { color: var(--fx-ink-dim); }
+  .mode-switch-label, .sens-header { color: var(--fx-ink); font-weight: 800; letter-spacing: 0.4px; }
+  .title-sub { color: var(--fx-ink-dim); }
+
+  .mode-opt-btn {
+    background: rgba(44, 38, 29, 0.92);
+    border: 1px solid rgba(245, 190, 80, 0.34);
+    border-radius: 5px; color: #efe6d2; box-shadow: none;
+    font-weight: 800;
+  }
+  .mode-opt-btn:active { background: rgba(80, 62, 30, 0.96); color: #fff4d8; }
+  .mode-opt-btn.active {
+    background: linear-gradient(180deg, var(--fx-gold-hi) 0%, var(--fx-gold-lo) 100%);
+    color: #17130c; border-color: #f8d87e;
+    box-shadow: 0 0 12px rgba(242, 177, 58, 0.35);
+  }
+  #skins-screen .mode-opt-btn.active {
+    background: linear-gradient(180deg, var(--fx-gold-hi) 0%, var(--fx-gold-lo) 100%);
+    color: #17130c;
+  }
+
+  .hud-target-select, .reticle-color-input,
+  #input-server-url {
+    background: rgba(22, 19, 15, 0.95) !important;
+    border: 1px solid rgba(245, 190, 80, 0.42) !important;
+    border-radius: 5px;
+    color: var(--fx-ink) !important;
+  }
+  .sens-slider { accent-color: var(--fx-gold); }
+  .weapon-skin-row { border-bottom: 1px dashed rgba(245, 185, 70, 0.28); }
+  .weapon-skin-name { color: var(--fx-ink); }
+  #skin-preview {
+    background: radial-gradient(ellipse at 50% 70%, #2a2418 0%, #12100c 70%);
+    border: 1px solid rgba(245, 190, 80, 0.3); border-radius: 6px;
+  }
+
+  /* pause, end-match and matchmaking panels read on the dark card too */
+  #br-end-sub, #mm-mode-line, #mm-status, #mm-room, #ml-steps { color: var(--fx-ink-dim); }
+  #mm-timer { color: var(--fx-gold-hi); }
+  .mm-count {
+    background: rgba(38, 33, 26, 0.92);
+    border: 1px solid rgba(245, 190, 80, 0.42);
+    border-radius: 6px; color: var(--fx-ink);
+  }
+  .mm-count small { color: var(--fx-ink-dim); }
+  #mm-error { color: #ff9a88; }
+  #hud-custom-bar {
+    background: linear-gradient(180deg, var(--fx-card-a), var(--fx-card-b));
+    border: 1px solid var(--fx-line); border-radius: 8px;
+    color: var(--fx-ink); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+  }
+
+  /* the lobby: gold tabs, gold play button, dark panels */
+  .sm-top-nav { background: rgba(9, 8, 7, 0.72); border-bottom: 1px solid rgba(245, 185, 70, 0.22); }
+  .sm-tab { color: #b8b09f; }
+  .sm-tab.active {
+    background: rgba(242, 177, 58, 0.14); color: var(--fx-gold-hi);
+    border-radius: 4px; box-shadow: inset 0 -2px 0 var(--fx-gold);
+  }
+  .sm-card-btn {
+    background: linear-gradient(135deg, rgba(44, 37, 27, 0.92), rgba(18, 16, 13, 0.94));
+    border: 1px solid var(--fx-line); border-left: 4px solid var(--fx-gold);
+    border-radius: 6px; color: var(--fx-ink);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  }
+  .sm-card-btn .sm-card-img { background: linear-gradient(135deg, #6a5122, #2a2318 70%) !important; }
+  .sm-play-btn {
+    background: linear-gradient(180deg, var(--fx-gold-hi) 0%, var(--fx-gold-lo) 100%);
+    color: #17130c; border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(242, 177, 58, 0.4);
+    letter-spacing: 1.4px;
+  }
+  .sm-battlepass { background: rgba(22, 19, 15, 0.85); border: 1px solid var(--fx-line); border-radius: 6px; }
+  .sm-bp-art { background: linear-gradient(90deg, #2a2318, #c89430, #2a2318); }
+  .sm-panel {
+    background: linear-gradient(180deg, rgba(30, 26, 20, 0.9), rgba(14, 12, 10, 0.92));
+    border: 1px solid var(--fx-line); border-radius: 6px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  }
+  .sm-panel-title { color: var(--fx-gold-hi); border-bottom: 1px solid rgba(245, 185, 70, 0.25); }
+  .sm-level-badge {
+    background: linear-gradient(180deg, var(--fx-gold-hi), var(--fx-gold-lo));
+    color: #17130c; border-radius: 6px;
+  }
+  .sm-level-label { color: var(--fx-ink); }
+  .sm-xp-bar { background: #2a251c; border-radius: 3px; }
+  .sm-xp-fill { background: linear-gradient(90deg, var(--fx-gold-lo), var(--fx-gold-hi)); border-radius: 3px; }
+  .sm-xp-text { color: var(--fx-ink-dim); }
+  .sm-rank { color: var(--fx-gold-hi); }
+  .sm-stat { color: var(--fx-ink); }
+
 </style>
 </head>
 <body>
