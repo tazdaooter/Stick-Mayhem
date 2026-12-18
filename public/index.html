@@ -4215,7 +4215,8 @@ const CL_TEX_SETS = [
   'brick_wall_02', 'brick_wall_04', 'brick_wall_07', 'brick_wall_12',
   'brick_wall_13', 'brick_floor_02', 'concrete_pavers', 'concrete_pavement',
   'asphalt_02', 'asphalt_03', 'asphalt_04', 'asphalt_07',
-  'clay_roof_tiles_02', 'roof_slates_02', 'grey_roof_tiles_02'
+  'clay_roof_tiles_02', 'roof_slates_02', 'grey_roof_tiles_02',
+  'window_seal', 'window_steel'
 ];
 const CL_MODELS = {
   door: 'rollershutter_door',
@@ -4232,15 +4233,17 @@ const CL_MODELS = {
 };
 const clTex = {};
 const clModels = {};
+const clKit = {};
 const clMats = {};
-const clGlassMats = {};
 let clMapToken = 0;
 let clReady = false;
 
 // Every scan is cut down to 512 px on the way in: a full 1K set per surface
 // would cost a phone several hundred megabytes of texture memory.
+const clSmallCache = new Map();
 function clSmallTex(tex) {
   if (!tex || !tex.image) return tex;
+  if (clSmallCache.has(tex)) return clSmallCache.get(tex);
   const img = tex.image;
   const w = img.width || 0;
   const h = img.height || 0;
@@ -4255,6 +4258,7 @@ function clSmallTex(tex) {
   out.flipY = tex.flipY;
   out.anisotropy = 4;
   out.needsUpdate = true;
+  clSmallCache.set(tex, out);
   return out;
 }
 
@@ -4297,6 +4301,29 @@ async function clPreload() {
           m.needsUpdate = true;
         });
         clModels[id] = gltf.scene;
+        resolve();
+      }, undefined, () => resolve());
+    })));
+    // The two Poly Haven modular facade kits: every scanned window unit
+    // (frame, glass and sill) in them is kept by name for the map's windows.
+    const kits = [
+      ['urban', 'urban_facade', 'modular_urban_apartments_facade'],
+      ['factory', 'factory_facade', 'modular_factory_facade']
+    ];
+    await Promise.all(kits.map(([key, folder, id]) => new Promise((resolve) => {
+      loader.load(`${CL_URL}models/${folder}/${id}_1k.gltf`, (gltf) => {
+        const nodes = {};
+        gltf.scene.traverse((o) => {
+          if (o.isMesh && o.material) {
+            const m = o.material;
+            for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+              if (m[k]) m[k] = clSmallTex(m[k]);
+            }
+            m.needsUpdate = true;
+          }
+          if (/^window_/.test(o.name)) nodes[o.name] = o;
+        });
+        clKit[key] = nodes;
         resolve();
       }, undefined, () => resolve());
     })));
@@ -4478,26 +4505,117 @@ const CL_FLOORS = [
 ];
 
 function clFrameMat() {
-  return clMat('metal_plate', { tint: 0x8e918c, metal: 0.55 });
+  return clMat('window_steel', { tint: 0xc2c1bc, metal: 0.45 });
 }
 
-function clGlassMat(lit) {
-  const key = lit ? 'lit' : 'dark';
-  if (!clGlassMats[key]) {
-    clGlassMats[key] = new THREE.MeshStandardMaterial({
-      color: lit ? 0x3a362b : 0x0d1417,
-      emissive: lit ? 0x8f7838 : 0x09181e,
-      emissiveIntensity: lit ? 0.5 : 0.14,
-      roughness: 0.12,
-      metalness: 0.62
-    });
+// ---- windows: real scanned window units -----------------------------------
+// Every window on the map is now a scanned window model out of the two Poly
+// Haven facade kits — steel casements on the factory blocks and towers,
+// painted sash windows on the apartments — fitted to its opening with its own
+// frame and glass, and a scanned sill (the window seal) under each one.
+const CL_WINDOW_NAMES = {
+  urban: [
+    'window_centered_small_01', 'window_centered_small_02',
+    'window_centered_small_03', 'window_centered_large_01',
+    'window_centered_large_02', 'window_centered_large_03',
+    'window_centered_double_01', 'window_centered_double_02',
+    'window_centered_double_03', 'window_offset_small_01',
+    'window_offset_small_02', 'window_offset_small_03',
+    'window_offset_small_04', 'window_offset_small_05',
+    'window_offset_small_06'
+  ],
+  factory: [
+    'window_centered_small_01', 'window_centered_small_02',
+    'window_centered_small_03', 'window_centered_small_04',
+    'window_centered_medium_01', 'window_centered_medium_02',
+    'window_centered_medium_03', 'window_centered_medium_04',
+    'window_centered_large_01', 'window_centered_large_02',
+    'window_centered_large_03', 'window_centered_large_04',
+    'window_centered_double_01', 'window_centered_double_02',
+    'window_centered_double_03', 'window_centered_double_04'
+  ]
+};
+let clWindowPick = 0;
+
+// The window clones are merged per material into a handful of meshes: 150
+// scanned windows kept as separate objects would be 400-odd draw calls.
+const clWindowBatches = new Map();
+const clWinV = new THREE.Vector3();
+const clWinN = new THREE.Vector3();
+const clWinNM = new THREE.Matrix3();
+
+function clWinAdd(mesh) {
+  const geo = mesh.geometry;
+  const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  if (!geo || !mat) return;
+  const pos = geo.attributes.position;
+  if (!pos) return;
+  const nor = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  const key = mat.uuid;
+  let batch = clWindowBatches.get(key);
+  if (!batch) {
+    batch = { mat, pos: [], nor: [], uv: [], idx: [] };
+    clWindowBatches.set(key, batch);
   }
-  return clGlassMats[key];
+  const base = batch.pos.length / 3;
+  const m = mesh.matrixWorld;
+  clWinNM.getNormalMatrix(m);
+  for (let i = 0; i < pos.count; i++) {
+    clWinV.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(m);
+    batch.pos.push(clWinV.x, clWinV.y, clWinV.z);
+    if (nor) {
+      clWinN.set(nor.getX(i), nor.getY(i), nor.getZ(i)).applyMatrix3(clWinNM).normalize();
+      batch.nor.push(clWinN.x, clWinN.y, clWinN.z);
+    } else {
+      batch.nor.push(0, 1, 0);
+    }
+    if (uv) batch.uv.push(uv.getX(i), uv.getY(i));
+    else batch.uv.push(0, 0);
+  }
+  const index = geo.index;
+  if (index) {
+    for (let i = 0; i < index.count; i++) batch.idx.push(index.getX(i) + base);
+  } else {
+    for (let i = 0; i < pos.count; i++) batch.idx.push(base + i);
+  }
 }
 
-// Windows on one outer wall face: dark or lit glass in a steel frame, with a
-// sill and a centre mullion. Everything is batched into the building's meshes.
-function clWindows(glassDark, glassLit, frame, side, x, z, w, d, yBase, yTop, rows, cols) {
+function clFlushWindows() {
+  for (const batch of clWindowBatches.values()) {
+    if (!batch.idx.length) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(batch.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(batch.nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(batch.uv, 2));
+    geo.setIndex(batch.idx);
+    geo.computeBoundingSphere();
+    mapWorldGroup.add(new THREE.Mesh(geo, batch.mat));
+  }
+  clWindowBatches.clear();
+}
+
+/// One scanned window model set on a wall face: scaled to fit the opening,
+/// centred in it and turned to face out. Its meshes join the window batch.
+function clWindowModel(kit, name, x, y, z, rotY, fitW, fitH) {
+  const src = clKit[kit] && clKit[kit][name];
+  if (!src) return null;
+  const m = src.clone(true);
+  m.rotation.y = rotY;
+  m.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(m);
+  const size = box.getSize(new THREE.Vector3());
+  if (size.x < 0.01 || size.y < 0.01) return null;
+  const s = Math.min(fitW / size.x, fitH / size.y);
+  const center = box.getCenter(new THREE.Vector3());
+  m.scale.setScalar(s);
+  m.position.set(x - center.x * s, y - center.y * s, z - center.z * s);
+  m.updateMatrixWorld(true);
+  m.traverse((o) => { if (o.isMesh) clWinAdd(o); });
+  return m;
+}
+
+function clWindows(sill, side, x, z, w, d, yBase, yTop, rows, cols, kit = 'urban') {
   const wallT = 0.7;
   const along = (side === 'n' || side === 's') ? w - 2.0 : d - 2.0;
   if (along < 0.8) return;
@@ -4506,35 +4624,27 @@ function clWindows(glassDark, glassLit, frame, side, x, z, w, d, yBase, yTop, ro
   const winW = Math.min(1.35, (along / colsN) * 0.45);
   const winH = Math.min(1.45, ((yTop - yBase) / rowsN) * 0.45);
   if (winW < 0.3 || winH < 0.3) return;
-  const bar = 0.07;
+  const k = kit === 'factory' ? 'factory' : 'urban';
+  if (!clKit[k]) return;
+  const names = CL_WINDOW_NAMES[k];
+  const rot = side === 's' ? 0 : side === 'n' ? Math.PI : side === 'e' ? Math.PI / 2 : -Math.PI / 2;
+  const dir = (side === 's' || side === 'e') ? 1 : -1;
   for (let r = 0; r < rowsN; r++) {
     const wy = yBase + ((r + 0.5) / rowsN) * (yTop - yBase);
     for (let c = 0; c < colsN; c++) {
       const frac = colsN === 1 ? 0 : ((c + 0.5) / colsN - 0.5);
       const off = frac * along * 0.78;
-      const gb = Math.random() < 0.26 ? glassLit : glassDark;
+      const name = names[clWindowPick++ % names.length];
       if (side === 'n' || side === 's') {
-        const dir = side === 's' ? 1 : -1;
         const wx = x + off;
-        const wz = z + dir * (d / 2 + wallT / 2 + 0.012);
-        clAddBox(gb, winW, winH, 0.06, wx, wy, wz, 1.6);
-        const fz = wz + dir * 0.02;
-        clAddBox(frame, winW + bar * 2, 0.09, 0.12, wx, wy + winH / 2 + bar / 2 + 0.02, fz, 1.6);
-        clAddBox(frame, winW + 0.26, 0.1, 0.2, wx, wy - winH / 2 - 0.07, fz + dir * 0.03, 1.6);
-        clAddBox(frame, bar, winH, 0.1, wx - winW / 2 - bar / 2, wy, fz, 1.6);
-        clAddBox(frame, bar, winH, 0.1, wx + winW / 2 + bar / 2, wy, fz, 1.6);
-        clAddBox(frame, 0.05, winH, 0.08, wx, wy, fz, 1.6);
+        const zf = z + dir * (d / 2 + wallT / 2);
+        clWindowModel(k, name, wx, wy, zf + dir * 0.02, rot, winW, winH);
+        clAddBox(sill, winW + 0.3, 0.12, 0.3, wx, wy - winH / 2 - 0.08, zf + dir * 0.12, 1.6);
       } else {
-        const dir = side === 'e' ? 1 : -1;
         const wz = z + off;
-        const wx = x + dir * (w / 2 + wallT / 2 + 0.012);
-        clAddBox(gb, 0.06, winH, winW, wx, wy, wz, 1.6);
-        const fx = wx + dir * 0.02;
-        clAddBox(frame, 0.12, 0.09, winW + bar * 2, fx, wy + winH / 2 + bar / 2 + 0.02, wz, 1.6);
-        clAddBox(frame, 0.2, 0.1, winW + 0.26, fx + dir * 0.03, wy - winH / 2 - 0.07, wz, 1.6);
-        clAddBox(frame, 0.1, winH, bar, fx, wy, wz - winW / 2 - bar / 2, 1.6);
-        clAddBox(frame, 0.1, winH, bar, fx, wy, wz + winW / 2 + bar / 2, 1.6);
-        clAddBox(frame, 0.08, winH, 0.05, fx, wy, wz, 1.6);
+        const xf = x + dir * (w / 2 + wallT / 2);
+        clWindowModel(k, name, xf + dir * 0.02, wy, wz, rot, winW, winH);
+        clAddBox(sill, 0.3, 0.12, winW + 0.3, xf + dir * 0.12, wy - winH / 2 - 0.08, wz, 1.6);
       }
     }
   }
@@ -4561,7 +4671,7 @@ function clBuilding(cfg) {
   const {
     x, z, w, d, floors = 1, floorHeight = 4.2, wall, roof, floorSet,
     enterable = false, doorSide = null, doorOffset = 0, upperBalcony = false,
-    shopSide = 'south', shutterKey = 'door'
+    shopSide = 'south', shutterKey = 'door', windowKit = 'urban'
   } = cfg;
   const wallT = 0.7;
   const doorW = 3.2;
@@ -4569,9 +4679,7 @@ function clBuilding(cfg) {
 
   const facade = clBatch();
   const roofBatch = clBatch();
-  const glassDark = clBatch();
-  const glassLit = clBatch();
-  const frame = clBatch();
+  const sill = clBatch();
   const inside = clBatch();
 
   const wallMat = clMat(wall.set, { tint: wall.tint, fallback: 0xaaa398 });
@@ -4617,7 +4725,7 @@ function clBuilding(cfg) {
       if (!hasDoor) {
         wallBox(side, axisC, yMid, len, floorHeight);
         const cols = Math.max(2, Math.floor((len - 2.0) / 4.2));
-        clWindows(glassDark, glassLit, frame, side, x, z, w, d, yBase + 1.0, yTop - 0.6, 1, cols);
+        clWindows(sill, side, x, z, w, d, yBase + 1.0, yTop - 0.6, 1, cols, windowKit);
         if (f === 0 && side === shopSide) {
           // shopfront roll shutters on the street side
           for (const frac of [-0.3, 0.3]) {
@@ -4653,7 +4761,7 @@ function clBuilding(cfg) {
         }
 
         if (f > 0) {
-          clWindows(glassDark, glassLit, frame, side, x, z, w, d, yBase + 1.0, yTop - 0.6, 1, Math.max(2, Math.floor((len - 2.0) / 4.2)));
+          clWindows(sill, side, x, z, w, d, yBase + 1.0, yTop - 0.6, 1, Math.max(2, Math.floor((len - 2.0) / 4.2)), windowKit);
         }
       }
     }
@@ -4713,9 +4821,7 @@ function clBuilding(cfg) {
 
   clBatchMesh(facade, wallMat);
   clBatchMesh(roofBatch, roofMat);
-  clBatchMesh(glassDark, clGlassMat(false));
-  clBatchMesh(glassLit, clGlassMat(true));
-  clBatchMesh(frame, clFrameMat());
+  clBatchMesh(sill, clMat('window_seal', { tint: 0xc6c3bc }));
   clBatchMesh(inside, roomFloor);
   clBatchMesh(plant, plantMat);
   clBatchMesh(bulk, wallMat);
@@ -4726,9 +4832,7 @@ function clBuilding(cfg) {
 /// window above it. The body and the roof unit collide as the sketch tower did.
 function clTower(x, z, w, h, d, wall, roof) {
   const body = clBatch();
-  const glassDark = clBatch();
-  const glassLit = clBatch();
-  const frame = clBatch();
+  const sill = clBatch();
   const wallMat = clMat(wall.set, { tint: wall.tint, fallback: 0x9c9a94 });
   const roofMat = clMat(roof.set, { tint: roof.tint, fallback: 0x8c8f8e });
   const trim = clMat('wall_concrete_006', { tint: 0x878b87 });
@@ -4740,10 +4844,10 @@ function clTower(x, z, w, h, d, wall, roof) {
   const rows = Math.max(2, Math.min(7, Math.floor(h / 3.4)));
   const cols = Math.max(2, Math.min(4, Math.floor(w / 3.2)));
   const colsD = Math.max(2, Math.min(4, Math.floor(d / 3.2)));
-  clWindows(glassDark, glassLit, frame, 's', x, z, w, d, 1.4, h - 1.2, rows, cols);
-  clWindows(glassDark, glassLit, frame, 'n', x, z, w, d, 1.4, h - 1.2, rows, cols);
-  clWindows(glassDark, glassLit, frame, 'e', x, z, w, d, 1.4, h - 1.2, rows, colsD);
-  clWindows(glassDark, glassLit, frame, 'w', x, z, w, d, 1.4, h - 1.2, rows, colsD);
+  clWindows(sill, 's', x, z, w, d, 1.4, h - 1.2, rows, cols, 'factory');
+  clWindows(sill, 'n', x, z, w, d, 1.4, h - 1.2, rows, cols, 'factory');
+  clWindows(sill, 'e', x, z, w, d, 1.4, h - 1.2, rows, colsD, 'factory');
+  clWindows(sill, 'w', x, z, w, d, 1.4, h - 1.2, rows, colsD, 'factory');
   clModel('door', x + w * 0.2, 0.02, z + d / 2 + 0.16, 0, { h: 2.5 });
   // the blue rusted shutter wound up above the door
   clBox(w * 0.42, 0.42, 0.3, x + w * 0.2, 2.72, z + d / 2 + 0.2, clMat('door_shutter', { tint: 0xdcdeda, metal: 0.45 }), false, false, 1.8);
@@ -4751,9 +4855,7 @@ function clTower(x, z, w, h, d, wall, roof) {
   // the roof unit the sketch tower carried keeps its cover
   clBox(2.2, 1.1, 2.2, x, h + 0.55, z, clMat('metal_plate', { tint: 0x949893, metal: 0.5 }), true, true, 1.4);
   clBatchMesh(body, wallMat);
-  clBatchMesh(glassDark, clGlassMat(false));
-  clBatchMesh(glassLit, clGlassMat(true));
-  clBatchMesh(frame, clFrameMat());
+  clBatchMesh(sill, clMat('window_seal', { tint: 0xb9b6af }));
   // a pair of vents on the roof, clear of the unit
   clBox(0.9, 2.2, 0.9, x - w * 0.28, h + 1.1, z - d * 0.25, clMat('wall_concrete_005', { tint: 0x8a8d89 }), false, false, 1.6);
   void trim;
@@ -4898,11 +5000,11 @@ function buildCityLightsMap(isFreeForAll = false) {
 
   // ---- smaller buildings at the corners of the crossroads ----------------
   clBuilding({ x: -11, z: -12, w: 4.5, d: 3.0, floors: 2, floorHeight: 3.25,
-    wall: CL_WALLS[8], roof: CL_ROOFS[2], shopSide: 'east', shutterKey: 'door' });
+    wall: CL_WALLS[8], roof: CL_ROOFS[2], shopSide: 'east', shutterKey: 'door', windowKit: 'factory' });
   clBuilding({ x: 12, z: 13, w: 4.5, d: 3.0, floors: 3, floorHeight: 2.84,
-    wall: CL_WALLS[9], roof: CL_ROOFS[0], shopSide: 'west' });
+    wall: CL_WALLS[9], roof: CL_ROOFS[0], shopSide: 'west', windowKit: 'factory' });
   clBuilding({ x: 11, z: -14, w: 3.5, d: 3.5, floors: 2, floorHeight: 2.75,
-    wall: CL_WALLS[10], roof: CL_ROOFS[1], shopSide: 'south' });
+    wall: CL_WALLS[10], roof: CL_ROOFS[1], shopSide: 'south', windowKit: 'factory' });
   clBuilding({ x: -12, z: 14, w: 3.5, d: 3.5, floors: 2, floorHeight: 3.5,
     wall: CL_WALLS[11], roof: CL_ROOFS[2], floorSet: CL_FLOORS[4],
     enterable: true, doorSide: 'west', shopSide: 'north' });
@@ -4934,6 +5036,8 @@ function buildCityLightsMap(isFreeForAll = false) {
   ]) {
     clModel('bin', bx, 0.22, bz, br, { h: 0.95 });
   }
+
+  clFlushWindows();
 
   if (isFreeForAll) {
     if (!smNetSuppressBots) spawnFreeForAllBots('city-lights');
