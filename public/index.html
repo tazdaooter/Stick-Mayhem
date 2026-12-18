@@ -3264,15 +3264,16 @@ function applyWeaponSkinToModel(model, skinId) {
     o.material = mat;
   });
   if (skin.glow && !model.userData.glowSprite) {
-    // a soft white halo and a small white light, so the gun glows in the hand
-    // and lights the fingers holding it: in your hands the halo is tight (it
-    // sits right in front of the camera), out in the world it is wide
+    // a soft white halo round the gun so it glows in the hand: in your hands
+    // the halo is tight (it sits right in front of the camera), out in the
+    // world it is wide. No extra light is added: the scene's light count is
+    // left alone, so nothing has to recompile its shaders when you swap guns.
     const held = !!model.userData.playerHeld;
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: getWeaponGlowTexture(),
       color: new THREE.Color(skin.glow).convertSRGBToLinear(),
       transparent: true,
-      opacity: held ? 0.28 : 0.45,
+      opacity: held ? 0.34 : 0.45,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     }));
@@ -3280,14 +3281,6 @@ function applyWeaponSkinToModel(model, skinId) {
     halo.scale.setScalar(held ? 0.44 : 0.75);
     model.add(halo);
     model.userData.glowSprite = halo;
-    // only the gun in your hands carries a real light, so a pile of dropped
-    // AKs never floods the scene with lights
-    if (held) {
-      const light = new THREE.PointLight(new THREE.Color(skin.glow).convertSRGBToLinear(), 1.1, 4.5, 2);
-      light.position.set(0, 0.06, -0.3);
-      model.add(light);
-      model.userData.glowLight = light;
-    }
   }
 }
 
