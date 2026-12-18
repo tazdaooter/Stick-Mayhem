@@ -856,10 +856,10 @@
     display: flex; align-items: center; justify-content: center;
   }
   /* the mode and map the PLAY button starts, shown where the battle pass
-     card was */
+     card was: the mode on the first line, the map under it */
   .sm-pick-label {
-    padding: 0 4px 2px; margin: 0; display: block;
-    font-size: 11px; line-height: 1.3; letter-spacing: 0.8px; text-align: center;
+    padding: 0 2px 2px; margin: 0; display: block; white-space: pre-line;
+    font-size: 10px; line-height: 1.3; letter-spacing: 0.5px; text-align: center;
     font-weight: 800; color: #fbe7b6; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
   }
   .sm-play-btn {
@@ -868,8 +868,8 @@
     box-shadow: 0 8px 24px rgba(242, 177, 58, 0.4);
     letter-spacing: 1.4px;
   }
-  .sm-battlepass { background: rgba(22, 19, 15, 0.85); border: 1px solid var(--fx-line); border-radius: 6px; }
-  .sm-bp-art { background: linear-gradient(90deg, #2a2318, #c89430, #2a2318); }
+  .sm-battlepass { background: rgba(22, 19, 15, 0.85); border: 1px solid var(--fx-line); border-radius: 6px; padding: 6px; gap: 4px; }
+  .sm-bp-art { height: 30px; background: linear-gradient(90deg, #2a2318, #c89430, #2a2318); }
   .sm-panel {
     background: linear-gradient(180deg, rgba(30, 26, 20, 0.9), rgba(14, 12, 10, 0.92));
     border: 1px solid var(--fx-line); border-radius: 6px;
@@ -11915,7 +11915,7 @@ function refreshPickUI() {
   const mode = state.pickMode || 'free-for-all';
   const map = state.pickMap || 'shooting-range';
   const label = document.getElementById('sm-pick-label');
-  if (label) label.textContent = (PICK_MODE_NAMES[mode] || mode) + ' · ' + (PICK_MAP_NAMES[map] || map);
+  if (label) label.textContent = (PICK_MODE_NAMES[mode] || mode) + '\n' + (PICK_MAP_NAMES[map] || map);
   const cards = [
     ['shooting-range', 'btn-mode-shooting-range'],
     ['free-for-all', 'btn-mode-free-for-all'],
