@@ -677,7 +677,22 @@
     background:
       radial-gradient(ellipse at 50% 0%, #3a2f1e 0%, #1a1612 46%, #0a0908 100%) !important;
   }
-  #pause-overlay, #br-end-overlay, #mm-overlay { background: rgba(7, 6, 5, 0.74); }
+  #pause-overlay, #br-end-overlay, #mm-overlay, #play-choice-overlay { background: rgba(7, 6, 5, 0.74); }
+
+  /* the PLAY button's ask: queue with players, or play offline against bots */
+  #play-choice-overlay {
+    display: none; position: fixed; inset: 0; z-index: 305;
+    pointer-events: auto; touch-action: manipulation;
+    align-items: center; justify-content: center; padding: 14px;
+    font-family: inherit;
+  }
+  #play-choice-overlay.open { display: flex; }
+  #play-choice-overlay .menu-panel { width: 320px; }
+  #play-choice-sub {
+    font-size: 11px; letter-spacing: 0.6px; color: var(--fx-ink-dim);
+    line-height: 1.4;
+  }
+  #play-choice-overlay .menu-btn { width: 100%; }
 
   /* the panel itself */
   .title-panel, .menu-panel {
@@ -1126,9 +1141,7 @@
       <button id="btn-duel-map-overhaul" class="mode-opt-btn" type="button">OVERHAUL</button>
       <button id="btn-duel-map-neon" class="mode-opt-btn" type="button">NEON</button>
     </div>
-    <button id="btn-duel-online" class="menu-btn title-play-btn" type="button" style="width: 100%;">FIND ONLINE MATCH</button>
-    <button id="btn-duel-bots" class="menu-btn" type="button" style="width: 100%;">PLAY VS BOTS</button>
-    <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
+    <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">DONE</button>
   </div>
 </div>
 
@@ -1270,6 +1283,16 @@
     <div id="mm-error"></div>
     <button id="btn-mm-cancel" class="menu-btn" type="button">CANCEL</button>
     <button id="btn-mm-offline" class="menu-btn" type="button">PLAY OFFLINE</button>
+  </div>
+</div>
+
+<div id="play-choice-overlay">
+  <div class="menu-panel">
+    <div class="menu-title">PLAY</div>
+    <div id="play-choice-sub">FREE FOR ALL · SHOOTING RANGE</div>
+    <button id="btn-play-online" class="menu-btn title-play-btn" type="button" style="width: 100%;">QUEUE WITH PLAYERS</button>
+    <button id="btn-play-offline" class="menu-btn" type="button" style="width: 100%;">PLAY OFFLINE · VS BOTS</button>
+    <button id="btn-play-choice-cancel" class="menu-btn" type="button" style="width: 100%;">CANCEL</button>
   </div>
 </div>
 
@@ -11816,6 +11839,7 @@ function showTitleScreen() {
     if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
   } catch (_) {}
   if (typeof clearCurrentMap === 'function') clearCurrentMap();
+  if (typeof hidePlayChoice === 'function') hidePlayChoice();
   updateProgressUI();
   const duelScreenEl = document.getElementById('duel-screen');
   if (duelScreenEl) duelScreenEl.classList.remove('open');
@@ -11952,12 +11976,32 @@ function rememberDuelPick() {
   refreshPickUI();
 }
 
-// The lobby's PLAY buttons (▶ PLAY and PLAY NOW) start the picked match: an
-// online mode queues straight away and the matchmaking card offers PLAY
-// OFFLINE, the solo Shooting Range drops straight in.
-function startPickedMatch() {
+// The lobby's PLAY buttons (▶ PLAY and PLAY NOW) open the play ask: queue with
+// players, or play offline against bots. The mode and map menus only pick.
+function hidePlayChoice() {
+  const el = document.getElementById('play-choice-overlay');
+  if (el) el.classList.remove('open');
+}
+
+function showPlayChoice() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
   const map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  const sub = document.getElementById('play-choice-sub');
+  if (sub) sub.textContent = (PICK_MODE_NAMES[mode] || mode) + ' · ' + (PICK_MAP_NAMES[map] || map);
+  const el = document.getElementById('play-choice-overlay');
+  if (el) el.classList.add('open');
+}
+
+function startPickedMatch() {
+  showPlayChoice();
+}
+
+// QUEUE WITH PLAYERS: an online match on the picked mode and map. The
+// matchmaking card still offers PLAY OFFLINE while the queue waits.
+function queuePickedMatch() {
+  const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
+  const map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  hidePlayChoice();
   showTitleScreen();
   if (mode === 'duel') {
     if (typeof SMNet !== 'undefined' && SMNet.queueDuel) {
@@ -11967,6 +12011,34 @@ function startPickedMatch() {
   }
   enterMatch(mode, map);
 }
+
+// PLAY OFFLINE · VS BOTS: the picked mode and map at once, no server needed.
+function playOfflinePicked() {
+  const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
+  const map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  hidePlayChoice();
+  try {
+    if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
+  } catch (_) {}
+  if (mode === 'duel') {
+    if (state.screen === 'duel') document.getElementById('duel-screen').classList.remove('open');
+    duel.online = false;
+    state.duelTeamSize = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
+    state.duelTeam = 0;
+    enterMatchLocal('duel', map === 'overhaul' ? 'overhaul' : (map === 'neon' ? 'neon' : 'shooting-range'));
+    return;
+  }
+  if (mode === 'shooting-range' || map === 'shooting-range') {
+    enterMatchLocal('shooting-range', 'shooting-range');
+    return;
+  }
+  enterMatchLocal(mode, map);
+}
+
+bindAction(document.getElementById('btn-play-online'), queuePickedMatch);
+bindAction(document.getElementById('btn-play-offline'), playOfflinePicked);
+bindAction(document.getElementById('btn-play-choice-cancel'), hidePlayChoice);
+
 loadPick();
 refreshPickUI();
 
@@ -17078,15 +17150,6 @@ bindAction(document.getElementById('btn-mode-duel'), openDuelMenu);
     refreshDuelUI();
   });
 });
-bindAction(document.getElementById('btn-duel-online'), () => SMNet.queueDuel(state.duelTeamSize || 1, state.duelMap));
-bindAction(document.getElementById('btn-duel-bots'), () => {
-  if (state.screen === 'duel') document.getElementById('duel-screen').classList.remove('open');
-  duel.online = false;
-  state.duelTeamSize = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
-  state.duelTeam = 0;
-  enterMatchLocal('duel', state.duelMap === 'overhaul' ? 'overhaul'
-    : (state.duelMap === 'neon' ? 'neon' : 'shooting-range'));
-});
 bindAction(document.getElementById('btn-duel-map-range'), () => {
   state.duelMap = 'shooting-range';
   refreshDuelUI();
@@ -17104,7 +17167,8 @@ bindAction(document.getElementById('btn-duel-map-neon'), () => {
 });
 bindAction(document.getElementById('btn-duel-back'), () => {
   document.getElementById('duel-screen').classList.remove('open');
-  openModeSelect();
+  rememberDuelPick();
+  showTitleScreen();
 });
 
 // ---- Overhaul minimap: draws the container yard from above every frame -----
