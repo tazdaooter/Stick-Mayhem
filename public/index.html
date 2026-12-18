@@ -4173,6 +4173,19 @@ function buildShootingRangeMap(isFreeForAll = false) {
   createSketchBox(1, 6, 44, -22, 3, 0);
   createSketchBox(1, 6, 44, 22, 3, 0);
 
+  // An invisible barrier rises high over the walls, just outside them: no
+  // jump, slide, wall-kick or grapple pull can carry her over the range
+  // wall and out of the map. It has no mesh, so it is never drawn and never
+  // catches the hook itself; the walls stay grappleable.
+  const srBarrierH = 64;
+  const srBarrierY = srBarrierH * 0.5 - 2;
+  const srBarrierAt = 23.2;
+  const srBarrierLen = 48;
+  addBoxCollider(srBarrierLen, srBarrierH, 0.5, 0, srBarrierY, -srBarrierAt);
+  addBoxCollider(srBarrierLen, srBarrierH, 0.5, 0, srBarrierY, srBarrierAt);
+  addBoxCollider(0.5, srBarrierH, srBarrierLen, -srBarrierAt, srBarrierY, 0);
+  addBoxCollider(0.5, srBarrierH, srBarrierLen, srBarrierAt, srBarrierY, 0);
+
   createSketchBox(8, 5.5, 16, -15, 2.75, -4);
   createSketchBox(8, 5.5, 16, 15, 2.75, 2);
   createSketchBox(12, 2.2, 1.5, 0, 4.4, -10);
