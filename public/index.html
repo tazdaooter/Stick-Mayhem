@@ -10507,11 +10507,11 @@ function selectLoadoutSlotWeapon(slotName, weaponId) {
   refreshLoadoutMenuUI();
 }
 
-// Where the right hand's fingers close round a held weapon, in the gun rig's own
-// space: the same palm wrap point the knives sit on (palm wrap point of the
-// right hand, 1.55 scale). A pistol's grip is moved there so the fingers close
-// round the grip instead of the gun sitting back at the wrist.
-const PISTOL_HAND_WRAP = new THREE.Vector3(0.005, -0.04, -0.20);
+// Where the pistol's grip sits in the right hand: the ball hand's centre with
+// a small nudge forward and down, so the hand closes round the grip (the
+// fingers wrap the grip, the frame comes out of the top of the hand) instead
+// of the gun floating past the fingers or sitting back at the wrist.
+const PISTOL_HAND_WRAP = new THREE.Vector3(0.008, -0.07, -0.155);
 // Each pistol's grip centre (its handle) in its own rig space.
 const PISTOL_GRIP_LOCAL = {
   g17: { y: -0.069, z: -0.042 },
