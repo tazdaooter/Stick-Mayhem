@@ -1811,6 +1811,234 @@ function updateBullets(dt) {
   }
 }
 
+// ---- FLUORESCENT WHITE KILL EFFECT -------------------------------------------
+// A kill scored with the AK-47 wearing the fluorescent white skin makes the
+// victim pop in a hard white bloom, then a cloud of shiny dust bursts out of
+// them and drops gently to the floor, where it settles, shimmers and fades.
+// The dust is fine and slow, like the dust falling from a roof in the reference
+// clip: mostly white grains with pale gold and ice blue glints.
+// Every effect tears itself down when it ends: the bloom is removed the moment
+// it has popped, and the dust cloud is removed and its buffers freed once it
+// has faded, so nothing is left in the scene. Leaving the map ends any effect
+// that is still running.
+const KILL_DUST_COUNT = 150;
+const KILL_DUST_SIZE = 0.115;
+const KILL_DUST_LIFE = 2.6;
+const KILL_DUST_FADE_START = 1.5;
+const killDustFx = [];
+let killDustDotTextures = null;
+let killDustGlowTexture = null;
+
+function makeSoftDotTexture(size, stops) {
+  const canvasEl = document.createElement('canvas');
+  canvasEl.width = size;
+  canvasEl.height = size;
+  const ctx = canvasEl.getContext('2d');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  stops.forEach((s) => grad.addColorStop(s[0], 'rgba(255,255,255,' + s[1] + ')'));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvasEl);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function getKillDustTexture() {
+  if (!killDustDotTextures) {
+    killDustDotTextures = makeSoftDotTexture(32, [[0, 1], [0.32, 0.9], [0.7, 0.28], [1, 0]]);
+  }
+  return killDustDotTextures;
+}
+
+function getKillGlowTexture() {
+  if (!killDustGlowTexture) {
+    killDustGlowTexture = makeSoftDotTexture(128, [[0, 1], [0.18, 0.85], [0.45, 0.34], [0.75, 0.1], [1, 0]]);
+  }
+  return killDustGlowTexture;
+}
+
+function isWhiteoutKillEquipped() {
+  if (state.heldWeaponId !== 'ak47') return false;
+  return (state.heldSkinId || getWeaponSkin('ak47')) === 'fluorescent';
+}
+
+const whiteoutKillPos = new THREE.Vector3();
+
+// Where the victim pops: their torso in the world, or their feet plus chest
+// height when the body mesh is gone (an online elimination).
+function whiteoutKillPointForBot(obj) {
+  const d = obj && obj.userData;
+  const core = d && (d.torsoMesh || d.headMesh || d.pelvisMesh);
+  if (core && core.getWorldPosition) {
+    core.getWorldPosition(whiteoutKillPos);
+    return whiteoutKillPos;
+  }
+  if (obj && obj.getWorldPosition) {
+    obj.getWorldPosition(whiteoutKillPos);
+    whiteoutKillPos.y += 1.0;
+    return whiteoutKillPos;
+  }
+  return null;
+}
+
+function spawnWhiteoutKillFX(pos) {
+  if (!pos) return;
+  const floorY = (typeof getSupportHeightAtPoint === 'function')
+    ? getSupportHeightAtPoint(pos.x, pos.z, 0.05)
+    : Math.max(0, pos.y - 1.0);
+
+  // the pop: a hard white bloom that snaps out and is gone in a blink
+  const bloomMat = new THREE.SpriteMaterial({
+    map: getKillGlowTexture(),
+    color: new THREE.Color(0xf4ffff).convertSRGBToLinear(),
+    transparent: true,
+    opacity: 1,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const bloom = new THREE.Sprite(bloomMat);
+  bloom.position.copy(pos);
+  bloom.scale.setScalar(0.65);
+  bloom.renderOrder = 6;
+  scene.add(bloom);
+
+  // the dust: a cloud of bright grains; they burst out with the pop, hang for
+  // a moment, then drift down to the floor like dust falling off a roof
+  const count = KILL_DUST_COUNT;
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const vel = new Float32Array(count * 3);
+  const swirl = new Float32Array(count * 2);  // sway phase, sway speed
+  const rest = new Float32Array(count);       // height it settles at
+  const palette = [
+    [1.0, 1.0, 1.0],     // white
+    [1.0, 1.0, 1.0],     // white
+    [1.0, 0.95, 0.76],   // pale gold glint
+    [0.78, 0.94, 1.0]     // ice blue glint
+  ];
+  for (let k = 0; k < count; k++) {
+    const o = k * 3;
+    positions[o] = pos.x + (Math.random() - 0.5) * 0.34;
+    positions[o + 1] = pos.y + (Math.random() - 0.5) * 0.5;
+    positions[o + 2] = pos.z + (Math.random() - 0.5) * 0.34;
+    const ang = Math.random() * Math.PI * 2;
+    const out = 0.6 + Math.random() * 2.4;
+    vel[o] = Math.cos(ang) * out;
+    vel[o + 1] = 0.6 + Math.random() * 2.2;
+    vel[o + 2] = Math.sin(ang) * out;
+    swirl[k] = Math.random() * Math.PI * 2;
+    swirl[count + k] = 1.4 + Math.random() * 2.6;
+    rest[k] = Math.random() * 0.035;
+    const c = palette[(Math.random() * palette.length) | 0];
+    colors[o] = c[0];
+    colors[o + 1] = c[1];
+    colors[o + 2] = c[2];
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({
+    map: getKillDustTexture(),
+    size: KILL_DUST_SIZE,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexColors: true
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 5;
+  scene.add(points);
+
+  killDustFx.push({
+    age: 0, count, floorY,
+    bloom, bloomMat, points, geo, mat, vel, swirl, rest
+  });
+}
+
+function updateKillDustFX(dt) {
+  for (let i = killDustFx.length - 1; i >= 0; i--) {
+    const fx = killDustFx[i];
+    fx.age += dt;
+
+    // the bloom pops and is gone: it is taken out of the scene at 0.2 s
+    if (fx.bloom) {
+      const t = Math.min(1, fx.age / 0.2);
+      fx.bloom.scale.setScalar(0.65 + t * 1.6);
+      fx.bloomMat.opacity = Math.max(0, 1 - t) * (1 - t);
+      if (fx.age >= 0.2) {
+        scene.remove(fx.bloom);
+        fx.bloomMat.dispose();
+        fx.bloom = null;
+        fx.bloomMat = null;
+      }
+    }
+
+    // the dust: drifts down slowly, sways, lands on the floor and stays put
+    const arr = fx.geo.attributes.position.array;
+    const vel = fx.vel;
+    const count = fx.count;
+    const drag = Math.max(0, 1 - dt * 2.2);
+    for (let k = 0; k < count; k++) {
+      const o = k * 3;
+      const floor = fx.floorY + 0.02 + fx.rest[k];
+      if (arr[o + 1] <= floor) continue;
+      vel[o] *= drag;
+      vel[o + 2] *= drag;
+      // the fall is slow: gravity is light and the air drags the grain to a
+      // gentle drift, while the swirl carries it sideways like dust in the light
+      vel[o + 1] = Math.max(-1.25, (vel[o + 1] - 2.6 * dt) * Math.max(0, 1 - dt * 0.8));
+      const phase = fx.swirl[k] + fx.age * fx.swirl[count + k];
+      arr[o] += (vel[o] + Math.sin(phase) * 0.34) * dt;
+      arr[o + 2] += (vel[o + 2] + Math.cos(phase * 0.7) * 0.34) * dt;
+      arr[o + 1] += vel[o + 1] * dt;
+      if (arr[o + 1] <= floor) {
+        arr[o + 1] = floor;
+        vel[o] = 0;
+        vel[o + 1] = 0;
+        vel[o + 2] = 0;
+      }
+    }
+    fx.geo.attributes.position.needsUpdate = true;
+
+    // the cloud fades out at the end: the grain size shrinks and the shine
+    // flickers out, so nothing is left hanging in the air
+    if (fx.age > KILL_DUST_FADE_START) {
+      const t = Math.min(1, (fx.age - KILL_DUST_FADE_START) / (KILL_DUST_LIFE - KILL_DUST_FADE_START));
+      fx.mat.opacity = (1 - t) * (0.8 + 0.2 * Math.sin(fx.age * 32));
+      fx.mat.size = KILL_DUST_SIZE * (1 - 0.5 * t);
+    } else {
+      fx.mat.opacity = 0.86 + 0.14 * Math.sin(fx.age * 26);
+    }
+
+    // the end: the cloud has faded out, so the effect is taken out of the
+    // scene and its buffers freed — the effect really is over
+    if (fx.age >= KILL_DUST_LIFE) {
+      scene.remove(fx.points);
+      fx.geo.dispose();
+      fx.mat.dispose();
+      killDustFx.splice(i, 1);
+    }
+  }
+}
+
+// Leaving the map (or restarting) ends every effect at once, bloom and dust.
+function clearKillDustFX() {
+  for (let i = killDustFx.length - 1; i >= 0; i--) {
+    const fx = killDustFx[i];
+    if (fx.bloom) {
+      scene.remove(fx.bloom);
+      fx.bloomMat.dispose();
+    }
+    scene.remove(fx.points);
+    fx.geo.dispose();
+    fx.mat.dispose();
+  }
+  killDustFx.length = 0;
+}
+
 const grappleRopeGeo = new THREE.CylinderGeometry(0.014, 0.014, 1, 6);
 grappleRopeGeo.translate(0, 0.5, 0);
 grappleRopeGeo.rotateX(Math.PI / 2);
@@ -2953,8 +3181,20 @@ const WEAPON_SKINS = {
   ink: { id: 'ink', name: 'Ink & Chalk', dark: 0x24262a, mid: 0x55585e, light: 0xe8e3d8, accent: 0xf1ede4 },
   hazard: { id: 'hazard', name: 'Hazard', dark: 0x1b1d1f, mid: 0xc99812, light: 0xf1d667, accent: 0xf5c518 },
   blueprint: { id: 'blueprint', name: 'Blueprint', dark: 0x132436, mid: 0x2f6a9a, light: 0xb9dcf2, accent: 0x8ec9ee },
-  ember: { id: 'ember', name: 'Ember', dark: 0x1f2023, mid: 0x8a3a25, light: 0xff8a3d, accent: 0xff5a1f }
+  ember: { id: 'ember', name: 'Ember', dark: 0x1f2023, mid: 0x8a3a25, light: 0xff8a3d, accent: 0xff5a1f },
+  // FLUORESCENT WHITE: the AK-47's own skin. Every part is pure white and lit
+  // by a high fluorescent white glow (emissive white plus a soft halo), and a
+  // kill scored with it makes the victim pop into a drop of shiny dust.
+  fluorescent: {
+    id: 'fluorescent', name: 'Fluorescent White',
+    dark: 0xffffff, mid: 0xffffff, light: 0xffffff, accent: 0xffffff,
+    white: true, glow: 0xffffff
+  }
 };
+// Which skins each gun's slot offers: the fluorescent white is the AK-47's own.
+function getWeaponSkinChoices(weaponId) {
+  return weaponId === 'ak47' ? [...WEAPON_SKIN_CHOICES, 'fluorescent'] : WEAPON_SKIN_CHOICES;
+}
 const WEAPON_SKIN_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
   'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db',
@@ -3002,17 +3242,72 @@ function applyWeaponSkinToModel(model, skinId) {
     if (!mat) {
       mat = o.material.clone();
       if (mat.color) {
-        const original = o.material.color;
-        const lum = original.r * 0.299 + original.g * 0.587 + original.b * 0.114;
-        const hex = lum < 0.28 ? skin.dark : (lum < 0.45 ? skin.mid : skin.light);
-        mat.color.setHex(hex);
-        mat.color.lerp(original, 0.14);
+        if (skin.white) {
+          // all white: every part takes the same pure white, whatever it was
+          mat.color.setHex(skin.light);
+        } else {
+          const original = o.material.color;
+          const lum = original.r * 0.299 + original.g * 0.587 + original.b * 0.114;
+          const hex = lum < 0.28 ? skin.dark : (lum < 0.45 ? skin.mid : skin.light);
+          mat.color.setHex(hex);
+          mat.color.lerp(original, 0.14);
+        }
+      }
+      if (skin.glow && mat.emissive) {
+        // fluorescent: the part lights itself in white, well above the room
+        mat.emissive.setHex(skin.glow);
+        mat.emissiveIntensity = 1.85;
       }
       mat.userData = { ...(mat.userData || {}), weaponSkin: skinId };
       cache.set(o.material, mat);
     }
     o.material = mat;
   });
+  if (skin.glow && !model.userData.glowSprite) {
+    // a soft white halo and a small white light, so the gun glows in the hand
+    // and lights the fingers holding it: in your hands the halo is tight (it
+    // sits right in front of the camera), out in the world it is wide
+    const held = !!model.userData.playerHeld;
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: getWeaponGlowTexture(),
+      color: new THREE.Color(skin.glow).convertSRGBToLinear(),
+      transparent: true,
+      opacity: held ? 0.42 : 0.6,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    halo.position.set(0, 0.02, -0.3);
+    halo.scale.setScalar(held ? 0.46 : 0.9);
+    model.add(halo);
+    model.userData.glowSprite = halo;
+    // only the gun in your hands carries a real light, so a pile of dropped
+    // AKs never floods the scene with lights
+    if (held) {
+      const light = new THREE.PointLight(new THREE.Color(skin.glow).convertSRGBToLinear(), 1.2, 4.5, 2);
+      light.position.set(0, 0.06, -0.3);
+      model.add(light);
+      model.userData.glowLight = light;
+    }
+  }
+}
+
+let weaponGlowTex = null;
+function getWeaponGlowTexture() {
+  if (!weaponGlowTex) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 96;
+    const ctx = cv.getContext('2d');
+    const grad = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.24, 'rgba(255,255,255,0.72)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.22)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 96, 96);
+    weaponGlowTex = new THREE.CanvasTexture(cv);
+    weaponGlowTex.needsUpdate = true;
+  }
+  return weaponGlowTex;
 }
 
 function getWatchPalette(skinId) {
@@ -3072,7 +3367,7 @@ function refreshWeaponSkinSlotsUI() {
       const group = document.createElement('div');
       group.className = 'mode-toggle-group';
       group.style.flexWrap = 'wrap';
-      WEAPON_SKIN_CHOICES.forEach((skinId) => {
+      getWeaponSkinChoices(id).forEach((skinId) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'mode-opt-btn' + (weaponSkinState[id] === skinId ? ' active' : '');
@@ -4128,6 +4423,8 @@ function clearCurrentMap() {
   }
   if (typeof clMapToken !== 'undefined') clMapToken++;
   if (typeof neonCycle !== 'undefined') neonCycle.active = false;
+  // a kill effect still running belongs to the map that just went away
+  if (typeof clearKillDustFX === 'function') clearKillDustFX();
 }
 
 const FFA_SPAWN_POINTS = {
@@ -11721,6 +12018,8 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
 
   if (typeof spec.build === 'function') {
     const builtRig = spec.build();
+    // this is the gun in your hands: a glowing skin lights it here
+    builtRig.userData.playerHeld = true;
     applyWeaponSkinToModel(builtRig, skinId);
     attachStandaloneWeaponModel(builtRig);
     // Pistols sit in the fingers like the knives: move the gun rig so its grip
@@ -13626,6 +13925,11 @@ function eliminateBot(obj, zone = 'body') {
   awardKillXP(zone);
   updateHUD();
   triggerKillFlash();
+  // fluorescent white AK-47: the victim pops and the dust drops to the floor
+  if (typeof isWhiteoutKillEquipped === 'function' && isWhiteoutKillEquipped()) {
+    const popPos = whiteoutKillPointForBot(obj);
+    if (popPos) spawnWhiteoutKillFX(popPos);
+  }
   if (obj.userData.isPvP) {
     dropWeaponFromBot(obj);
     if (state.activeMode === 'duel') showDuelKillCard(obj.userData.name, zone);
@@ -15869,6 +16173,17 @@ const SMNet = {
       state.score = (state.score || 0) + 1;
       awardKillXP(msg.z);
       updateHUD();
+      // fluorescent white AK-47: pop the victim where their body stood
+      if (typeof isWhiteoutKillEquipped === 'function' && isWhiteoutKillEquipped()) {
+        for (let i = 0; i < targets.length; i++) {
+          const victim = targets[i];
+          if (victim.userData && victim.userData.netId === msg.v) {
+            const popPos = whiteoutKillPointForBot(victim);
+            if (popPos) spawnWhiteoutKillFX(popPos);
+            break;
+          }
+        }
+      }
       const titleEl = smEl('kill-card-title');
       const subEl = smEl('kill-card-sub');
       if (titleEl) titleEl.textContent = 'ELIMINATED ' + (msg.vn || 'PLAYER');
@@ -16505,6 +16820,7 @@ function animate(now) {
   updateBotsArticulationAndAI(dt);
   SMNet.frame(dt);
   updateBullets(dt);
+  updateKillDustFX(dt);
   if (state.activeMode === 'battle-royale' && !state.brEnded) {
     updateCaseProximity();
     updateGroundLoot(dt);
