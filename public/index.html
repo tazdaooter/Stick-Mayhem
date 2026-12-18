@@ -2073,21 +2073,25 @@ function buildScarHModel(scale = 1.0) {
   makeOutlinedPart(r, 0.07, 0.088, 0.3, 0, 0.024, -0.13, tan);
   makeOutlinedPart(r, 0.062, 0.052, 0.2, 0, -0.032, -0.12, dark);
   makeOutlinedPart(r, 0.066, 0.12, 0.055, 0, 0.0, 0.06, dark);
-  // folding adjustable stock: cheek riser, two struts and a rubber butt pad
-  makeOutlinedPart(r, 0.05, 0.046, 0.24, 0, 0.086, 0.2, tan);
+  // folding adjustable stock: a low cheek riser, the lower strut and a rubber butt pad
+  makeOutlinedPart(r, 0.05, 0.03, 0.22, 0, 0.045, 0.22, tan);
   makeOutlinedPart(r, 0.046, 0.05, 0.25, 0, -0.03, 0.2, tanDark);
-  makeOutlinedPart(r, 0.056, 0.14, 0.03, 0, 0.026, 0.335, dark);
-  makeOutlinedPart(r, 0.05, 0.02, 0.045, 0, 0.07, 0.3, dark, 0.5, 0, 0);
+  makeOutlinedPart(r, 0.056, 0.14, 0.03, 0, 0.02, 0.335, dark);
+  makeOutlinedPart(r, 0.05, 0.02, 0.045, 0, 0.055, 0.3, dark, 0.5, 0, 0);
   // ejection port, brass deflector and charging handle (left side)
   makeOutlinedPart(r, 0.012, 0.03, 0.075, 0.034, 0.04, -0.11, 0x14161a);
   makeOutlinedPart(r, 0.014, 0.03, 0.025, 0.034, 0.04, -0.062, tanDark);
   makeOutlinedPart(r, 0.022, 0.022, 0.06, -0.044, 0.032, -0.14, dark);
   makeOutlinedPart(r, 0.03, 0.026, 0.024, -0.052, 0.032, -0.165, steel);
-  // top rail over the receiver, with the folded backup iron sights
+  // top rail over the receiver, with the standing flip-up rear peep sight
   gunRail(r, 0, 0.074, -0.12, 0.3, dark);
-  makeOutlinedPart(r, 0.044, 0.02, 0.04, 0, 0.094, 0.0, dark);
-  makeOutlinedPart(r, 0.036, 0.018, 0.05, 0, 0.108, -0.02, steel, 0.25, 0, 0);
-  makeOutlinedPart(r, 0.042, 0.02, 0.035, 0, 0.09, -0.5, dark);
+  makeOutlinedPart(r, 0.046, 0.014, 0.04, 0, 0.062, -0.02, dark);
+  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.009, 0.044, 0.04, x, 0.088, -0.02, dark));
+  makeOutlinedPart(r, 0.049, 0.01, 0.03, 0, 0.114, -0.02, dark);
+  // front sight post held between two wings
+  makeOutlinedPart(r, 0.03, 0.016, 0.03, 0, 0.06, -0.5, dark);
+  makeOutlinedPart(r, 0.008, 0.028, 0.01, 0, 0.076, -0.5, steel);
+  [-0.012, 0.012].forEach((x) => makeOutlinedPart(r, 0.006, 0.04, 0.024, x, 0.072, -0.5, dark));
   // railed handguard (top, sides and bottom) with rail covers
   makeOutlinedPart(r, 0.068, 0.072, 0.24, 0, 0.02, -0.39, tan);
   gunRail(r, 0, 0.062, -0.39, 0.24, dark);
@@ -2141,19 +2145,17 @@ function buildMP5Model(scale = 1.0) {
   }
   makeGunTube(r, 0.016, 0.2, 0, 0.026, -0.44, steel);
   makeGunTube(r, 0.028, 0.05, 0, 0.026, -0.53, dark);
-  // hooded front sight ring on its post, and the rotary rear drum sight
+  // hooded front sight ring on its post, and the rotary rear drum with its hole
   makeOutlinedPart(r, 0.022, 0.038, 0.024, 0, 0.064, -0.485, dark);
   makeOutlinedPart(r, 0.008, 0.03, 0.008, 0, 0.08, -0.485, steel);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 8, 16), getStickMat(dark));
   ring.position.set(0, 0.094, -0.485);
   r.add(ring);
-  makeOutlinedPart(r, 0.03, 0.012, 0.035, 0, 0.08, -0.04, dark);
-  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.05, 14), getStickMat(paint));
-  drum.rotation.z = Math.PI * 0.5;
-  drum.position.set(0, 0.094, -0.04);
-  drum.add(new THREE.LineSegments(new THREE.EdgesGeometry(drum.geometry, 25), lineMat));
+  makeOutlinedPart(r, 0.03, 0.016, 0.03, 0, 0.06, -0.04, dark);
+  const drum = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.007, 8, 18), getStickMat(dark));
+  drum.position.set(0, 0.09, -0.04);
   r.add(drum);
-  [0.026, 0.066].forEach((y) => makeOutlinedPart(r, 0.02, 0.016, 0.02, 0, y, -0.04, dark));
+  [-0.024, 0.024].forEach((x) => makeOutlinedPart(r, 0.01, 0.02, 0.016, x, 0.088, -0.04, paint));
   // slim retractable stock: two tubes and the butt plate
   makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, 0.036, 0.14, dark);
   makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, -0.02, 0.14, dark);
@@ -2195,10 +2197,14 @@ function buildVectorModel(scale = 1.0) {
   makeOutlinedPart(r, 0.034, 0.02, 0.22, 0, -0.012, -0.31, dark);
   makeGunTube(r, 0.019, 0.06, 0, 0.03, -0.435, dark);
   makeGunTube(r, 0.013, 0.014, 0, 0.03, -0.47, 0x101214);
-  // top rail over the whole gun, with the folded sights at both ends
-  gunRail(r, 0, 0.084, -0.1, 0.42, dark);
-  makeOutlinedPart(r, 0.042, 0.016, 0.04, 0, 0.1, 0.09, dark);
-  makeOutlinedPart(r, 0.042, 0.016, 0.035, 0, 0.1, -0.3, dark);
+  // top rail over the receiver, with the flip-up rear peep and front post
+  gunRail(r, 0, 0.084, -0.13, 0.34, dark);
+  makeOutlinedPart(r, 0.046, 0.012, 0.04, 0, 0.068, 0.02, dark);
+  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.009, 0.044, 0.04, x, 0.086, 0.02, dark));
+  makeOutlinedPart(r, 0.049, 0.01, 0.03, 0, 0.112, 0.02, dark);
+  makeOutlinedPart(r, 0.03, 0.014, 0.03, 0, 0.094, -0.3, dark);
+  makeOutlinedPart(r, 0.008, 0.026, 0.01, 0, 0.09, -0.3, steel);
+  [-0.012, 0.012].forEach((x) => makeOutlinedPart(r, 0.006, 0.036, 0.024, x, 0.098, -0.3, dark));
   // folding skeleton stock: hinge block, two arms and a rubber butt pad
   makeOutlinedPart(r, 0.066, 0.07, 0.03, 0, 0.04, 0.075, dark);
   makeOutlinedPart(r, 0.028, 0.028, 0.22, 0, 0.056, 0.19, dark);
@@ -2234,12 +2240,13 @@ function buildM249Model(scale = 1.0) {
   const black = 0x262a2e, dark = 0x17191c, steel = 0x4c545c, olive = 0x4a5238, brass = 0xc9a24a;
   // receiver with the feed tray and the hinged feed cover over it
   makeOutlinedPart(r, 0.07, 0.09, 0.3, 0, 0.018, -0.12, black);
-  makeOutlinedPart(r, 0.066, 0.028, 0.22, 0, 0.078, -0.14, steel);
-  makeOutlinedPart(r, 0.02, 0.02, 0.03, 0, 0.09, -0.03, dark);
-  gunRail(r, 0, 0.092, -0.15, 0.18, dark);
-  // ejection port under the receiver on the right, and the rear sight
+  makeOutlinedPart(r, 0.066, 0.026, 0.22, 0, 0.056, -0.14, steel);
+  gunRail(r, 0, 0.072, -0.15, 0.18, dark);
+  // ejection port under the receiver on the right, and the rear peep sight
   makeOutlinedPart(r, 0.012, 0.03, 0.08, 0.036, -0.01, -0.1, 0x101214);
-  makeOutlinedPart(r, 0.03, 0.016, 0.016, 0, 0.1, -0.025, dark);
+  makeOutlinedPart(r, 0.046, 0.014, 0.04, 0, 0.068, -0.03, dark);
+  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.009, 0.044, 0.04, x, 0.088, -0.03, dark));
+  makeOutlinedPart(r, 0.049, 0.01, 0.03, 0, 0.114, -0.03, dark);
   // long barrel, gas tube under it, and the slotted flash hider
   makeGunTube(r, 0.017, 0.48, 0, 0.03, -0.52, steel);
   makeGunTube(r, 0.011, 0.32, 0, -0.004, -0.48, dark);
@@ -2330,10 +2337,11 @@ function buildM14Model(scale = 1.0) {
   makeOutlinedPart(r, 0.03, 0.03, 0.024, 0, 0.056, -0.6, metal);
   [-0.018, 0.018].forEach((x) => makeOutlinedPart(r, 0.008, 0.05, 0.024, x, 0.092, -0.6, metal));
   makeOutlinedPart(r, 0.007, 0.03, 0.007, 0, 0.096, -0.6, steel);
-  makeOutlinedPart(r, 0.04, 0.014, 0.05, 0, 0.078, -0.015, metal);
-  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.01, 0.036, 0.024, x, 0.096, -0.015, metal));
-  makeOutlinedPart(r, 0.026, 0.03, 0.01, 0, 0.1, -0.04, metal);
-  makeOutlinedPart(r, 0.008, 0.008, 0.014, 0, 0.1, -0.04, 0x0c0d0f);
+  makeOutlinedPart(r, 0.04, 0.014, 0.05, 0, 0.066, -0.015, metal);
+  [-0.02, 0.02].forEach((x) => makeOutlinedPart(r, 0.01, 0.04, 0.024, x, 0.094, -0.015, metal));
+  makeOutlinedPart(r, 0.044, 0.008, 0.02, 0, 0.12, -0.015, metal);
+  makeOutlinedPart(r, 0.026, 0.04, 0.01, 0, 0.098, -0.04, metal);
+  makeOutlinedPart(r, 0.01, 0.01, 0.014, 0, 0.088, -0.04, 0x0c0d0f);
   [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.012, 0.026, 0.02, x, 0.09, 0.012, steel));
   // trigger group and the 20-round box magazine
   addGunTrigger(r, -0.03, -0.045, metal);
@@ -2482,16 +2490,16 @@ function buildSPASModel(scale = 1.0) {
   ringF.position.set(0, 0.086, -0.68);
   r.add(ringF);
   makeOutlinedPart(r, 0.008, 0.03, 0.008, 0, 0.076, -0.68, steel);
-  makeOutlinedPart(r, 0.03, 0.012, 0.03, 0, 0.084, -0.02, dark);
+  makeOutlinedPart(r, 0.03, 0.012, 0.03, 0, 0.078, -0.02, dark);
   const ringR = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.005, 8, 16), getStickMat(steel));
-  ringR.position.set(0, 0.096, -0.02);
+  ringR.position.set(0, 0.09, -0.02);
   r.add(ringR);
-  // the top-folding stock: hinge at the receiver, frame over the top, pad
+  // the skeleton stock extended back from the receiver: hinge block, arm
+  // and strut, and the rubber butt pad
   makeOutlinedPart(r, 0.06, 0.06, 0.035, 0, 0.05, 0.045, steel);
-  makeOutlinedPart(r, 0.03, 0.022, 0.34, 0, 0.1, -0.11, dark);
-  makeOutlinedPart(r, 0.03, 0.022, 0.1, 0, 0.1, 0.075, dark, 0.35, 0, 0);
-  makeOutlinedPart(r, 0.05, 0.024, 0.1, 0, 0.085, 0.09, dark, 0.35, 0, 0);
-  makeOutlinedPart(r, 0.056, 0.05, 0.03, 0, 0.115, -0.29, dark);
+  makeOutlinedPart(r, 0.034, 0.03, 0.26, 0, 0.052, 0.19, dark);
+  makeOutlinedPart(r, 0.034, 0.05, 0.05, 0, 0.02, 0.1, dark);
+  makeOutlinedPart(r, 0.056, 0.14, 0.028, 0, 0.0, 0.33, dark);
   // pistol grip and the large trigger guard
   makeOutlinedPart(r, 0.042, 0.115, 0.05, 0, -0.09, 0.09, black, -0.3, 0, 0);
   addGunTrigger(r, 0.0, -0.08, dark);
