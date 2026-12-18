@@ -4617,6 +4617,11 @@ function clWindowModel(kit, name, x, y, z, rotY, fitW, fitH) {
   const src = clKit[kit] && clKit[kit][name];
   if (!src) return null;
   const m = src.clone(true);
+  // The kit lays its modules out on a grid: the node's own translation is
+  // not part of the window, so it comes off the centre before the move.
+  const ox = m.position.x;
+  const oy = m.position.y;
+  const oz = m.position.z;
   m.rotation.y = rotY;
   m.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(m);
@@ -4624,6 +4629,9 @@ function clWindowModel(kit, name, x, y, z, rotY, fitW, fitH) {
   if (size.x < 0.01 || size.y < 0.01) return null;
   const s = Math.min(fitW / size.x, fitH / size.y);
   const center = box.getCenter(new THREE.Vector3());
+  center.x -= ox;
+  center.y -= oy;
+  center.z -= oz;
   m.scale.setScalar(s);
   m.position.set(x - center.x * s, y - center.y * s, z - center.z * s);
   m.updateMatrixWorld(true);
@@ -4635,12 +4643,11 @@ function clWindows(sill, side, x, z, w, d, yBase, yTop, rows, cols, kit = 'urban
   const wallT = 0.7;
   const along = (side === 'n' || side === 's') ? w - 2.0 : d - 2.0;
   if (along < 0.8) return;
-  // Two windows across and at most four rows of tall windows keep the merged
-  // scan set small enough for a phone.
-  const rowsN = Math.min(4, Math.max(1, rows));
-  const colsN = Math.min(2, Math.max(1, cols));
-  const winW = Math.min(1.45, (along / colsN) * 0.45);
-  const winH = Math.min(1.55, ((yTop - yBase) / rowsN) * 0.45);
+  // the full window grid every wall had before
+  const rowsN = Math.max(1, rows);
+  const colsN = Math.max(1, cols);
+  const winW = Math.min(1.35, (along / colsN) * 0.45);
+  const winH = Math.min(1.45, ((yTop - yBase) / rowsN) * 0.45);
   if (winW < 0.3 || winH < 0.3) return;
   const k = kit === 'factory' ? 'factory' : 'urban';
   if (!clKit[k]) return;
