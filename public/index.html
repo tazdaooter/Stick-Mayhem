@@ -854,6 +854,7 @@
     <div class="mode-toggle-group" style="flex-wrap: wrap;">
       <button id="btn-duel-map-range" class="mode-opt-btn active" type="button">SHOOTING RANGE</button>
       <button id="btn-duel-map-overhaul" class="mode-opt-btn" type="button">OVERHAUL</button>
+      <button id="btn-duel-map-neon" class="mode-opt-btn" type="button">NEON</button>
     </div>
     <button id="btn-duel-online" class="menu-btn title-play-btn" type="button" style="width: 100%;">FIND ONLINE MATCH</button>
     <button id="btn-duel-bots" class="menu-btn" type="button" style="width: 100%;">PLAY VS BOTS</button>
@@ -4099,6 +4100,11 @@ function clearCurrentMap() {
   if (typeof ambientLight !== 'undefined') ambientLight.intensity = 0.72;
   if (typeof sun !== 'undefined') sun.intensity = 0.42;
   if (typeof renderer !== 'undefined') renderer.outputEncoding = THREE.LinearEncoding;
+  // the sky and fog go back to the default haze: the Neon hall keeps black
+  if (typeof scene !== 'undefined') {
+    scene.background = new THREE.Color(0xb8b0a4);
+    scene.fog.color.setHex(0xb8b0a4);
+  }
   if (typeof clMapToken !== 'undefined') clMapToken++;
 }
 
@@ -6544,6 +6550,191 @@ function buildOverhaulMap(modeKey = 'free-for-all') {
     state.brAliveCount = botSpawns.length;
   }
   if (isFreeForAll && !smNetSuppressBots) spawnFreeForAllBots('overhaul');
+}
+
+// ============================================================================
+// DUEL MAP 3 — NEON (a pitch-black indoor hall, 2% bigger than the range)
+// ----------------------------------------------------------------------------
+// A sealed, windowless black hall lit only by its neon: red-orange tube lines
+// trace the walls and the floor lanes, a dotted LED ceiling glows cold
+// overhead, red lamps hang a soft halo in the dark, and every cover block —
+// a centre wall with a gap, corner towers, lane barriers, crates and four
+// floor-to-ceiling columns — is outlined in glowing neon. There is plenty to
+// hide behind and everything solid is a grapple target.
+// ============================================================================
+const NEON_SIZE = 44 * 1.02; // 44.88 m: 2% bigger than the Shooting Range
+const NEON_HALF = NEON_SIZE * 0.5;
+const NEON_HEIGHT = 8.4;
+const NEON_RED = 0xff3a16;
+const NEON_HOT = 0xff6a2a;
+const NEON_DOT_A = 0xa9b4ff;
+const NEON_DOT_B = 0x8f7dff;
+
+// The glowing tube outline of one cover box: its four corners and its top and
+// low rings. Every tube in the hall goes into a batch, so all the neon is one
+// draw call per colour.
+function neonEdgeBatch(batch, w, h, d, x, y, z, t = 0.05) {
+  const hx = w * 0.5 - t * 0.5;
+  const hz = d * 0.5 - t * 0.5;
+  const hy = h * 0.5;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    clAddBox(batch, t, h, t, x + sx * hx, y, z + sz * hz, 1);
+  }
+  for (const sy of [-1, 1]) {
+    const yy = y + sy * hy;
+    clAddBox(batch, w, t, t, x, yy, z - hz, 1);
+    clAddBox(batch, w, t, t, x, yy, z + hz, 1);
+    clAddBox(batch, t, t, d, x - hx, yy, z, 1);
+    clAddBox(batch, t, t, d, x + hx, yy, z, 1);
+  }
+}
+
+function buildNeonMap(modeKey = 'duel') {
+  clearCurrentMap();
+  scene.fog.near = 30;
+  scene.fog.far = 110;
+  scene.fog.color.setHex(0x020203);
+  scene.background = new THREE.Color(0x010102);
+  // the hall is sealed and dark: only a breath of cool ambient stays and
+  // the red neon lamps do the rest of the lighting
+  ambientLight.intensity = 0.14;
+  sun.intensity = 0;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+
+  const S = NEON_SIZE;
+  const half = NEON_HALF;
+  const H = NEON_HEIGHT;
+
+  const blackMat = new THREE.MeshLambertMaterial({ color: 0x0b0c0f });
+  const floorMat = new THREE.MeshLambertMaterial({ color: 0x07080a });
+  const neonRed = new THREE.MeshBasicMaterial({ color: NEON_RED, toneMapped: false });
+  const neonHot = new THREE.MeshBasicMaterial({ color: NEON_HOT, toneMapped: false });
+  const dotA = new THREE.MeshBasicMaterial({ color: NEON_DOT_A, toneMapped: false });
+  const dotB = new THREE.MeshBasicMaterial({ color: NEON_DOT_B, toneMapped: false });
+
+  const neon = clBatch();
+  const neon2 = clBatch();
+  const dots = clBatch();
+  const dots2 = clBatch();
+
+  // ---- the floor, the ceiling and the four black walls ----
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(S, S), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(floor);
+  grappleableMeshes.push(floor);
+
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(S, S), blackMat);
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = H;
+  mapWorldGroup.add(ceiling);
+
+  const WT = 0.5;
+  createSketchBox(S + WT, H, WT, 0, H * 0.5, -half, blackMat, true, true, false);
+  createSketchBox(S + WT, H, WT, 0, H * 0.5, half, blackMat, true, true, false);
+  createSketchBox(WT, H, S + WT, -half, H * 0.5, 0, blackMat, true, true, false);
+  createSketchBox(WT, H, S + WT, half, H * 0.5, 0, blackMat, true, true, false);
+
+  // ---- the neon that draws the room ----
+  const nx = half - 0.3;
+  // floor edge, waist rail and ceiling edge, all the way round
+  for (const y of [0.07, H * 0.5, H - 0.1]) {
+    clAddBox(neon, S - 0.1, 0.06, 0.06, 0, y, -nx, 1);
+    clAddBox(neon, S - 0.1, 0.06, 0.06, 0, y, nx, 1);
+    clAddBox(neon, 0.06, 0.06, S - 0.1, -nx, y, 0, 1);
+    clAddBox(neon, 0.06, 0.06, S - 0.1, nx, y, 0, 1);
+  }
+  // the four corner risers, floor to ceiling
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    clAddBox(neon, 0.075, H, 0.075, sx * nx, H * 0.5, sz * nx, 1);
+  }
+  // tall vertical strips down the walls every 4.5 m
+  for (let t = -18; t <= 18; t += 4.5) {
+    const yy = H * 0.5;
+    const hh = H - 0.4;
+    clAddBox(neon, 0.055, hh, 0.055, t, yy, -nx, 1);
+    clAddBox(neon, 0.055, hh, 0.055, t, yy, nx, 1);
+    clAddBox(neon, 0.055, hh, 0.055, -nx, yy, t, 1);
+    clAddBox(neon, 0.055, hh, 0.055, nx, yy, t, 1);
+  }
+
+  // ---- the dotted LED ceiling ----
+  for (let ix = -half + 0.75; ix <= half - 0.75; ix += 0.72) {
+    for (let iz = -half + 0.75; iz <= half - 0.75; iz += 0.72) {
+      const alt = (Math.round(ix * 100) + Math.round(iz * 100)) % 2;
+      clAddBox(alt ? dots2 : dots, 0.07, 0.025, 0.07, ix, H - 0.035, iz, 1);
+    }
+  }
+
+  // ---- the floor neon lanes ----
+  for (const z of [-15.2, -11.6, 11.6, 15.2]) {
+    clAddBox(neon, 17.5, 0.035, 0.06, 0, 0.02, z, 1);
+  }
+  for (const x of [-20.3, 20.3]) {
+    clAddBox(neon, 0.06, 0.035, 22.0, x, 0.02, 0, 1);
+  }
+  clAddBox(neon, 12.0, 0.035, 0.07, 0, 0.02, 0, 1);
+  clAddBox(neon, 0.07, 0.035, 10.0, 0, 0.02, 0, 1);
+
+  // ---- the cover: black blocks traced in neon ----
+  const covers = [
+    // the centre wall with a gap through the middle
+    [-6.4, 0.0, 6.6, 3.3, 2.1],
+    [6.4, 0.0, 6.6, 3.3, 2.1],
+    // the corner towers of cover
+    [-15.2, -10.4, 2.3, 3.0, 2.3],
+    [15.2, -10.4, 2.3, 3.0, 2.3],
+    [-15.2, 10.4, 2.3, 3.0, 2.3],
+    [15.2, 10.4, 2.3, 3.0, 2.3],
+    // low barriers across the lanes
+    [-9.8, -14.0, 5.4, 1.35, 0.65],
+    [9.8, -14.0, 5.4, 1.35, 0.65],
+    [-9.8, 14.0, 5.4, 1.35, 0.65],
+    [9.8, 14.0, 5.4, 1.35, 0.65],
+    [0.0, -11.8, 3.4, 1.5, 0.7],
+    [0.0, 11.8, 3.4, 1.5, 0.7],
+    // the side lane walls
+    [-18.6, -3.4, 0.65, 2.1, 6.6],
+    [18.6, -3.4, 0.65, 2.1, 6.6],
+    [-18.6, 3.4, 0.65, 2.1, 6.6],
+    [18.6, 3.4, 0.65, 2.1, 6.6],
+    // crates at the mouths of the lanes
+    [-5.6, -6.4, 1.45, 1.55, 1.45],
+    [5.6, -6.4, 1.45, 1.55, 1.45],
+    [-5.6, 6.4, 1.45, 1.55, 1.45],
+    [5.6, 6.4, 1.45, 1.55, 1.45],
+    // the two spawn-side covers
+    [0.0, -17.6, 3.8, 2.4, 1.3],
+    [0.0, 17.6, 3.8, 2.4, 1.3],
+    [-16.8, -17.2, 2.7, 2.7, 1.5],
+    [16.8, -17.2, 2.7, 2.7, 1.5],
+    [-16.8, 17.2, 2.7, 2.7, 1.5],
+    [16.8, 17.2, 2.7, 2.7, 1.5]
+  ];
+  for (const [x, z, w, h, d] of covers) {
+    createSketchBox(w, h, d, x, h * 0.5, z, blackMat, true, true, false);
+    neonEdgeBatch(neon, w, h, d, x, h * 0.5, z, 0.05);
+  }
+  // four floor-to-ceiling neon columns
+  for (const [x, z] of [[-12.4, -8.2], [12.4, -8.2], [-12.4, 8.2], [12.4, 8.2]]) {
+    createSketchBox(0.95, H, 0.95, x, H * 0.5, z, blackMat, true, true, false);
+    neonEdgeBatch(neon2, 0.95, H, 0.95, x, H * 0.5, z, 0.055);
+  }
+
+  // ---- the neon light itself ----
+  clBatchMesh(neon, neonRed);
+  clBatchMesh(neon2, neonHot);
+  clBatchMesh(dots, dotA);
+  clBatchMesh(dots2, dotB);
+
+  const lampA = new THREE.PointLight(0xff4a1f, 0.85, 40, 2);
+  lampA.position.set(0, H - 1.0, 0);
+  mapWorldGroup.add(lampA);
+  const lampB = new THREE.PointLight(0xff5a26, 0.6, 26, 2);
+  lampB.position.set(0, 3.4, -16.5);
+  mapWorldGroup.add(lampB);
+  const lampC = new THREE.PointLight(0xff5a26, 0.6, 26, 2);
+  lampC.position.set(0, 3.4, 16.5);
+  mapWorldGroup.add(lampC);
 }
 
 // ============================================================================
@@ -11018,7 +11209,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
   state.screen = mapKey === 'city-lights' ? 'city-lights'
     : (mapKey === 'projects' ? 'projects'
     : (mapKey === 'harbor' ? 'harbor'
-    : (mapKey === 'overhaul' ? 'overhaul' : 'range')));
+    : (mapKey === 'overhaul' ? 'overhaul'
+    : (mapKey === 'neon' ? 'neon' : 'range'))));
   state.brNoBots = false;
   state.xpMatchAwarded = false;
   state.spawnProtectTimer = 0;
@@ -11104,6 +11296,7 @@ function enterMatchLocal(modeKey, mapKey, net) {
     smNetSuppressBots = true;
     try {
       if (mapKey === 'overhaul') buildOverhaulMap('duel');
+      else if (mapKey === 'neon') buildNeonMap('duel');
       else buildShootingRangeMap(false);
     } finally {
       smNetSuppressBots = false;
@@ -11167,7 +11360,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
     ? 'CITY LIGHTS'
     : (mapKey === 'projects' ? 'THE PROJECTS'
     : (mapKey === 'harbor' ? 'HARBOR CITY'
-    : (mapKey === 'overhaul' ? 'OVERHAUL' : 'SHOOTING RANGE')));
+    : (mapKey === 'overhaul' ? 'OVERHAUL'
+    : (mapKey === 'neon' ? 'NEON' : 'SHOOTING RANGE'))));
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
 
   document.body.classList.add('in-match');
@@ -14762,7 +14956,7 @@ function smSpawnFor(mapKey, slot, total) {
   }
   // duel spawn slot on the Shooting Range or Overhaul: the first half of the
   // slots are team A's seats, the second half team B's
-  if (mapKey === 'shooting-range' || mapKey === 'overhaul') {
+  if (mapKey === 'shooting-range' || mapKey === 'overhaul' || mapKey === 'neon') {
     const duelNow = SMNet.mode === 'duel' || state.activeMode === 'duel';
     if (!duelNow) return [0, 14];
     const n = Math.max(1, Math.min(3, SMNet.teamSize || state.duelTeamSize || 1));
@@ -14862,6 +15056,9 @@ const SMNet = {
     } else if (this.map === 'overhaul') {
       if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
       if (size) size.textContent = 'TINY';
+    } else if (this.map === 'neon') {
+      if (desc) desc.textContent = 'Neon hall: a pitch-black room traced in glowing neon. Duel, first team to 10 kills.';
+      if (size) size.textContent = 'SMALL';
     } else if (this.map === 'city-lights') {
       if (desc) desc.textContent = 'City Lights: tight streets and rooftops. Free For All, first to 20 kills.';
       if (size) size.textContent = 'SMALL';
@@ -14902,7 +15099,8 @@ const SMNet = {
   // ---- matchmaking / connecting -------------------------------------------
   queueDuel(teamSize, mapKey) {
     this.teamSize = Math.max(1, Math.min(3, teamSize | 0));
-    this.queue('duel', mapKey === 'overhaul' ? 'overhaul' : 'shooting-range');
+    const map = mapKey === 'overhaul' ? 'overhaul' : (mapKey === 'neon' ? 'neon' : 'shooting-range');
+    this.queue('duel', map);
   },
 
   async queue(modeKey, mapKey) {
@@ -15922,6 +16120,10 @@ function duelSpawnAt(teamSize, team, slot, mapKey = null) {
     const z = (team | 0) === 0 ? 20.0 : -20.0;
     return [x, 0, z];
   }
+  if (key === 'neon') {
+    const z = (team | 0) === 0 ? 19.5 : -19.5;
+    return [x, 0, z];
+  }
   const z = (team | 0) === 0 ? 15 : -15;
   return [x, 0, z];
 }
@@ -15990,15 +16192,19 @@ function refreshDuelUI() {
     const b = document.getElementById('btn-duel-' + n);
     if (b) b.classList.toggle('active', n === size);
   });
-  const duelMap = state.duelMap === 'overhaul' ? 'overhaul' : 'shooting-range';
+  const duelMap = state.duelMap === 'overhaul' ? 'overhaul'
+    : (state.duelMap === 'neon' ? 'neon' : 'shooting-range');
   const rangeBtn = document.getElementById('btn-duel-map-range');
   const overBtn = document.getElementById('btn-duel-map-overhaul');
+  const neonBtn = document.getElementById('btn-duel-map-neon');
   if (rangeBtn) rangeBtn.classList.toggle('active', duelMap === 'shooting-range');
   if (overBtn) overBtn.classList.toggle('active', duelMap === 'overhaul');
+  if (neonBtn) neonBtn.classList.toggle('active', duelMap === 'neon');
   const desc = document.getElementById('duel-desc');
   if (desc) {
     desc.textContent = size + ' v ' + size + ' on the ' +
-      (duelMap === 'overhaul' ? 'Overhaul container yard' : 'Shooting Range') + '. First team to ' +
+      (duelMap === 'overhaul' ? 'Overhaul container yard'
+        : (duelMap === 'neon' ? 'Neon hall' : 'Shooting Range')) + '. First team to ' +
       DUEL_KILLS_TO_WIN + ' kills wins. Dead players respawn in ' + DUEL_RESPAWN_TIME +
       ' s with ' + SPAWN_PROTECT_TIME + ' s of spawn protection. No friendly fire.';
   }
@@ -16017,7 +16223,8 @@ bindAction(document.getElementById('btn-duel-bots'), () => {
   duel.online = false;
   state.duelTeamSize = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
   state.duelTeam = 0;
-  enterMatchLocal('duel', state.duelMap === 'overhaul' ? 'overhaul' : 'shooting-range');
+  enterMatchLocal('duel', state.duelMap === 'overhaul' ? 'overhaul'
+    : (state.duelMap === 'neon' ? 'neon' : 'shooting-range'));
 });
 bindAction(document.getElementById('btn-duel-map-range'), () => {
   state.duelMap = 'shooting-range';
@@ -16025,6 +16232,10 @@ bindAction(document.getElementById('btn-duel-map-range'), () => {
 });
 bindAction(document.getElementById('btn-duel-map-overhaul'), () => {
   state.duelMap = 'overhaul';
+  refreshDuelUI();
+});
+bindAction(document.getElementById('btn-duel-map-neon'), () => {
+  state.duelMap = 'neon';
   refreshDuelUI();
 });
 bindAction(document.getElementById('btn-duel-back'), () => {
