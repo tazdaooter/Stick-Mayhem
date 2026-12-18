@@ -83,8 +83,10 @@
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: 20px; height: 20px; pointer-events: none; transition: opacity 0.1s;
   }
+  /* the colours come from the settings: only the colour is set, the shapes
+     above and below stay exactly as drawn */
   #crosshair::before, #crosshair::after {
-    content: ""; position: absolute; background: #1a1a1a;
+    content: ""; position: absolute; background: var(--crosshair-color, #1a1a1a);
   }
   #crosshair::before { top: 9px; left: 0; width: 20px; height: 2px; }
   #crosshair::after { left: 9px; top: 0; width: 2px; height: 20px; }
@@ -102,7 +104,7 @@
     filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.85));
   }
   #hitmarker::before, #hitmarker::after {
-    content: ""; position: absolute; background: #ffffff;
+    content: ""; position: absolute; background: var(--hitmarker-color, #ffffff);
   }
   #hitmarker::before { top: 8px; left: 0; width: 18px; height: 2.5px; }
   #hitmarker::after { left: 8px; top: 0; width: 2.5px; height: 18px; }
@@ -527,6 +529,10 @@
   }
   .sens-slider {
     width: 100%; accent-color: #1a1a1a; cursor: pointer; touch-action: manipulation;
+  }
+  .reticle-color-input {
+    width: 100%; height: 34px; padding: 2px; border: 2px solid #1a1a1a;
+    background: #f7f4ee; cursor: pointer; touch-action: manipulation;
   }
 
   /* Stick Mayhem Lobby */
@@ -1075,6 +1081,20 @@
           <input id="slider-sens-shooting" class="sens-slider" type="range" min="0.10" max="2.50" step="0.05" value="1.00" />
         </div>
         <button id="btn-reset-sens" class="menu-btn" type="button" style="padding: 6px 10px; font-size: 11px;">RESET SENSITIVITY</button>
+      </div>
+
+      <div class="settings-category">
+        <div class="category-heading">CROSSHAIR &amp; HIT MARKER</div>
+        <div class="category-desc">Pick the colour of the crosshair and the hit marker. Only the colour changes — their shapes stay the same.</div>
+        <div class="sens-row">
+          <div class="sens-header"><span>CROSSHAIR COLOUR</span><span id="val-crosshair-color">#1A1A1A</span></div>
+          <input id="input-crosshair-color" class="reticle-color-input" type="color" value="#1a1a1a" />
+        </div>
+        <div class="sens-row">
+          <div class="sens-header"><span>HIT MARKER COLOUR</span><span id="val-hitmarker-color">#FFFFFF</span></div>
+          <input id="input-hitmarker-color" class="reticle-color-input" type="color" value="#ffffff" />
+        </div>
+        <button id="btn-reset-reticle-colors" class="menu-btn" type="button" style="padding: 6px 10px; font-size: 11px;">RESET COLOURS</button>
       </div>
 
       <div class="settings-category">
@@ -10557,6 +10577,7 @@ const state = {
   adsAutoFromFire: false,
   isADS: false, isCrouching: false, isFiring: false,
   sens: { ...DEFAULT_SENS },
+  reticleColors: { crosshair: '#1a1a1a', hitmarker: '#ffffff' },
   isSliding: false, slideTimer: 0, slideAutoStandTimer: 0,
   slideDir: new THREE.Vector3(), slideSpeed: 0, slideRoll: 0,
   usingKnife: false,
@@ -11020,6 +11041,64 @@ if (sliderDrawDistance) {
 try { loadDrawDistance(); } catch (_) {}
 loadAdsMode();
 loadAdsFire();
+
+// ---- crosshair and hit marker colours ----------------------------------------
+// Only the colour of the crosshair and the hit marker is set, through CSS
+// variables: the bars themselves keep the exact size they always had.
+const RETICLE_COLORS_KEY = 'sketch_fps_reticle_colors_v1';
+const DEFAULT_RETICLE_COLORS = { crosshair: '#1a1a1a', hitmarker: '#ffffff' };
+const inputCrosshairColor = document.getElementById('input-crosshair-color');
+const inputHitmarkerColor = document.getElementById('input-hitmarker-color');
+const valCrosshairColor = document.getElementById('val-crosshair-color');
+const valHitmarkerColor = document.getElementById('val-hitmarker-color');
+
+function reticleHex(value, fallback) {
+  return /^#[0-9a-f]{6}$/i.test(value || '') ? value.toLowerCase() : fallback;
+}
+
+function applyReticleColors() {
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--crosshair-color', state.reticleColors.crosshair);
+  rootStyle.setProperty('--hitmarker-color', state.reticleColors.hitmarker);
+  if (inputCrosshairColor) inputCrosshairColor.value = state.reticleColors.crosshair;
+  if (inputHitmarkerColor) inputHitmarkerColor.value = state.reticleColors.hitmarker;
+  if (valCrosshairColor) valCrosshairColor.textContent = state.reticleColors.crosshair.toUpperCase();
+  if (valHitmarkerColor) valHitmarkerColor.textContent = state.reticleColors.hitmarker.toUpperCase();
+}
+
+function saveReticleColors() {
+  try { localStorage.setItem(RETICLE_COLORS_KEY, JSON.stringify(state.reticleColors)); } catch (_) {}
+}
+
+function loadReticleColors() {
+  let parsed = null;
+  try { parsed = JSON.parse(localStorage.getItem(RETICLE_COLORS_KEY) || 'null'); } catch (_) {}
+  if (parsed && typeof parsed === 'object') {
+    state.reticleColors.crosshair = reticleHex(parsed.crosshair, DEFAULT_RETICLE_COLORS.crosshair);
+    state.reticleColors.hitmarker = reticleHex(parsed.hitmarker, DEFAULT_RETICLE_COLORS.hitmarker);
+  }
+  applyReticleColors();
+}
+
+function bindReticleColorInput(input, key) {
+  if (!input) return;
+  const onChange = () => {
+    state.reticleColors[key] = reticleHex(input.value, DEFAULT_RETICLE_COLORS[key]);
+    applyReticleColors();
+    saveReticleColors();
+  };
+  input.addEventListener('input', onChange);
+  input.addEventListener('change', onChange);
+}
+
+bindReticleColorInput(inputCrosshairColor, 'crosshair');
+bindReticleColorInput(inputHitmarkerColor, 'hitmarker');
+bindAction(document.getElementById('btn-reset-reticle-colors'), () => {
+  state.reticleColors = { ...DEFAULT_RETICLE_COLORS };
+  applyReticleColors();
+  saveReticleColors();
+});
+loadReticleColors();
 
 // ---- graphics quality & FPS cap ---------------------------------------------
 // Keeps the game playable on any phone: quality sets the render resolution (and
