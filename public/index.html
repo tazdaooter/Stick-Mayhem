@@ -1821,10 +1821,10 @@ function updateBullets(dt) {
 // it has popped, and the dust cloud is removed and its buffers freed once it
 // has faded, so nothing is left in the scene. Leaving the map ends any effect
 // that is still running.
-const KILL_DUST_COUNT = 150;
-const KILL_DUST_SIZE = 0.115;
-const KILL_DUST_LIFE = 2.6;
-const KILL_DUST_FADE_START = 1.5;
+const KILL_DUST_COUNT = 220;
+const KILL_DUST_SIZE = 0.17;
+const KILL_DUST_LIFE = 3.0;
+const KILL_DUST_FADE_START = 1.7;
 const killDustFx = [];
 let killDustDotTextures = null;
 let killDustGlowTexture = null;
@@ -3187,7 +3187,7 @@ const WEAPON_SKINS = {
   // kill scored with it makes the victim pop into a drop of shiny dust.
   fluorescent: {
     id: 'fluorescent', name: 'Fluorescent White',
-    dark: 0xffffff, mid: 0xffffff, light: 0xffffff, accent: 0xffffff,
+    dark: 0xe6e6e6, mid: 0xe6e6e6, light: 0xe6e6e6, accent: 0xe6e6e6,
     white: true, glow: 0xffffff
   }
 };
@@ -3254,9 +3254,9 @@ function applyWeaponSkinToModel(model, skinId) {
         }
       }
       if (skin.glow && mat.emissive) {
-        // fluorescent: the part lights itself in white, well above the room
+        // fluorescent: the part lights itself in white, well above the shade
         mat.emissive.setHex(skin.glow);
-        mat.emissiveIntensity = 1.85;
+        mat.emissiveIntensity = model.userData.playerHeld ? 0.8 : 1.0;
       }
       mat.userData = { ...(mat.userData || {}), weaponSkin: skinId };
       cache.set(o.material, mat);
@@ -3272,18 +3272,18 @@ function applyWeaponSkinToModel(model, skinId) {
       map: getWeaponGlowTexture(),
       color: new THREE.Color(skin.glow).convertSRGBToLinear(),
       transparent: true,
-      opacity: held ? 0.42 : 0.6,
+      opacity: held ? 0.28 : 0.45,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     }));
     halo.position.set(0, 0.02, -0.3);
-    halo.scale.setScalar(held ? 0.46 : 0.9);
+    halo.scale.setScalar(held ? 0.44 : 0.75);
     model.add(halo);
     model.userData.glowSprite = halo;
     // only the gun in your hands carries a real light, so a pile of dropped
     // AKs never floods the scene with lights
     if (held) {
-      const light = new THREE.PointLight(new THREE.Color(skin.glow).convertSRGBToLinear(), 1.2, 4.5, 2);
+      const light = new THREE.PointLight(new THREE.Color(skin.glow).convertSRGBToLinear(), 1.1, 4.5, 2);
       light.position.set(0, 0.06, -0.3);
       model.add(light);
       model.userData.glowLight = light;
