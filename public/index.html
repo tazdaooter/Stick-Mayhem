@@ -4106,6 +4106,7 @@ function clearCurrentMap() {
     scene.fog.color.setHex(0xb8b0a4);
   }
   if (typeof clMapToken !== 'undefined') clMapToken++;
+  if (typeof neonCycle !== 'undefined') neonCycle.active = false;
 }
 
 const FFA_SPAWN_POINTS = {
@@ -6589,6 +6590,28 @@ function neonEdgeBatch(batch, w, h, d, x, y, z, t = 0.05) {
   }
 }
 
+// The Neon hall's colours: the tubes, the ceiling dots and the lamps cycle
+// smoothly through the hue wheel, one full turn every few seconds, like the
+// Fluo light video the map's look is taken from. The tubes run together,
+// the columns and the dots trail half a hue behind, and the lamps follow the
+// tubes so the light in the room changes with them.
+const neonCycle = { time: 0, active: false, mats: [], lamps: [] };
+const NEON_CYCLE_SECONDS = 5;
+
+function updateNeonCycle(dt) {
+  if (!neonCycle.active) return;
+  neonCycle.time += dt;
+  const hue = (neonCycle.time / NEON_CYCLE_SECONDS) % 1;
+  for (let i = 0; i < neonCycle.mats.length; i++) {
+    const m = neonCycle.mats[i];
+    m.mat.color.setHSL((hue + m.offset) % 1, 1.0, 0.52).convertSRGBToLinear();
+  }
+  for (let i = 0; i < neonCycle.lamps.length; i++) {
+    const l = neonCycle.lamps[i];
+    l.light.color.setHSL((hue + l.offset) % 1, 1.0, 0.55).convertSRGBToLinear();
+  }
+}
+
 function buildNeonMap(modeKey = 'duel') {
   clearCurrentMap();
   scene.fog.near = 30;
@@ -6767,6 +6790,21 @@ function buildNeonMap(modeKey = 'duel') {
   const lampC = new THREE.PointLight(new THREE.Color(0xff4a1c).convertSRGBToLinear(), 0.6, 26, 2);
   lampC.position.set(0, 3.4, 16.5);
   mapWorldGroup.add(lampC);
+
+  // the neon starts on the orange and cycles from there
+  neonCycle.time = 0;
+  neonCycle.mats = [
+    { mat: neonRed, offset: 0.0 },
+    { mat: neonHot, offset: 0.07 },
+    { mat: dotA, offset: 0.5 },
+    { mat: dotB, offset: 0.56 }
+  ];
+  neonCycle.lamps = [
+    { light: lampA, offset: 0.0 },
+    { light: lampB, offset: 0.04 },
+    { light: lampC, offset: 0.04 }
+  ];
+  neonCycle.active = true;
 }
 
 // ============================================================================
@@ -16382,6 +16420,7 @@ function animate(now) {
   applyDrawDistance();
   updateStorm(dt);
   if (state.activeMap === 'overhaul') drawOverhaulMinimap();
+  updateNeonCycle(dt);
   updatePlayerCharacter(dt);
   updateBotsArticulationAndAI(dt);
   SMNet.frame(dt);
