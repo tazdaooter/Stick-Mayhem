@@ -6641,6 +6641,11 @@ function buildNeonMap(modeKey = 'duel') {
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = H;
   mapWorldGroup.add(ceiling);
+  // the ceiling is solid and grappleable: the hook catches it from below,
+  // a jump bonks on its underside, and up on top the LED ceiling can be
+  // walked across (the barrier keeps her over the hall)
+  addBoxCollider(S, 0.2, S, 0, H + 0.1, 0);
+  grappleableMeshes.push(ceiling);
 
   const WT = 0.5;
   createSketchBox(S + WT, H, WT, 0, H * 0.5, -half, blackMat, true, true, false);
