@@ -6607,10 +6607,24 @@ function buildNeonMap(modeKey = 'duel') {
 
   const blackMat = new THREE.MeshLambertMaterial({ color: 0x0b0c0f });
   const floorMat = new THREE.MeshLambertMaterial({ color: 0x07080a });
-  const neonRed = new THREE.MeshBasicMaterial({ color: NEON_RED, toneMapped: false });
-  const neonHot = new THREE.MeshBasicMaterial({ color: NEON_HOT, toneMapped: false });
-  const dotA = new THREE.MeshBasicMaterial({ color: NEON_DOT_A, toneMapped: false });
-  const dotB = new THREE.MeshBasicMaterial({ color: NEON_DOT_B, toneMapped: false });
+  // the neon colours are given as screen colours: converted to linear they
+  // come out the rich red-orange of the reference instead of washing to orange
+  const neonRed = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(NEON_RED).convertSRGBToLinear(),
+    toneMapped: false
+  });
+  const neonHot = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(NEON_HOT).convertSRGBToLinear(),
+    toneMapped: false
+  });
+  const dotA = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(NEON_DOT_A).convertSRGBToLinear(),
+    toneMapped: false
+  });
+  const dotB = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(NEON_DOT_B).convertSRGBToLinear(),
+    toneMapped: false
+  });
 
   const neon = clBatch();
   const neon2 = clBatch();
@@ -6633,6 +6647,19 @@ function buildNeonMap(modeKey = 'duel') {
   createSketchBox(S + WT, H, WT, 0, H * 0.5, half, blackMat, true, true, false);
   createSketchBox(WT, H, S + WT, -half, H * 0.5, 0, blackMat, true, true, false);
   createSketchBox(WT, H, S + WT, half, H * 0.5, 0, blackMat, true, true, false);
+
+  // An invisible barrier rises high over the walls, just outside them: no
+  // jump, wall-kick or grapple pull can carry her over the hall wall and out
+  // into the black. It has no mesh, so it is never drawn and never catches
+  // the hook itself.
+  const barrierH = 64;
+  const barrierY = barrierH * 0.5 - 2;
+  const barrierAt = half + 0.8;
+  const barrierLen = S + 2.0;
+  addBoxCollider(barrierLen, barrierH, 0.5, 0, barrierY, -barrierAt);
+  addBoxCollider(barrierLen, barrierH, 0.5, 0, barrierY, barrierAt);
+  addBoxCollider(0.5, barrierH, barrierLen, -barrierAt, barrierY, 0);
+  addBoxCollider(0.5, barrierH, barrierLen, barrierAt, barrierY, 0);
 
   // ---- the neon that draws the room ----
   const nx = half - 0.3;
@@ -6726,13 +6753,13 @@ function buildNeonMap(modeKey = 'duel') {
   clBatchMesh(dots, dotA);
   clBatchMesh(dots2, dotB);
 
-  const lampA = new THREE.PointLight(0xff4a1f, 0.85, 40, 2);
+  const lampA = new THREE.PointLight(new THREE.Color(0xff3a16).convertSRGBToLinear(), 0.85, 40, 2);
   lampA.position.set(0, H - 1.0, 0);
   mapWorldGroup.add(lampA);
-  const lampB = new THREE.PointLight(0xff5a26, 0.6, 26, 2);
+  const lampB = new THREE.PointLight(new THREE.Color(0xff4a1c).convertSRGBToLinear(), 0.6, 26, 2);
   lampB.position.set(0, 3.4, -16.5);
   mapWorldGroup.add(lampB);
-  const lampC = new THREE.PointLight(0xff5a26, 0.6, 26, 2);
+  const lampC = new THREE.PointLight(new THREE.Color(0xff4a1c).convertSRGBToLinear(), 0.6, 26, 2);
   lampC.position.set(0, 3.4, 16.5);
   mapWorldGroup.add(lampC);
 }
