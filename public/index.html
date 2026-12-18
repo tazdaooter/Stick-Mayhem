@@ -6681,7 +6681,275 @@ function updateStorm(dt) {
   }
 }
 
+// The walk-up spots of the new district: tight rows with 5 m alleys between.
+// Shared by the map builder and the loot placement.
+const PROJECT_ROWS = [
+  [-160, [-180, -161, -142, -100, -81, -62, 140, 159, 178]],
+  [-95, [140, 159, 178]],
+  [55, [140, 159, 178]],
+  [98, [58, 77, 96]],
+  [-108, [-100, -81, -62]],
+];
+const PROJECT_SPOTS = (() => {
+  const s = [];
+  for (const r of PROJECT_ROWS) for (const x of r[1]) s.push([x, r[0]]);
+  for (const b of [[-158.5, 0, true], [-80, 0, true], [-158.5, -80, true], [80, -158.5, false], [80, 139.5, false], [158.5, 139.5, false]]) {
+    const cx = b[0], cz = b[1], skip = b[2];
+    const xs = skip ? [cx - 19, cx + 19] : [cx - 19, cx, cx + 19];
+    const zs = skip ? [cz - 19, cz, cz + 19] : [cz];
+    for (const x of xs) for (const z of zs) s.push([x, z]);
+  }
+  return s;
+})();
+
 function buildProjectsMap(isBattleRoyale = false) {
+  clearCurrentMap();
+  lootCases.length = 0;
+  groundLoot.length = 0;
+  scene.fog.near = 60;
+  scene.fog.far = 300;
+  scene.fog.color.setHex(0x9a7f74);
+  scene.background = new THREE.Color(0x9a7f74);
+
+  const mapSize = 380;
+  const half = mapSize / 2;
+
+  // ---- concrete pavement under everything
+  const baseGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(mapSize, mapSize),
+    new THREE.MeshLambertMaterial({ color: 0xb9b4aa })
+  );
+  baseGround.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(baseGround);
+  grappleableMeshes.push(baseGround);
+
+  // ---- avenues and streets at ±40 / ±120, 14 m of asphalt
+  const asphaltMat = new THREE.MeshLambertMaterial({ color: 0x3c4046 });
+  for (const x of [-120, -40, 40, 120]) {
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(14, mapSize), asphaltMat);
+    r.rotation.x = -Math.PI / 2;
+    r.position.set(x, 0.03, 0);
+    mapWorldGroup.add(r);
+  }
+  for (const z of [-120, -40, 40, 120]) {
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(mapSize, 14), asphaltMat);
+    r.rotation.x = -Math.PI / 2;
+    r.position.set(0, 0.032, z);
+    mapWorldGroup.add(r);
+  }
+
+  // ---- parking lots where the park and the NYCHA lawn were
+  const lotMat = new THREE.MeshLambertMaterial({ color: 0x45494f });
+  for (const l of [[0, -108.5, 66, 123], [-115, 90, 120, 160]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(l[2], l[3]), lotMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(l[0], 0.04, l[1]);
+    mapWorldGroup.add(m);
+  }
+  // painted stalls along the lot edges
+  const stallMat = new THREE.MeshLambertMaterial({ color: 0xc9a63a });
+  const stallGeo = new THREE.BoxGeometry(0.14, 0.02, 5);
+  for (let i = 0; i < 22; i++) for (const z of [-160, -57]) {
+    const s = new THREE.Mesh(stallGeo, stallMat);
+    s.position.set(-29.4 + i * 2.8, 0.06, z);
+    mapWorldGroup.add(s);
+  }
+  for (let i = 0; i < 39; i++) for (const z of [18, 162]) {
+    const s = new THREE.Mesh(stallGeo, stallMat);
+    s.position.set(-169 + i * 2.8, 0.06, z);
+    mapWorldGroup.add(s);
+  }
+
+  // ---- the river along the south edge
+  const river = new THREE.Mesh(
+    new THREE.PlaneGeometry(mapSize, 34),
+    new THREE.MeshLambertMaterial({ color: 0x233240 })
+  );
+  river.rotation.x = -Math.PI / 2;
+  river.position.set(0, 0.05, 173);
+  mapWorldGroup.add(river);
+
+  // ---- dirt alleys in the 5 m gaps between the walk-ups
+  const dirtMat = new THREE.MeshLambertMaterial({ color: 0x8a7458 });
+  const alleySpots = [];
+  const layAlley = (z, xs) => {
+    for (let i = 0; i < xs.length - 1; i++) {
+      const gap = xs[i + 1] - xs[i];
+      if (gap >= 19.5) continue;
+      const mx = (xs[i] + xs[i + 1]) / 2;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(gap - 14, 12), dirtMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(mx, 0.045, z);
+      mapWorldGroup.add(m);
+      alleySpots.push([mx, z]);
+    }
+  };
+  for (const r of PROJECT_ROWS) layAlley(r[0], r[1]);
+  for (const b of [[-158.5, 0, true], [-80, 0, true], [-158.5, -80, true], [80, -158.5, false], [80, 139.5, false], [158.5, 139.5, false]]) {
+    const cx = b[0], cz = b[1], skip = b[2];
+    const xs = skip ? [cx - 19, cx + 19] : [cx - 19, cx, cx + 19];
+    layAlley(cz - 19, xs);
+    if (skip) { layAlley(cz, xs); layAlley(cz + 19, xs); }
+  }
+
+  // ---- outer walls
+  createSketchBox(mapSize, 12, 2.4, 0, 6, -half, slateMat);
+  createSketchBox(mapSize, 12, 2.4, 0, 6, half, slateMat);
+  createSketchBox(2.4, 12, mapSize, -half, 6, 0, slateMat);
+  createSketchBox(2.4, 12, mapSize, half, 6, 0, slateMat);
+
+  // ---- walk-ups on every spot, tight with a 5 m alley between
+  const bMats = [
+    new THREE.MeshLambertMaterial({ color: 0x8f5b4b }),
+    new THREE.MeshLambertMaterial({ color: 0xa37a6a }),
+    new THREE.MeshLambertMaterial({ color: 0x7a5347 }),
+    new THREE.MeshLambertMaterial({ color: 0x9a7a62 }),
+  ];
+  const bDoors = ['south', 'south', 'east', 'south'];
+  PROJECT_SPOTS.forEach((sp, i) => {
+    buildEnterableBuilding({
+      x: sp[0], z: sp[1], w: 14, d: 12,
+      floors: 4, floorHeight: 3.2, mat: bMats[i % bMats.length],
+      doorSide: bDoors[i % bDoors.length], doorOffset: 0, hasUpperBalcony: true,
+    });
+  });
+
+  // ---- brownstone row on the centre-south block
+  const brownMat = new THREE.MeshLambertMaterial({ color: 0x8a5a4c });
+  for (const x of [-16, 2, 18]) {
+    buildEnterableBuilding({
+      x, z: 70, w: 9.4, d: 10.4, floors: 2, floorHeight: 4.1,
+      mat: brownMat, doorSide: 'south', doorOffset: 0, hasUpperBalcony: false,
+    });
+  }
+
+  // ---- NYCHA towers in the south-west lot (four slabs in the asphalt)
+  const nychaMat = new THREE.MeshLambertMaterial({ color: 0x9c6a56 });
+  for (const t of [[-145, 55], [-85, 55], [-145, 125], [-85, 125]]) {
+    buildTowerBuilding(t[0], t[1], 36, 48, 22, nychaMat);
+    createSketchBox(4.6, 4.0, 4.6, t[0] - 7, 54.0, t[1] - 4, slateMat, false, true, true);
+  }
+
+  // ---- glass towers round the middle
+  const glassMat = new THREE.MeshLambertMaterial({ color: 0x6f8aa2 });
+  const towerAt = (x, z, w, d, h) => {
+    createSketchBox(w, h, d, x, h / 2, z, glassMat, true, true, true);
+  };
+  towerAt(0, 0, 60, 48, 30);
+  towerAt(0, 0, 40, 32, 190);
+  towerAt(0, 0, 30, 24, 60 + 190);
+  towerAt(80, 0, 26, 28, 120);
+  for (const t of [[80, -80], [-80, -80], [160, -80], [160, 80]]) towerAt(t[0], t[1], 26, 28, 120);
+  towerAt(160, 0, 30, 30, 110);
+  towerAt(-80, -160, 30, 30, 130);
+  towerAt(0, 141, 30, 30, 120);
+
+  // ---- store rows on the emptier blocks
+  const storeBodyMat = new THREE.MeshLambertMaterial({ color: 0x7d5a4c });
+  const storeSignMat = new THREE.MeshLambertMaterial({ color: 0xb08e2a });
+  const storeGlassMat = new THREE.MeshLambertMaterial({ color: 0x8fa3b0 });
+  const layStore = (x, z, ry, w = 8) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = ry;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, 4.4, 5), storeBodyMat);
+    body.position.set(0, 2.2, -2.3);
+    g.add(body);
+    const front = new THREE.Mesh(new THREE.BoxGeometry(w, 4.4, 0.6), storeBodyMat);
+    front.position.set(0, 2.2, 0.3);
+    g.add(front);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 1.4, 2.4, 0.1), storeGlassMat);
+    glass.position.set(-0.2, 1.5, 0.64);
+    g.add(glass);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(w - 0.4, 0.6, 0.18), storeSignMat);
+    sign.position.set(0, 3.3, 0.68);
+    g.add(sign);
+    mapWorldGroup.add(g);
+    addBoxCollider(w, 4.4, 5.6, x, 2.2, z);
+  };
+  for (const x of [-180, -171, -162, -153, -144, -135]) {
+    layStore(x, -54, 0);
+    layStore(x, -106, Math.PI);
+    layStore(x, 27, 0);
+    layStore(x, -27, Math.PI);
+  }
+  for (const x of [133, 142, 151, 160, 169, 178]) {
+    layStore(x, -27, Math.PI);
+    layStore(x, 27, 0);
+    layStore(x, -54, 0);
+    layStore(x, -106, Math.PI);
+  }
+  for (const x of [-24, -15, -6, 3, 12, 21]) layStore(x, 150, 0);
+
+  // ---- loot cases in smart places: lot stalls, alleys, tower bases, stores
+  const caseSpots = [];
+  // parking stalls of the north lot
+  for (let i = 0; i < 11; i++) {
+    caseSpots.push([-29.4 + i * 5.6, -158]);
+    caseSpots.push([-29.4 + i * 5.6, -59]);
+  }
+  // parking stalls of the NYCHA lot
+  for (let i = 0; i < 12; i++) {
+    caseSpots.push([-169 + i * 9.2, 20]);
+    caseSpots.push([-169 + i * 9.2, 160]);
+  }
+  // the alleys between the walk-ups
+  for (let i = 0; i < alleySpots.length && caseSpots.length < 92; i += 2) {
+    caseSpots.push([alleySpots[i][0], alleySpots[i][1]]);
+  }
+  // the foot of the NYCHA towers
+  for (const t of [[-145, 55], [-85, 55], [-145, 125], [-85, 125]]) {
+    caseSpots.push([t[0] - 10, t[1] + 16], [t[0] + 10, t[1] + 16]);
+  }
+  // the brownstone front steps + the tower lobbies + the store fronts
+  for (const x of [-16, 2, 18]) caseSpots.push([x, 78]);
+  for (const t of [[-24, 0], [24, 0], [0, -32], [0, 32], [64, 0], [96, 0]]) caseSpots.push([t[0], t[1]]);
+  for (const x of [-162, -144, -126, 142, 160, 178]) caseSpots.push([x, 34], [x, -62]);
+
+  let placed = 0;
+  for (const sp of caseSpots) {
+    if (placed >= 100) break;
+    spawnLootCase(sp[0], sp[1], 0.35);
+    placed++;
+  }
+  // fill up to 100 round the remaining blocks if any spots were skipped
+  while (placed < 100) {
+    const a = (placed * 2.399963) % 6.283185;
+    const rad = 40 + (placed % 7) * 18;
+    const px = Math.cos(a) * rad;
+    const pz = Math.sin(a) * rad;
+    if (Math.abs(px) < 186 && Math.abs(pz) < 150 && Math.hypot(px, pz) > 24) {
+      spawnLootCase(px, pz, 0.35);
+    }
+    placed++;
+  }
+
+  // BR bots — no respawn handled elsewhere. The 44 bots sit on a sunflower
+  // spiral so they are spread evenly over the whole map instead of in clumps.
+  if (isBattleRoyale && !smNetSuppressBots) {
+    const botSpawns = [];
+    for (let i = 0; i < 44; i++) {
+      const ang = i * 2.399963229728653;
+      const rad = 130 * Math.sqrt((i + 0.5) / 44);
+      let sx = Math.cos(ang) * rad;
+      let sz = Math.sin(ang) * rad;
+      // keep them clear of the middle of the player's drop (0, 28)
+      if (Math.hypot(sx, sz - 28) < 22) { sx *= 1.24; sz *= 1.24; }
+      sx = Math.max(-176, Math.min(176, sx));
+      sz = Math.max(-176, Math.min(176, sz));
+      botSpawns.push([sx, sz]);
+    }
+    botSpawns.forEach((sp, i) => {
+      spawnTarget(sp[0], sp[1], 'roam', {
+        maxHp: 300, isPvP: true, startWithMelee: true,
+        name: `BOT-${String.fromCharCode(65 + (i % 26))}${i >= 26 ? i : ''}`
+      });
+    });
+    state.brAliveCount = botSpawns.length;
+  }
+}
+
+function buildProjectsMapOld(isBattleRoyale = false) {
   clearCurrentMap();
   lootCases.length = 0;
   groundLoot.length = 0;
