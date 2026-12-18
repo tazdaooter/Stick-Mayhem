@@ -10507,6 +10507,19 @@ function selectLoadoutSlotWeapon(slotName, weaponId) {
   refreshLoadoutMenuUI();
 }
 
+// Where the right hand's fingers close round a held weapon, in the gun rig's own
+// space: the same palm wrap point the knives sit on (palm wrap point of the
+// right hand, 1.55 scale). A pistol's grip is moved there so the fingers close
+// round the grip instead of the gun sitting back at the wrist.
+const PISTOL_HAND_WRAP = new THREE.Vector3(0.005, -0.04, -0.20);
+// Each pistol's grip centre (its handle) in its own rig space.
+const PISTOL_GRIP_LOCAL = {
+  g17: { y: -0.069, z: -0.042 },
+  heavy: { y: -0.078, z: -0.034 },
+  machine: { y: -0.061, z: -0.043 },
+  magnum: { y: -0.094, z: -0.044 }
+};
+
 function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
   cancelReload();
   let spec = getEquippedWeaponSpec();
@@ -10560,6 +10573,18 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
     const builtRig = spec.build();
     applyWeaponSkinToModel(builtRig, skinId);
     attachStandaloneWeaponModel(builtRig);
+    // Pistols sit in the fingers like the knives: move the gun rig so its grip
+    // lands on the right hand's finger wrap point, instead of back at the wrist.
+    const grip = PISTOL_GRIP_LOCAL[spec.id];
+    if (grip) {
+      builtRig.position.set(
+        PISTOL_HAND_WRAP.x,
+        PISTOL_HAND_WRAP.y - grip.y,
+        PISTOL_HAND_WRAP.z - grip.z
+      );
+    } else {
+      builtRig.position.set(0, 0, 0);
+    }
     if (builtRig.userData?.muzzleLocal) {
       muzzleFlashGroup.position.copy(builtRig.userData.muzzleLocal);
       rifleMuzzleLocal.copy(builtRig.userData.muzzleLocal);
