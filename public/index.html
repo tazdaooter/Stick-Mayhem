@@ -744,6 +744,8 @@
         <button id="btn-pick-heavy" class="mode-opt-btn" type="button">HEAVY PISTOL</button>
         <button id="btn-pick-machine" class="mode-opt-btn" type="button">MACHINE PISTOL</button>
         <button id="btn-pick-magnum" class="mode-opt-btn" type="button">.357 MAGNUM</button>
+        <button id="btn-pick-m1911" class="mode-opt-btn" type="button">M1911</button>
+        <button id="btn-pick-m9" class="mode-opt-btn" type="button">M9</button>
       </div>
     </div>
 
@@ -2497,6 +2499,124 @@ function buildMagnumModel(scale = 1.0) {
   return rig;
 }
 
+// M1911 pistol: slim steel slide with rear cocking serrations, ejection port
+// on the right, exposed barrel bushing and recoil spring plug at the muzzle,
+// hammer spur, grip safety with a beavertail, thumb safety and slide stop on
+// the left, three-dot sights, walnut grip panels with a lanyard loop, and the
+// single-stack magazine.
+function buildM1911Model(scale = 1.0) {
+  const rig = createWeaponRigShell('m1911_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const steel = 0x5f6771, dark = 0x23272c, wood = 0x6e4526;
+  // slide with rear cocking serrations, the ejection port and the top rib
+  makeOutlinedPart(r, 0.036, 0.036, 0.255, 0, 0.05, -0.14, steel);
+  for (let i = 0; i < 5; i++) makeOutlinedPart(r, 0.038, 0.034, 0.008, 0, 0.05, -0.026 - i * 0.014, dark);
+  makeOutlinedPart(r, 0.01, 0.018, 0.07, 0.018, 0.06, -0.09, 0x0e1013);
+  makeOutlinedPart(r, 0.014, 0.01, 0.2, 0, 0.07, -0.14, steel);
+  // barrel bushing and the recoil spring plug at the muzzle
+  const bushing = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.005, 8, 16), getStickMat(steel));
+  bushing.position.set(0, 0.05, -0.268);
+  r.add(bushing);
+  makeGunTube(r, 0.012, 0.028, 0, 0.05, -0.272, dark);
+  makeOutlinedPart(r, 0.02, 0.02, 0.03, 0, 0.026, -0.262, steel);
+  // frame, dust cover and the trigger group
+  makeOutlinedPart(r, 0.034, 0.03, 0.2, 0, 0.014, -0.12, dark);
+  makeOutlinedPart(r, 0.026, 0.016, 0.08, 0, 0.004, -0.2, dark);
+  addGunTrigger(r, 0.02, -0.03, steel);
+  // hammer spur, and the grip safety with a beavertail
+  makeOutlinedPart(r, 0.014, 0.04, 0.024, 0, 0.064, 0.03, steel, -0.5, 0, 0);
+  makeOutlinedPart(r, 0.024, 0.014, 0.02, 0, 0.086, 0.045, steel, -0.5, 0, 0);
+  makeOutlinedPart(r, 0.024, 0.1, 0.022, 0, -0.06, 0.085, steel, -0.3, 0, 0);
+  makeOutlinedPart(r, 0.036, 0.014, 0.05, 0, 0.02, 0.075, steel);
+  // thumb safety and slide stop on the left side
+  makeOutlinedPart(r, 0.01, 0.014, 0.034, -0.022, 0.03, 0.03, steel);
+  makeOutlinedPart(r, 0.01, 0.02, 0.06, -0.022, 0.024, -0.05, steel);
+  makeOutlinedPart(r, 0.014, 0.014, 0.02, -0.028, 0.024, -0.05, dark);
+  // three-dot sights
+  makeOutlinedPart(r, 0.01, 0.018, 0.022, 0, 0.076, -0.24, dark);
+  makeOutlinedPart(r, 0.03, 0.016, 0.022, 0, 0.076, -0.03, dark);
+  makeOutlinedPart(r, 0.006, 0.006, 0.006, 0, 0.079, -0.23, 0xe8edf1);
+  [-0.009, 0.009].forEach((x) => makeOutlinedPart(r, 0.006, 0.006, 0.006, x, 0.079, -0.038, 0xe8edf1));
+  // walnut grip panels and the lanyard loop at the butt
+  makeProfilePart(r, [
+    [-0.02, 0.0], [0.03, 0.0], [0.075, -0.1], [0.075, -0.21], [0.02, -0.225], [-0.015, -0.11]
+  ], 0.04, wood);
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.004, 8, 14), getStickMat(steel));
+  loop.position.set(0, -0.228, 0.05);
+  r.add(loop);
+  // single-stack magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.016, -0.06);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.028, 0.12, 0.044, 0, -0.06, 0.012, dark, -0.2, 0, 0);
+  makeOutlinedPart(magPivot, 0.034, 0.012, 0.05, 0, -0.122, 0.024, steel, -0.2, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  // sized and seated like the other pistols, so the grip lands in the right hand
+  r.scale.setScalar(0.7);
+  r.position.set(0, 0.007, -0.176);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.042, -0.376);
+  return rig;
+}
+
+// M9 (Beretta 92FS) pistol: open-top slide with the barrel showing through
+// it, the slide-mounted decocker levers, large ejection port, curved trigger
+// guard, ribbed polymer grip, lanyard loop, three-dot sights and the
+// 15-round magazine.
+function buildM9Model(scale = 1.0) {
+  const rig = createWeaponRigShell('m9_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const black = 0x2f3338, dark = 0x1b1e21, steel = 0x6d747c;
+  // open-top slide: two side rails joined at the rear and at the muzzle,
+  // with the exposed barrel running between them
+  [-0.019, 0.019].forEach((x) => makeOutlinedPart(r, 0.012, 0.032, 0.25, x, 0.06, -0.14, black));
+  makeOutlinedPart(r, 0.05, 0.032, 0.035, 0, 0.06, -0.025, black);
+  makeOutlinedPart(r, 0.05, 0.03, 0.035, 0, 0.06, -0.25, black);
+  makeGunTube(r, 0.014, 0.26, 0, 0.052, -0.13, steel);
+  makeGunTube(r, 0.016, 0.03, 0, 0.052, -0.275, dark);
+  makeGunTube(r, 0.009, 0.03, 0, 0.052, -0.292, 0x0a0c0e);
+  // large ejection port on the right side of the slide
+  makeOutlinedPart(r, 0.012, 0.02, 0.085, 0.02, 0.062, -0.1, 0x0e1013);
+  // slide-mounted decocker levers on both sides at the rear
+  [-0.028, 0.028].forEach((x) => makeOutlinedPart(r, 0.008, 0.018, 0.04, x, 0.06, -0.01, dark, 0, 0, x < 0 ? 0.45 : -0.45));
+  // slide serrations at the rear
+  for (let i = 0; i < 4; i++) makeOutlinedPart(r, 0.044, 0.03, 0.006, 0, 0.06, -0.055 - i * 0.014, dark);
+  // frame, dust cover and the curved trigger guard
+  makeOutlinedPart(r, 0.032, 0.026, 0.2, 0, 0.022, -0.13, black);
+  makeOutlinedPart(r, 0.028, 0.016, 0.07, 0, 0.008, -0.215, black);
+  makeOutlinedPart(r, 0.024, 0.012, 0.09, 0, -0.036, -0.02, black);
+  makeOutlinedPart(r, 0.024, 0.036, 0.014, 0, -0.018, 0.025, black);
+  makeOutlinedPart(r, 0.012, 0.032, 0.012, 0, -0.018, -0.015, steel, 0.3, 0, 0);
+  // hammer and the lanyard loop at the butt
+  makeOutlinedPart(r, 0.014, 0.036, 0.022, 0, 0.052, 0.035, steel, -0.45, 0, 0);
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.004, 8, 14), getStickMat(steel));
+  loop.position.set(0, -0.245, 0.065);
+  r.add(loop);
+  // three-dot sights on the slide
+  makeOutlinedPart(r, 0.01, 0.014, 0.018, 0, 0.08, -0.255, dark);
+  makeOutlinedPart(r, 0.03, 0.014, 0.018, 0, 0.08, -0.012, dark);
+  makeOutlinedPart(r, 0.006, 0.006, 0.006, 0, 0.082, -0.26, 0xe8edf1);
+  [-0.009, 0.009].forEach((x) => makeOutlinedPart(r, 0.006, 0.006, 0.006, x, 0.082, -0.02, 0xe8edf1));
+  // ribbed polymer grip
+  makeProfilePart(r, [
+    [-0.02, 0.0], [0.03, 0.0], [0.08, -0.1], [0.08, -0.225], [0.03, -0.24], [-0.01, -0.12]
+  ], 0.044, dark);
+  for (let i = 0; i < 4; i++) makeOutlinedPart(r, 0.048, 0.014, 0.08, 0, -0.06 - i * 0.045, 0.032, black);
+  // 15-round magazine
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.016, -0.06);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.028, 0.125, 0.046, 0, -0.062, 0.012, black, -0.2, 0, 0);
+  makeOutlinedPart(magPivot, 0.036, 0.012, 0.054, 0, -0.128, 0.026, steel, -0.2, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  // sized and seated like the other pistols, so the grip lands in the right hand
+  r.scale.setScalar(0.7);
+  r.position.set(0, 0.010, -0.177);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.046, -0.392);
+  return rig;
+}
+
 // Knives: handle sits at the origin, blade points forward (-z).
 function buildKnifeModel(kind = 'knife') {
   const g = new THREE.Group();
@@ -2859,6 +2979,22 @@ const WEAPON_CATALOG = {
     leftHandZ: -0.17,
     build: () => buildMagnumModel(1.0)
   },
+  m1911: {
+    id: 'm1911', name: 'M1911', slot: 'secondary',
+    reloadTime: 1.9, magSize: 7, reserveAmmo: 28, fireInterval: 0.17,
+    recoilZHip: 0.052, recoilZAds: 0.032, recoilPitchHip: 0.014, recoilPitchAds: 0.006,
+    damage: { head: 108, body: 64, legs: 46 },
+    leftHandZ: -0.17,
+    build: () => buildM1911Model(1.0)
+  },
+  m9: {
+    id: 'm9', name: 'M9', slot: 'secondary',
+    reloadTime: 2.0, magSize: 15, reserveAmmo: 60, fireInterval: 0.15,
+    recoilZHip: 0.044, recoilZAds: 0.026, recoilPitchHip: 0.011, recoilPitchAds: 0.005,
+    damage: { head: 94, body: 55, legs: 39 },
+    leftHandZ: -0.17,
+    build: () => buildM9Model(1.0)
+  },
   karambit: {
     id: 'karambit', name: 'KARAMBIT', slot: 'melee', fireInterval: 0.45,
     damage: { head: 150, body: 100, legs: 85 }, knifeBuild: () => buildKnifeModel('karambit')
@@ -2933,7 +3069,7 @@ const WEAPON_SKINS = {
 const WEAPON_SKIN_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
   'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db',
-  'g17', 'heavy', 'machine', 'magnum',
+  'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9',
   'knife', 'karambit', 'tanto', 'butterfly', 'scythe'
 ];
 const watchModels = [];
@@ -3967,7 +4103,9 @@ const GUN_HOLDS = {
   g17:      { fore: 0.09, reach: 0.20 },
   heavy:    { fore: 0.09, reach: 0.20 },
   machine:  { fore: 0.09, reach: 0.20 },
-  magnum:   { fore: 0.09, reach: 0.20 }
+  magnum:   { fore: 0.09, reach: 0.20 },
+  m1911:    { fore: 0.09, reach: 0.20 },
+  m9:       { fore: 0.09, reach: 0.20 }
 };
 
 function setCharacterWeapon(d, weaponId, skinId = null) {
@@ -4303,7 +4441,7 @@ const groundLoot = [];
 const LOOT_WEAPON_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
   'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db',
-  'g17', 'heavy', 'machine', 'magnum'
+  'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'
 ];
 const LOOT_RARITIES = [
   { label: 'COMMON WEAPON', color: '#cbd5e1' },
@@ -10483,7 +10621,7 @@ function refreshLoadoutMenuUI() {
   ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
     document.getElementById(`btn-pick-${id}`)?.classList.toggle('active', loadoutState.primary === id);
   });
-  ['g17', 'heavy', 'machine', 'magnum'].forEach((id) => {
+  ['g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'].forEach((id) => {
     document.getElementById(`btn-pick-${id}`)?.classList.toggle('active', loadoutState.secondary === id);
   });
   ['knife', 'karambit', 'tanto', 'butterfly', 'scythe'].forEach((id) => {
@@ -10517,7 +10655,9 @@ const PISTOL_GRIP_LOCAL = {
   g17: { y: -0.069, z: -0.042 },
   heavy: { y: -0.078, z: -0.034 },
   machine: { y: -0.061, z: -0.043 },
-  magnum: { y: -0.094, z: -0.044 }
+  magnum: { y: -0.094, z: -0.044 },
+  m1911: { y: -0.070, z: -0.155 },
+  m9: { y: -0.070, z: -0.155 }
 };
 
 function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
@@ -11445,7 +11585,7 @@ bindAction(document.getElementById('btn-map-overhaul-br'), () => enterMatch('bat
 ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('primary', id));
 });
-['g17', 'heavy', 'machine', 'magnum'].forEach((id) => {
+['g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('secondary', id));
 });
 ['knife', 'karambit', 'tanto', 'butterfly', 'scythe'].forEach((id) => {
@@ -14434,7 +14574,7 @@ const SMNet = {
         // (a Battle Royale bot loots for its own gun instead). Its weapon is
         // reported up, so every client in the room sees the same gun.
         if (isMine && state.activeMode === 'free-for-all') {
-          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum'];
+          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'];
           const gunId = guns[Math.floor(Math.random() * guns.length)];
           setCharacterWeapon(nd, gunId, 'default');
           nd.hasFirearm = true;
@@ -14447,7 +14587,7 @@ const SMNet = {
           const sp = duelSpawnAt(n, nd.team, (p.spawnIndex | 0) % n);
           group.position.set(sp[0], sp[1], sp[2]);
           nd.netPos.set(sp[0], sp[1], sp[2]);
-          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum'];
+          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum', 'm1911', 'm9'];
           setCharacterWeapon(nd, guns[Math.floor(Math.random() * guns.length)], 'default');
           nd.hasFirearm = true;
           if (nd.knifeMesh) nd.knifeMesh.visible = false;
