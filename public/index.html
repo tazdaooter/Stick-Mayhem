@@ -1153,6 +1153,8 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- glTF loader (r128): the scanned doors, windows and furniture models. -->
+<script src="vendor/GLTFLoader.js"></script>
 <!-- Colyseus browser SDK (served next to this page by the game server). If it
      is not there the game falls back to the CDN bundle in SMNet.loadSdk(). -->
 <script src="vendor/colyseus.js"></script>
@@ -1429,7 +1431,8 @@ function syncCanvasSize() {
 }
 syncCanvasSize();
 
-scene.add(new THREE.AmbientLight(0xe8e4dc, 0.72));
+const ambientLight = new THREE.AmbientLight(0xe8e4dc, 0.72);
+scene.add(ambientLight);
 const sun = new THREE.DirectionalLight(0xfff5e8, 0.42);
 sun.position.set(22, 42, 18);
 scene.add(sun);
@@ -4090,6 +4093,13 @@ function clearCurrentMap() {
   if (typeof harborDoors !== 'undefined') harborDoors.length = 0;
   if (typeof harborChunks !== 'undefined') harborChunks.length = 0;
   if (typeof hideLootPrompt === 'function') hideLootPrompt();
+
+  // Only City Lights brightens the lights and writes sRGB for its scanned
+  // materials; every other map keeps the original lighting and output.
+  if (typeof ambientLight !== 'undefined') ambientLight.intensity = 0.72;
+  if (typeof sun !== 'undefined') sun.intensity = 0.42;
+  if (typeof renderer !== 'undefined') renderer.outputEncoding = THREE.LinearEncoding;
+  if (typeof clMapToken !== 'undefined') clMapToken++;
 }
 
 const FFA_SPAWN_POINTS = {
@@ -4185,22 +4195,617 @@ function buildShootingRangeMap(isFreeForAll = false) {
   }
 }
 
+// ============================================================================
+// CITY LIGHTS — real scanned resources (Poly Haven, CC0)
+// ----------------------------------------------------------------------------
+// Everything the map is made of is served from public/assets/city-lights/:
+// 33 1K PBR sets (diffuse, normal and roughness) for the road, the pavements,
+// the brick facades, the roofs, the doors and the steel, and 11 scanned glTF
+// models for the roll-shutter doors and windows, the street lamps, the bins,
+// the crates, the benches, the planters, the shrubs and the room furniture.
+// They load once at page start; a model still on its way is left out.
+// ============================================================================
+const CL_URL = 'assets/city-lights/';
+const CL_TEX_SETS = [
+  'wall_layers', 'wall_painted_003', 'wall_concrete_005', 'wall_concrete_006',
+  'wall_block', 'wall_brick_001', 'wall_brick_010', 'wall_concrete_007',
+  'floor_worn', 'floor_damaged', 'floor_concrete_02', 'floor_concrete_03',
+  'floor_painted', 'floor_antislip', 'floor_brick',
+  'door_shutter', 'window_shutter', 'metal_plate',
+  'brick_wall_02', 'brick_wall_04', 'brick_wall_07', 'brick_wall_12',
+  'brick_wall_13', 'brick_floor_02', 'concrete_pavers', 'concrete_pavement',
+  'asphalt_02', 'asphalt_03', 'asphalt_04', 'asphalt_07',
+  'clay_roof_tiles_02', 'roof_slates_02', 'grey_roof_tiles_02'
+];
+const CL_MODELS = {
+  door: 'rollershutter_door',
+  window1: 'rollershutter_window_01',
+  window2: 'rollershutter_window_02',
+  window3: 'rollershutter_window_03',
+  crate: 'wooden_crate_01',
+  bench: 'painted_wooden_bench',
+  table: 'WoodenTable_01',
+  bin: 'metal_trash_can',
+  lamp: 'street_lamp_01',
+  shrub: 'shrub_03',
+  planter: 'planter_box_01'
+};
+const clTex = {};
+const clModels = {};
+const clMats = {};
+const clGlassMats = {};
+let clMapToken = 0;
+let clReady = false;
+
+// Every scan is cut down to 512 px on the way in: a full 1K set per surface
+// would cost a phone several hundred megabytes of texture memory.
+function clSmallTex(tex) {
+  if (!tex || !tex.image) return tex;
+  const img = tex.image;
+  const w = img.width || 0;
+  const h = img.height || 0;
+  if (!w || !h || (w <= 512 && h <= 512)) return tex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 512;
+  cv.getContext('2d').drawImage(img, 0, 0, 512, 512);
+  const out = new THREE.CanvasTexture(cv);
+  out.wrapS = tex.wrapS;
+  out.wrapT = tex.wrapT;
+  out.encoding = tex.encoding;
+  out.flipY = tex.flipY;
+  out.anisotropy = 4;
+  out.needsUpdate = true;
+  return out;
+}
+
+function clLoadImage(url) {
+  return new Promise((resolve) => {
+    new THREE.TextureLoader().load(
+      url,
+      (tex) => {
+        tex.encoding = /_diff\./.test(url) ? THREE.sRGBEncoding : THREE.LinearEncoding;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 4;
+        resolve(tex);
+      },
+      undefined,
+      () => resolve(null)
+    );
+  });
+}
+
+// One quiet pass over every scan while the menus are up.
+async function clPreload() {
+  const loader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
+  await Promise.all(CL_TEX_SETS.map(async (name) => {
+    const [diff, nor, rough] = await Promise.all([
+      clLoadImage(`${CL_URL}tex/${name}_diff.jpg`),
+      clLoadImage(`${CL_URL}tex/${name}_nor.jpg`),
+      clLoadImage(`${CL_URL}tex/${name}_rough.jpg`)
+    ]);
+    if (diff) clTex[name] = { diff, nor, rough };
+  }));
+  if (loader) {
+    await Promise.all(Object.values(CL_MODELS).map((id) => new Promise((resolve) => {
+      loader.load(`${CL_URL}models/${id}/${id}_1k.gltf`, (gltf) => {
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh || !o.material) return;
+          const m = o.material;
+          for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+            if (m[key]) m[key] = clSmallTex(m[key]);
+          }
+          m.needsUpdate = true;
+        });
+        clModels[id] = gltf.scene;
+        resolve();
+      }, undefined, () => resolve());
+    })));
+  }
+  clReady = true;
+}
+clPreload();
+
+/// One shared standard material for a scanned set. Every face of every box
+/// carries its true size in UVs, so one scan tiles at real metres across the
+/// whole map with a single copy of its three maps in memory.
+function clMat(name, opts = {}) {
+  const key = name + '|' + JSON.stringify(opts);
+  if (clMats[key]) return clMats[key];
+  const set = clTex[name];
+  if (!set) {
+    return clMats[key] = new THREE.MeshLambertMaterial({ color: opts.fallback || 0xaaa398 });
+  }
+  return clMats[key] = new THREE.MeshStandardMaterial({
+    map: set.diff,
+    normalMap: set.nor || null,
+    roughnessMap: set.rough || null,
+    normalScale: new THREE.Vector2(opts.ns || 0.85, opts.ns || 0.85),
+    color: opts.tint !== undefined ? opts.tint : 0xffffff,
+    roughness: 1,
+    metalness: opts.metal !== undefined ? opts.metal : 0.03
+  });
+}
+
+// A unit cube's attributes, reused to lay real-world UVs on every box.
+const CL_UNIT = (() => {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const p = geo.attributes.position;
+  const n = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  const ix = geo.index;
+  const out = { p: [], n: [], uv: [], ix: [] };
+  for (let i = 0; i < p.count; i++) {
+    out.p.push(p.getX(i), p.getY(i), p.getZ(i));
+    out.n.push(n.getX(i), n.getY(i), n.getZ(i));
+    out.uv.push(uv.getX(i), uv.getY(i));
+  }
+  for (let i = 0; i < ix.count; i++) out.ix.push(ix.getX(i));
+  geo.dispose();
+  return out;
+})();
+
+function clBatch() {
+  return { pos: [], nor: [], uv: [], idx: [] };
+}
+
+// One box with real-world sized UVs pushed into a batch (one draw call for a
+// whole building).
+function clAddBox(batch, w, h, d, x, y, z, tile = 2.6) {
+  const spans = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  const base = batch.pos.length / 3;
+  for (let f = 0; f < 6; f++) {
+    const ru = spans[f][0] / tile;
+    const rv = spans[f][1] / tile;
+    for (let v = 0; v < 4; v++) {
+      const i = f * 4 + v;
+      batch.pos.push(
+        CL_UNIT.p[i * 3] * w + x,
+        CL_UNIT.p[i * 3 + 1] * h + y,
+        CL_UNIT.p[i * 3 + 2] * d + z
+      );
+      batch.nor.push(CL_UNIT.n[i * 3], CL_UNIT.n[i * 3 + 1], CL_UNIT.n[i * 3 + 2]);
+      batch.uv.push(CL_UNIT.uv[i * 2] * ru, CL_UNIT.uv[i * 2 + 1] * rv);
+    }
+  }
+  for (let i = 0; i < CL_UNIT.ix.length; i++) batch.idx.push(CL_UNIT.ix[i] + base);
+}
+
+function clBatchMesh(batch, mat) {
+  if (!batch || !batch.idx.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(batch.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(batch.nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(batch.uv, 2));
+  geo.setIndex(batch.idx);
+  geo.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo, mat);
+  mapWorldGroup.add(mesh);
+  return mesh;
+}
+
+function clBox(w, h, d, x, y, z, mat, collide = true, grapple = true, tile = 2.6) {
+  const b = clBatch();
+  clAddBox(b, w, h, d, x, y, z, tile);
+  if (collide) addBoxCollider(w, h, d, x, y, z);
+  const mesh = clBatchMesh(b, mat);
+  if (mesh && grapple) grappleableMeshes.push(mesh);
+  return mesh;
+}
+
+/// A slab whose top face carries the floor surface and whose underside is the
+/// ceiling of the room below; collides and grapples exactly like a deck.
+function clSlab(w, h, d, x, yTop, z, topMat, sideMat, bottomMat = sideMat, tile = 2.4) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uv = geo.attributes.uv;
+  const spans = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) {
+    for (let v = 0; v < 4; v++) {
+      const i = f * 4 + v;
+      uv.setXY(i, uv.getX(i) * (spans[f][0] / tile), uv.getY(i) * (spans[f][1] / tile));
+    }
+  }
+  const cy = yTop - h / 2;
+  const mesh = new THREE.Mesh(geo, [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat]);
+  mesh.position.set(x, cy, z);
+  mapWorldGroup.add(mesh);
+  addBoxCollider(w, h, d, x, cy, z);
+  grappleableMeshes.push(mesh);
+  return mesh;
+}
+
+function clPlane(w, h, x, y, z, mat, rotX = -Math.PI / 2, tile = 4.6) {
+  const geo = new THREE.PlaneGeometry(w, h);
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / tile), uv.getY(i) * (h / tile));
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.x = rotX;
+  mapWorldGroup.add(mesh);
+  return mesh;
+}
+
+/// A scanned glTF model: sized to `opts.h` or `opts.w`, its base set on `y`,
+/// centred on (x, z) and turned by `rotY`. Its meshes are grapple targets.
+function clModel(key, x, y, z, rotY = 0, opts = {}) {
+  const src = clModels[CL_MODELS[key]];
+  if (!src) return null;
+  const m = src.clone(true);
+  m.rotation.y = rotY;
+  m.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(m);
+  const size = box.getSize(new THREE.Vector3());
+  let s = opts.scale || 1;
+  if (opts.h) s = opts.h / Math.max(0.01, size.y);
+  if (opts.w) s = Math.min(s, opts.w / Math.max(0.01, size.x, size.z));
+  const center = box.getCenter(new THREE.Vector3());
+  m.scale.setScalar(s);
+  m.position.set(x - center.x * s, y - box.min.y * s, z - center.z * s);
+  mapWorldGroup.add(m);
+  m.traverse((o) => { if (o.isMesh) grappleableMeshes.push(o); });
+  return m;
+}
+
+// ---- the scanned sets the city is built from -------------------------------
+const CL_WALLS = [
+  { set: 'brick_wall_02', tint: 0xc6c2ba },
+  { set: 'brick_wall_04', tint: 0xb8b5af },
+  { set: 'brick_wall_07', tint: 0xcac6be },
+  { set: 'brick_wall_12', tint: 0xb4b2ad },
+  { set: 'brick_wall_13', tint: 0xbfbcb4 },
+  { set: 'wall_brick_001', tint: 0xa9a7a2 },
+  { set: 'wall_brick_010', tint: 0xa0a2a1 },
+  { set: 'wall_block', tint: 0xb5b0a4 },
+  { set: 'wall_layers', tint: 0xa8aaa5 },
+  { set: 'wall_concrete_005', tint: 0xaeaaa0 },
+  { set: 'wall_concrete_006', tint: 0xa3a5a1 },
+  { set: 'wall_concrete_007', tint: 0xb0aea7 },
+  { set: 'wall_painted_003', tint: 0xb4b0a8 }
+];
+const CL_ROOFS = [
+  { set: 'clay_roof_tiles_02', tint: 0xb6afa5 },
+  { set: 'roof_slates_02', tint: 0xa0a3a4 },
+  { set: 'grey_roof_tiles_02', tint: 0xacaeae }
+];
+const CL_FLOORS = [
+  { set: 'floor_worn', tint: 0xafb1ad },
+  { set: 'floor_damaged', tint: 0xa5a7a3 },
+  { set: 'floor_concrete_02', tint: 0xa8aaa5 },
+  { set: 'floor_concrete_03', tint: 0xacaea9 },
+  { set: 'floor_painted', tint: 0xb0afaa },
+  { set: 'floor_antislip', tint: 0xa6a8a4 },
+  { set: 'floor_brick', tint: 0xa19e98 },
+  { set: 'brick_floor_02', tint: 0xa3a09a }
+];
+
+function clFrameMat() {
+  return clMat('metal_plate', { tint: 0x8e918c, metal: 0.55 });
+}
+
+function clGlassMat(lit) {
+  const key = lit ? 'lit' : 'dark';
+  if (!clGlassMats[key]) {
+    clGlassMats[key] = new THREE.MeshStandardMaterial({
+      color: lit ? 0x3a362b : 0x0d1417,
+      emissive: lit ? 0x8f7838 : 0x09181e,
+      emissiveIntensity: lit ? 0.5 : 0.14,
+      roughness: 0.12,
+      metalness: 0.62
+    });
+  }
+  return clGlassMats[key];
+}
+
+// Windows on one outer wall face: dark or lit glass in a steel frame, with a
+// sill and a centre mullion. Everything is batched into the building's meshes.
+function clWindows(glassDark, glassLit, frame, side, x, z, w, d, yBase, yTop, rows, cols) {
+  const wallT = 0.7;
+  const along = (side === 'n' || side === 's') ? w - 2.0 : d - 2.0;
+  if (along < 0.8) return;
+  const rowsN = Math.max(1, rows);
+  const colsN = Math.max(1, cols);
+  const winW = Math.min(1.35, (along / colsN) * 0.45);
+  const winH = Math.min(1.45, ((yTop - yBase) / rowsN) * 0.45);
+  if (winW < 0.3 || winH < 0.3) return;
+  const bar = 0.07;
+  for (let r = 0; r < rowsN; r++) {
+    const wy = yBase + ((r + 0.5) / rowsN) * (yTop - yBase);
+    for (let c = 0; c < colsN; c++) {
+      const frac = colsN === 1 ? 0 : ((c + 0.5) / colsN - 0.5);
+      const off = frac * along * 0.78;
+      const gb = Math.random() < 0.26 ? glassLit : glassDark;
+      if (side === 'n' || side === 's') {
+        const dir = side === 's' ? 1 : -1;
+        const wx = x + off;
+        const wz = z + dir * (d / 2 + wallT / 2 + 0.012);
+        clAddBox(gb, winW, winH, 0.06, wx, wy, wz, 1.6);
+        const fz = wz + dir * 0.02;
+        clAddBox(frame, winW + bar * 2, 0.09, 0.12, wx, wy + winH / 2 + bar / 2 + 0.02, fz, 1.6);
+        clAddBox(frame, winW + 0.26, 0.1, 0.2, wx, wy - winH / 2 - 0.07, fz + dir * 0.03, 1.6);
+        clAddBox(frame, bar, winH, 0.1, wx - winW / 2 - bar / 2, wy, fz, 1.6);
+        clAddBox(frame, bar, winH, 0.1, wx + winW / 2 + bar / 2, wy, fz, 1.6);
+        clAddBox(frame, 0.05, winH, 0.08, wx, wy, fz, 1.6);
+      } else {
+        const dir = side === 'e' ? 1 : -1;
+        const wz = z + off;
+        const wx = x + dir * (w / 2 + wallT / 2 + 0.012);
+        clAddBox(gb, 0.06, winH, winW, wx, wy, wz, 1.6);
+        const fx = wx + dir * 0.02;
+        clAddBox(frame, 0.12, 0.09, winW + bar * 2, fx, wy + winH / 2 + bar / 2 + 0.02, wz, 1.6);
+        clAddBox(frame, 0.2, 0.1, winW + 0.26, fx + dir * 0.03, wy - winH / 2 - 0.07, wz, 1.6);
+        clAddBox(frame, 0.1, winH, bar, fx, wy, wz - winW / 2 - bar / 2, 1.6);
+        clAddBox(frame, 0.1, winH, bar, fx, wy, wz + winW / 2 + bar / 2, 1.6);
+        clAddBox(frame, 0.08, winH, 0.05, fx, wy, wz, 1.6);
+      }
+    }
+  }
+}
+
+// A scanned roll-shutter door or window model set on one wall face.
+function clShutter(side, x, z, w, d, along, y, key, fitW, fitH) {
+  const wallT = 0.7;
+  const rot = side === 's' ? 0 : side === 'n' ? Math.PI : side === 'e' ? Math.PI / 2 : -Math.PI / 2;
+  if (side === 'n' || side === 's') {
+    const dir = side === 's' ? 1 : -1;
+    clModel(key, x + along, y, z + dir * (d / 2 + wallT / 2 + 0.16), rot, { w: fitW, h: fitH });
+  } else {
+    const dir = side === 'e' ? 1 : -1;
+    clModel(key, x + dir * (w / 2 + wallT / 2 + 0.16), y, z + along, rot, { w: fitW, h: fitH });
+  }
+}
+
+/// One building: scanned brick or concrete walls, real glass windows in steel
+/// frames, roll-shutter shopfronts and windows, a tiled roof with parapets
+/// and plant and, when it is enterable, real rooms with scanned floors and
+/// furniture. Its walls and decks collide exactly as the sketch ones did.
+function clBuilding(cfg) {
+  const {
+    x, z, w, d, floors = 1, floorHeight = 4.2, wall, roof, floorSet,
+    enterable = false, doorSide = null, doorOffset = 0, upperBalcony = false,
+    shopSide = 'south', shutterKey = 'door'
+  } = cfg;
+  const wallT = 0.7;
+  const doorW = 3.2;
+  const doorH = 3.2;
+
+  const facade = clBatch();
+  const roofBatch = clBatch();
+  const glassDark = clBatch();
+  const glassLit = clBatch();
+  const frame = clBatch();
+  const inside = clBatch();
+
+  const wallMat = clMat(wall.set, { tint: wall.tint, fallback: 0xaaa398 });
+  const roofMat = clMat(roof.set, { tint: roof.tint, fallback: 0x8d8f8c });
+  const trim = clMat('wall_concrete_006', { tint: 0x878b87 });
+  const floorMat = floorSet || CL_FLOORS[1];
+  const roomFloor = clMat(floorMat.set, { tint: floorMat.tint, fallback: 0x9fa09c });
+  const roomCeil = clMat('floor_concrete_02', { tint: 0x6c706d });
+
+  const wallBox = (side, cAl, cy, len, h) => {
+    if (side === 'n') {
+      clAddBox(facade, len, h, wallT, cAl, cy, z - d / 2, 2.6);
+      addBoxCollider(len, h, wallT, cAl, cy, z - d / 2);
+    } else if (side === 's') {
+      clAddBox(facade, len, h, wallT, cAl, cy, z + d / 2, 2.6);
+      addBoxCollider(len, h, wallT, cAl, cy, z + d / 2);
+    } else if (side === 'w') {
+      clAddBox(facade, wallT, h, len, x - w / 2, cy, cAl, 2.6);
+      addBoxCollider(wallT, h, len, x - w / 2, cy, cAl);
+    } else {
+      clAddBox(facade, wallT, h, len, x + w / 2, cy, cAl, 2.6);
+      addBoxCollider(wallT, h, len, x + w / 2, cy, cAl);
+    }
+  };
+
+  for (let f = 0; f < floors; f++) {
+    const yBase = f * floorHeight;
+    const yTop = (f + 1) * floorHeight;
+    const yMid = (yBase + yTop) / 2;
+
+    if (f > 0) {
+      clSlab(w, 0.45, d, x, yBase, z, roomFloor, trim, roomCeil, 2.4);
+    } else if (enterable) {
+      // the ground room's own floor scan over the asphalt
+      clAddBox(inside, w - wallT, 0.04, d - wallT, x, 0.02, z, 2.4);
+    }
+
+    for (const side of ['n', 's', 'w', 'e']) {
+      const alongX = side === 'n' || side === 's';
+      const axisC = alongX ? x : z;
+      const len = alongX ? w : d;
+      const hasDoor = doorSide === side && f === 0;
+      if (!hasDoor) {
+        wallBox(side, axisC, yMid, len, floorHeight);
+        const cols = Math.max(2, Math.floor((len - 2.0) / 4.2));
+        clWindows(glassDark, glassLit, frame, side, x, z, w, d, yBase + 1.0, yTop - 0.6, 1, cols);
+        if (f === 0 && side === shopSide) {
+          // shopfront roll shutters on the street side
+          for (const frac of [-0.3, 0.3]) {
+            clShutter(side, x, z, w, d, frac * len * 0.78, 0.02, shutterKey, 1.25, 2.45);
+          }
+        }
+      } else {
+        const gap = axisC + doorOffset;
+        const lo = Math.max(0.6, (gap - doorW / 2) - (axisC - len / 2));
+        const hi = Math.max(0.6, (axisC + len / 2) - (gap + doorW / 2));
+        if (lo > 0.5) wallBox(side, axisC - len / 2 + lo / 2, yMid, lo, floorHeight);
+        if (hi > 0.5) wallBox(side, axisC + len / 2 - hi / 2, yMid, hi, floorHeight);
+        const lintelH = Math.max(0.4, floorHeight - doorH);
+        wallBox(side, gap, yTop - lintelH / 2, doorW + 0.2, lintelH);
+
+        // steel jambs, the roll shutter wound up in the lintel, and the sill
+        const jamb = clFrameMat();
+        const lintelBottom = yTop - lintelH;
+        const jh = Math.min(2.9, lintelBottom);
+        const shutterMat = clMat('window_shutter', { tint: 0xd8dad6, metal: 0.45 });
+        if (alongX) {
+          const dir = side === 's' ? 1 : -1;
+          const wz = z + dir * (d / 2 + 0.06);
+          clBox(0.14, jh, 0.3, gap - doorW / 2 - 0.07, jh / 2, wz, jamb, false, false, 1.6);
+          clBox(0.14, jh, 0.3, gap + doorW / 2 + 0.07, jh / 2, wz, jamb, false, false, 1.6);
+          clBox(doorW + 0.2, 0.4, 0.34, gap, lintelBottom - 0.2, z + dir * (d / 2 + 0.16), shutterMat, false, false, 1.8);
+        } else {
+          const dir = side === 'e' ? 1 : -1;
+          const wx = x + dir * (w / 2 + 0.06);
+          clBox(0.3, jh, 0.14, wx, jh / 2, gap - doorW / 2 - 0.07, jamb, false, false, 1.6);
+          clBox(0.3, jh, 0.14, wx, jh / 2, gap + doorW / 2 + 0.07, jamb, false, false, 1.6);
+          clBox(0.34, 0.4, doorW + 0.2, x + dir * (w / 2 + 0.16), lintelBottom - 0.2, gap, shutterMat, false, false, 1.8);
+        }
+
+        if (f > 0) {
+          clWindows(glassDark, glassLit, frame, side, x, z, w, d, yBase + 1.0, yTop - 0.6, 1, Math.max(2, Math.floor((len - 2.0) / 4.2)));
+        }
+      }
+    }
+  }
+
+  // Roll-shutter windows scanned with graffiti over the upper-floor windows.
+  if (floors > 1) {
+    const keys = ['window1', 'window2', 'window3'];
+    for (let f = 1; f < floors; f++) {
+      const len = (shopSide === 'n' || shopSide === 's') ? w : d;
+      const y = f * floorHeight + 1.0;
+      for (const frac of [-0.28, 0.28]) {
+        clShutter(shopSide, x, z, w, d, frac * len * 0.78, y, keys[(f + (frac > 0 ? 1 : 0)) % 3], 1.3, 1.5);
+      }
+    }
+  }
+
+  // The roof: a scanned tile deck, its parapets and the plant on top.
+  const roofY = floors * floorHeight;
+  clAddBox(roofBatch, w + 0.4, 0.45, d + 0.4, x, roofY - 0.225, z, 2.2);
+  addBoxCollider(w + 0.4, 0.45, d + 0.4, x, roofY - 0.225, z);
+  clAddBox(roofBatch, w + 0.4, 0.75, 0.35, x, roofY + 0.375, z - d / 2, 2.2);
+  addBoxCollider(w + 0.4, 0.75, 0.35, x, roofY + 0.375, z - d / 2);
+  clAddBox(roofBatch, w + 0.4, 0.75, 0.35, x, roofY + 0.375, z + d / 2, 2.2);
+  addBoxCollider(w + 0.4, 0.75, 0.35, x, roofY + 0.375, z + d / 2);
+
+  const plant = clBatch();
+  const bulk = clBatch();
+  const plantMat = clMat('metal_plate', { tint: 0x989c97, metal: 0.5 });
+  const rW = Math.max(1.2, w * 0.2);
+  const rD = Math.max(1.2, d * 0.2);
+  clAddBox(plant, rW, 1.5, rD, x - w * 0.24, roofY + 0.75, z - d * 0.2, 1.6);
+  clAddBox(plant, rW * 0.8, 1.1, rD * 0.8, x + w * 0.25, roofY + 0.55, z + d * 0.2, 1.6);
+  clAddBox(plant, rW * 0.7, 0.85, rD * 0.7, x + w * 0.2, roofY + 0.42, z - d * 0.22, 1.6);
+  // the brick stair bulkhead that comes out on the roof
+  clAddBox(bulk, 2.6, 2.4, 2.8, x - w * 0.18, roofY + 1.2, z + d * 0.22, 2.6);
+
+  if (upperBalcony && floors >= 2) {
+    clSlab(3.2, 0.35, 2.4, x + w / 2 + 1.4, floorHeight, z, roomFloor, trim, trim, 2.0);
+    const bRail = clBatch();
+    clAddBox(bRail, 3.2, 0.9, 0.08, x + w / 2 + 1.4, floorHeight + 0.45, z - 1.2, 1.6);
+    clAddBox(bRail, 3.2, 0.9, 0.08, x + w / 2 + 1.4, floorHeight + 0.45, z + 1.2, 1.6);
+    clAddBox(bRail, 0.08, 0.9, 2.4, x + w / 2 + 3.0, floorHeight + 0.45, z, 1.6);
+    clBatchMesh(bRail, clFrameMat());
+  }
+
+  if (enterable) {
+    // The rooms: a table, a bench and, by the entrance, a planter.
+    for (let f = 0; f < floors; f++) {
+      const y = f * floorHeight + 0.02;
+      clModel('table', x - w * 0.18, y, z - d * 0.16, f * 0.9, { h: 0.78 });
+      clModel('bench', x + w * 0.26, y, z - d * 0.22, Math.PI / 2, { w: 1.6 });
+      if (f === 0) clModel('planter', x - w * 0.28, y, z + d * 0.3, 0, { w: 0.95 });
+      else clModel('crate', x + w * 0.26, y, z + d * 0.24, 0.3, { w: 0.8 });
+    }
+  }
+
+  clBatchMesh(facade, wallMat);
+  clBatchMesh(roofBatch, roofMat);
+  clBatchMesh(glassDark, clGlassMat(false));
+  clBatchMesh(glassLit, clGlassMat(true));
+  clBatchMesh(frame, clFrameMat());
+  clBatchMesh(inside, roomFloor);
+  clBatchMesh(plant, plantMat);
+  clBatchMesh(bulk, wallMat);
+}
+
+/// A solid tower of the outer block: scanned brick or concrete walls with a
+/// real window grid, roof cap, roof unit, street roll shutter and a shuttered
+/// window above it. The body and the roof unit collide as the sketch tower did.
+function clTower(x, z, w, h, d, wall, roof) {
+  const body = clBatch();
+  const glassDark = clBatch();
+  const glassLit = clBatch();
+  const frame = clBatch();
+  const wallMat = clMat(wall.set, { tint: wall.tint, fallback: 0x9c9a94 });
+  const roofMat = clMat(roof.set, { tint: roof.tint, fallback: 0x8c8f8e });
+  const trim = clMat('wall_concrete_006', { tint: 0x878b87 });
+  clAddBox(body, w, h, d, x, h / 2, z, 2.8);
+  addBoxCollider(w, h, d, x, h / 2, z);
+  // a darker band at street level and a parapet round the roof
+  clAddBox(body, w + 0.24, 0.6, d + 0.24, x, 0.3, z, 2.4);
+  clAddBox(body, w + 0.3, 0.5, d + 0.3, x, h + 0.15, z, 2.4);
+  const rows = Math.max(2, Math.min(7, Math.floor(h / 3.4)));
+  const cols = Math.max(2, Math.min(4, Math.floor(w / 3.2)));
+  const colsD = Math.max(2, Math.min(4, Math.floor(d / 3.2)));
+  clWindows(glassDark, glassLit, frame, 's', x, z, w, d, 1.4, h - 1.2, rows, cols);
+  clWindows(glassDark, glassLit, frame, 'n', x, z, w, d, 1.4, h - 1.2, rows, cols);
+  clWindows(glassDark, glassLit, frame, 'e', x, z, w, d, 1.4, h - 1.2, rows, colsD);
+  clWindows(glassDark, glassLit, frame, 'w', x, z, w, d, 1.4, h - 1.2, rows, colsD);
+  clModel('door', x + w * 0.2, 0.02, z + d / 2 + 0.16, 0, { h: 2.5 });
+  // the blue rusted shutter wound up above the door
+  clBox(w * 0.42, 0.42, 0.3, x + w * 0.2, 2.72, z + d / 2 + 0.2, clMat('door_shutter', { tint: 0xdcdeda, metal: 0.45 }), false, false, 1.8);
+  clModel('window2', x - w * 0.18, h * 0.55, z + d / 2 + 0.16, 0, { w: 1.3 });
+  // the roof unit the sketch tower carried keeps its cover
+  clBox(2.2, 1.1, 2.2, x, h + 0.55, z, clMat('metal_plate', { tint: 0x949893, metal: 0.5 }), true, true, 1.4);
+  clBatchMesh(body, wallMat);
+  clBatchMesh(glassDark, clGlassMat(false));
+  clBatchMesh(glassLit, clGlassMat(true));
+  clBatchMesh(frame, clFrameMat());
+  // a pair of vents on the roof, clear of the unit
+  clBox(0.9, 2.2, 0.9, x - w * 0.28, h + 1.1, z - d * 0.25, clMat('wall_concrete_005', { tint: 0x8a8d89 }), false, false, 1.6);
+  void trim;
+}
+
+/// A scanned crate stack standing in for a sketch box; the collider and the
+/// grapple targets match the box it replaces.
+function clCrateStack(w, h, d, x, y, z) {
+  addBoxCollider(w, h, d, x, y, z);
+  const n = Math.max(1, Math.round(h / 1.3));
+  for (let i = 0; i < n; i++) {
+    clModel('crate', x, y - h / 2 + (i * h) / n, z, (i % 2) * 0.4 - 0.2, { w: w * 0.96, h: (h / n) * 0.97 });
+  }
+}
+
+/// A planter with a shrub where the old blocky tree stood; the planter takes
+/// the tree's place as a solid obstacle.
+function clPlanterTree(x, z, scale = 1) {
+  const pw = 1.5 * scale;
+  clModel('planter', x, 0, z, 0, { w: pw });
+  addBoxCollider(pw * 0.92, 0.55 * scale, pw * 0.92, x, 0.275 * scale, z);
+  clModel('shrub', x, 0.45 * scale, z, Math.random() * Math.PI * 2, { h: 2.5 * scale, w: 1.9 * scale });
+}
+
 function buildCityLightsMap(isFreeForAll = false) {
   clearCurrentMap();
   scene.fog.near = 36;
   scene.fog.far = 115;
 
+  // Scanned surfaces use the standard lighting model, so this map alone is
+  // lit brighter and written in sRGB; every other map keeps its own look.
+  ambientLight.intensity = 1.15;
+  sun.intensity = 0.85;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+
   const mapSize = 110;
   const half = mapSize / 2;
 
-  const baseGround = new THREE.Mesh(new THREE.PlaneGeometry(mapSize, mapSize), roadMat);
-  baseGround.rotation.x = -Math.PI / 2;
-  mapWorldGroup.add(baseGround);
+  // ---- the streets: a real worn asphalt scan over the whole block --------
+  const baseGround = clPlane(mapSize, mapSize, 0, 0, 0, clMat('asphalt_02', { tint: 0xc8cbc9 }), -Math.PI / 2, 4.8);
   grappleableMeshes.push(baseGround);
 
   const stripeGeoNS = new THREE.PlaneGeometry(0.32, 3.2);
   const stripeGeoEW = new THREE.PlaneGeometry(3.2, 0.32);
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf6f3eb });
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: 0xd8d5c9,
+    roughness: 0.82,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
   for (let i = -48; i <= 48; i += 6) {
     if (Math.abs(i) < 10) continue;
     const ns = new THREE.Mesh(stripeGeoNS, stripeMat);
@@ -4214,77 +4819,121 @@ function buildCityLightsMap(isFreeForAll = false) {
     mapWorldGroup.add(ew);
   }
 
+  // ---- pavements: real paver scans on the four corner blocks -------------
+  const pavementA = clMat('concrete_pavement', { tint: 0xb9bab5 });
+  const pavementB = clMat('concrete_pavers', { tint: 0xb4b5b0 });
+  const kerbMat = clMat('wall_concrete_006', { tint: 0x949792 });
   const sidewalkBlocks = [
-    [-31, -31, 42, 42],
-    [31, -31, 42, 42],
-    [-31, 31, 42, 42],
-    [31, 31, 42, 42]
+    [-31, -31, 42, 42, pavementA],
+    [31, -31, 42, 42, pavementB],
+    [-31, 31, 42, 42, pavementB],
+    [31, 31, 42, 42, pavementA]
   ];
-  sidewalkBlocks.forEach(([bx, bz, bw, bd]) => {
-    createWalkableDeck(bw, 0.22, bd, bx, 0.22, bz, curbMat, true);
+  sidewalkBlocks.forEach(([bx, bz, bw, bd, topMat]) => {
+    clSlab(bw, 0.22, bd, bx, 0.22, bz, topMat, kerbMat, kerbMat, 2.6);
+    // the kerb stones along the two street edges
+    const edgeMat = clMat('wall_concrete_005', { tint: 0xa3a5a0 });
+    const dirX = bx < 0 ? 1 : -1;
+    const dirZ = bz < 0 ? 1 : -1;
+    clBox(0.28, 0.26, bd, bx + dirX * (bw / 2 - 0.14), 0.13, bz, edgeMat, false, false, 1.8);
+    clBox(bw, 0.26, 0.28, bx, 0.13, bz + dirZ * (bd / 2 - 0.14), edgeMat, false, false, 1.8);
   });
 
-  createSketchBox(mapSize, 12, 1.5, 0, 6, -half);
-  createSketchBox(mapSize, 12, 1.5, 0, 6, half);
-  createSketchBox(1.5, 12, mapSize, -half, 6, 0);
-  createSketchBox(1.5, 12, mapSize, half, 6, 0);
+  // ---- the block beyond: a dark brick boundary wall ----------------------
+  const borderMat = clMat('wall_brick_010', { tint: 0x9c9d99 });
+  const borderCap = clMat('wall_concrete_006', { tint: 0x8e918d });
+  clBox(mapSize, 12, 1.5, 0, 6, -half, borderMat, true, true, 3.2);
+  clBox(mapSize, 12, 1.5, 0, 6, half, borderMat, true, true, 3.2);
+  clBox(1.5, 12, mapSize, -half, 6, 0, borderMat, true, true, 3.2);
+  clBox(1.5, 12, mapSize, half, 6, 0, borderMat, true, true, 3.2);
+  clBox(mapSize + 0.3, 0.35, 1.8, 0, 12.15, -half, borderCap, false, false, 2.4);
+  clBox(mapSize + 0.3, 0.35, 1.8, 0, 12.15, half, borderCap, false, false, 2.4);
+  clBox(1.8, 0.35, mapSize + 0.3, -half, 12.15, 0, borderCap, false, false, 2.4);
+  clBox(1.8, 0.35, mapSize + 0.3, half, 12.15, 0, borderCap, false, false, 2.4);
 
   addStreetCar(-3.6, 12, 0, carBodyYellowMat);
   addStreetCar(3.6, -15, Math.PI, carBodyBlueMat);
   addStreetCar(-16, 3.6, Math.PI / 2, carBodyRedMat);
   addStreetCar(18, -3.6, -Math.PI / 2, carBodyBlueMat);
 
-  buildEnterableBuilding({
-    x: -24, z: -22, w: 12, d: 11,
-    floors: 2, floorHeight: 4.2, mat: brickMat,
-    doorSide: 'east', doorOffset: 0, hasUpperBalcony: true
+  // ---- the four corner buildings she can walk into ------------------------
+  clBuilding({
+    x: -24, z: -22, w: 12, d: 11, floors: 2, floorHeight: 4.2,
+    wall: CL_WALLS[0], roof: CL_ROOFS[0], floorSet: CL_FLOORS[0],
+    enterable: true, doorSide: 'east', doorOffset: 0, upperBalcony: true,
+    shopSide: 'south'
   });
-  createSketchBox(2.4, 1.3, 2.4, -20.5, 0.65, -25.5, crateMat);
-  createSketchBox(2.4, 2.6, 2.4, -20.5, 1.3, -22.5, crateMat);
+  clCrateStack(2.4, 1.3, 2.4, -20.5, 0.65, -25.5);
+  clCrateStack(2.4, 2.6, 2.4, -20.5, 1.3, -22.5);
 
-  buildEnterableBuilding({
-    x: 24, z: -23, w: 13, d: 11,
-    floors: 2, floorHeight: 4.4, mat: wallMat,
-    doorSide: 'west', doorOffset: 0, hasUpperBalcony: true
+  clBuilding({
+    x: 24, z: -23, w: 13, d: 11, floors: 2, floorHeight: 4.4,
+    wall: CL_WALLS[1], roof: CL_ROOFS[1], floorSet: CL_FLOORS[1],
+    enterable: true, doorSide: 'west', doorOffset: 0, upperBalcony: true,
+    shopSide: 'north'
   });
-  createSketchBox(2.4, 1.4, 2.4, 20.0, 0.7, -26.5, crateMat);
-  createSketchBox(2.4, 2.8, 2.4, 20.0, 1.4, -23.5, crateMat);
+  clCrateStack(2.4, 1.4, 2.4, 20.0, 0.7, -26.5);
+  clCrateStack(2.4, 2.8, 2.4, 20.0, 1.4, -23.5);
 
-  buildEnterableBuilding({
-    x: -25, z: 23, w: 12, d: 11,
-    floors: 1, floorHeight: 4.2, mat: brickMat,
-    doorSide: 'east', doorOffset: 0
+  clBuilding({
+    x: -25, z: 23, w: 12, d: 11, floors: 1, floorHeight: 4.2,
+    wall: CL_WALLS[2], roof: CL_ROOFS[2], floorSet: CL_FLOORS[3],
+    enterable: true, doorSide: 'east', doorOffset: 0, shopSide: 'north'
   });
 
-  buildEnterableBuilding({
-    x: 25, z: 23, w: 12, d: 11,
-    floors: 2, floorHeight: 4.0, mat: slateMat,
-    doorSide: 'north', doorOffset: 0, hasUpperBalcony: false
+  clBuilding({
+    x: 25, z: 23, w: 12, d: 11, floors: 2, floorHeight: 4.0,
+    wall: CL_WALLS[3], roof: CL_ROOFS[0], floorSet: CL_FLOORS[2],
+    enterable: true, doorSide: 'north', doorOffset: 0, upperBalcony: false,
+    shopSide: 'west'
   });
-  createSketchBox(2.4, 1.3, 2.4, 21.5, 0.65, 26.5, crateMat);
-  createSketchBox(2.4, 2.6, 2.4, 21.5, 1.3, 23.5, crateMat);
+  clCrateStack(2.4, 1.3, 2.4, 21.5, 0.65, 26.5);
+  clCrateStack(2.4, 2.6, 2.4, 21.5, 1.3, 23.5);
 
-  buildTowerBuilding(-39, -39, 10, 18, 10, wallMat);
-  buildTowerBuilding(39, -38, 11, 22, 10, brickMat);
-  buildTowerBuilding(-39, 39, 10, 16, 11, slateMat);
-  buildTowerBuilding(39, 39, 11, 20, 11, wallMat);
+  // ---- the outer block: solid brick and concrete towers -------------------
+  clTower(-39, -39, 10, 18, 10, CL_WALLS[4], CL_ROOFS[1]);
+  clTower(39, -38, 11, 22, 10, CL_WALLS[5], CL_ROOFS[0]);
+  clTower(-39, 39, 10, 16, 11, CL_WALLS[6], CL_ROOFS[2]);
+  clTower(39, 39, 11, 20, 11, CL_WALLS[7], CL_ROOFS[1]);
 
-  createSketchBox(4.5, 6.5, 3.0, -11, 3.25, -12, slateMat);
-  createSketchBox(4.5, 8.5, 3.0, 12, 4.25, 13, brickMat);
-  createSketchBox(3.5, 5.5, 3.5, 11, 2.75, -14, crateMat);
-  createSketchBox(3.5, 7.0, 3.5, -12, 3.5, 14, crateMat);
+  // ---- smaller buildings at the corners of the crossroads ----------------
+  clBuilding({ x: -11, z: -12, w: 4.5, d: 3.0, floors: 2, floorHeight: 3.25,
+    wall: CL_WALLS[8], roof: CL_ROOFS[2], shopSide: 'east', shutterKey: 'door' });
+  clBuilding({ x: 12, z: 13, w: 4.5, d: 3.0, floors: 3, floorHeight: 2.84,
+    wall: CL_WALLS[9], roof: CL_ROOFS[0], shopSide: 'west' });
+  clBuilding({ x: 11, z: -14, w: 3.5, d: 3.5, floors: 2, floorHeight: 2.75,
+    wall: CL_WALLS[10], roof: CL_ROOFS[1], shopSide: 'south' });
+  clBuilding({ x: -12, z: 14, w: 3.5, d: 3.5, floors: 2, floorHeight: 3.5,
+    wall: CL_WALLS[11], roof: CL_ROOFS[2], floorSet: CL_FLOORS[4],
+    enterable: true, doorSide: 'west', shopSide: 'north' });
 
-  createSketchBox(2.6, 1.3, 1.6, -6.5, 0.65, 6.5, crateMat);
-  createSketchBox(2.6, 1.3, 1.6, 6.8, 0.65, -7.2, crateMat);
-  createSketchBox(2.2, 1.2, 2.2, -7.5, 0.6, -18, crateMat);
-  createSketchBox(2.2, 1.2, 2.2, 8.0, 0.6, 19, crateMat);
+  // ---- scattered crates, planters, bins and lamps at street level ---------
+  clCrateStack(2.6, 1.3, 1.6, -6.5, 0.65, 6.5);
+  clCrateStack(2.6, 1.3, 1.6, 6.8, 0.65, -7.2);
+  clCrateStack(2.2, 1.2, 2.2, -7.5, 0.6, -18);
+  clCrateStack(2.2, 1.2, 2.2, 8.0, 0.6, 19);
 
-  addSkyTree(-13.5, -19.5, 1.1);
-  addSkyTree(-14.5, 18.5, 1.0);
-  addSkyTree(14.0, -19.0, 1.15);
-  addSkyTree(14.5, 19.5, 0.95);
-  addSkyTree(-34, -14, 1.2);
-  addSkyTree(35, 14, 1.1);
+  clPlanterTree(-13.5, -19.5, 1.1);
+  clPlanterTree(-14.5, 18.5, 1.0);
+  clPlanterTree(14.0, -19.0, 1.15);
+  clPlanterTree(14.5, 19.5, 0.95);
+  clPlanterTree(-34, -14, 1.2);
+  clPlanterTree(35, 14, 1.1);
+
+  // street lamps along the pavements and metal bins by the corners
+  for (const [lx, lz, lr] of [
+    [-12.0, -27.0, 0.4], [12.0, -27.0, 2.6],
+    [-12.0, 27.0, 3.6], [12.0, 27.0, 5.8],
+    [-27.0, -12.0, 1.2], [27.0, 12.0, 4.4]
+  ]) {
+    clModel('lamp', lx, 0.22, lz, lr, { h: 5.4 });
+  }
+  for (const [bx, bz, br] of [
+    [-11.6, -16.4, 0.4], [11.8, -15.2, 2.2],
+    [-16.2, 11.4, 1.1], [15.8, 11.8, 3.0]
+  ]) {
+    clModel('bin', bx, 0.22, bz, br, { h: 0.95 });
+  }
 
   if (isFreeForAll) {
     if (!smNetSuppressBots) spawnFreeForAllBots('city-lights');
