@@ -6477,6 +6477,18 @@ function buildOverhaulMap(modeKey = 'free-for-all') {
     createSketchBox(0.12, 0.1, OVERHAUL_SIZE, -half, y, 0, frameMat, false, false, false);
     createSketchBox(0.12, 0.1, OVERHAUL_SIZE, half, y, 0, frameMat, false, false, false);
   });
+  // An invisible barrier rises high over the fence, just outside it: the hook
+  // still catches the wire, but no jump, slide, wall-kick or grapple pull can
+  // carry her over the fence and out of the yard. It has no mesh, so it is
+  // never drawn and never catches the hook itself.
+  const barrierH = 64;
+  const barrierY = barrierH * 0.5 - 2;
+  const barrierAt = half + 0.7;
+  const barrierLen = OVERHAUL_SIZE + 2.0;
+  addBoxCollider(barrierLen, barrierH, 0.5, 0, barrierY, -barrierAt);
+  addBoxCollider(barrierLen, barrierH, 0.5, 0, barrierY, barrierAt);
+  addBoxCollider(0.5, barrierH, barrierLen, -barrierAt, barrierY, 0);
+  addBoxCollider(0.5, barrierH, barrierLen, barrierAt, barrierY, 0);
   // floodlight masts in the corners
   [[-21.2, -21.2], [21.2, -21.2], [-21.2, 21.2], [21.2, 21.2]].forEach(([x, z]) => {
     createSketchBox(0.22, 6.4, 0.22, x, 3.2, z, frameMat);
