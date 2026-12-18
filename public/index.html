@@ -4957,6 +4957,35 @@ async function clPreload() {
 }
 clPreload();
 
+// The NYC district the Mesh Editor exported (nyc-district-light.glb): the whole
+// Projects map as one textured model. It loads quietly while the menus are up and
+// buildProjectsMap places it instead of building its low-poly box stand-ins when
+// the file is in public/assets/.
+const NYC_DISTRICT_URL = 'assets/nyc-district-light.glb';
+let nycDistrictModel = null;
+let nycDistrictLoading = null;
+function nycDistrictPreload() {
+  if (nycDistrictLoading) return nycDistrictLoading;
+  const loader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
+  if (!loader) return Promise.resolve(null);
+  nycDistrictLoading = new Promise((resolve) => {
+    loader.load(NYC_DISTRICT_URL, (gltf) => {
+      nycDistrictModel = gltf.scene;
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        o.frustumCulled = true;
+        if (o.material) {
+          o.material.side = THREE.FrontSide;
+          o.material.needsUpdate = true;
+        }
+      });
+      resolve(nycDistrictModel);
+    }, undefined, () => resolve(null));
+  });
+  return nycDistrictLoading;
+}
+nycDistrictPreload();
+
 /// One shared standard material for a scanned set. Every face of every box
 /// carries its true size in UVs, so one scan tiles at real metres across the
 /// whole map with a single copy of its three maps in memory.
@@ -6702,7 +6731,121 @@ const PROJECT_SPOTS = (() => {
   return s;
 })();
 
+// The textured NYC district from the Mesh Editor: clones the loaded GLB, lays
+// colliders over its solid shapes and puts the loot where it makes sense.
+function buildProjectsFromModel(isBattleRoyale = false) {
+  clearCurrentMap();
+  lootCases.length = 0;
+  groundLoot.length = 0;
+  scene.fog.near = 90;
+  scene.fog.far = 330;
+  scene.fog.color.setHex(0x9a7f74);
+  scene.background = new THREE.Color(0x9a7f74);
+
+  const model = nycDistrictModel.clone(true);
+  model.position.set(0, 0, 0);
+  mapWorldGroup.add(model);
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    grappleableMeshes.push(o);
+    const m = o.material;
+    if (m) {
+      if (m.transparent) m.depthWrite = false;
+      if (m.map) m.map.anisotropy = 1;
+    }
+  });
+
+  // ---- colliders: the GLB has no physics in it, so the solids get their boxes
+  // from the same layout that the model was built from
+  const solid = (w, h, d, x, y, z) => addBoxCollider(w, h, d, x, y, z);
+  for (const sp of PROJECT_SPOTS) solid(14, 16.6, 12, sp[0], 8.3, sp[1]);
+  for (const x of [-16, 2, 18]) solid(9.4, 8.2, 10.4, x, 4.1, 70);
+  for (const t of [[-145, 55], [-85, 55], [-145, 125], [-85, 125]]) solid(36, 48, 22, t[0], 24, t[1]);
+  solid(60, 30, 48, 0, 15, 0);
+  solid(40, 270, 32, 0, 165, 0);
+  solid(26, 120, 28, 80, 60, 0);
+  for (const t of [[80, -80], [-80, -80], [160, -80], [160, 80]]) solid(26, 120, 28, t[0], 60, t[1]);
+  solid(30, 110, 30, 160, 55, 0);
+  solid(30, 130, 30, -80, 65, -160);
+  solid(30, 120, 30, 0, 60, 141);
+  for (const x of [-180, -171, -162, -153, -144, -135]) {
+    solid(8, 4.4, 5.6, x, 2.2, -54); solid(8, 4.4, 5.6, x, 2.2, -106);
+    solid(8, 4.4, 5.6, x, 2.2, 27); solid(8, 4.4, 5.6, x, 2.2, -27);
+  }
+  for (const x of [133, 142, 151, 160, 169, 178]) {
+    solid(8, 4.4, 5.6, x, 2.2, -27); solid(8, 4.4, 5.6, x, 2.2, 27);
+    solid(8, 4.4, 5.6, x, 2.2, -54); solid(8, 4.4, 5.6, x, 2.2, -106);
+  }
+  for (const x of [-24, -15, -6, 3, 12, 21]) solid(8, 4.4, 5.6, x, 2.2, 150);
+
+  // ---- loot cases in smart places: lot stalls, alleys, tower bases, stores
+  const alleySpots = [];
+  for (const r of PROJECT_ROWS) {
+    const xs = r[1];
+    for (let i = 0; i < xs.length - 1; i++) {
+      if (xs[i + 1] - xs[i] < 19.5) alleySpots.push([(xs[i] + xs[i + 1]) / 2, r[0]]);
+    }
+  }
+  for (const b of [[-158.5, 0, true], [-80, 0, true], [-158.5, -80, true], [80, -158.5, false], [80, 139.5, false], [158.5, 139.5, false]]) {
+    const cx = b[0], cz = b[1], skip = b[2];
+    const xs = skip ? [cx - 19, cx + 19] : [cx - 19, cx, cx + 19];
+    const zs = skip ? [cz - 19, cz, cz + 19] : [cz];
+    for (const x of xs) for (let i = 0; i < zs.length - 1; i++) alleySpots.push([(xs[0] + xs[xs.length - 1]) / 2, zs[i]]);
+    alleySpots.push([cx, zs[0]]);
+  }
+  const caseSpots = [];
+  for (let i = 0; i < 11; i++) { caseSpots.push([-29.4 + i * 5.6, -158]); caseSpots.push([-29.4 + i * 5.6, -59]); }
+  for (let i = 0; i < 12; i++) { caseSpots.push([-169 + i * 9.2, 20]); caseSpots.push([-169 + i * 9.2, 160]); }
+  for (let i = 0; i < alleySpots.length && caseSpots.length < 92; i += 2) caseSpots.push(alleySpots[i]);
+  for (const t of [[-145, 55], [-85, 55], [-145, 125], [-85, 125]]) {
+    caseSpots.push([t[0] - 10, t[1] + 16], [t[0] + 10, t[1] + 16]);
+  }
+  for (const x of [-16, 2, 18]) caseSpots.push([x, 80]);
+  for (const t of [[-24, 0], [24, 0], [0, -32], [0, 32], [64, 0], [96, 0]]) caseSpots.push([t[0], t[1]]);
+  for (const x of [-162, -144, -126, 142, 160, 178]) caseSpots.push([x, 34], [x, -62]);
+
+  let placed = 0;
+  for (const sp of caseSpots) {
+    if (placed >= 100) break;
+    spawnLootCase(sp[0], sp[1], 0.35);
+    placed++;
+  }
+  while (placed < 100) {
+    const a = (placed * 2.399963) % 6.283185;
+    const rad = 40 + (placed % 7) * 18;
+    const px = Math.cos(a) * rad;
+    const pz = Math.sin(a) * rad;
+    if (Math.abs(px) < 186 && Math.abs(pz) < 150 && Math.hypot(px, pz) > 24) spawnLootCase(px, pz, 0.35);
+    placed++;
+  }
+
+  if (isBattleRoyale && !smNetSuppressBots) {
+    const botSpawns = [];
+    for (let i = 0; i < 44; i++) {
+      const ang = i * 2.399963229728653;
+      const rad = 130 * Math.sqrt((i + 0.5) / 44);
+      let sx = Math.cos(ang) * rad;
+      let sz = Math.sin(ang) * rad;
+      if (Math.hypot(sx, sz - 28) < 22) { sx *= 1.24; sz *= 1.24; }
+      sx = Math.max(-176, Math.min(176, sx));
+      sz = Math.max(-176, Math.min(176, sz));
+      botSpawns.push([sx, sz]);
+    }
+    botSpawns.forEach((sp, i) => {
+      spawnTarget(sp[0], sp[1], 'roam', {
+        maxHp: 300, isPvP: true, startWithMelee: true,
+        name: `BOT-${String.fromCharCode(65 + (i % 26))}${i >= 26 ? i : ''}`
+      });
+    });
+    state.brAliveCount = botSpawns.length;
+  }
+}
+
 function buildProjectsMap(isBattleRoyale = false) {
+  if (nycDistrictModel) {
+    buildProjectsFromModel(isBattleRoyale);
+    return;
+  }
   clearCurrentMap();
   lootCases.length = 0;
   groundLoot.length = 0;
