@@ -731,6 +731,10 @@
     background: linear-gradient(100deg, rgba(90, 70, 34, 0.95), rgba(34, 28, 18, 0.96));
     color: #fff6e2;
   }
+  /* the mode or map the lobby's PLAY button will start */
+  .mode-card-btn.selected {
+    box-shadow: 0 0 0 2px var(--fx-gold), 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 24px rgba(242, 177, 58, 0.32);
+  }
   .mode-card-top { gap: 10px; }
   .mode-card-top > span:first-child {
     font-size: 19px; font-weight: 900; font-style: italic;
@@ -917,7 +921,10 @@
           <div class="sm-card-img" style="background:linear-gradient(135deg,#6b6860,#4a4740);"></div>
           <span>PLAY NOW</span>
         </button>
-        <button id="btn-title-modes" class="sm-card-btn secondary" type="button">CHANGE MODE</button>
+        <button id="btn-title-modes" class="sm-card-btn secondary" type="button">
+          CHANGE MODE
+          <span id="sm-pick-label" style="padding: 0; margin-top: 3px; font-size: 9px; opacity: 0.8; letter-spacing: 0.3px;">FREE FOR ALL · SHOOTING RANGE</span>
+        </button>
         <div class="sm-battlepass">
           <div class="sm-bp-art"></div>
           <span>STICK MAYHEM BATTLEPASS</span>
@@ -11117,6 +11124,8 @@ const state = {
   isADS: false, isCrouching: false, isFiring: false,
   sens: { ...DEFAULT_SENS },
   reticleColors: { crosshair: '#1a1a1a', hitmarker: '#ffffff' },
+  // the mode and map the lobby's PLAY buttons start (picked in the menus)
+  pickMode: 'free-for-all', pickMap: 'shooting-range',
   isSliding: false, slideTimer: 0, slideAutoStandTimer: 0,
   slideDir: new THREE.Vector3(), slideSpeed: 0, slideRoll: 0,
   usingKnife: false,
@@ -11859,6 +11868,93 @@ function openMapSelectForMode(modeKey) {
   gameModeScreen.classList.remove('open');
   mapSelectScreen.classList.add('open');
 }
+
+// What the lobby has picked: the mode and map chosen in the mode / map screens.
+// The mode and map screens only pick — they never start a match: the lobby's
+// PLAY buttons do that (queuing an online match, or straight into the solo
+// range). The matchmaking card then offers PLAY OFFLINE if you would rather
+// fight the bots.
+const PICK_STORAGE_KEY = 'sketch_fps_pick_v1';
+const PICK_MODE_NAMES = {
+  'shooting-range': 'SHOOTING RANGE', 'free-for-all': 'FREE FOR ALL',
+  'duel': 'DUEL', 'battle-royale': 'BATTLE ROYALE'
+};
+const PICK_MAP_NAMES = {
+  'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
+  'overhaul': 'OVERHAUL', 'projects': 'THE PROJECTS', 'harbor': 'HARBOR CITY', 'neon': 'NEON'
+};
+
+function duelPickMap() {
+  return state.duelMap === 'overhaul' ? 'overhaul' : (state.duelMap === 'neon' ? 'neon' : 'shooting-range');
+}
+
+function savePick() {
+  try {
+    localStorage.setItem(PICK_STORAGE_KEY, JSON.stringify({ mode: state.pickMode, map: state.pickMap }));
+  } catch (_) {}
+}
+
+function loadPick() {
+  let parsed = null;
+  try { parsed = JSON.parse(localStorage.getItem(PICK_STORAGE_KEY) || 'null'); } catch (_) {}
+  if (parsed && typeof parsed === 'object') {
+    if (parsed.mode && PICK_MODE_NAMES[parsed.mode]) state.pickMode = parsed.mode;
+    if (parsed.map && PICK_MAP_NAMES[parsed.map]) state.pickMap = parsed.map;
+  }
+}
+
+function refreshPickUI() {
+  const mode = state.pickMode || 'free-for-all';
+  const map = state.pickMap || 'shooting-range';
+  const label = document.getElementById('sm-pick-label');
+  if (label) label.textContent = (PICK_MODE_NAMES[mode] || mode) + ' · ' + (PICK_MAP_NAMES[map] || map);
+  const cards = [
+    ['shooting-range', 'btn-mode-shooting-range'],
+    ['free-for-all', 'btn-mode-free-for-all'],
+    ['duel', 'btn-mode-duel'],
+    ['battle-royale', 'btn-mode-battle-royale']
+  ];
+  cards.forEach((c) => {
+    const el = document.getElementById(c[1]);
+    if (el) el.classList.toggle('selected', c[0] === mode);
+  });
+}
+
+// Picking a map only picks the match and goes back to the lobby; PLAY starts it.
+function pickMatch(modeKey, mapKey) {
+  state.pickMode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
+  state.pickMap = PICK_MAP_NAMES[mapKey] ? mapKey : 'shooting-range';
+  savePick();
+  refreshPickUI();
+  showTitleScreen();
+}
+
+// Remember the duel pick for the lobby's PLAY button (which then queues the
+// duel online, with PLAY OFFLINE for a duel against bots).
+function rememberDuelPick() {
+  state.pickMode = 'duel';
+  state.pickMap = duelPickMap();
+  savePick();
+  refreshPickUI();
+}
+
+// The lobby's PLAY buttons (▶ PLAY and PLAY NOW) start the picked match: an
+// online mode queues straight away and the matchmaking card offers PLAY
+// OFFLINE, the solo Shooting Range drops straight in.
+function startPickedMatch() {
+  const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
+  const map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  showTitleScreen();
+  if (mode === 'duel') {
+    if (typeof SMNet !== 'undefined' && SMNet.queueDuel) {
+      SMNet.queueDuel(state.duelTeamSize || 1, map === 'overhaul' || map === 'neon' ? map : 'shooting-range');
+    }
+    return;
+  }
+  enterMatch(mode, map);
+}
+loadPick();
+refreshPickUI();
 
 // Map briefing screen from the warzone mockup: map description, map size and
 // a loading bar. Shown when a battle royale map is launched.
@@ -13113,8 +13209,8 @@ applyEquippedLook();
 setTimeout(() => { try { ensureLobbyPreview(); } catch (e) {} }, 120);
 
 
-bindAction(document.getElementById('btn-title-play'), openModeSelect);
-bindAction(document.getElementById('btn-title-play-main'), openModeSelect);
+bindAction(document.getElementById('btn-title-play'), startPickedMatch);
+bindAction(document.getElementById('btn-title-play-main'), startPickedMatch);
 bindAction(document.getElementById('btn-title-modes'), openModeSelect);
 bindAction(document.getElementById('btn-title-loadout'), openLoadoutMenu);
 bindAction(document.getElementById('btn-title-settings'), () => openSettingsFrom('title'));
@@ -13124,12 +13220,12 @@ bindAction(document.getElementById('btn-mode-shooting-range'), () => openMapSele
 bindAction(document.getElementById('btn-mode-free-for-all'), () => openMapSelectForMode('free-for-all'));
 bindAction(document.getElementById('btn-mode-battle-royale'), () => openMapSelectForMode('battle-royale'));
 bindAction(document.getElementById('btn-maps-back'), openModeSelect);
-bindAction(document.getElementById('btn-map-city-lights'), () => enterMatch(state.activeMode || 'free-for-all', 'city-lights'));
-bindAction(document.getElementById('btn-map-shooting-range'), () => enterMatch(state.activeMode || 'shooting-range', 'shooting-range'));
-bindAction(document.getElementById('btn-map-projects'), () => enterMatch('battle-royale', 'projects'));
-bindAction(document.getElementById('btn-map-harbor'), () => enterMatch('battle-royale', 'harbor'));
-bindAction(document.getElementById('btn-map-overhaul'), () => enterMatch(state.activeMode || 'free-for-all', 'overhaul'));
-bindAction(document.getElementById('btn-map-overhaul-br'), () => enterMatch('battle-royale', 'overhaul'));
+bindAction(document.getElementById('btn-map-city-lights'), () => pickMatch(state.activeMode || 'free-for-all', 'city-lights'));
+bindAction(document.getElementById('btn-map-shooting-range'), () => pickMatch(state.activeMode || 'shooting-range', 'shooting-range'));
+bindAction(document.getElementById('btn-map-projects'), () => pickMatch('battle-royale', 'projects'));
+bindAction(document.getElementById('btn-map-harbor'), () => pickMatch('battle-royale', 'harbor'));
+bindAction(document.getElementById('btn-map-overhaul'), () => pickMatch(state.activeMode || 'free-for-all', 'overhaul'));
+bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('battle-royale', 'overhaul'));
 
 ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('primary', id));
@@ -16934,6 +17030,8 @@ function openDuelMenu() {
   mapSelectScreen.classList.remove('open');
   document.getElementById('duel-screen').classList.add('open');
   refreshDuelUI();
+  // picking the duel mode remembers it for the lobby's PLAY button
+  rememberDuelPick();
 }
 function refreshDuelUI() {
   const size = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
@@ -16978,14 +17076,17 @@ bindAction(document.getElementById('btn-duel-bots'), () => {
 bindAction(document.getElementById('btn-duel-map-range'), () => {
   state.duelMap = 'shooting-range';
   refreshDuelUI();
+  rememberDuelPick();
 });
 bindAction(document.getElementById('btn-duel-map-overhaul'), () => {
   state.duelMap = 'overhaul';
   refreshDuelUI();
+  rememberDuelPick();
 });
 bindAction(document.getElementById('btn-duel-map-neon'), () => {
   state.duelMap = 'neon';
   refreshDuelUI();
+  rememberDuelPick();
 });
 bindAction(document.getElementById('btn-duel-back'), () => {
   document.getElementById('duel-screen').classList.remove('open');
