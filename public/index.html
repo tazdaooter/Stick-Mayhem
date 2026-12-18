@@ -12999,6 +12999,9 @@ function findNearbyWallKick() {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (feetY > c.maxY + 0.35) continue;
+    // a wide slab overhead (the Neon hall ceiling) is not a wall to kick
+    // from, neither from below it nor from up on top of it
+    if (c.maxX - c.minX > 30 && c.maxZ - c.minZ > 30 && c.minY > 4) continue;
 
     const closestX = THREE.MathUtils.clamp(px, c.minX, c.maxX);
     const closestZ = THREE.MathUtils.clamp(pz, c.minZ, c.maxZ);
@@ -13582,6 +13585,7 @@ function tryBotWallKick(botGroup) {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (feetY > c.maxY + 0.35) continue;
+    if (c.maxX - c.minX > 30 && c.maxZ - c.minZ > 30 && c.minY > 4) continue;
     const cx = THREE.MathUtils.clamp(px, c.minX, c.maxX);
     const cz = THREE.MathUtils.clamp(pz, c.minZ, c.maxZ);
     const dx = px - cx;
