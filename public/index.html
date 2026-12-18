@@ -12897,8 +12897,10 @@ const skinsScreen = document.getElementById('skins-screen');
 let skinPreview = null;
 let lobbyPreview = null;
 
-function createLobbyPreview() {
-  const canvasEl = document.getElementById('lobby-preview');
+// The little display stage the character stands on in the lobby and in the
+// customize (skins) menu: same rig, same lights, same camera framing, so the
+// operator looks exactly the same — and fits the box — in both places.
+function createPreviewStage(canvasEl) {
   if (!canvasEl || typeof buildCharacterRig !== 'function') return null;
 
   const previewRenderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
@@ -12973,14 +12975,19 @@ function createLobbyPreview() {
   return { canvasEl, renderer: previewRenderer, scene: previewScene, camera: previewCamera, model, last: performance.now() };
 }
 
-function drawLobbyPreview(now) {
-  if (!lobbyPreview) return;
-  const titleEl = document.getElementById('title-screen');
-  const titleOpen = titleEl && titleEl.classList.contains('open');
-  if (!titleOpen) return;
-  requestAnimationFrame(drawLobbyPreview);
+function createLobbyPreview() {
+  return createPreviewStage(document.getElementById('lobby-preview'));
+}
 
-  const p = lobbyPreview;
+function createSkinPreview() {
+  const p = createPreviewStage(document.getElementById('skin-preview'));
+  if (p) p.last = 0;
+  return p;
+}
+
+// One frame of either preview box: same fit-to-box sizing and the same slow
+// turn, so the operator looks the same in the lobby and in customize.
+function drawPreviewStage(p, now, swayAmp, swayRate) {
   const rect = p.canvasEl.getBoundingClientRect();
   const w = Math.max(120, Math.round(rect.width || p.canvasEl.clientWidth || 180));
   const h = Math.max(160, Math.round(rect.height || p.canvasEl.clientHeight || 260));
@@ -12993,7 +13000,7 @@ function drawLobbyPreview(now) {
   const dt = Math.min(0.05, ((now || performance.now()) - p.last) / 1000);
   p.last = now || performance.now();
 
-  p.model.rotation.y = Math.sin((now || 0) * 0.00045) * 0.5; // face the camera, turning a little
+  p.model.rotation.y = Math.sin((now || 0) * swayRate) * swayAmp;
 
   const d = p.model.userData;
   d.velX = 0; d.velZ = 0; d.velY = 0;
@@ -13015,6 +13022,16 @@ function drawLobbyPreview(now) {
   p.renderer.render(p.scene, p.camera);
 }
 
+function drawLobbyPreview(now) {
+  if (!lobbyPreview) return;
+  const titleEl = document.getElementById('title-screen');
+  const titleOpen = titleEl && titleEl.classList.contains('open');
+  if (!titleOpen) return;
+  requestAnimationFrame(drawLobbyPreview);
+
+  drawPreviewStage(lobbyPreview, now, 0.5, 0.00045);
+}
+
 function ensureLobbyPreview() {
   try {
     if (!lobbyPreview) {
@@ -13034,39 +13051,11 @@ function ensureLobbyPreview() {
   }
 }
 
-function createSkinPreview() {
-  const canvasEl = document.getElementById('skin-preview');
-  const previewRenderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
-  previewRenderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  const previewScene = new THREE.Scene();
-  previewScene.add(new THREE.AmbientLight(0xffffff, 0.85));
-  const light = new THREE.DirectionalLight(0xffffff, 0.45);
-  light.position.set(2, 4, 3);
-  previewScene.add(light);
-  const previewCamera = new THREE.PerspectiveCamera(34, 0.75, 0.1, 20);
-  previewCamera.position.set(0, 1.05, 3.7);
-  previewCamera.lookAt(0, 0.92, 0);
-  const model = createCharacter(PLAYER_SKIN);
-  previewScene.add(model); // moves it out of the game world
-  model.userData.gunHolder.visible = false;
-  model.userData.gunHolder = null; // relaxed pose for the preview
-  return { canvasEl, renderer: previewRenderer, scene: previewScene, camera: previewCamera, model, last: 0 };
-}
-
 function drawSkinPreview(now) {
   if (!skinsScreen.classList.contains('open')) return;
+  if (!skinPreview) return;
   requestAnimationFrame(drawSkinPreview);
-  const p = skinPreview;
-  const w = p.canvasEl.clientWidth || 190;
-  const h = p.canvasEl.clientHeight || 260;
-  p.renderer.setSize(w, h, false);
-  p.camera.aspect = w / h;
-  p.camera.updateProjectionMatrix();
-  const dt = Math.min(0.05, ((now || 0) - p.last) / 1000);
-  p.last = now || 0;
-  p.model.rotation.y = Math.sin((now || 0) * 0.0007) * 1.2;
-  animateBotArticulation(p.model, Math.max(0, dt));
-  p.renderer.render(p.scene, p.camera);
+  drawPreviewStage(skinPreview, now, 0.5, 0.00045);
 }
 
 function applyEquippedLook() {
