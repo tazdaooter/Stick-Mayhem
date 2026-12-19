@@ -436,8 +436,10 @@ export class MatchRoom extends Room {
       return;
     }
 
-    // Free For All: first to the kill target wins, or the clock runs out
-    if (this.state.matchTime >= FFA_MATCH_TIME) {
+    // Free For All: first to the kill target wins, or the clock runs out.
+    // A duel ends on kills only (no clock), so browsing the loadout never
+    // cuts the match short.
+    if (this.mode === "free-for-all" && this.state.matchTime >= FFA_MATCH_TIME) {
       let bestId = "";
       let bestKills = -1;
       this.state.players.forEach((p, id) => {

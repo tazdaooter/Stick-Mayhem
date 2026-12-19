@@ -15754,6 +15754,11 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
 }
 
 function updateBotsArticulationAndAI(dt) {
+  // Paused (the pause menu or the loadout screen is open): the bots stop too.
+  // In an online duel this client hosts the enemy bot, and its hits go to the
+  // server even while the menu is open, so the bot used to finish the duel
+  // while you browsed the loadout and send you back to the lobby.
+  if (state.isPaused || state.isCustomizingHUD) return;
   const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel';
   const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
 
