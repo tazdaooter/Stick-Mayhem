@@ -1,3 +1,7 @@
 {
-  "serverUrl": "https://stick-mayhem.onrender.com"
+  "serverUrl": "https://oompt9cfv4lw-production-w0mbdl94.us-central1.suga.run",
+  "serverUrls": [
+    "https://oompt9cfv4lw-production-w0mbdl94.us-central1.suga.run",
+    "https://stick-mayhem.onrender.com"
+  ]
 }
