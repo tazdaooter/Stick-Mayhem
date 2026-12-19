@@ -1828,23 +1828,38 @@ function playSample(out, name, o = {}) {
   window.addEventListener(ev, () => { ensureAudio(); }, { passive: true });
 });
 
+// Each recording holds more than one sound after the shot (the AKM file has a
+// second shot at 0.36 s, the rifle and shotgun files have echoes, and the
+// shotgun starts with a third of a second of silence). Playing a shot takes
+// just its own single shot, so rapid fire never puts another report behind
+// the one you just fired: offset from the top of the file, length, and the
+// short fade at the end so the cut itself never clicks.
+const SHOT_CUTS = {
+  shotRifle: { offset: 0.02, duration: 0.34, fadeOut: 0.12 },
+  shotAkm: { offset: 0.10, duration: 0.26, fadeOut: 0.08 },
+  shotPistol: { offset: 0.0, duration: 0.32, fadeOut: 0.12 },
+  shotGeneric: { offset: 0.02, duration: 0.24, fadeOut: 0.06 },
+  shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2 }
+};
+
 function playM4ShotSound() {
   const ctx = ensureAudio();
   if (!ctx) return;
   const now = ctx.currentTime;
 
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.14, now);
-  // The recorded gunshots peak over 1.0 (the pistol is 1.24), so overlapping
-  // first-person shots used to clip. A soft limiter on the way out keeps the
-  // report quiet and clean instead of crackling.
+  master.gain.setValueAtTime(0.5, now);
+  // The recorded gunshots peak over 1.0 (the pistol is 1.28) and fast guns
+  // overlap two or three shots. A soft limiter on the way out keeps those
+  // overlaps clean and full instead of clipping — or, cranked too hard,
+  // crushing every shot down to a quiet click.
   if (ctx.createDynamicsCompressor) {
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.setValueAtTime(-10, now);
-    limiter.knee.setValueAtTime(4, now);
-    limiter.ratio.setValueAtTime(12, now);
+    limiter.threshold.setValueAtTime(-6, now);
+    limiter.knee.setValueAtTime(8, now);
+    limiter.ratio.setValueAtTime(8, now);
     limiter.attack.setValueAtTime(0.002, now);
-    limiter.release.setValueAtTime(0.12, now);
+    limiter.release.setValueAtTime(0.1, now);
     master.connect(limiter);
     limiter.connect(ctx.destination);
   } else {
@@ -1853,8 +1868,8 @@ function playM4ShotSound() {
 
   // A recorded gunshot for what is in your hands: the shotgun blast for the
   // shell-fed guns, the AK for the AKs, the pistol for the sidearms and the
-  // rifle for everything else. The whole file, exactly as downloaded: no
-  // trimming and no pitch shift, only the volume.
+  // rifle for everything else. Only that gun's own shot plays, at a volume
+  // that sits well on a phone.
   let spec = null;
   try { spec = getEquippedWeaponSpec(); } catch (_) {}
   const gunId = (spec && spec.id) || 'm4';
@@ -1862,7 +1877,7 @@ function playM4ShotSound() {
   if (gunId === 'shotgun' || gunId === 'spas' || gunId === 'db') pick = 'shotShotgun';
   else if (gunId === 'ak47' || gunId === 'akm') pick = 'shotAkm';
   else if (gunId === 'g17' || gunId === 'magnum') pick = 'shotPistol';
-  if (playSample(master, pick, { volume: 1.0, fadeOut: 0 })) return;
+  if (playSample(master, pick, { volume: 1.0, ...(SHOT_CUTS[pick] || {}) })) return;
   if (!noiseBuffer) return;
 
   const crackSrc = ctx.createBufferSource();
@@ -2080,14 +2095,14 @@ function botSoundOut(bot, range = 55) {
   const ctx = ensureAudio();
   if (!ctx) return null;
   const out = ctx.createGain();
-  out.gain.value = 0.2;
+  out.gain.value = 0.45;
   out.connect(ctx.destination);
   if (!bot || !bot.position || typeof head === 'undefined' || !head) return out;
   const dx = bot.position.x - head.position.x;
   const dz = bot.position.z - head.position.z;
   const dist = Math.hypot(dx, dz);
   if (dist > range) return null;
-  out.gain.value = 0.2 / (1 + (dist / 10) * (dist / 10));
+  out.gain.value = 0.45 / (1 + (dist / 10) * (dist / 10));
   if (ctx.createStereoPanner && dist > 0.01) {
     const yaw = head.rotation ? head.rotation.y : 0;
     const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
@@ -2108,9 +2123,9 @@ function playBotShotSound(bot) {
   const out = botSoundOut(bot, 70);
   if (!ctx || !out) return;
   const now = ctx.currentTime;
-  // the recorded rifle shot, at the bot's place: the whole file as downloaded
-  if (playSample(out, 'shotRifle', { volume: 1.0, fadeOut: 0 })) return;
-  if (playSample(out, 'shotGeneric', { volume: 1.0, fadeOut: 0 })) return;
+  // the recorded rifle shot, at the bot's place: its one shot, not the echoes
+  if (playSample(out, 'shotRifle', { volume: 1.0, ...(SHOT_CUTS.shotRifle || {}) })) return;
+  if (playSample(out, 'shotGeneric', { volume: 1.0, ...(SHOT_CUTS.shotGeneric || {}) })) return;
   if (!noiseBuffer) return;
   soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 2350 + (Math.random() - 0.5) * 220, decay: 0.065, gain: 1.0, q: 1.35, attack: 0.002 });
   // bolt snap
