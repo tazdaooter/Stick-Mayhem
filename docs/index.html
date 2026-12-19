@@ -1810,7 +1810,7 @@ function playM4ShotSound() {
   const now = ctx.currentTime;
 
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.34, now);
+  master.gain.setValueAtTime(0.28, now);
   // The recorded gunshots peak over 1.0 (the pistol is 1.24), so overlapping
   // first-person shots used to clip. A soft limiter on the way out keeps the
   // report quiet and clean instead of crackling.
@@ -2056,14 +2056,14 @@ function botSoundOut(bot, range = 55) {
   const ctx = ensureAudio();
   if (!ctx) return null;
   const out = ctx.createGain();
-  out.gain.value = 0.45;
+  out.gain.value = 0.4;
   out.connect(ctx.destination);
   if (!bot || !bot.position || typeof head === 'undefined' || !head) return out;
   const dx = bot.position.x - head.position.x;
   const dz = bot.position.z - head.position.z;
   const dist = Math.hypot(dx, dz);
   if (dist > range) return null;
-  out.gain.value = 0.45 / (1 + (dist / 10) * (dist / 10));
+  out.gain.value = 0.4 / (1 + (dist / 10) * (dist / 10));
   if (ctx.createStereoPanner && dist > 0.01) {
     const yaw = head.rotation ? head.rotation.y : 0;
     const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
