@@ -2,24 +2,48 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<!-- Home Screen (standalone) mode: full screen, edge to edge, dark status bar -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Stick Mayhem" />
+<meta name="theme-color" content="#0a0908" />
+<link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
 <!-- build: reticle colour settings (crosshair & hit marker colours in Settings) -->
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #f2efe9; font-family: 'Courier New', Courier, monospace; color: #1a1a1a; touch-action: none; }
-  #game-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  html { width: 100%; height: 100%; background: #0a0908; }
+  body {
+    position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #0a0908; font-family: 'Courier New', Courier, monospace; color: #1a1a1a;
+    touch-action: none; overscroll-behavior: none;
+  }
+  #game-canvas {
+    display: block; position: fixed; left: 0; top: 0; width: 100%; height: 100%;
+    touch-action: none;
+  }
 
   #rotate-msg {
-    display: none; position: fixed; inset: 0; background: #f2efe9; z-index: 100;
+    display: none; position: fixed; inset: 0; background: #0a0908; color: #f0ebe3; z-index: 100;
     align-items: center; justify-content: center; text-align: center; padding: 24px;
-    font-weight: bold; font-size: 18px; border: 4px solid #1a1a1a;
+    font-weight: bold; font-size: 18px; border: 2px solid rgba(245, 190, 80, 0.4);
   }
   @media (orientation: portrait) {
     #rotate-msg { display: flex; }
   }
 
-  #hud { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  /* the HUD sits inside the safe area (notch, home bar): the game fills the
+     whole screen behind it, so Home Screen mode has no border and every button
+     stays under the thumb, never behind the status bar */
+  #hud {
+    display: none; position: fixed; pointer-events: none; z-index: 10;
+    top: env(safe-area-inset-top, 0px);
+    right: env(safe-area-inset-right, 0px);
+    bottom: env(safe-area-inset-bottom, 0px);
+    left: env(safe-area-inset-left, 0px);
+  }
   body.in-match #hud { display: block; }
 
   /* Overhaul minimap: the container yard from above, top right of the HUD. */
@@ -19537,17 +19561,45 @@ function animate(now) {
   renderer.render(scene, camera);
 }
 requestAnimationFrame(animate);
+// Turning the phone cancels the touches that were on the screen: let go of
+// every held control and button so the HUD answers again in the new
+// orientation instead of a button staying stuck (and dead to touch).
+function resetStuckTouches() {
+  try { stopFiringInput(); } catch (_) {}
+  try { btnFire.classList.remove('active'); } catch (_) {}
+  try { btnJump.classList.remove('active'); } catch (_) {}
+  try { btnCrouch.classList.remove('active'); } catch (_) {}
+  try { btnAds.classList.remove('active'); } catch (_) {}
+  try { adsTouchId = null; setADSState(false, false); } catch (_) {}
+  try { if (typeof resetJoy === 'function') resetJoy(); } catch (_) {}
+  try { state.moveInput.set(0, 0); } catch (_) {}
+  try { for (const k in keys) keys[k] = false; } catch (_) {}
+  try { cancelHudDrag(); } catch (_) {}
+  try { if (typeof cutGrappleLine === 'function') cutGrappleLine(true, false); } catch (_) {}
+  try { document.querySelectorAll('.touch-btn.active').forEach((b) => b.classList.remove('active')); } catch (_) {}
+}
 window.addEventListener('resize', () => {
   syncCanvasSize();
   // every button goes back to its place on the screen (a share of the width
   // and height), kept inside it: turning the phone never bunches them up
   applyHudRelativePositions();
+  resetStuckTouches();
 });
 window.addEventListener('orientationchange', () => {
   // the new size lands a moment after the turn: place them again, then once more
-  setTimeout(() => { syncCanvasSize(); applyHudRelativePositions(); }, 60);
-  setTimeout(() => { syncCanvasSize(); applyHudRelativePositions(); }, 320);
+  resetStuckTouches();
+  setTimeout(() => { syncCanvasSize(); applyHudRelativePositions(); resetStuckTouches(); }, 60);
+  setTimeout(() => { syncCanvasSize(); applyHudRelativePositions(); resetStuckTouches(); }, 320);
 });
+if (window.screen && screen.orientation && screen.orientation.addEventListener) {
+  try {
+    screen.orientation.addEventListener('change', () => {
+      resetStuckTouches();
+      setTimeout(() => { syncCanvasSize(); applyHudRelativePositions(); }, 60);
+      setTimeout(() => { syncCanvasSize(); applyHudRelativePositions(); }, 320);
+    });
+  } catch (_) {}
+}
 if (window.visualViewport) {
   try { window.visualViewport.addEventListener('resize', () => { applyHudRelativePositions(); }); } catch (_) {}
 }
