@@ -2624,12 +2624,13 @@ function updateBullets(dt) {
   }
 }
 
-// ---- FLUORESCENT WHITE KILL EFFECT -------------------------------------------
-// A kill scored with the AK-47 wearing the fluorescent white skin makes the
-// victim pop in a hard white bloom, then a cloud of shiny dust bursts out of
-// them and drops gently to the floor, where it settles, shimmers and fades.
-// The dust is fine and slow, like the dust falling from a roof in the reference
-// clip: mostly white grains with pale gold and ice blue glints.
+// ---- FLUORESCENT KILL EFFECT ----------------------------------------------------
+// A kill scored with the AK-47 wearing the fluorescent white skin (or the MP5
+// wearing its fluorescent green twin) makes the victim pop into a hard bloom,
+// then a cloud of shiny dust bursts out of them and drops gently to the floor,
+// where it settles, shimmers and fades. The dust is fine and slow, like the
+// dust falling from a roof in the reference clip: mostly the skin's own colour
+// with two pale glints. The green twin is the same effect, in green.
 // Every effect tears itself down when it ends: the bloom is removed the moment
 // it has popped, and the dust cloud is removed and its buffers freed once it
 // has faded, so nothing is left in the scene. Leaving the map ends any effect
@@ -2670,9 +2671,42 @@ function getKillGlowTexture() {
   return killDustGlowTexture;
 }
 
+// Which kill-dust effect the held gun is wearing: 'white' for the AK-47's
+// fluorescent white skin, 'green' for the MP5's fluorescent green twin, or
+// null for an ordinary gun. Both use the exact same pop and falling dust,
+// only the colour changes.
+const KILL_DUST_STYLES = {
+  white: {
+    bloom: 0xf4ffff,
+    palette: [
+      [1.0, 1.0, 1.0],     // white
+      [1.0, 1.0, 1.0],     // white
+      [1.0, 0.95, 0.76],   // pale gold glint
+      [0.78, 0.94, 1.0]     // ice blue glint
+    ]
+  },
+  green: {
+    bloom: 0xb2ffc4,
+    palette: [
+      [0.55, 1.0, 0.62],    // fluorescent green
+      [0.55, 1.0, 0.62],    // fluorescent green
+      [0.86, 1.0, 0.54],    // pale lime glint
+      [0.48, 1.0, 0.86]     // mint glint
+    ]
+  }
+};
+
+function getKillDustStyle() {
+  if (!state || !state.heldWeaponId) return null;
+  const weaponId = state.heldWeaponId;
+  const skinId = state.heldSkinId || getWeaponSkin(weaponId);
+  if (weaponId === 'ak47' && skinId === 'fluorescent') return 'white';
+  if (weaponId === 'mp5' && skinId === 'fluorescentGreen') return 'green';
+  return null;
+}
+
 function isWhiteoutKillEquipped() {
-  if (state.heldWeaponId !== 'ak47') return false;
-  return (state.heldSkinId || getWeaponSkin('ak47')) === 'fluorescent';
+  return getKillDustStyle() !== null;
 }
 
 const whiteoutKillPos = new THREE.Vector3();
@@ -2694,17 +2728,18 @@ function whiteoutKillPointForBot(obj) {
   return null;
 }
 
-function spawnWhiteoutKillFX(pos) {
+function spawnWhiteoutKillFX(pos, style = 'white') {
   // a single bad coordinate would put NaN in the cloud and hide it for good
   if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) return;
+  const fxStyle = KILL_DUST_STYLES[style] || KILL_DUST_STYLES.white;
   const floorY = (typeof getSupportHeightAtPoint === 'function')
     ? getSupportHeightAtPoint(pos.x, pos.z, 0.05)
     : Math.max(0, pos.y - 1.0);
 
-  // the pop: a hard white bloom that snaps out and is gone in a blink
+  // the pop: a hard bloom that snaps out and is gone in a blink
   const bloomMat = new THREE.SpriteMaterial({
     map: getKillGlowTexture(),
-    color: new THREE.Color(0xf4ffff).convertSRGBToLinear(),
+    color: new THREE.Color(fxStyle.bloom).convertSRGBToLinear(),
     transparent: true,
     opacity: 1,
     blending: THREE.AdditiveBlending,
@@ -2724,12 +2759,7 @@ function spawnWhiteoutKillFX(pos) {
   const vel = new Float32Array(count * 3);
   const swirl = new Float32Array(count * 2);  // sway phase, sway speed
   const rest = new Float32Array(count);       // height it settles at
-  const palette = [
-    [1.0, 1.0, 1.0],     // white
-    [1.0, 1.0, 1.0],     // white
-    [1.0, 0.95, 0.76],   // pale gold glint
-    [0.78, 0.94, 1.0]     // ice blue glint
-  ];
+  const palette = fxStyle.palette;
   for (let k = 0; k < count; k++) {
     const o = k * 3;
     positions[o] = pos.x + (Math.random() - 0.5) * 0.34;
@@ -4016,11 +4046,21 @@ const WEAPON_SKINS = {
     id: 'fluorescent', name: 'Fluorescent White',
     dark: 0xe6e6e6, mid: 0xe6e6e6, light: 0xe6e6e6, accent: 0xe6e6e6,
     white: true, glow: 0xffffff
+  },
+  // FLUORESCENT GREEN: the MP5's own skin, exactly like the AK's fluorescent
+  // white but green — every part lit by a high green glow with the same soft
+  // halo, and the exact same pop-and-dust kill effect, in green.
+  fluorescentGreen: {
+    id: 'fluorescentGreen', name: 'Fluorescent Green',
+    dark: 0x9dffb0, mid: 0x9dffb0, light: 0x9dffb0, accent: 0x9dffb0,
+    white: true, glow: 0x35ff66
   }
 };
-// Which skins each gun's slot offers: the fluorescent white is the AK-47's own.
+// Which skins each gun's slot offers: each fluorescent is its own gun's.
 function getWeaponSkinChoices(weaponId) {
-  return weaponId === 'ak47' ? [...WEAPON_SKIN_CHOICES, 'fluorescent'] : WEAPON_SKIN_CHOICES;
+  if (weaponId === 'ak47') return [...WEAPON_SKIN_CHOICES, 'fluorescent'];
+  if (weaponId === 'mp5') return [...WEAPON_SKIN_CHOICES, 'fluorescentGreen'];
+  return WEAPON_SKIN_CHOICES;
 }
 const WEAPON_SKIN_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
@@ -17138,10 +17178,11 @@ function eliminateBot(obj, zone = 'body') {
   awardKillXP(zone);
   updateHUD();
   triggerKillFlash();
-  // fluorescent white AK-47: the victim pops and the dust drops to the floor
-  if (typeof isWhiteoutKillEquipped === 'function' && isWhiteoutKillEquipped()) {
+  // fluorescent AK-47 (white) / MP5 (green): the victim pops and the dust drops to the floor
+  const killDustStyle = typeof getKillDustStyle === 'function' ? getKillDustStyle() : null;
+  if (killDustStyle) {
     const popPos = whiteoutKillPointForBot(obj);
-    if (popPos) spawnWhiteoutKillFX(popPos);
+    if (popPos) spawnWhiteoutKillFX(popPos, killDustStyle);
   }
   if (obj.userData.isPvP) {
     dropWeaponFromBot(obj);
@@ -20080,9 +20121,11 @@ const SMNet = {
       state.score = (state.score || 0) + 1;
       awardKillXP(msg.z);
       updateHUD();
-      // fluorescent white AK-47: the victim pops into dust where they stood —
-      // whoever they are, a person or a bot, never the one holding the gun
-      if (typeof isWhiteoutKillEquipped === 'function' && isWhiteoutKillEquipped()) {
+      // fluorescent AK-47 (white) / MP5 (green): the victim pops into dust
+      // where they stood — whoever they are, a person or a bot, never the one
+      // holding the gun
+      const killDustStyle = typeof getKillDustStyle === 'function' ? getKillDustStyle() : null;
+      if (killDustStyle) {
         let victim = (this.entities && this.entities.get) ? this.entities.get(msg.v) : null;
         if (!victim) {
           for (let i = 0; i < targets.length; i++) {
@@ -20091,7 +20134,7 @@ const SMNet = {
           }
         }
         const popPos = victim ? whiteoutKillPointForBot(victim) : null;
-        if (popPos) spawnWhiteoutKillFX(popPos);
+        if (popPos) spawnWhiteoutKillFX(popPos, killDustStyle);
       }
       const titleEl = smEl('kill-card-title');
       const subEl = smEl('kill-card-sub');
