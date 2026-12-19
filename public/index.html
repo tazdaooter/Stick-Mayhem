@@ -6485,7 +6485,12 @@ function equipNearbyLoot() {
     else if (spec.slot === 'secondary') loadoutState.secondary = p.weaponId;
     loadoutState.activeSlot = spec.slot === 'secondary' ? 'secondary' : 'primary';
   }
-  applyEquippedWeaponToRig(true, p.skinId || 'default');
+  // the skin you picked for that gun always shows: a picked-up gun wears your
+  // skin for it (the drop's own skin only when you have none for it), so an
+  // AK-47 you chose a skin for never turns plain when you pick one up
+  const ownSkin = getWeaponSkin(p.weaponId);
+  const dropSkin = p.skinId || 'default';
+  applyEquippedWeaponToRig(true, ownSkin !== 'default' ? ownSkin : dropSkin);
   state.ammo = spec.magSize || 0;
 
   if (p.group.parent) p.group.parent.remove(p.group);
