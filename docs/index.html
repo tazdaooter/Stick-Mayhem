@@ -4196,7 +4196,8 @@ const ATTACH_CATS = [
   { id: 'optic', name: 'OPTIC' },
   { id: 'muzzle', name: 'MUZZLE' },
   { id: 'underbarrel', name: 'UNDERBARREL' },
-  { id: 'magazine', name: 'MAGAZINE' }
+  { id: 'magazine', name: 'MAGAZINE' },
+  { id: 'stock', name: 'STOCK' }
 ];
 const ATTACHMENTS = {
   optic: [
@@ -4220,6 +4221,12 @@ const ATTACHMENTS = {
   magazine: [
     { id: 'none', name: 'NONE' },
     { id: 'extended', name: 'EXTENDED' }
+  ],
+  // the AK-47 / AKM only: the wood stock comes off and a steel end cap with
+  // its sling loop closes the back, for the short AK pistol (Draco) look
+  stock: [
+    { id: 'none', name: 'NONE' },
+    { id: 'draco', name: 'DRACO CAP' }
   ]
 };
 const ATTACH_STORAGE_KEY = 'sketchFpsWeaponAttach_v1';
@@ -4231,7 +4238,8 @@ function getWeaponAttach(weaponId) {
     optic: s.optic || 'none',
     muzzle: s.muzzle || 'none',
     underbarrel: s.underbarrel || 'none',
-    magazine: s.magazine || 'none'
+    magazine: s.magazine || 'none',
+    stock: s.stock || 'none'
   };
 }
 
@@ -4265,7 +4273,7 @@ function loadWeaponAttachments() {
     if (!parsed || typeof parsed !== 'object') return;
     Object.keys(parsed).forEach((id) => {
       if (!WEAPON_CATALOG[id] || !parsed[id] || typeof parsed[id] !== 'object') return;
-      const clean = { optic: 'none', muzzle: 'none', underbarrel: 'none', magazine: 'none' };
+      const clean = { optic: 'none', muzzle: 'none', underbarrel: 'none', magazine: 'none', stock: 'none' };
       ATTACH_CATS.forEach((c) => {
         const v = parsed[id][c.id];
         if (ATTACHMENTS[c.id].some((o) => o.id === v)) clean[c.id] = v;
@@ -4376,7 +4384,8 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
   const r = rig && rig.userData ? rig.userData.modelRoot : null;
   if (!r) return;
   const sel = attachCode ? decodeWeaponAttach(attachCode) : getWeaponAttach(weaponId);
-  if (sel.optic === 'none' && sel.muzzle === 'none' && sel.underbarrel === 'none' && sel.magazine === 'none') return;
+  if (sel.optic === 'none' && sel.muzzle === 'none' && sel.underbarrel === 'none' &&
+      sel.magazine === 'none' && sel.stock === 'none') return;
   const A = computeWeaponAttachAnchors(rig);
   if (!A) return;
   rig.userData.attachAnchors = A;
@@ -4465,6 +4474,17 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       makeOutlinedPart(mp, w + 0.004, 0.016, d + 0.004, M.cx, M.bottom - 0.1, M.cz, gunMetalMid);
     }
   }
+
+  // ---- Draco cap (AK-47 / AKM): the wood stock comes off and a steel end
+  // cap with its sling loop closes the back for the short AK pistol look ----
+  if (sel.stock === 'draco' && (weaponId === 'ak47' || weaponId === 'akm')) {
+    r.children.forEach((o) => {
+      if (o.isMesh && o.position.z > -0.01) o.visible = false;
+    });
+    add(0.048, 0.07, 0.022, 0, 0.006, 0.028, gunMetalDark);
+    add(0.04, 0.012, 0.012, 0, -0.02, 0.036, gunMetalMid);
+    add(0.014, 0.018, 0.008, 0, -0.036, 0.04, gunMetalMid);
+  }
 }
 
 // ---- the attachment card in the loadout menu --------------------------------
@@ -4490,6 +4510,8 @@ function renderAttachMenu() {
   const sel = getWeaponAttach(id);
   box.innerHTML = '';
   ATTACH_CATS.forEach((cat) => {
+    // the Draco cap is an AK thing: other guns have no stock slot
+    if (cat.id === 'stock' && id !== 'ak47' && id !== 'akm') return;
     const sec = document.createElement('div');
     sec.className = 'settings-category';
     const head = document.createElement('div');

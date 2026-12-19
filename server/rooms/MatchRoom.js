@@ -671,9 +671,9 @@ export class MatchRoom extends Room {
       const sk = data[7].slice(0, 16) || "default";
       if (sk !== player.skin) player.skin = sk;
     }
-    // the attachments on the gun in their hand: four slot digits ("" = knife)
+    // the attachments on the gun in their hand: five slot digits ("" = knife)
     if (data.length > 8 && typeof data[8] === "string") {
-      const at = data[8].replace(/[^0-9]/g, "").slice(0, 4);
+      const at = data[8].replace(/[^0-9]/g, "").slice(0, 5);
       if (at !== player.attach) player.attach = at;
     }
     player.seenAt = now;
