@@ -174,6 +174,19 @@ export class MatchRoom extends Room {
   }
 
   // ---- lifecycle -----------------------------------------------------------
+  // Colyseus authenticates a client before onJoin: a banned account or a banned
+  // device (guest or signed in) is refused here, so the game page is told the
+  // reason at once. Refusing inside onJoin (send + leave) left the client's join
+  // waiting with no answer.
+  async onAuth(client, options) {
+    const opts = options || {};
+    const deviceId = accounts.cleanDevice(opts.deviceId);
+    const auth = opts.auth ? accounts.verifyToken(opts.auth, deviceId) : null;
+    const banReason = auth ? auth.banned : accounts.isBanned("", deviceId);
+    if (banReason) throw new Error("BANNED: " + banReason);
+    return { account: auth ? auth.account : "", deviceId };
+  }
+
   onJoin(client, options) {
     if (this.state.phase !== "lobby") {
       // a room that already left the lobby never takes new players

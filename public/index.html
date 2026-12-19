@@ -17592,6 +17592,8 @@ function closeReportScreen() {
 function smErrorText(err) {
   const raw = err && (err.message || err.reason || String(err));
   const msg = raw ? String(raw) : '';
+  // the server refused the join: a banned account or device, with its reason
+  if (/BANNED:/i.test(msg)) return msg.trim();
   if (/failed to fetch|network|err_connection|load failed|timeout|timed out/i.test(msg)) {
     return 'Could not reach the server. Check your internet connection and the server URL, then tap RETRY.';
   }
@@ -17983,7 +17985,16 @@ const SMNet = {
       this.connecting = false;
       this.online = false;
       this.phase = 'failed';
-      this.onConnectionError(smErrorText(err));
+      const raw = String((err && (err.message || err.reason || err)) || '');
+      if (/BANNED:/i.test(raw)) {
+        // refused on join: keep the reason on screen and remember the ban
+        smSetBannedNote(raw.replace(/^.*?BANNED:\s*/i, '').trim());
+        this.onConnectionError(raw.trim());
+        this.statusText = 'BANNED';
+        this.updateMatchmakingUI();
+      } else {
+        this.onConnectionError(smErrorText(err));
+      }
     }
   },
 
