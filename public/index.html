@@ -1706,6 +1706,97 @@ function ensureAudio() {
   return audioCtx;
 }
 
+// ---- recorded sound samples ------------------------------------------------
+// Real sound files kept in assets/audio (mirrored in docs/assets/audio so the
+// GitHub Pages copy serves them; on Render they are taken from that mirror to
+// keep Render's bandwidth down). A sample is fetched once, after the first tap
+// or key, and decoded in the background: until it has decoded — or if it is
+// missing — the synth below plays instead, so nothing ever waits on a sound.
+const SAMPLE_BASE = (typeof location !== 'undefined' && /\.onrender\.com$/i.test(location.hostname))
+  ? 'https://tazdaooter.github.io/Stick-Mayhem/assets/audio/'
+  : 'assets/audio/';
+// grapple: CC0 "Grappling hook/gun extending & retracting" by randbsoundbites
+//   (freesound.org/people/randbsoundbites/sounds/792318/)
+// grappleGun: Pixabay "grappling gun" by akivavita (Pixabay Content License)
+// grappleMech: Pixabay "grappling hook" by freesound_community (Content License)
+// reloadRifle: CC BY 4.0 "Rifle Reload Click" by BudgetPixel AI (budgetpixel.com)
+// reloadPistol: CC BY 4.0 "Clean Pistol Reload" by BudgetPixel AI (budgetpixel.com)
+// reloadShotgun: CC BY 4.0 "Shotgun Pump Rack" by BudgetPixel AI (budgetpixel.com)
+const SAMPLE_FILES = {
+  grapple: 'grapple_freesound_hq.mp3',
+  grappleGun: 'grapple_gun_action.mp3',
+  grappleMech: 'grapple_hook_mech.mp3',
+  reloadRifle: 'rifle_reload_click.wav',
+  reloadPistol: 'pistol_reload.wav',
+  reloadShotgun: 'shotgun_pump_rack.wav'
+};
+const sampleBuffers = {};
+const sampleLoading = {};
+let sampleRequested = false;
+
+function loadSample(name) {
+  if (sampleBuffers[name]) return Promise.resolve(sampleBuffers[name]);
+  if (sampleLoading[name]) return sampleLoading[name];
+  const file = SAMPLE_FILES[name];
+  const ctx = ensureAudio();
+  if (!file || !ctx || typeof fetch !== 'function') return Promise.resolve(null);
+  sampleLoading[name] = fetch(SAMPLE_BASE + file)
+    .then((res) => (res && res.ok ? res.arrayBuffer() : null))
+    .then((data) => {
+      if (!data) return null;
+      return new Promise((resolve) => {
+        try {
+          const p = ctx.decodeAudioData(data, (buf) => resolve(buf || null), () => resolve(null));
+          if (p && typeof p.catch === 'function') p.catch(() => resolve(null));
+        } catch (_) { resolve(null); }
+      });
+    })
+    .then((buf) => {
+      if (buf) sampleBuffers[name] = buf;
+      return buf || null;
+    })
+    .catch(() => null);
+  return sampleLoading[name];
+}
+
+['pointerdown', 'touchstart', 'keydown'].forEach((ev) => {
+  window.addEventListener(ev, () => {
+    if (sampleRequested) return;
+    sampleRequested = true;
+    Object.keys(SAMPLE_FILES).forEach((name) => { loadSample(name); });
+  }, { passive: true });
+});
+
+// Plays a decoded sample through out. Returns false when it is not ready yet
+// (and starts loading it), so the caller plays the synth instead.
+function playSample(out, name, o = {}) {
+  const ctx = audioCtx;
+  const buf = sampleBuffers[name];
+  if (!ctx || !buf) { ensureAudio(); loadSample(name); return false; }
+  const now = ctx.currentTime;
+  const rate = o.rate || 1;
+  const vol = o.volume !== undefined ? o.volume : 0.9;
+  const offset = Math.max(0, Math.min(o.offset || 0, Math.max(0, buf.duration - 0.05)));
+  const left = Math.max(0.05, buf.duration - offset);
+  const dur = Math.min(o.duration !== undefined ? o.duration : left, left);
+  const startAt = now + (o.delay || 0);
+  const realDur = dur / rate;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.setValueAtTime(rate, now);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(vol, startAt);
+  const fade = o.fadeOut !== undefined ? o.fadeOut : 0.12;
+  if (fade > 0 && realDur > fade * 1.5) {
+    gain.gain.setValueAtTime(vol, startAt + realDur - fade);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startAt + realDur);
+  }
+  src.connect(gain);
+  gain.connect(out);
+  src.start(startAt, offset, dur);
+  return true;
+}
+
 ['pointerdown', 'touchstart', 'keydown'].forEach((ev) => {
   window.addEventListener(ev, () => { ensureAudio(); }, { passive: true });
 });
@@ -1824,11 +1915,16 @@ function soundTone(ctx, out, o) {
 // and a metallic clank, the line hisses out, and the reel whirrs.
 function playGrappleLaunchSound() {
   const ctx = ensureAudio();
-  if (!ctx || !noiseBuffer) return;
+  if (!ctx) return;
   const now = ctx.currentTime;
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.42, now);
   master.connect(ctx.destination);
+
+  // The recorded grapple: the hook fires and the line runs out (the first part
+  // of the extending & retracting clip).
+  if (playSample(master, 'grapple', { volume: 1.0, offset: 0, duration: 1.45, fadeOut: 0.2 })) return;
+  if (!noiseBuffer) return;
 
   // air puff out of the launcher
   soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 940, freqTo: 360, decay: 0.09, gain: 0.6, q: 0.9, attack: 0.004 });
@@ -1848,11 +1944,15 @@ function playGrappleLaunchSound() {
 // Grapple release: the latch snaps, the line zips back in and the reel spins down.
 function playGrappleCutSound() {
   const ctx = ensureAudio();
-  if (!ctx || !noiseBuffer) return;
+  if (!ctx) return;
   const now = ctx.currentTime;
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.34, now);
   master.connect(ctx.destination);
+
+  // The latch snaps and the line zips back in: the retracting half of the clip.
+  if (playSample(master, 'grapple', { volume: 1.0, offset: 1.9, duration: 1.7, fadeOut: 0.25 })) return;
+  if (!noiseBuffer) return;
 
   // latch click
   soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 2600, decay: 0.02, gain: 0.5, q: 2.4 });
@@ -1868,11 +1968,27 @@ function playGrappleCutSound() {
 // and is caught; magazine in: it slides home with a solid thunk and locks.
 function playReloadSnapSound(isSeat = false) {
   const ctx = ensureAudio();
-  if (!ctx || !noiseBuffer) return;
+  if (!ctx) return;
   const now = ctx.currentTime;
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.5, now);
   master.connect(ctx.destination);
+
+  let spec = null;
+  try { spec = getEquippedWeaponSpec(); } catch (_) {}
+  const gunId = spec && spec.id;
+  const shellFed = gunId === 'shotgun' || gunId === 'spas' || gunId === 'db';
+  if (!isSeat) {
+    // magazine release: the crisp click of it coming out of the well
+    if (playSample(master, 'reloadRifle', { volume: 0.9, offset: 0, duration: 0.95, fadeOut: 0.15 })) return;
+  } else if (shellFed) {
+    // shell-fed gun: the pump rack seats it
+    if (playSample(master, 'reloadShotgun', { volume: 0.95, offset: 0, duration: 1.55, fadeOut: 0.12 })) return;
+  } else {
+    // the magazine slides home and the slide is racked
+    if (playSample(master, 'reloadPistol', { volume: 0.95, offset: 0.8, duration: 1.1, fadeOut: 0.15 })) return;
+  }
+  if (!noiseBuffer) return;
 
   if (!isSeat) {
     soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 2500, decay: 0.018, gain: 0.5, q: 2.8 });
@@ -5062,16 +5178,17 @@ const SM_ASSETS_BASE = (typeof location !== 'undefined' && /\.onrender\.com$/i.t
   : '';
 const CL_URL = SM_ASSETS_BASE + 'assets/city-lights/';
 const CL_TEX_SETS = [
-  'wall_layers', 'wall_painted_003', 'wall_concrete_005', 'wall_concrete_006',
-  'wall_block', 'wall_brick_001', 'wall_brick_010', 'wall_concrete_007',
-  'floor_worn', 'floor_damaged', 'floor_concrete_02', 'floor_concrete_03',
-  'floor_painted', 'floor_antislip', 'floor_brick',
-  'door_shutter', 'window_shutter', 'metal_plate',
-  'brick_wall_02', 'brick_wall_04', 'brick_wall_07', 'brick_wall_12',
-  'brick_wall_13', 'brick_floor_02', 'concrete_pavers', 'concrete_pavement',
-  'asphalt_02', 'asphalt_03', 'asphalt_04', 'asphalt_07',
-  'clay_roof_tiles_02', 'roof_slates_02', 'grey_roof_tiles_02',
-  'window_seal', 'window_steel'
+  // Only the scans the player sees up close are downloaded now: the street, the
+  // pavements, a brick wall, the concrete trims and borders, a roof, the room
+  // floors, the sills, the roof units and the shutters. Everything else falls
+  // back to a flat tinted colour in clMat, so the map still reads as a city but
+  // loads far less: it used to be 105 images (51 MB) of City Lights textures
+  // every time the map was picked, which took Render's free bandwidth down.
+  'asphalt_02',
+  'concrete_pavement', 'concrete_pavers',
+  'wall_concrete_006', 'wall_brick_010', 'brick_wall_04',
+  'roof_slates_02', 'floor_concrete_02',
+  'window_seal', 'metal_plate', 'door_shutter'
 ];
 const CL_MODELS = {
   door: 'rollershutter_door',
@@ -5231,6 +5348,23 @@ function nycDistrictPreload() {
   return nycDistrictLoading;
 }
 
+/// Flat colour for a scan that is not downloaded (see CL_TEX_SETS): a colour
+/// that suits the set, so an untextured wall still reads as brick and a roof as
+/// slate instead of every surface turning the same grey.
+function clFlatColor(name, fallback) {
+  if (/brick_floor/.test(name)) return 0x9a8a7c;
+  if (/brick/.test(name)) return 0x9a7260;
+  if (/asphalt/.test(name)) return 0x83868a;
+  if (/roof|slate|tile/.test(name)) return 0x7c8184;
+  if (/pavement|pavers|concrete|kerb/.test(name)) return 0xa6a7a2;
+  if (/floor/.test(name)) return 0x92938e;
+  if (/window_steel|metal/.test(name)) return 0x8b9295;
+  if (/shutter|door/.test(name)) return 0xc0c2bd;
+  if (/window/.test(name)) return 0xa3aeb4;
+  if (/wall/.test(name)) return 0xa6a096;
+  return fallback !== undefined ? fallback : 0xaaa398;
+}
+
 /// One shared standard material for a scanned set. Every face of every box
 /// carries its true size in UVs, so one scan tiles at real metres across the
 /// whole map with a single copy of its three maps in memory.
@@ -5239,7 +5373,12 @@ function clMat(name, opts = {}) {
   if (clMats[key]) return clMats[key];
   const set = clTex[name];
   if (!set) {
-    return clMats[key] = new THREE.MeshLambertMaterial({ color: opts.fallback || 0xaaa398 });
+    // No scan for this set: flat colour, with the tint the textured material
+    // would have multiplied in, kept a touch brighter so it doesn't go dark.
+    const base = clFlatColor(name, opts.fallback);
+    const tint = opts.tint !== undefined ? opts.tint : 0xffffff;
+    const color = new THREE.Color(base).lerp(new THREE.Color(tint), 0.3);
+    return clMats[key] = new THREE.MeshLambertMaterial({ color });
   }
   return clMats[key] = new THREE.MeshStandardMaterial({
     map: set.diff,
