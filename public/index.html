@@ -6983,7 +6983,8 @@ function buildProjectsInteriors(solid) {
       wallX(rx - rw / 2, rx + rw / 2, rz + (face === 'n' ? rd / 2 : -rd / 2), y0, h, 0.12, mOfficeWall, [rx]);
       put(Math.min(2.4, rw - 1.2), 0.74, Math.min(1.1, rd - 1.2), rx, y0 + 0.37, rz, mDesk);
       put(0.5, 0.06, 0.5, rx, y0 + h - 0.1, rz, mGlow, false);
-      spots.push([rx, rz + (face === 'n' ? -0.9 : 0.9), y0 + 0.35]);
+      // the loot spot on the door side of the table, so it is in reach
+      spots.push([rx, rz + (face === 'n' ? 1.1 : -1.1), y0 + 0.35]);
     };
     for (let f = 0; f < 3; f++) {
       const y0 = f * OFH + 0.2;
@@ -7020,7 +7021,7 @@ function buildProjectsInteriors(solid) {
             put(0.7, 0.72, 1.3, cx + sx * (podD / 2 - 0.4), y0 + 0.36, cz, mDesk);
             put(0.05, 0.34, 0.5, cx + sx * (podD / 2 - 0.16), y0 + 0.89, cz, mGlow, false);
             put(0.45, 0.45, 0.45, cx - sx * 0.18, y0 + 0.225, cz, mChair, false);
-            if (r % 2 === 0) spots.push([cx - sx * 0.1, cz, y0 + 0.35]);
+            if (r % 2 === 0) spots.push([cx - sx * 0.55, cz, y0 + 0.35]);
           }
         }
       }
