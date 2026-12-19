@@ -3105,7 +3105,7 @@ function buildScarHModel(scale = 1.0) {
 // on the left, ribbed handguard, slim hooded front sight (tower, thin post and
 // two low ears like the AK's — not a fat ring), slim notch rear sight with its
 // windage drum, the HK claw-mount top rail for an optic (the piece it was
-// missing), retractable stock and a curved 30-round magazine.
+// missing), the long stock pole out the back and a curved 30-round magazine.
 function buildMP5Model(scale = 1.0) {
   const rig = createWeaponRigShell('mp5_weapon_rig', scale);
   const r = rig.userData.modelRoot;
@@ -3143,13 +3143,12 @@ function buildMP5Model(scale = 1.0) {
   [-0.2, -0.08].forEach((z) => {
     [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.012, 0.03, 0.024, x, 0.056, z, dark));
   });
-  // slim retractable stock: two tubes, the butt plate, and the end cap that
-  // joins both tubes back onto the receiver (it was missing — the tubes just
-  // floated behind the receiver)
-  makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, 0.036, 0.14, dark);
-  makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, -0.02, 0.14, dark);
-  makeOutlinedPart(r, 0.05, 0.1, 0.026, 0, 0.006, 0.245, dark);
-  makeOutlinedPart(r, 0.056, 0.095, 0.028, 0, 0.0075, 0.034, dark);
+  // the stock: one long pole out the back of the receiver (like the HK
+  // retractable stock piece), with a collar where it leaves the receiver and
+  // a slim butt plate on the end
+  makeOutlinedPart(r, 0.034, 0.034, 0.03, 0, 0.018, 0.03, dark);
+  makeGunTube(r, 0.013, 0.3, 0, 0.018, 0.17, dark);
+  makeOutlinedPart(r, 0.05, 0.105, 0.026, 0, 0.006, 0.33, dark);
   // pistol grip and the trigger group, carried on the rear housing that
   // joins the grip and guard up into the back of the receiver (also missing:
   // the grip used to hang in the air under the receiver)
