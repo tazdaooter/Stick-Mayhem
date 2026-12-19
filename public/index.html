@@ -13733,6 +13733,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
   if (accScr) accScr.classList.remove('open');
   pauseMainView.classList.remove('hidden');
   syncCanvasSize();
+  // the HUD is on screen now: put every moved button at its saved spot
+  applyHudRelativePositions();
 }
 
 function openSettingsFrom(source) {
@@ -13808,6 +13810,9 @@ function enterCustomizeHUD() {
   document.body.classList.add('customizing-hud');
   hudCustomBar.classList.add('open');
   syncCanvasSize();
+  // the HUD is on screen now: its box is known, so every moved button goes to
+  // its saved spot inside it
+  applyHudRelativePositions();
 }
 
 function exitCustomizeHUD() {
@@ -14939,6 +14944,9 @@ const hudStyleMap = {};
 // and height): turning the phone or closing the game puts every button back
 // where the player left it instead of bunching them up at the edges
 const hudPosMap = {};
+// an older save kept the spots as a share of the whole screen, not of the HUD
+// box: the first time the box is known they are turned into a share of it
+let hudPosWindowShare = false;
 
 movableEls.forEach((el) => {
   hudStyleMap[el.id] = { scale: 1.0, alpha: 1.0 };
@@ -14967,6 +14975,17 @@ function applyElementPosition(el, pos) {
   el.style.margin = '0';
 }
 
+// The HUD's own box on screen. Moved buttons are placed inside it, and it is
+// inset by the safe areas (notch, home bar), so screen pixels and HUD pixels
+// are not the same: the drag and the saved spots both work in this box, which
+// keeps the button exactly under the finger.
+function hudBox() {
+  const hud = document.getElementById('hud');
+  const r = hud ? hud.getBoundingClientRect() : null;
+  if (r && r.width > 1 && r.height > 1) return { left: r.left, top: r.top, width: r.width, height: r.height, real: true };
+  return { left: 0, top: 0, width: Math.max(1, window.innerWidth), height: Math.max(1, window.innerHeight), real: false };
+}
+
 function clearCustomElementPosition(el) {
   el.style.left = '';
   el.style.top = '';
@@ -14977,20 +14996,31 @@ function clearCustomElementPosition(el) {
   delete hudPosMap[el.id];
 }
 
-// puts every moved button back at its saved share of the screen, kept inside
-// the viewport: called when the phone turns or the window changes size
+// puts every moved button back at its saved share of the HUD box, kept inside
+// it: called when the phone turns or the window changes size
 function applyHudRelativePositions() {
-  const w = Math.max(1, window.innerWidth);
-  const h = Math.max(1, window.innerHeight);
+  const box = hudBox();
+  if (hudPosWindowShare && box.real) {
+    // an older save held a share of the whole screen: turn it into a share of
+    // the HUD box now that the box is known
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    movableEls.forEach((el) => {
+      const p = hudPosMap[el.id];
+      if (!p) return;
+      p.rx = THREE.MathUtils.clamp((p.rx * w - box.left) / box.width, 0, 1);
+      p.ry = THREE.MathUtils.clamp((p.ry * h - box.top) / box.height, 0, 1);
+    });
+    hudPosWindowShare = false;
+  }
   movableEls.forEach((el) => {
     if (!customMovedIds.has(el.id)) return;
     const pos = hudPosMap[el.id];
     if (!pos) return;
     const rect = el.getBoundingClientRect();
-    const maxX = Math.max(0, w - rect.width);
-    const maxY = Math.max(0, h - rect.height);
-    const left = THREE.MathUtils.clamp(pos.rx * w, 0, maxX);
-    const top = THREE.MathUtils.clamp(pos.ry * h, 0, maxY);
+    const maxX = Math.max(0, box.width - rect.width);
+    const maxY = Math.max(0, box.height - rect.height);
+    const left = THREE.MathUtils.clamp(pos.rx * box.width, 0, maxX);
+    const top = THREE.MathUtils.clamp(pos.ry * box.height, 0, maxY);
     applyElementPosition(el, { left, top });
   });
 }
@@ -15004,6 +15034,7 @@ function saveCustomHUD() {
   });
   try {
     localStorage.setItem(HUD_STORAGE_KEY, JSON.stringify({
+      v: 2,
       positions,
       styles: hudStyleMap
     }));
@@ -15011,12 +15042,16 @@ function saveCustomHUD() {
 }
 
 function clampElementInsideViewport(el) {
+  const box = hudBox();
   const rect = el.getBoundingClientRect();
-  const maxX = Math.max(0, window.innerWidth - rect.width);
-  const maxY = Math.max(0, window.innerHeight - rect.height);
-  const clampedLeft = THREE.MathUtils.clamp(rect.left, 0, maxX);
-  const clampedTop = THREE.MathUtils.clamp(rect.top, 0, maxY);
-  applyElementPosition(el, { left: clampedLeft, top: clampedTop });
+  const maxX = Math.max(0, box.width - rect.width);
+  const maxY = Math.max(0, box.height - rect.height);
+  const left = THREE.MathUtils.clamp(rect.left - box.left, 0, maxX);
+  const top = THREE.MathUtils.clamp(rect.top - box.top, 0, maxY);
+  applyElementPosition(el, { left, top });
+  if (customMovedIds.has(el.id) && hudPosMap[el.id]) {
+    hudPosMap[el.id] = { rx: left / box.width, ry: top / box.height };
+  }
 }
 
 const selectHudButton = document.getElementById('select-hud-button');
@@ -15054,6 +15089,7 @@ function loadCustomHUD() {
     if (parsed.positions && typeof parsed.positions === 'object') {
       const w = Math.max(1, window.innerWidth);
       const h = Math.max(1, window.innerHeight);
+      const boxed = parsed.v === 2;
       movableEls.forEach((el) => {
         const p = parsed.positions[el.id];
         if (!p) return;
@@ -15064,6 +15100,7 @@ function loadCustomHUD() {
             rx: THREE.MathUtils.clamp(p.rx, 0, 1),
             ry: THREE.MathUtils.clamp(p.ry, 0, 1)
           };
+          if (!boxed) hudPosWindowShare = true;
         } else if (typeof p.left === 'number' && typeof p.top === 'number') {
           // an older save in pixels: keep it, turned into a share of the screen
           customMovedIds.add(el.id);
@@ -15071,6 +15108,7 @@ function loadCustomHUD() {
             rx: THREE.MathUtils.clamp(p.left / w, 0, 1),
             ry: THREE.MathUtils.clamp(p.top / h, 0, 1)
           };
+          hudPosWindowShare = true;
         }
       });
       applyHudRelativePositions();
@@ -15130,7 +15168,10 @@ movableEls.forEach((el) => {
     selectHudButton.value = el.id;
     syncSelectedHudControls();
     const rect = el.getBoundingClientRect();
-    applyElementPosition(el, { left: rect.left, top: rect.top });
+    const box = hudBox();
+    // the button is placed in the HUD's own box, and the grab point is kept
+    // exactly where the finger touched it: no jump when the drag starts
+    applyElementPosition(el, { left: rect.left - box.left, top: rect.top - box.top });
     el.classList.add('dragging');
     activeDrag = {
       el,
@@ -15162,16 +15203,19 @@ function handleHudDragMove(e) {
   if (e.pointerId !== activeDrag.pointerId && e.pointerType !== activeDrag.pointerType) return;
   if (e.cancelable) e.preventDefault();
   const el = activeDrag.el;
+  const box = hudBox();
   const rect = el.getBoundingClientRect();
-  const maxX = Math.max(0, window.innerWidth - rect.width);
-  const maxY = Math.max(0, window.innerHeight - rect.height);
-  const nx = THREE.MathUtils.clamp(e.clientX - activeDrag.offsetX, 0, maxX);
-  const ny = THREE.MathUtils.clamp(e.clientY - activeDrag.offsetY, 0, maxY);
+  const maxX = Math.max(0, box.width - rect.width);
+  const maxY = Math.max(0, box.height - rect.height);
+  // the finger inside the HUD box, minus where the button was grabbed: the
+  // button follows the touch one for one
+  const nx = THREE.MathUtils.clamp(e.clientX - box.left - activeDrag.offsetX, 0, maxX);
+  const ny = THREE.MathUtils.clamp(e.clientY - box.top - activeDrag.offsetY, 0, maxY);
   applyElementPosition(el, { left: nx, top: ny });
   customMovedIds.add(el.id);
   hudPosMap[el.id] = {
-    rx: nx / Math.max(1, window.innerWidth),
-    ry: ny / Math.max(1, window.innerHeight)
+    rx: nx / box.width,
+    ry: ny / box.height
   };
 }
 
