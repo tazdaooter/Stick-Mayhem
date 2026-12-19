@@ -14193,11 +14193,11 @@ function loadGraphicsSettings() {
 }
 ['low', 'medium', 'high'].forEach((k) => {
   const b = document.getElementById('btn-gfx-' + k);
-  if (b) b.addEventListener('click', () => { state.graphicsQuality = k; applyGraphicsQuality(true); });
+  if (b) bindAction(b, () => { state.graphicsQuality = k; applyGraphicsQuality(true); });
 });
 [30, 60, 90, 0].forEach((k) => {
   const b = document.getElementById('btn-fps-' + k);
-  if (b) b.addEventListener('click', () => { state.fpsCap = k; applyFpsCap(); });
+  if (b) bindAction(b, () => { state.fpsCap = k; applyFpsCap(); });
 });
 if (sliderResolution) {
   const onResSlider = () => {
@@ -20333,7 +20333,7 @@ function enterMatch(modeKey, mapKey) {
   // resolve the automatic address once so the settings show it
   smResolveServerUrl().then(() => refresh()).catch(() => {});
   if (save) {
-    save.addEventListener('click', () => {
+    bindAction(save, () => {
       const cleaned = input ? smCleanServerUrl(input.value) : '';
       try {
         if (cleaned) localStorage.setItem(SERVER_URL_KEY, cleaned);
@@ -20354,20 +20354,20 @@ function enterMatch(modeKey, mapKey) {
   }
   const mmCancel = smEl('btn-mm-cancel');
   if (mmCancel) {
-    mmCancel.addEventListener('click', () => {
+    bindAction(mmCancel, () => {
       SMNet.cancelQueue();
       showTitleScreen();
     });
   }
   const mmOffline = smEl('btn-mm-offline');
   if (mmOffline) {
-    mmOffline.addEventListener('click', () => {
+    bindAction(mmOffline, () => {
       SMNet.playOffline();
     });
   }
   const mlRetry = smEl('btn-ml-retry');
   if (mlRetry) {
-    mlRetry.addEventListener('click', () => {
+    bindAction(mlRetry, () => {
       SMNet.retry();
     });
   }
@@ -21139,7 +21139,7 @@ buildGamepadUI();
 (function initGamepadUI() {
   const resetBtn = document.getElementById('btn-reset-gamepad');
   if (resetBtn) {
-    resetBtn.addEventListener('click', () => {
+    bindAction(resetBtn, () => {
       padBindings = { ...DEFAULT_PAD_BINDINGS };
       saveGamepadBindings();
       buildGamepadUI();
