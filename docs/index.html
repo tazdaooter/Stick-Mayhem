@@ -4835,12 +4835,24 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       r.add(dot);
     } else if (sel.optic === 'scope4') {
       // a 4x scope with clear glass lenses: the tube, its bells, the turrets
-      // and two ring mounts over the rail (you can see the target through it)
+      // and two ring mounts over the rail. The tube and bells are open at both
+      // ends, so you look straight through the scope at the target — a capped
+      // tube (as it was) read as a dark disc covering the middle of the view,
+      // with only the thin glass lenses and the red dot left in the middle.
       const sy = oy + 0.04;
-      makeGunTube(r, 0.017, 0.19, 0, sy, oz, DN);
-      makeGunTube(r, 0.026, 0.06, 0, sy, oz - 0.125, DN);
-      makeGunTube(r, 0.021, 0.05, 0, sy, oz + 0.12, DN);
-      const glass = new THREE.MeshBasicMaterial({ color: 0xbfe6f2, transparent: true, opacity: 0.14, depthWrite: false });
+      const openTube = (rad, len, z) => {
+        const geo = new THREE.CylinderGeometry(rad, rad, len, 16, 1, true);
+        geo.rotateX(Math.PI / 2);
+        const mesh = new THREE.Mesh(geo, getStickMat(DN));
+        mesh.position.set(0, sy, z);
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), lineMat));
+        r.add(mesh);
+        return mesh;
+      };
+      openTube(0.017, 0.19, oz);
+      openTube(0.026, 0.06, oz - 0.125);
+      openTube(0.021, 0.05, oz + 0.12);
+      const glass = new THREE.MeshBasicMaterial({ color: 0xbfe6f2, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
       const front = new THREE.Mesh(new THREE.CircleGeometry(0.023, 20), glass);
       front.position.set(0, sy, oz - 0.156);
       r.add(front);
