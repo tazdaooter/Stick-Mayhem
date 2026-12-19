@@ -191,6 +191,9 @@ export class MatchRoom extends Room {
     const auth = opts.auth ? accounts.verifyToken(opts.auth, deviceId) : null;
     const banReason = auth ? auth.banned : accounts.isBanned("", deviceId);
     if (banReason) throw new Error("BANNED: " + banReason);
+    // a room that already left the lobby takes no new players: refused here
+    // (before onJoin) so the game page is told at once and queues again
+    if (this.state.phase !== "lobby") throw new Error("ROOM IN PROGRESS");
     return { account: auth ? auth.account : "", deviceId };
   }
 

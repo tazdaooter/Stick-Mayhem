@@ -17480,7 +17480,12 @@ async function smResolveServerUrl() {
     smAutoDetect.url = '';
     return '';
   })();
-  return smAutoDetect.promise;
+  // a look-up that found no server is not kept (a woken server can answer
+  // after the probe gave up): the next PLAY asks again instead of saying NO
+  // SERVER FOUND until the page is reloaded
+  const pending = smAutoDetect.promise;
+  pending.then((u) => { if (!u && smAutoDetect.promise === pending) smAutoDetect.promise = null; });
+  return pending;
 }
 
 // Checks that an address really is a Stick Mayhem server (/health).
@@ -18075,6 +18080,8 @@ function smErrorText(err) {
   const msg = raw ? String(raw) : '';
   // the server refused the join: a banned account or device, with its reason
   if (/BANNED:/i.test(msg)) return msg.trim();
+  // the room already left the lobby: a fresh queue finds another one
+  if (/ROOM IN PROGRESS/i.test(msg)) return 'That room is already playing. Tap CANCEL and queue again.';
   if (/failed to fetch|network|err_connection|load failed|timeout|timed out/i.test(msg)) {
     return 'Could not reach the server. Check your internet connection and the server URL, then tap RETRY.';
   }
