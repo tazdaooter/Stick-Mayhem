@@ -34,15 +34,11 @@
     #rotate-msg { display: flex; }
   }
 
-  /* the HUD sits inside the safe area (notch, home bar): the game fills the
-     whole screen behind it, so Home Screen mode has no border and every button
-     stays under the thumb, never behind the status bar */
+  /* the HUD covers the whole screen: a button can be dragged all the way to
+     the left, right and bottom edges (the game fills the screen behind it in
+     Home Screen mode, so nothing is cut off by a margin) */
   #hud {
-    display: none; position: fixed; pointer-events: none; z-index: 10;
-    top: env(safe-area-inset-top, 0px);
-    right: env(safe-area-inset-right, 0px);
-    bottom: env(safe-area-inset-bottom, 0px);
-    left: env(safe-area-inset-left, 0px);
+    display: none; position: fixed; inset: 0; pointer-events: none; z-index: 10;
   }
   body.in-match #hud { display: block; }
 
@@ -70,7 +66,7 @@
   }
 
   #top-bar {
-    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    position: absolute; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
     display: flex; gap: 14px; align-items: center;
     background: rgba(247, 244, 238, 0.92); border: 2px solid #1a1a1a;
     padding: 5px 14px; font-weight: bold; font-size: 14px; white-space: nowrap;
@@ -121,7 +117,7 @@
 
   #btn-pause {
     pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-    position: absolute; right: 24px; top: 18px; z-index: 50;
+    position: absolute; right: calc(24px + env(safe-area-inset-right, 0px)); top: calc(18px + env(safe-area-inset-top, 0px)); z-index: 50;
     background: rgba(247, 244, 238, 0.95); border: 2px solid #1a1a1a;
     padding: 7px 13px; font-family: inherit; font-weight: bold; font-size: 12px;
     color: #1a1a1a; box-shadow: 2px 2px 0px #1a1a1a; cursor: pointer;
@@ -132,7 +128,7 @@
   /* the scoreboard: a HUD button pulls up the match table in the menu's style */
   #btn-scoreboard {
     pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-    position: absolute; right: 100px; top: 18px; z-index: 50;
+    position: absolute; right: calc(100px + env(safe-area-inset-right, 0px)); top: calc(18px + env(safe-area-inset-top, 0px)); z-index: 50;
     background: rgba(247, 244, 238, 0.95); border: 2px solid #1a1a1a;
     padding: 7px 11px; font-family: inherit; font-weight: bold; font-size: 12px;
     letter-spacing: 0.5px; color: #1a1a1a; box-shadow: 2px 2px 0px #1a1a1a; cursor: pointer;
@@ -253,21 +249,24 @@
   .touch-btn:active, .touch-btn.active {
     background: #1a1a1a; color: #f7f4ee;
   }
-  #btn-fire { right: 26px; bottom: 78px; width: 72px; height: 72px; border-color: #dc2626; color: #dc2626; }
+  /* default button spots keep clear of the notch and the home bar; a button the
+     player drags is placed by its own inline left/top, so it can go right up
+     to the left, right and bottom edges of the screen */
+  #btn-fire { right: calc(26px + env(safe-area-inset-right, 0px)); bottom: calc(78px + env(safe-area-inset-bottom, 0px)); width: 72px; height: 72px; border-color: #dc2626; color: #dc2626; }
   #btn-fire.active { background: #dc2626; color: #fff; }
-  #btn-ads { left: 26px; top: 24px; width: 58px; height: 58px; }
+  #btn-ads { left: calc(26px + env(safe-area-inset-left, 0px)); top: calc(24px + env(safe-area-inset-top, 0px)); width: 58px; height: 58px; }
   #btn-ads.active { background: #f59e0b; color: #1a1a1a; }
-  #btn-jump { right: 112px; bottom: 110px; width: 52px; height: 52px; }
-  #btn-crouch { right: 112px; bottom: 44px; width: 52px; height: 52px; }
-  #btn-swap { right: 34px; bottom: 164px; width: 52px; height: 52px; }
+  #btn-jump { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(110px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
+  #btn-crouch { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(44px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
+  #btn-swap { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(164px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   #btn-reload {
-    right: 102px; bottom: 168px; width: 50px; height: 50px;
+    right: calc(102px + env(safe-area-inset-right, 0px)); bottom: calc(168px + env(safe-area-inset-bottom, 0px)); width: 50px; height: 50px;
     border-color: #047857; color: #047857; font-size: 11px;
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
   #btn-reload.active { background: #047857; color: #fff; }
   #btn-grapple {
-    right: 174px; bottom: 52px; width: 56px; height: 56px;
+    right: calc(174px + env(safe-area-inset-right, 0px)); bottom: calc(52px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px;
     border-color: #1d4ed8; color: #1d4ed8; font-size: 11px;
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
@@ -276,7 +275,7 @@
     border-color: #6b7280; color: #4b5563; background: rgba(229, 226, 218, 0.72);
   }
   #btn-antibiotic {
-    right: 174px; bottom: 118px; width: 56px; height: 56px;
+    right: calc(174px + env(safe-area-inset-right, 0px)); bottom: calc(118px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px;
     border-color: #059669; color: #059669; font-size: 10px;
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
@@ -288,7 +287,7 @@
     background: #059669; color: #fff; border-color: #047857;
   }
   #btn-loot {
-    right: 174px; bottom: 184px; width: 56px; height: 56px;
+    right: calc(174px + env(safe-area-inset-right, 0px)); bottom: calc(184px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px;
     border-color: #d97706; color: #d97706; font-size: 11px;
     display: none;
   }
@@ -415,7 +414,9 @@
   .ml-bar-fill { height: 100%; width: 0%; background: #d8d2c4; }
 
   #joy-zone {
-    pointer-events: auto; touch-action: none; position: absolute; left: 24px; bottom: 24px;
+    pointer-events: auto; touch-action: none; position: absolute;
+    left: calc(24px + env(safe-area-inset-left, 0px));
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
     width: 130px; height: 130px; border-radius: 50%;
     border: 2px dashed #1a1a1a; background: rgba(247, 244, 238, 0.35);
     transform-origin: top left;
