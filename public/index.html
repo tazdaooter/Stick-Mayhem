@@ -4468,8 +4468,14 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
     const uz = A.underZ;
     add(0.04, 0.018, 0.055, 0, uy - 0.008, uz, gunMetalMid);
     if (sel.underbarrel === 'foregrip') {
-      makeGunTube(r, 0.016, 0.11, 0, uy - 0.072, uz, gunMetalDark);
-      add(0.03, 0.012, 0.042, 0, uy - 0.126, uz, gunMetalMid);
+      // a vertical grip: a short cylinder standing straight down, not a tube
+      // lying along the barrel
+      const geo = new THREE.CylinderGeometry(0.015, 0.017, 0.09, 12);
+      const grip = new THREE.Mesh(geo, getStickMat(gunMetalDark));
+      grip.position.set(0, uy - 0.062, uz);
+      grip.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), lineMat));
+      r.add(grip);
+      add(0.03, 0.012, 0.04, 0, uy - 0.11, uz, gunMetalMid);
     } else if (sel.underbarrel === 'angled') {
       add(0.032, 0.09, 0.05, 0, uy - 0.052, uz - 0.014, gunMetalDark, 0.5, 0, 0);
       add(0.03, 0.016, 0.05, 0, uy - 0.09, uz - 0.036, gunMetalMid);
@@ -4495,9 +4501,9 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       const w = M.w;
       const d = M.d;
       const h = M.h;
-      const a = { y: M.ly + sy * 0.85, z: M.lz + sz * 0.85, rx: M.rx + srx * 0.85 };
+      const a = { y: M.ly + sy * 0.72, z: M.lz + sz * 0.72, rx: M.rx + srx * 0.72 };
       makeOutlinedPart(mp, w, h, d, M.cx, a.y, a.z, gunMetalDark, a.rx, 0, 0);
-      const b2 = { y: M.ly + sy * 1.7, z: M.lz + sz * 1.7, rx: M.rx + srx * 1.7 };
+      const b2 = { y: M.ly + sy * 1.44, z: M.lz + sz * 1.44, rx: M.rx + srx * 1.44 };
       makeOutlinedPart(mp, w * 0.97, h, d * 0.96, M.cx, b2.y, b2.z, gunMetalDark, b2.rx, 0, 0);
       // the floor plate across the end of the magazine
       makeOutlinedPart(mp, w + 0.004, 0.014, d + 0.004, M.cx, b2.y + sy * 0.5, b2.z + sz * 0.5, gunMetalMid, b2.rx, 0, 0);
@@ -4510,9 +4516,11 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
     r.children.forEach((o) => {
       if (o.isMesh && o.position.z > -0.01) o.visible = false;
     });
-    add(0.048, 0.07, 0.022, 0, 0.006, 0.028, gunMetalDark);
-    add(0.04, 0.012, 0.012, 0, -0.02, 0.036, gunMetalMid);
-    add(0.014, 0.018, 0.008, 0, -0.036, 0.04, gunMetalMid);
+    // the cap plate sits on the receiver's rear end (no gap behind it), with
+    // the sling loop hanging under it
+    add(0.05, 0.072, 0.026, 0, 0.008, -0.03, gunMetalDark);
+    add(0.036, 0.014, 0.016, 0, -0.03, -0.036, gunMetalMid);
+    add(0.02, 0.02, 0.008, 0, -0.044, -0.036, gunMetalMid);
   }
 }
 
