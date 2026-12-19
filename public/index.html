@@ -7479,7 +7479,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     const iw = ix1 - ix0, id = iz1 - iz0;
     const office = H > 40;
     const fh = office ? 3.6 : 3.2;
-    const nf = Math.max(1, Math.min(5, Math.floor((H - 0.6) / fh)));
+    const nf = Math.max(1, Math.min(8, Math.floor((H - 0.6) / fh)));
     const wallT = 0.14;
     const mz = (iz0 + iz1) / 2;
     const hallHalf = 0.95;
@@ -7540,6 +7540,23 @@ function buildProjectsFromModel(isBattleRoyale = false) {
       else put(wallT, h, id, ix1, y0 + h / 2, (iz0 + iz1) / 2, mWall);
       if (isDoorW) wallZ(iz0, iz1, ix0, y0, h, wallT, mWall, [dfz], true, 1.2, 2.3);
       else put(wallT, h, id, ix0, y0 + h / 2, (iz0 + iz1) / 2, mWall);
+      // the outer band: the 2 m between the lining wall and the model's own
+      // shell is filled with wall on all four sides (a doorway is left only on
+      // the entry sides), so no gap ever shows between our walls and the
+      // model's bricks, and the shell backs every room solidly
+      const ringT = 2.0;
+      wallX(bx0 + 0.05, bx1 - 0.05, iz1 + ringT / 2, y0, h, ringT, mWall, isDoorS ? [dfx] : [], true, 1.3, 2.3);
+      wallX(bx0 + 0.05, bx1 - 0.05, iz0 - ringT / 2, y0, h, ringT, mWall, isDoorN ? [dfx] : [], true, 1.3, 2.3);
+      wallZ(bz0 + 0.05, bz1 - 0.05, ix1 + ringT / 2, y0, h, ringT, mWall, isDoorE ? [dfz] : [], true, 1.3, 2.3);
+      wallZ(bz0 + 0.05, bz1 - 0.05, ix0 - ringT / 2, y0, h, ringT, mWall, isDoorW ? [dfz] : [], true, 1.3, 2.3);
+      // structural columns: the four corners and the stairwell frame, so every
+      // storey stands on supports and the stair flight is carried floor to floor
+      const colT = 0.26;
+      [[ix0 + colT / 2, iz0 + colT / 2], [ix1 - colT / 2, iz0 + colT / 2],
+       [ix0 + colT / 2, iz1 - colT / 2], [ix1 - colT / 2, iz1 - colT / 2],
+       [stX0 + colT / 2, mz - 0.9 - colT / 2], [stX0 + colT / 2, mz + 0.9 + colT / 2]].forEach(([px2, pz2]) => {
+        put(colT, h, colT, px2, y0 + h / 2, pz2, mPart);
+      });
       // the dark door frame and lit sign beside it, so the entrance reads
       if (isDoorS || isDoorN) {
         const dz = isDoorS ? iz1 - 0.05 : iz0 + 0.05;
