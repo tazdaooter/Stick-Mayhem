@@ -7297,10 +7297,17 @@ function buildProjectsInteriors(solid) {
 
 // The textured NYC district from the Mesh Editor: clones the loaded GLB, lays
 // colliders over its solid shapes and puts the loot where it makes sense.
+// the doorway openings of the interiors (filled as the map is built): the
+// model's own bricks and floors are cut at each one
+let projectDoorCuts = [];
 function buildProjectsFromModel(isBattleRoyale = false) {
   clearCurrentMap();
   lootCases.length = 0;
   groundLoot.length = 0;
+  // every interior doorway built below (entry doors and hallway doors): the
+  // model's own bricks and floors are cut at each one, so nothing blocks a
+  // door or a hallway path
+  projectDoorCuts.length = 0;
   scene.fog.near = 90;
   scene.fog.far = 330;
   scene.fog.color.setHex(0x9a7f74);
@@ -7417,6 +7424,8 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     let cur = x0;
     for (const cut of cuts) {
       const a = Math.max(x0, cut[0]), b = Math.min(x1, cut[1]);
+      // the door opening is also cut out of the model itself
+      if (b - a > 0.05) projectDoorCuts.push({ ax: 0, plane: z, a0: a, a1: b, y0, y1: y0 + dH });
       if (a - cur > 0.05) put(a - cur, h, thick, (cur + a) / 2, y0 + h / 2, z, mat, solidToo);
       if (b - a > 0.05 && h > dH) put(b - a, h - dH, thick, (a + b) / 2, y0 + dH + (h - dH) / 2, z, mat, solidToo);
       if (b > cur) cur = b;
@@ -7429,6 +7438,8 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     let cur = z0;
     for (const cut of cuts) {
       const a = Math.max(z0, cut[0]), b = Math.min(z1, cut[1]);
+      // the door opening is also cut out of the model itself
+      if (b - a > 0.05) projectDoorCuts.push({ ax: 1, plane: x, a0: a, a1: b, y0, y1: y0 + dH });
       if (a - cur > 0.05) put(thick, h, a - cur, x, y0 + h / 2, (cur + a) / 2, mat, solidToo);
       if (b - a > 0.05 && h > dH) put(thick, h - dH, b - a, x, y0 + dH + (h - dH) / 2, (a + b) / 2, mat, solidToo);
       if (b > cur) cur = b;
@@ -7605,7 +7616,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
   // inside a doorway box are clipped out of the merged mesh (in the wall's own
   // plane, UVs and normals carried over), so the opening is a real hole
   // through the wall instead of a solid wall you would have to break.
-  if (doorBoxes.length) {
+  if (doorBoxes.length || projectDoorCuts.length) {
     const clipHalf = (poly, axis, val, greater) => {
       const out = [];
       for (let i = 0; i < poly.length; i++) {
@@ -7647,6 +7658,13 @@ function buildProjectsFromModel(isBattleRoyale = false) {
       for (const bx of doorBoxes) {
         if (bb.max.x > bx[0] && bb.min.x < bx[1] && bb.max.y > bx[2] && bb.min.y < bx[3] && bb.max.z > bx[4] && bb.min.z < bx[5]) { hit = true; break; }
       }
+      if (!hit) {
+        for (const oc of projectDoorCuts) {
+          if (oc.ax === 0) {
+            if (bb.max.x > oc.a0 && bb.min.x < oc.a1 && bb.max.y > oc.y0 && bb.min.y < oc.y1 && bb.max.z > oc.plane - 1.1 && bb.min.z < oc.plane + 1.1) { hit = true; break; }
+          } else if (bb.max.z > oc.a0 && bb.min.z < oc.a1 && bb.max.y > oc.y0 && bb.min.y < oc.y1 && bb.max.x > oc.plane - 1.1 && bb.min.x < oc.plane + 1.1) { hit = true; break; }
+        }
+      }
       if (!hit) return;
       const nor = geo.attributes.normal, uv = geo.attributes.uv;
       const idx = geo.index;
@@ -7682,6 +7700,16 @@ function buildProjectsFromModel(isBattleRoyale = false) {
             if (planeC < bx[0] - 0.06 || planeC > bx[1] + 0.06) continue;
             rects.push([bx[4], bx[5], bx[2], bx[3]]);
           }
+        }
+        // every interior doorway: the model's bricks are cut at the doorway's
+        // own plane (a 1.1 m band covers the wall's thickness), so you can
+        // see straight through the open door on every floor and building
+        for (const oc of projectDoorCuts) {
+          if (oc.ax !== planeAxis) continue;
+          if (planeAxis === 0) {
+            if (planeC < oc.plane - 1.1 || planeC > oc.plane + 1.1) continue;
+          } else if (planeC < oc.plane - 1.1 || planeC > oc.plane + 1.1) continue;
+          rects.push([oc.a0, oc.a1, oc.y0, oc.y1]);
         }
         if (!rects.length) { pushRaw(); continue; }
         const mk = (x, y, z, j) => ({
