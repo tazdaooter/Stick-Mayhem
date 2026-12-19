@@ -5185,33 +5185,42 @@ async function clPreload() {
 clPreload();
 
 // The NYC district the Mesh Editor exported (nyc-district-light.glb): the whole
-// Projects map as one textured model. It loads quietly while the menus are up and
-// buildProjectsMap places it instead of building its low-poly box stand-ins when
-// the file is in public/assets/.
+// Projects map as one textured model. It is 17 MB, so it is NOT loaded while the
+// menus are up: it downloads the first time the Projects map is picked (every
+// visit downloading it is what blew Render's free bandwidth), and
+// buildProjectsMap places it instead of building its low-poly box stand-ins.
 const NYC_DISTRICT_URL = 'assets/nyc-district-light.glb';
+// The GitHub Pages copy of the same GLB is free bandwidth: the Render deploy
+// takes the model from there first, so its 17 MB costs the Render service
+// nothing, and falls back to the copy served next to the page.
+const NYC_DISTRICT_CDN = 'https://tazdaooter.github.io/Stick-Mayhem/assets/nyc-district-light.glb';
 let nycDistrictModel = null;
 let nycDistrictLoading = null;
 function nycDistrictPreload() {
   if (nycDistrictLoading) return nycDistrictLoading;
   const loader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
   if (!loader) return Promise.resolve(null);
+  const urls = [NYC_DISTRICT_CDN, NYC_DISTRICT_URL];
   nycDistrictLoading = new Promise((resolve) => {
-    loader.load(NYC_DISTRICT_URL, (gltf) => {
-      nycDistrictModel = gltf.scene;
-      gltf.scene.traverse((o) => {
-        if (!o.isMesh) return;
-        o.frustumCulled = true;
-        if (o.material) {
-          o.material.side = THREE.FrontSide;
-          o.material.needsUpdate = true;
-        }
-      });
-      resolve(nycDistrictModel);
-    }, undefined, () => resolve(null));
+    const tryAt = (i) => {
+      if (i >= urls.length) { resolve(null); return; }
+      loader.load(urls[i], (gltf) => {
+        nycDistrictModel = gltf.scene;
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          o.frustumCulled = true;
+          if (o.material) {
+            o.material.side = THREE.FrontSide;
+            o.material.needsUpdate = true;
+          }
+        });
+        resolve(nycDistrictModel);
+      }, undefined, () => tryAt(i + 1));
+    };
+    tryAt(0);
   });
   return nycDistrictLoading;
 }
-nycDistrictPreload();
 
 /// One shared standard material for a scanned set. Every face of every box
 /// carries its true size in UVs, so one scan tiles at real metres across the
@@ -13621,7 +13630,7 @@ function showMapLoadingScreen(mapKey) {
 // their local bot population because the network brings the players and bots.
 var smNetSuppressBots = false;
 
-function enterMatchLocal(modeKey, mapKey, net) {
+async function enterMatchLocal(modeKey, mapKey, net) {
   const isFFA = modeKey === 'free-for-all';
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel';
@@ -13700,6 +13709,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
     state.yaw = 0;
     state.pitch = 0;
   } else if (mapKey === 'projects') {
+    // the district GLB only downloads the first time the map is picked
+    if (!nycDistrictModel) await nycDistrictPreload();
     buildProjectsMap(isBR);
     const sp = smProjectOpenSpawns.length ? smProjectOpenSpawns[0] : [0, 120];
     head.position.set(sp[0], 1.65, sp[1]);
@@ -18615,7 +18626,7 @@ const SMNet = {
           duel.teamSize = Math.max(1, Math.min(3, this.teamSize || 1));
           duel.team = this.team | 0;
         }
-        enterMatchLocal(this.mode, this.map, {
+        await enterMatchLocal(this.mode, this.map, {
           online: true, spawn: null,
           team: this.team | 0, teamSize: this.teamSize | 0,
         });
