@@ -17543,6 +17543,9 @@ const SMNet = {
     if (state.isADS) f |= 16;
     if (state.usingKnife) f |= 32;
     if (state.isReloading) f |= 64;
+    // 128: in a menu (pause / loadout): a duel on the server lets no hit
+    // through while the menu is open, so the match cannot end under it
+    if (state.isPaused || state.isCustomizingHUD) f |= 128;
     return f;
   },
 

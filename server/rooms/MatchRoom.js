@@ -576,6 +576,10 @@ export class MatchRoom extends Room {
   applyDamage(targetId, dmg, attackerId, zone) {
     const target = this.state.players.get(targetId);
     if (!target || !target.alive) return;
+    // duel: a player whose pause or loadout menu is open (the menu flag) cannot
+    // be hit and the kill is not counted, so the duel never ends while they
+    // are picking a loadout (a bot hosted elsewhere keeps shooting otherwise)
+    if (this.mode === "duel" && zone !== "storm" && (target.flags & 128)) return;
     // duel: 5 s of spawn protection after every spawn and respawn
     if (this.mode === "duel" && zone !== "storm" &&
         Date.now() < (target.spawnAt || 0) + SPAWN_PROTECT_MS) return;
