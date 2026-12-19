@@ -17530,6 +17530,7 @@ async function smSendReport() {
   const res = await smAccountPost('/report', {
     token: smAccountToken(),
     deviceId: smDeviceId(),
+    name: smPlayerName(),
     target: target,
     reason: smReportReason,
     mode: SMNet.mode || '',

@@ -187,10 +187,14 @@ export class MatchRoom extends Room {
     // account from the login token: a banned account or device is refused here,
     // so a ban holds even if the game page is modified to skip its own check
     this.accountOf = this.accountOf || new Map();
-    const auth = opts.auth ? accounts.verifyToken(opts.auth, accounts.cleanDevice(opts.deviceId)) : null;
-    if (auth && auth.banned) {
+    const deviceId = accounts.cleanDevice(opts.deviceId);
+    const auth = opts.auth ? accounts.verifyToken(opts.auth, deviceId) : null;
+    // the account's ban (when signed in) or this device's own ban (a guest's
+    // ban is kept on the device ID, so it holds without an account too)
+    const banReason = auth ? auth.banned : accounts.isBanned("", deviceId);
+    if (banReason) {
       try {
-        client.send("room-error", { code: "banned", reason: auth.banned });
+        client.send("room-error", { code: "banned", reason: banReason });
         client.leave(4030);
       } catch (_) {}
       return;
@@ -228,10 +232,10 @@ export class MatchRoom extends Room {
       team: team,
     });
     this.state.players.set(client.sessionId, player);
-    if (auth) {
-      this.accountOf.set(client.sessionId, auth.account);
-      accounts.recordJoin(auth.account, accounts.cleanDevice(opts.deviceId));
-    }
+    if (auth) this.accountOf.set(client.sessionId, auth.account);
+    // every player who joins is recorded with their player ID (the device ID)
+    // and the name they play under, guest or signed in
+    accounts.recordJoin(auth ? auth.account : "", deviceId, player.name, this.roomId);
     client.userData = { name: player.name, joinedAt: Date.now() };
     this.lastStateAt.set(client.sessionId, 0);
     if (!this.hostId) this.hostId = client.sessionId;

@@ -180,7 +180,16 @@ function issueSession(a, deviceId) {
   a.devices = Array.isArray(a.devices) ? a.devices : [];
   if (deviceId && !a.devices.includes(deviceId)) a.devices.push(deviceId);
   if (deviceId) {
-    store.devices[deviceId] = { account: a.name, banned: !!(store.devices[deviceId] && store.devices[deviceId].banned), banReason: (store.devices[deviceId] && store.devices[deviceId].banReason) || "", lastSeenAt: Date.now(), fp: (store.devices[deviceId] && store.devices[deviceId].fp) || "" };
+    const prev = store.devices[deviceId] || {};
+    store.devices[deviceId] = {
+      account: a.name,
+      banned: !!prev.banned,
+      banReason: prev.banReason || "",
+      lastSeenAt: Date.now(),
+      fp: prev.fp || "",
+      name: prev.name || "",
+      room: prev.room || "",
+    };
   }
   scheduleSave();
   return token;
@@ -201,7 +210,13 @@ function signup(rawName, password, deviceId, fp) {
     banned: false, banReason: "", createdAt: Date.now(), lastSeenAt: Date.now(),
   };
   store.accounts[key] = a;
-  if (deviceId) store.devices[deviceId] = { account: name, banned: false, banReason: "", lastSeenAt: Date.now(), fp: fp || "" };
+  if (deviceId) {
+    const prev = store.devices[deviceId] || {};
+    store.devices[deviceId] = {
+      account: name, banned: false, banReason: "", lastSeenAt: Date.now(),
+      fp: fp || prev.fp || "", name: prev.name || "", room: prev.room || "",
+    };
+  }
   const token = issueSession(a, deviceId);
   return { ok: true, name, token };
 }
@@ -281,6 +296,7 @@ function report(data) {
     id: Date.now().toString(36) + "-" + reportSeq,
     at: Date.now(),
     reporter: auth ? auth.name : "GUEST",
+    reporterName: cleanName(data.name || ""),
     reporterDevice: dev,
     target,
     reason: String((data && data.reason) || "OTHER").slice(0, 24),
@@ -297,12 +313,24 @@ function report(data) {
 function adminData() {
   const accounts = Object.keys(store.accounts).map((k) => {
     const a = store.accounts[k];
-    return { ...publicView(a), devices: a.devices || [], banReason: a.banReason || "", lastSeenAt: a.lastSeenAt || 0 };
+    return {
+      ...publicView(a),
+      playerName: a.playerName || "",
+      devices: a.devices || [],
+      banReason: a.banReason || "",
+      lastSeenAt: a.lastSeenAt || 0,
+    };
   }).sort((a, b) => b.kills - a.kills);
   const devices = Object.keys(store.devices).map((id) => ({
     id,
-    ...store.devices[id],
-  }));
+    account: store.devices[id].account || "",
+    name: store.devices[id].name || "",
+    banned: !!store.devices[id].banned,
+    banReason: store.devices[id].banReason || "",
+    lastSeenAt: store.devices[id].lastSeenAt || 0,
+    fp: store.devices[id].fp || "",
+    room: store.devices[id].room || "",
+  })).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
   const reports = store.reports.slice().reverse();
   const pending = {};
   for (const r of store.reports) {
@@ -337,11 +365,32 @@ function adminBan(body) {
   }
   return { ok: false, error: "not found" };
 }
-function recordJoin(accountKey, deviceId) {
-  const a = store.accounts[accountKey];
-  if (a) { a.lastSeenAt = Date.now(); scheduleSave(); }
-  const dev = deviceId ? store.devices[deviceId] : null;
-  if (dev) { dev.lastSeenAt = Date.now(); }
+// every player who enters a room is recorded, guest or signed in: the account
+// keeps the name it last played under, and the device entry keeps the player's
+// in-game name next to its player ID (the device ID) so the owner can tell
+// players apart and ban the right one from the admin page
+function recordJoin(accountKey, deviceId, name, roomId) {
+  const now = Date.now();
+  const a = accountKey ? store.accounts[accountKey] : null;
+  const pname = cleanName(name) || "";
+  if (a) {
+    a.lastSeenAt = now;
+    if (pname) a.playerName = pname;
+  }
+  const id = cleanDevice(deviceId);
+  if (id) {
+    const prev = store.devices[id] || { account: "", banned: false, banReason: "", lastSeenAt: 0, fp: "", name: "" };
+    store.devices[id] = {
+      account: a ? a.name : (prev.account || ""),
+      banned: !!prev.banned,
+      banReason: prev.banReason || "",
+      lastSeenAt: now,
+      fp: prev.fp || "",
+      name: pname || prev.name || "",
+      room: roomId === undefined ? (prev.room || "") : String(roomId || "").slice(0, 24),
+    };
+  }
+  if (a || id) scheduleSave();
 }
 
 const ADMIN_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -364,23 +413,39 @@ tr.banned td{color:#ff8a7a}
 <h1>STICK MAYHEM · OWNER DATABASE</h1><div class="sub" id="status">Enter your admin key.</div>
 <div class="row"><input id="key" type="password" placeholder="Admin key" style="min-width:220px"><button id="go" class="primary">OPEN</button></div>
 <div id="main" style="display:none">
-<div class="row"><input id="q" placeholder="Search names…" style="flex:1;min-width:180px"><button id="refresh">REFRESH</button></div>
-<div class="card"><div id="accounts"></div></div>
+<div class="row"><input id="q" placeholder="Search names or player IDs…" style="flex:1;min-width:180px"><button id="refresh">REFRESH</button></div>
+<div class="card"><div class="small" style="margin-bottom:6px">ACCOUNTS (signed in)</div><div id="accounts"></div></div>
+<div class="card"><div class="small" style="margin-bottom:6px">PLAYERS (every player who joined a match, by player ID)</div><div id="players"></div></div>
 <div class="card"><div class="small" style="margin-bottom:6px">REPORTS (newest first)</div><div id="reports"></div></div>
 </div></div><script>
 let key='';let data=null;
 const el=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function load(){const r=await fetch('/admin/data?key='+encodeURIComponent(key));if(!r.ok){el('status').textContent='Wrong key or admin off.';return;}data=await r.json();el('status').textContent=data.storage+' · accounts '+data.accounts.length+' · reports '+data.reports.length;el('main').style.display='';render();}
-function render(){const q=el('q').value.trim().toLowerCase();const list=data.accounts.filter(a=>!q||a.name.toLowerCase().includes(q));
- let h='<table><tr><th>NAME</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>HS %</th><th>PVP K</th><th>PVP D</th><th>PVP K/D</th><th>PVP HS %</th><th>REPORTS</th><th>DEVICES</th><th></th></tr>';
- for(const a of list){const n=data.reportCounts[a.name.toLowerCase()]||0;h+='<tr class="'+(a.banned?'banned':'')+'"><td>'+esc(a.name)+(a.banned?' <span class="tag">BANNED</span>':'')+'</td><td>'+a.kills+'</td><td>'+a.deaths+'</td><td>'+a.kd.toFixed(2)+'</td><td>'+a.hsPct.toFixed(1)+'%</td><td>'+a.pvpKills+'</td><td>'+a.pvpDeaths+'</td><td>'+a.pvpKd.toFixed(2)+'</td><td>'+a.pvpHsPct.toFixed(1)+'%</td><td>'+n+'</td><td class="small">'+esc((a.devices||[]).join(', ').slice(0,40))+'</td><td>'+(a.banned
+async function load(){const r=await fetch('/admin/data?key='+encodeURIComponent(key));if(!r.ok){el('status').textContent='Wrong key or admin off.';return;}data=await r.json();el('status').textContent=data.storage+' · accounts '+data.accounts.length+' · players '+data.devices.length+' · reports '+data.reports.length;el('main').style.display='';render();}
+async function ban(name,on){const reason=on?(prompt('Ban reason for '+name+':','Cheating')||'Banned by the game owner.'):'';const r=await fetch('/admin/ban?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,ban:on,reason})});if(r.ok)load();}
+async function banDevice(id,on){const reason=on?(prompt('Ban reason for player '+id+':','Cheating')||'This device is banned.'):'';const r=await fetch('/admin/ban?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:id,ban:on,reason})});if(r.ok)load();}
+function render(){const q=el('q').value.trim().toLowerCase();
+ const match=(s)=>!q||String(s||'').toLowerCase().includes(q);
+ const list=data.accounts.filter(a=>match(a.name)||match(a.playerName)||(a.devices||[]).some(match));
+ let h='<table><tr><th>ACCOUNT</th><th>IN-GAME NAME</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>HS %</th><th>PVP K</th><th>PVP D</th><th>PVP K/D</th><th>PVP HS %</th><th>REPORTS</th><th>PLAYER ID</th><th></th></tr>';
+ for(const a of list){const n=data.reportCounts[a.name.toLowerCase()]||0;h+='<tr class="'+(a.banned?'banned':'')+'"><td>'+esc(a.name)+(a.banned?' <span class="tag">BANNED</span>':'')+'</td><td>'+esc(a.playerName||'—')+'</td><td>'+a.kills+'</td><td>'+a.deaths+'</td><td>'+a.kd.toFixed(2)+'</td><td>'+a.hsPct.toFixed(1)+'%</td><td>'+a.pvpKills+'</td><td>'+a.pvpDeaths+'</td><td>'+a.pvpKd.toFixed(2)+'</td><td>'+a.pvpHsPct.toFixed(1)+'%</td><td>'+n+'</td><td class="small">'+esc((a.devices||[]).join(', '))+'</td><td>'+(a.banned
    ?'<button onclick="ban(&#39;'+esc(a.name)+'&#39;,false)">UNBAN</button>'
    :'<button onclick="ban(&#39;'+esc(a.name)+'&#39;,true)">BAN</button>')+'</td></tr>';}
  h+='</table>';el('accounts').innerHTML=h;
- let r='';for(const x of data.reports.slice(0,100)){r+='<div class="rep"><span class="tag">'+esc(x.reason)+'</span>'+esc(x.reporter)+' → <b>'+esc(x.target)+'</b> · '+esc(x.mode)+'/'+esc(x.map)+' · '+new Date(x.at).toLocaleString()+(x.details?' · '+esc(x.details):'')+'</div>';}
+ const devs=data.devices.filter(d=>match(d.name)||match(d.account)||match(d.id));
+ let p='<table><tr><th>PLAYER NAME</th><th>ACCOUNT</th><th>PLAYER ID</th><th>ROOM</th><th>LAST SEEN</th><th></th></tr>';
+ for(const d of devs){p+='<tr class="'+(d.banned?'banned':'')+'"><td>'+esc(d.name||'—')+(d.banned?' <span class="tag">BANNED</span>':'')+'</td><td>'+(d.account?esc(d.account):'<span class="small">GUEST</span>')+'</td><td>'+esc(d.id)+'</td><td class="small">'+esc(d.room||'—')+'</td><td class="small">'+(d.lastSeenAt?new Date(d.lastSeenAt).toLocaleString():'—')+'</td><td>'+(d.banned
+   ?'<button onclick="banDevice(&#39;'+esc(d.id)+'&#39;,false)">UNBAN</button>'
+   :'<button onclick="banDevice(&#39;'+esc(d.id)+'&#39;,true)">BAN</button>')+'</td></tr>';}
+ p+='</table>';el('players').innerHTML=p;
+ const byName={};for(const d of data.devices){const k=String(d.name||'').toLowerCase();if(!k)continue;if(!byName[k])byName[k]=[];byName[k].push(d);}
+ let r='';
+ for(const x of data.reports.slice(0,100)){
+  const ds=byName[String(x.target||'').toLowerCase()]||[];
+  let ids='';
+  for(const d of ds){ids+='<span class="tag">'+esc(d.id)+'</span><button onclick="banDevice(&#39;'+esc(d.id)+'&#39;,'+(d.banned?'false':'true')+')">'+(d.banned?'UNBAN':'BAN')+'</button> ';}
+  r+='<div class="rep"><span class="tag">'+esc(x.reason)+'</span>'+esc(x.reporter)+(x.reporterName&&x.reporterName!==x.reporter?' ('+esc(x.reporterName)+')':'')+' → <b>'+esc(x.target)+'</b> · '+esc(x.mode)+'/'+esc(x.map)+' · '+new Date(x.at).toLocaleString()+(x.details?' · '+esc(x.details):'')+(ids?'<div class="small" style="margin-top:4px">TARGET PLAYER ID: '+ids+'</div>':'')+'</div>';}
  el('reports').innerHTML=r||'<div class="small">No reports yet.</div>';}
-async function ban(name,on){const reason=on?(prompt('Ban reason for '+name+':','Cheating')||'Banned by the game owner.'):'';const r=await fetch('/admin/ban?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,ban:on,reason})});if(r.ok)load();}
 el('go').onclick=()=>{key=el('key').value.trim();load();};
 el('refresh').onclick=()=>load();el('q').oninput=()=>{if(data)render();};
 </script></body></html>`;
