@@ -410,8 +410,10 @@ export class MatchRoom extends Room {
     const early = humans >= this.minHumans && waited >= LOBBY_EARLY_AFTER;
     const expired = waited >= LOBBY_MAX_WAIT;
     // Hold off a beat after the last join: the countdown ticks its last few
-    // seconds down, then the map loads. The deadline still overrides the hold.
-    const holdLeft = LOBBY_HOLD_ON_JOIN - (Date.now() - (this.lastJoinAt || 0)) / 1000;
+    // seconds down, then the map loads. The deadline still overrides the hold,
+    // and a 1v1 duel starts right away once its player count is met.
+    const holdSecs = this.mode === "duel" ? 0 : LOBBY_HOLD_ON_JOIN;
+    const holdLeft = holdSecs - (Date.now() - (this.lastJoinAt || 0)) / 1000;
     if (holdLeft > 0 && !expired && (full || early)) {
       this.state.timeLeft = Math.max(1, Math.ceil(holdLeft));
       return;
