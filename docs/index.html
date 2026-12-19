@@ -4594,26 +4594,27 @@ const laserBeamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
 laserBeamGeo.rotateX(Math.PI / 2);
 laserBeamGeo.translate(0, 0, -0.5);
 const laserCoreMat = new THREE.MeshBasicMaterial({
-  color: 0xff1e1e, transparent: true, opacity: 0.92,
-  blending: THREE.AdditiveBlending, depthWrite: false
+  color: 0xff1010, transparent: true, opacity: 0.72, depthWrite: false
 });
 const laserGlowMat = new THREE.MeshBasicMaterial({
-  color: 0xff0808, transparent: true, opacity: 0.2,
+  color: 0xff0808, transparent: true, opacity: 0.26,
   blending: THREE.AdditiveBlending, depthWrite: false
 });
 const laserLineMat = new THREE.LineBasicMaterial({
-  color: 0xff2222, transparent: true, opacity: 0.88, depthWrite: false
+  color: 0xff1616, transparent: true, opacity: 0.95, depthWrite: false
 });
+// The dot is a real red dot, not an additive glow: added on top of a bright
+// wall a red glow just washes out to white, so the core is a solid red sprite
+// with only a soft additive halo around it.
 const laserDotMat = new THREE.SpriteMaterial({
   map: getKillGlowTexture(),
-  color: new THREE.Color(0xff1e1e).convertSRGBToLinear(),
-  transparent: true, opacity: 0.95,
-  blending: THREE.AdditiveBlending, depthWrite: false
+  color: 0xff1010,
+  transparent: true, opacity: 1, depthWrite: false
 });
 const laserDotGlowMat = new THREE.SpriteMaterial({
   map: getKillGlowTexture(),
   color: new THREE.Color(0xff0000).convertSRGBToLinear(),
-  transparent: true, opacity: 0.28,
+  transparent: true, opacity: 0.36,
   blending: THREE.AdditiveBlending, depthWrite: false
 });
 let laserWorld = null;
@@ -4750,13 +4751,21 @@ function updateHeldLaserBeam() {
     return;
   }
   laserBeamDir.copy(laserBeamSpan).multiplyScalar(1 / len);
+  // pressed right up against a wall: the aim point is behind the lens, so the
+  // beam would run backwards into your own gun — leave it off instead
+  const along = laserBeamSpan.dot(laserRayDir);
+  if (along < 0.08) {
+    L.core.visible = false; L.glow.visible = false; L.line.visible = false;
+    L.dot.visible = false; L.dotGlow.visible = false;
+    return;
+  }
   laserBeamQuat.setFromUnitVectors(laserBeamForward, laserBeamDir);
   L.glow.position.copy(laserEmitWorld);
   L.glow.quaternion.copy(laserBeamQuat);
-  L.glow.scale.set(0.0065, 0.0065, len);
+  L.glow.scale.set(0.014, 0.014, len);
   L.core.position.copy(laserEmitWorld);
   L.core.quaternion.copy(laserBeamQuat);
-  L.core.scale.set(0.0017, 0.0017, len);
+  L.core.scale.set(0.0042, 0.0042, len);
   const a = L.linePos;
   a[0] = laserEmitWorld.x; a[1] = laserEmitWorld.y; a[2] = laserEmitWorld.z;
   a[3] = laserEndWorld.x; a[4] = laserEndWorld.y; a[5] = laserEndWorld.z;
@@ -4764,15 +4773,17 @@ function updateHeldLaserBeam() {
   L.lineGeo.computeBoundingSphere();
   // the dot where it lands, pulled a hair off the surface so it shows in front
   laserDotPos.copy(laserEndWorld).addScaledVector(laserBeamDir, -0.035);
-  const dotSize = Math.min(0.24, 0.05 + dist * 0.0024);
+  // about the same size on screen near or far, like a real red dot seen through
+  // the scope of the eye rather than a speck that vanishes across the room
+  const dotSize = Math.max(0.02, Math.min(0.85, dist * 0.018));
   L.dot.position.copy(laserDotPos);
   L.dot.scale.setScalar(dotSize);
   L.dotGlow.position.copy(laserDotPos);
-  L.dotGlow.scale.setScalar(dotSize * 3.2);
+  L.dotGlow.scale.setScalar(dotSize * 3);
   // aimed at the sky: no surface to land on, so the dot fades away with the air
   const fade = hitDist > 0 ? 1 : Math.max(0, 1 - (dist - 18) / 37);
-  L.dot.material.opacity = 0.95 * fade;
-  L.dotGlow.material.opacity = 0.28 * fade;
+  L.dot.material.opacity = fade;
+  L.dotGlow.material.opacity = 0.36 * fade;
   L.core.visible = true; L.glow.visible = true; L.line.visible = true;
   L.dot.visible = fade > 0.05;
   L.dotGlow.visible = fade > 0.05;
@@ -4895,7 +4906,7 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       // fixed beam so everyone sees the laser is fitted and lit.
       const beam = new THREE.Mesh(laserBeamGeo, laserCoreMat);
       beam.position.set(0, uy - 0.015, uz - 0.04);
-      beam.scale.set(0.0022, 0.0022, 9);
+      beam.scale.set(0.004, 0.004, 9);
       beam.renderOrder = 6;
       beam.frustumCulled = false;
       if (rig.userData.playerHeld) beam.visible = false;
