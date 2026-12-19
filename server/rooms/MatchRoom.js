@@ -42,7 +42,14 @@ const STORM_SHRINK_TIME = 35;
 const STORM_DAMAGE = 25;
 const STORM_DAMAGE_INTERVAL = 6;
 const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
+// The Projects district is a 380 m block grid: its opening ring holds the
+// whole grid, then closes in (same shape as the client's storm).
+const STORM_RINGS_PROJECTS = [0.98, 0.74, 0.54, 0.38, 0.25, 0.14, 0.06];
 const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22 };
+
+function stormRingsFor(mapKey) {
+  return mapKey === "projects" ? STORM_RINGS_PROJECTS : STORM_RINGS;
+}
 
 // ---- validation limits -----------------------------------------------------
 const MAX_HIT_DAMAGE = 320;
@@ -65,12 +72,12 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
-function stormRadiusAt(t, mapHalf) {
-  const n = STORM_RINGS.length;
+function stormRadiusAt(t, mapHalf, rings = STORM_RINGS) {
+  const n = rings.length;
   const phase = Math.min(n - 1, Math.floor(t / STORM_PHASE_TIME));
   const local = t - phase * STORM_PHASE_TIME;
-  const from = STORM_RINGS[phase] * mapHalf;
-  const to = STORM_RINGS[Math.min(n - 1, phase + 1)] * mapHalf;
+  const from = rings[phase] * mapHalf;
+  const to = rings[Math.min(n - 1, phase + 1)] * mapHalf;
   const shrinkStart = STORM_PHASE_TIME - STORM_SHRINK_TIME;
   if (from <= to || local <= shrinkStart) return from;
   const k = (local - shrinkStart) / STORM_SHRINK_TIME;
@@ -385,7 +392,7 @@ export class MatchRoom extends Room {
     this.state.stormTime = 0;
     this.phaseTimer = 0;
     const half = MAP_HALF[this.map] || 190;
-    this.state.stormRadius = STORM_RINGS[0] * half;
+    this.state.stormRadius = stormRingsFor(this.map)[0] * half;
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
     this.state.killsA = 0;
     this.state.killsB = 0;
@@ -414,7 +421,7 @@ export class MatchRoom extends Room {
     if (this.mode === "battle-royale") {
       this.state.stormTime += dt;
       const half = MAP_HALF[this.map] || 190;
-      const radius = stormRadiusAt(this.state.stormTime, half);
+      const radius = stormRadiusAt(this.state.stormTime, half, stormRingsFor(this.map));
       this.state.stormRadius = radius;
       this.stormDamageTimer -= dt;
       if (this.stormDamageTimer <= 0) {

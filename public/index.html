@@ -4746,6 +4746,17 @@ const FFA_SPAWN_POINTS = {
   ]
 };
 
+// Battle royale spawn slots for the Projects district: the crossings of the
+// road grid and the open avenue between the blocks, so no one starts inside
+// a building. Every slot is checked clear of walls before it is used.
+const PROJECT_SPAWN_POINTS = (() => {
+  const out = [];
+  for (const x of [-120, -40, 40, 120]) for (const z of [-120, -40, 40, 120]) out.push([x, z]);
+  for (const x of [-120, -40, 40, 120]) out.push([x, 0], [x, -160], [x, 160]);
+  out.push([0, -120], [0, -40], [0, 40], [0, 120], [-160, 0], [160, 0], [-160, 120], [160, -120]);
+  return out;
+})();
+
 function spawnFreeForAllBots(mapKey) {
   const spawns = FFA_SPAWN_POINTS[mapKey] || FFA_SPAWN_POINTS['city-lights'];
   const botNames = ['TARGET-1', 'TARGET-2', 'TARGET-3', 'TARGET-4'];
@@ -6560,18 +6571,24 @@ const STORM_DAMAGE_INTERVAL = 6;
 // each ring as a fraction of the map half size. The first ring already holds
 // everyone who spawned, so players meet within the first couple of minutes.
 const STORM_RING_FACTORS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
+// The Projects district: the first ring already holds the whole 380 m block
+// grid (so the opening fight runs across the district) and then it closes in.
+const STORM_RING_FACTORS_PROJECTS = [0.98, 0.74, 0.54, 0.38, 0.25, 0.14, 0.06];
+function stormFactorsFor(mapKey) {
+  return mapKey === 'projects' ? STORM_RING_FACTORS_PROJECTS : STORM_RING_FACTORS;
+}
 const stormGroup = new THREE.Group();
 stormGroup.visible = false;
 scene.add(stormGroup);
 let stormWall = null;
 let stormRingMesh = null;
 
-function stormRadiusAt(t, mapHalf) {
-  const n = STORM_RING_FACTORS.length;
+function stormRadiusAt(t, mapHalf, factors = STORM_RING_FACTORS) {
+  const n = factors.length;
   const phase = Math.min(n - 1, Math.floor(t / STORM_PHASE_TIME));
   const local = t - phase * STORM_PHASE_TIME;
-  const from = STORM_RING_FACTORS[phase] * mapHalf;
-  const to = STORM_RING_FACTORS[Math.min(n - 1, phase + 1)] * mapHalf;
+  const from = factors[phase] * mapHalf;
+  const to = factors[Math.min(n - 1, phase + 1)] * mapHalf;
   const shrinkStart = STORM_PHASE_TIME - STORM_SHRINK_TIME;
   if (from <= to || local <= shrinkStart) return from;
   const k = (local - shrinkStart) / STORM_SHRINK_TIME;
@@ -6595,7 +6612,7 @@ function initStorm() {
   const isOverhaul = state.activeMap === 'overhaul';
   const mapHalf = isHarbor ? HARBOR_HALF : (isOverhaul ? OVERHAUL_HALF : 190);
   const height = isHarbor ? 90 : (isOverhaul ? 26 : 50);
-  const startR = mapHalf * STORM_RING_FACTORS[0];
+  const startR = mapHalf * stormFactorsFor(state.activeMap)[0];
 
   // the wall of the storm: a big open cylinder, yellow and slightly see-through
   stormWall = new THREE.Mesh(
@@ -6645,14 +6662,15 @@ function updateStorm(dt) {
   if (!state.stormActive || state.activeMode !== 'battle-royale' || state.brEnded) return;
   if (state.isPaused) return;
   const half = state.stormMapHalf || 190;
+  const factors = stormFactorsFor(state.activeMap);
   let R;
   if (typeof SMNet !== 'undefined' && SMNet.online) {
     // online: the server owns the storm clock, the ring and the damage
     state.stormTime = SMNet.stormTime || 0;
-    R = SMNet.stormRadius || stormRadiusAt(state.stormTime, half);
+    R = SMNet.stormRadius || stormRadiusAt(state.stormTime, half, factors);
   } else {
     state.stormTime += dt;
-    R = stormRadiusAt(state.stormTime, half);
+    R = stormRadiusAt(state.stormTime, half, factors);
   }
   state.stormRadius = R;
 
@@ -6731,6 +6749,309 @@ const PROJECT_SPOTS = (() => {
   return s;
 })();
 
+// Builds the parts the exported model could not carry: hollow wall colliders
+// you cannot walk through, walkable floors, hallways, stairs, apartment rooms,
+// office floors with desks and the lobby doors. Returns the inside spots where
+// the loot cases go.
+function buildProjectsInteriors(solid) {
+  // Everything inside the buildings is built here and merged: one mesh per
+  // material for the whole district (a handful of draw calls), plus the box
+  // colliders that stop the player walking through any of it.
+  const batches = new Map();
+  const put = (w, h, d, x, y, z, mat, solidToo = true) => {
+    let b = batches.get(mat);
+    if (!b) { b = clBatch(); batches.set(mat, b); }
+    clAddBox(b, w, h, d, x, y, z, 2.6);
+    if (solidToo) solid(w, h, d, x, y, z);
+  };
+  const mFloor = new THREE.MeshLambertMaterial({ color: 0x6b4a2e });
+  const mInWall = new THREE.MeshLambertMaterial({ color: 0xb8ad98 });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x2a2d30 });
+  const mDesk = new THREE.MeshLambertMaterial({ color: 0x7a5c3c });
+  const mGlow = new THREE.MeshLambertMaterial({ color: 0xffd8a8, emissive: 0xffc27a, emissiveIntensity: 1 });
+  const mCarpet = new THREE.MeshLambertMaterial({ color: 0x4b5361 });
+  const mTile = new THREE.MeshLambertMaterial({ color: 0xaeb2b6 });
+  const mPartition = new THREE.MeshLambertMaterial({ color: 0x8d949c });
+  const mOfficeWall = new THREE.MeshLambertMaterial({ color: 0xd9d5cc });
+  const mCore = new THREE.MeshLambertMaterial({ color: 0x6a6f76 });
+  const mChair = new THREE.MeshLambertMaterial({ color: 0x23272c });
+  const spots = [];
+
+  // A wall along x at z with doorways (1.6 m wide, 2.25 m tall) cut out of it.
+  const wallX = (x0, x1, z, y0, h, thick, mat, doors = []) => {
+    const cuts = doors.map((c) => [c - 0.8, c + 0.8]).sort((a, b) => a[0] - b[0]);
+    let cur = x0;
+    for (const cut of cuts) {
+      const a = Math.max(x0, cut[0]), b = Math.min(x1, cut[1]);
+      if (a - cur > 0.05) put(a - cur, h, thick, (cur + a) / 2, y0 + h / 2, z, mat);
+      if (b - a > 0.05 && h > 2.3) put(b - a, h - 2.25, thick, (a + b) / 2, y0 + 2.25 + (h - 2.25) / 2, z, mat);
+      if (b > cur) cur = b;
+    }
+    if (x1 - cur > 0.05) put(x1 - cur, h, thick, (cur + x1) / 2, y0 + h / 2, z, mat);
+  };
+  // The same wall running along z at x.
+  const wallZ = (z0, z1, x, y0, h, thick, mat, doors = []) => {
+    const cuts = doors.map((c) => [c - 0.8, c + 0.8]).sort((a, b) => a[0] - b[0]);
+    let cur = z0;
+    for (const cut of cuts) {
+      const a = Math.max(z0, cut[0]), b = Math.min(z1, cut[1]);
+      if (a - cur > 0.05) put(thick, h, a - cur, x, y0 + h / 2, (cur + a) / 2, mat);
+      if (b - a > 0.05 && h > 2.3) put(thick, h - 2.25, b - a, x, y0 + 2.25 + (h - 2.25) / 2, (a + b) / 2, mat);
+      if (b > cur) cur = b;
+    }
+    if (z1 - cur > 0.05) put(thick, h, z1 - cur, x, y0 + h / 2, (cur + z1) / 2, mat);
+  };
+  // A floor slab with an opening left for the stairs, so the flight comes up
+  // through it instead of into it. Every piece is solid: you stand on it and
+  // never drop through to the storey below.
+  const slab = (x0, x1, z0, z1, hx0, hx1, hz0, hz1, y, mat) => {
+    if (hx1 <= hx0 || hz1 <= hz0) { put(x1 - x0, 0.2, z1 - z0, (x0 + x1) / 2, y, (z0 + z1) / 2, mat); return; }
+    if (z1 - hz1 > 0.05) put(x1 - x0, 0.2, z1 - hz1, (x0 + x1) / 2, y, (hz1 + z1) / 2, mat);
+    if (hz0 - z0 > 0.05) put(x1 - x0, 0.2, hz0 - z0, (x0 + x1) / 2, y, (z0 + hz0) / 2, mat);
+    if (hz1 - hz0 > 0.05) {
+      if (hx0 - x0 > 0.05) put(hx0 - x0, 0.2, hz1 - hz0, (x0 + hx0) / 2, y, (hz0 + hz1) / 2, mat);
+      if (x1 - hx1 > 0.05) put(x1 - hx1, 0.2, hz1 - hz0, (hx1 + x1) / 2, y, (hz0 + hz1) / 2, mat);
+    }
+  };
+  // A flight of stairs rising north (-z) from zBottom: solid steps from the
+  // floor up, riser 0.29-0.30 m so the 0.35 m step-up walks right up them.
+  const stairsZ = (x, w, zBottom, y0, yTop, mat, run = 0.3) => {
+    const n = Math.max(1, Math.round((yTop - y0) / 0.3));
+    const rise = (yTop - y0) / n;
+    for (let i = 0; i < n; i++) {
+      const h = (i + 1) * rise;
+      put(w, h, run, x, y0 + h / 2, zBottom - i * run - run / 2, mat);
+    }
+  };
+
+  // ---- tenement walk-ups: 14 x 12, 4 storeys of 3.2 m. A stair hall runs
+  // through the middle with three small apartments on each side of it, every
+  // one entered through a doorway off the hall.
+  const FH = 3.2, TOP = 12.8;
+  for (const sp of PROJECT_SPOTS) {
+    const bx = sp[0], bz = sp[1];
+    const ix = 6.4, iz = 5.4;
+    put(14, TOP, 0.3, bx, TOP / 2, bz - 5.55, mInWall);
+    put(0.3, TOP, 12, bx - 6.55, TOP / 2, bz, mInWall);
+    put(0.3, TOP, 12, bx + 6.55, TOP / 2, bz, mInWall);
+    put(5.8, TOP, 0.3, bx - 4.1, TOP / 2, bz + 5.55, mInWall);
+    put(5.8, TOP, 0.3, bx + 4.1, TOP / 2, bz + 5.55, mInWall);
+    put(2.4, TOP - 2.4, 0.3, bx, 2.4 + (TOP - 2.4) / 2, bz + 5.55, mInWall);
+    put(2.6, 0.18, 1.5, bx, 0.09, bz + 6.7, mDark);
+    put(14, 0.3, 12, bx, TOP + 0.15, bz, mDark);
+    for (let f = 0; f < 4; f++) {
+      const y0 = f * FH + 0.2;
+      const h = 3.0;
+      // the storey floor, with the stairwell left open through it
+      if (f < 3) slab(bx - ix, bx + ix, bz - iz, bz + iz, bx - 0.62, bx + 0.62, bz - iz, bz - 2.1, f * FH + 0.1, mFloor);
+      else slab(bx - ix, bx + ix, bz - iz, bz + iz, 0, 0, 0, 0, f * FH + 0.1, mFloor);
+      // the two walls of the stair hall, each with a doorway into every apartment
+      const doors = [bz - 3.6, bz, bz + 3.6];
+      wallZ(bz - iz, bz + iz, bx - 1.7, y0, h, 0.15, mInWall, doors);
+      wallZ(bz - iz, bz + iz, bx + 1.7, y0, h, 0.15, mInWall, doors);
+      // partitions between the apartments
+      for (const sx of [-1, 1]) {
+        const x0 = sx < 0 ? bx - ix : bx + 1.7;
+        const x1 = sx < 0 ? bx - 1.7 : bx + ix;
+        wallX(x0, x1, bz - 1.8, y0, h, 0.15, mInWall);
+        wallX(x0, x1, bz + 1.8, y0, h, 0.15, mInWall);
+      }
+      // the stairs up to the storey above, in the middle of the hall
+      if (f < 3) stairsZ(bx, 1.2, bz - 2.1, y0, y0 + FH, mFloor);
+      // a bed, a kitchen counter, a ceiling light and a loot spot per apartment
+      for (const sx of [-1, 1]) {
+        for (const rz of [-3.6, 0, 3.6]) {
+          const rx = bx + sx * 4.05, rz0 = bz + rz;
+          put(1.9, 0.45, 1.25, bx + sx * 4.5, y0 + 0.225, rz0 - 0.95, mDark);
+          put(1.4, 0.9, 0.55, bx + sx * 4.5, y0 + 0.45, rz0 + 1.05, mDesk);
+          put(0.5, 0.06, 0.5, rx, y0 + 2.95, rz0, mGlow, false);
+          spots.push([bx + sx * 4.0, rz0, y0 + 0.35]);
+        }
+      }
+    }
+  }
+
+  // ---- brownstones: 9.4 x 10.4, 2 storeys of 4.1 m. Entry hall and stair
+  // along the east side, a room behind a doorway at the back.
+  for (const x of [-16, 2, 18]) {
+    const bz = 70;
+    const ix = 4.4, iz = 5.0;
+    put(9.4, 8.2, 0.3, x, 4.1, bz - 5.05, mInWall);
+    put(0.3, 8.2, 10.4, x - 4.55, 4.1, bz, mInWall);
+    put(0.3, 8.2, 10.4, x + 4.55, 4.1, bz, mInWall);
+    put(3.4, 8.2, 0.3, x - 2.9, 4.1, bz + 5.05, mInWall);
+    put(3.4, 8.2, 0.3, x + 2.9, 4.1, bz + 5.05, mInWall);
+    put(2.2, 6.0, 0.3, x, 2.1 + 3.0, bz + 5.05, mInWall);
+    put(2.4, 0.18, 1.4, x, 0.09, bz + 6.0, mDark);
+    put(9.4, 0.3, 10.4, x, 8.3, bz, mDark);
+    for (let f = 0; f < 2; f++) {
+      const y0 = f * 4.1 + 0.2;
+      const h = 3.9;
+      const stX0 = x + 1.5, stX1 = x + 2.7;
+      // the floor, open over the stair flight that comes up from below
+      if (f === 0) slab(x - ix, x + ix, bz - iz, bz + iz, stX0, stX1, bz - 2.7, bz + 1.5, f * 4.1 + 0.1, mFloor);
+      else slab(x - ix, x + ix, bz - iz, bz + iz, 0, 0, 0, 0, f * 4.1 + 0.1, mFloor);
+      if (f < 1) stairsZ(x + 2.1, 1.2, bz + 1.5, y0, y0 + 4.1, mFloor);
+      // the wall across the back room, with its doorway off the hall
+      wallX(x - ix, x + 1.5, bz - 0.5, y0, h, 0.15, mInWall, [x - 2.4]);
+      // bed, counter, light and a loot spot in the back room, a light in the hall
+      put(1.9, 0.45, 1.25, x - 2.4, y0 + 0.225, bz - 3.6, mDark);
+      put(1.4, 0.9, 0.55, x - 2.4, y0 + 0.45, bz - 1.4, mDesk);
+      put(0.5, 0.06, 0.5, x - 2.2, y0 + h - 0.1, bz - 2.6, mGlow, false);
+      spots.push([x - 2.2, bz - 2.8, y0 + 0.35]);
+      put(0.5, 0.06, 0.5, x - 1.0, y0 + h - 0.1, bz + 2.6, mGlow, false);
+    }
+  }
+
+  // ---- NYCHA towers: 36 x 22, lobby under a 7.6 m podium, 14 storeys of
+  // 3 m above. A corridor runs east-west with three apartments each side, and
+  // the stairwell sits at the east end, open to the corridor.
+  for (const t of [[-145, 55], [-85, 55], [-145, 125], [-85, 125]]) {
+    const tx = t[0], tz = t[1];
+    const ix = 17.2, iz = 10.4;
+    put(36, 48, 0.4, tx, 24, tz - 10.6, mInWall);
+    put(0.4, 48, 22, tx - 17.6, 24, tz, mInWall);
+    put(0.4, 48, 22, tx + 17.6, 24, tz, mInWall);
+    put(15.4, 48, 0.4, tx - 10.3, 24, tz + 10.6, mInWall);
+    put(15.4, 48, 0.4, tx + 10.3, 24, tz + 10.6, mInWall);
+    put(5.2, 44.6, 0.4, tx, 3.2 + 22.3, tz + 10.6, mInWall);
+    put(5.2, 0.18, 1.6, tx, 0.09, tz + 11.6, mDark);
+    const stairX = tx + 14.0;
+    const stW = 2.0;
+    // the lobby floor, the flight up to the first apartment floor and the
+    // wall between the stairwell and the north-east apartment
+    put(ix * 2, 0.1, iz * 2, tx, 0.05, tz, mTile);
+    stairsZ(stairX, stW, tz - 1.5, 0.1, 7.8, mFloor);
+    wallZ(tz - iz, tz - 1.5, tx + 10.0, 0.1, 7.5, 0.15, mInWall);
+    put(2.6, 1.0, 0.8, tx, 0.6, tz + 6.5, mDesk);
+    put(0.6, 0.06, 0.6, tx, 7.3, tz + 3.0, mGlow, false);
+    put(0.6, 0.06, 0.6, tx, 7.3, tz - 3.0, mGlow, false);
+    // the two rows of apartments off the corridor, and their lobby doors
+    for (let f = 0; f < 14; f++) {
+      const y0 = 7.6 + f * 3 + 0.2;
+      const h = 2.8;
+      if (f === 0) slab(tx - ix, tx + ix, tz - iz, tz + iz, stairX - stW / 2, stairX + stW / 2, tz - 9.3, tz - 1.5, 7.6 + f * 3 + 0.1, mTile);
+      else slab(tx - ix, tx + ix, tz - iz, tz + iz, stairX - stW / 2, stairX + stW / 2, tz - 4.5, tz - 1.5, 7.6 + f * 3 + 0.1, mTile);
+      const northDoors = [tx - 12.665, tx - 3.595, tx + 5.47];
+      const southDoors = [tx - 11.465, tx, tx + 11.465];
+      wallX(tx - ix, tx + 10.0, tz - 1.5, y0, h, 0.15, mInWall, northDoors);
+      wallX(tx - ix, tx + ix, tz + 1.5, y0, h, 0.15, mInWall, southDoors);
+      for (const dx of [-8.13, 0.94]) wallZ(tz - iz, tz - 1.5, tx + dx, y0, h, 0.15, mInWall);
+      for (const dx of [-5.73, 5.73]) wallZ(tz + 1.5, tz + iz, tx + dx, y0, h, 0.15, mInWall);
+      wallZ(tz - iz, tz - 1.5, tx + 10.0, y0, h, 0.15, mInWall);
+      if (f < 13) stairsZ(stairX, stW, tz - 1.5, y0, y0 + 3.0, mFloor);
+      // furniture, a light and a loot spot in every apartment
+      for (const dx of northDoors) {
+        const ax = tx + dx, az = tz - 5.95;
+        put(1.9, 0.45, 1.25, ax - 2.2, y0 + 0.225, az - 2.0, mDark);
+        put(1.4, 0.9, 0.55, ax + 2.2, y0 + 0.45, az + 2.0, mDesk);
+        put(0.5, 0.06, 0.5, ax, y0 + h - 0.1, az, mGlow, false);
+        if (f % 2 === 0) spots.push([ax, az, y0 + 0.35]);
+      }
+      for (const dx of southDoors) {
+        const ax = tx + dx, az = tz + 5.95;
+        put(1.9, 0.45, 1.25, ax - 2.2, y0 + 0.225, az + 2.0, mDark);
+        put(1.4, 0.9, 0.55, ax + 2.2, y0 + 0.45, az - 2.0, mDesk);
+        put(0.5, 0.06, 0.5, ax, y0 + h - 0.1, az, mGlow, false);
+        if (f % 2 === 0) spots.push([ax, az, y0 + 0.35]);
+      }
+    }
+  }
+
+  // ---- the glass towers: a real office floor plan. A lift and stair core
+  // in the middle, a 2.2 m corridor around it, cubicle pods off a 1.2 m aisle
+  // on both sides, and small offices along the north and south windows.
+  const OFH = 3.6, OFFICE_TOP = OFH * 3;
+  const podW = 1.8, podD = 1.8, partH = 1.07, aisle = 1.2;
+  for (const t of [[0, 0, 60, 48, 30], [80, 0, 26, 28, 120], [80, -80, 26, 28, 120], [-80, -80, 26, 28, 120], [160, -80, 26, 28, 120], [160, 80, 26, 28, 120], [160, 0, 30, 30, 110], [-80, -160, 30, 30, 130], [0, 141, 30, 30, 120]]) {
+    const tx = t[0], tz = t[1], tw = t[2], td = t[3];
+    const iw = tw / 2 - 0.7, id = td / 2 - 0.7;
+    const cw = Math.max(8, Math.min(12, tw * 0.3));
+    const cd = Math.max(8, Math.min(12, td * 0.3));
+    const corridor = 2.2;
+    const xEdge = cw / 2 + corridor;
+    const zEdge = cd / 2 + corridor;
+    const stX0 = tx + cw / 2 - 0.2 - 1.6, stX1 = tx + cw / 2 - 0.2;
+    const stCx = (stX0 + stX1) / 2;
+    const zBottom = tz + cd / 2 - 0.2 - 1.4;
+    const coreDoorX = tx - 1.4;
+    const officeRoom = (rx, rz, rw, rd, y0, h, face) => {
+      // a small meeting room or manager's office: two side walls, the wall
+      // onto the corridor with a doorway, a table and a ceiling light
+      put(0.12, h, rd, rx - rw / 2, y0 + h / 2, rz, mOfficeWall);
+      put(0.12, h, rd, rx + rw / 2, y0 + h / 2, rz, mOfficeWall);
+      wallX(rx - rw / 2, rx + rw / 2, rz + (face === 'n' ? rd / 2 : -rd / 2), y0, h, 0.12, mOfficeWall, [rx]);
+      put(Math.min(2.4, rw - 1.2), 0.74, Math.min(1.1, rd - 1.2), rx, y0 + 0.37, rz, mDesk);
+      put(0.5, 0.06, 0.5, rx, y0 + h - 0.1, rz, mGlow, false);
+      spots.push([rx, rz + (face === 'n' ? -0.9 : 0.9), y0 + 0.35]);
+    };
+    for (let f = 0; f < 3; f++) {
+      const y0 = f * OFH + 0.2;
+      const h = OFH - 0.2;
+      // the floor, open over the stair flight that comes up from below it
+      if (f === 0) slab(tx - iw, tx + iw, tz - id, tz + id, 0, 0, 0, 0, f * OFH + 0.1, mCarpet);
+      else slab(tx - iw, tx + iw, tz - id, tz + id, stX0, stX1, zBottom - 3.6, zBottom, f * OFH + 0.1, mCarpet);
+      if (f < 2) stairsZ(stCx, 1.6, zBottom, y0, y0 + OFH, mTile);
+      // the core: walls with a door to the corridor on the south and a door
+      // from the stairs onto the next floor's corridor on the north
+      wallX(tx - cw / 2, tx + cw / 2, tz + cd / 2, y0, h, 0.2, mCore, [coreDoorX]);
+      wallZ(tz - cd / 2, tz + cd / 2, tx - cw / 2, y0, h, 0.2, mCore);
+      wallZ(tz - cd / 2, tz + cd / 2, tx + cw / 2, y0, h, 0.2, mCore);
+      if (f === 0) wallX(tx - cw / 2, tx + cw / 2, tz - cd / 2, y0, h, 0.2, mCore);
+      else wallX(tx - cw / 2, tx + cw / 2, tz - cd / 2, y0, h, 0.2, mCore, [stCx]);
+      // the lift doors on the south face of the core, with a lit floor sign
+      for (const ex of [tx + 0.6, tx + 1.9]) {
+        if (ex + 0.6 > tx + cw / 2) continue;
+        put(1.1, 2.25, 0.06, ex, y0 + 1.125, tz + cd / 2 + 0.13, mDark, false);
+        put(0.4, 0.1, 0.05, ex, y0 + 2.4, tz + cd / 2 + 0.14, mGlow, false);
+      }
+      // cubicle pods on both sides of the core, off the 1.2 m aisle
+      if (iw - xEdge > aisle + podD + 0.3) {
+        const rows = Math.min(6, Math.floor((2 * zEdge - 0.4) / (podW + 0.12)));
+        for (const sx of [-1, 1]) {
+          for (let r = 0; r < rows; r++) {
+            const cz = tz - zEdge + 0.2 + (podW + 0.12) / 2 + r * (podW + 0.12);
+            const cx = tx + sx * (xEdge + aisle + podD / 2);
+            // back partition on the window side and the divider along the row
+            put(0.06, partH, podW, cx + sx * (podD / 2 - 0.03), y0 + partH / 2, cz, mPartition);
+            put(podD, partH, 0.06, cx, y0 + partH / 2, cz - podW / 2 - 0.03, mPartition);
+            if (r === rows - 1) put(podD, partH, 0.06, cx, y0 + partH / 2, cz + podW / 2 + 0.03, mPartition);
+            // desk, screen and chair
+            put(0.7, 0.72, 1.3, cx + sx * (podD / 2 - 0.4), y0 + 0.36, cz, mDesk);
+            put(0.05, 0.34, 0.5, cx + sx * (podD / 2 - 0.16), y0 + 0.89, cz, mGlow, false);
+            put(0.45, 0.45, 0.45, cx - sx * 0.18, y0 + 0.225, cz, mChair, false);
+            if (r % 2 === 0) spots.push([cx - sx * 0.1, cz, y0 + 0.35]);
+          }
+        }
+      }
+      // small offices along the north windows, off the corridor
+      const bandN = id - zEdge;
+      if (bandN > 2.6) {
+        const rd = Math.min(5.0, bandN - 2.2);
+        const n = Math.max(2, Math.min(8, Math.round(2 * iw / 4.8)));
+        const rw = (2 * iw) / n;
+        for (let i = 0; i < n; i++) officeRoom(tx - iw + rw * (i + 0.5), tz - id + rd / 2, rw, rd, y0, h, 'n');
+      }
+      // small offices along the south windows, leaving the entry path clear
+      const bandS = id - zEdge;
+      if (bandS > 2.6 && iw - 2.6 > 3.0) {
+        const rd = Math.min(5.0, bandS - 2.2);
+        const nSide = Math.max(1, Math.min(4, Math.floor((iw - 2.6) / 4.6)));
+        const rw = (iw - 2.6) / nSide;
+        for (const sx of [-1, 1]) {
+          for (let i = 0; i < nSide; i++) {
+            officeRoom(tx + sx * (2.6 + rw * (i + 0.5)), tz + id - rd / 2, rw, rd, y0, h, 's');
+          }
+        }
+      }
+    }
+  }
+
+  // one merged mesh per material: the whole interior in a handful of draws
+  batches.forEach((b, mat) => clBatchMesh(b, mat, true));
+  return spots;
+}
+
 // The textured NYC district from the Mesh Editor: clones the loaded GLB, lays
 // colliders over its solid shapes and puts the loot where it makes sense.
 function buildProjectsFromModel(isBattleRoyale = false) {
@@ -6756,18 +7077,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
   });
 
   // ---- colliders: the GLB has no physics in it, so the solids get their boxes
-  // from the same layout that the model was built from
   const solid = (w, h, d, x, y, z) => addBoxCollider(w, h, d, x, y, z);
-  for (const sp of PROJECT_SPOTS) solid(14, 16.6, 12, sp[0], 8.3, sp[1]);
-  for (const x of [-16, 2, 18]) solid(9.4, 8.2, 10.4, x, 4.1, 70);
-  for (const t of [[-145, 55], [-85, 55], [-145, 125], [-85, 125]]) solid(36, 48, 22, t[0], 24, t[1]);
-  solid(60, 30, 48, 0, 15, 0);
-  solid(40, 270, 32, 0, 165, 0);
-  solid(26, 120, 28, 80, 60, 0);
-  for (const t of [[80, -80], [-80, -80], [160, -80], [160, 80]]) solid(26, 120, 28, t[0], 60, t[1]);
-  solid(30, 110, 30, 160, 55, 0);
-  solid(30, 130, 30, -80, 65, -160);
-  solid(30, 120, 30, 0, 60, 141);
   for (const x of [-180, -171, -162, -153, -144, -135]) {
     solid(8, 4.4, 5.6, x, 2.2, -54); solid(8, 4.4, 5.6, x, 2.2, -106);
     solid(8, 4.4, 5.6, x, 2.2, 27); solid(8, 4.4, 5.6, x, 2.2, -27);
@@ -6777,6 +7087,24 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     solid(8, 4.4, 5.6, x, 2.2, -54); solid(8, 4.4, 5.6, x, 2.2, -106);
   }
   for (const x of [-24, -15, -6, 3, 12, 21]) solid(8, 4.4, 5.6, x, 2.2, 150);
+
+  // ---- the glass towers: hollow walls with a lobby door in the south face
+  for (const t of [[0, 0, 60, 48, 30], [80, 0, 26, 28, 120], [80, -80, 26, 28, 120], [-80, -80, 26, 28, 120], [160, -80, 26, 28, 120], [160, 80, 26, 28, 120], [160, 0, 30, 30, 110], [-80, -160, 30, 30, 130], [0, 141, 30, 30, 120]]) {
+    const tx = t[0], tz = t[1], tw = t[2], td = t[3], th = t[4];
+    solid(tw, th, 0.6, tx, th / 2, tz - td / 2 + 0.3);
+    solid(0.6, th, td, tx - tw / 2 + 0.3, th / 2, tz);
+    solid(0.6, th, td, tx + tw / 2 - 0.3, th / 2, tz);
+    const gap = 4.4;
+    const seg = (tw - gap) / 2;
+    solid(seg, th, 0.6, tx - (gap + seg) / 2, th / 2, tz + td / 2 - 0.3);
+    solid(seg, th, 0.6, tx + (gap + seg) / 2, th / 2, tz + td / 2 - 0.3);
+    solid(gap, th - 4.4, 0.6, tx, 4.4 + (th - 4.4) / 2, tz + td / 2 - 0.3);
+    solid(tw, 0.4, td, tx, th + 0.2, tz);
+  }
+
+  // ---- the interiors: wall colliders, floors you stand on, hallways, stairs,
+  // rooms, office floors and the inside loot spots
+  const interiorSpots = buildProjectsInteriors(solid);
 
   // ---- loot cases in smart places: lot stalls, alleys, tower bases, stores
   const alleySpots = [];
@@ -6794,6 +7122,11 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     alleySpots.push([cx, zs[0]]);
   }
   const caseSpots = [];
+  // the inside spots first: every one carries its own floor height
+  for (const sp of interiorSpots) {
+    if (caseSpots.length >= 56) break;
+    caseSpots.push(sp);
+  }
   for (let i = 0; i < 11; i++) { caseSpots.push([-29.4 + i * 5.6, -158]); caseSpots.push([-29.4 + i * 5.6, -59]); }
   for (let i = 0; i < 12; i++) { caseSpots.push([-169 + i * 9.2, 20]); caseSpots.push([-169 + i * 9.2, 160]); }
   for (let i = 0; i < alleySpots.length && caseSpots.length < 92; i += 2) caseSpots.push(alleySpots[i]);
@@ -6807,7 +7140,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
   let placed = 0;
   for (const sp of caseSpots) {
     if (placed >= 100) break;
-    spawnLootCase(sp[0], sp[1], 0.35);
+    spawnLootCase(sp[0], sp[1], sp[2] !== undefined ? sp[2] : 0.35);
     placed++;
   }
   while (placed < 100) {
@@ -12567,7 +12900,7 @@ function enterMatchLocal(modeKey, mapKey, net) {
     state.pitch = 0;
   } else if (mapKey === 'projects') {
     buildProjectsMap(isBR);
-    head.position.set(0, 1.65, 28);
+    head.position.set(0, 1.65, 120);
     state.yaw = 0;
     state.pitch = 0;
   } else if (mapKey === 'harbor') {
@@ -15705,18 +16038,31 @@ function updatePlayer(dt) {
     const feetY = head.position.y - eyeH;
     const headTopY = head.position.y + 0.25;
 
-    const nextX = head.position.x + state.velX * dt;
-    if (!blocksPointAt(nextX, head.position.z, feetY, headTopY, 0.42)) {
-      head.position.x = nextX;
-    } else {
-      state.velX = 0;
+    // Swept movement: short steps on each axis, so no speed (grapple launch,
+    // a long frame) can jump a wall, a cubicle partition or a stair edge in
+    // one go and leave the player on the wrong side of it.
+    const stepX = state.velX * dt;
+    if (stepX !== 0) {
+      const n = Math.max(1, Math.ceil(Math.abs(stepX) / 0.25));
+      let clear = true;
+      for (let i = 0; i < n; i++) {
+        const nx = head.position.x + stepX / n;
+        if (blocksPointAt(nx, head.position.z, feetY, headTopY, 0.42)) { clear = false; break; }
+        head.position.x = nx;
+      }
+      if (!clear) state.velX = 0;
     }
 
-    const nextZ = head.position.z + state.velZ * dt;
-    if (!blocksPointAt(head.position.x, nextZ, feetY, headTopY, 0.42)) {
-      head.position.z = nextZ;
-    } else {
-      state.velZ = 0;
+    const stepZ = state.velZ * dt;
+    if (stepZ !== 0) {
+      const n = Math.max(1, Math.ceil(Math.abs(stepZ) / 0.25));
+      let clear = true;
+      for (let i = 0; i < n; i++) {
+        const nz = head.position.z + stepZ / n;
+        if (blocksPointAt(head.position.x, nz, feetY, headTopY, 0.42)) { clear = false; break; }
+        head.position.z = nz;
+      }
+      if (!clear) state.velZ = 0;
     }
 
     // CoD-style gravity: stronger pull = less float, snappier apex
@@ -16292,7 +16638,14 @@ function smSpawnFor(mapKey, slot, total) {
     const sp = duelSpawnAt(n, team, s % n, mapKey);
     return [sp[0], sp[2]];
   }
-  // projects: a ring just inside the map edge, snapped clear of blocks
+  // projects: a road slot of the new district, then the ring inside the map
+  // edge as a fallback
+  if (mapKey === 'projects') {
+    for (let pass = 0; pass < PROJECT_SPAWN_POINTS.length; pass++) {
+      const p = PROJECT_SPAWN_POINTS[(s + pass) % PROJECT_SPAWN_POINTS.length];
+      if (isClear(p[0], p[1])) return [p[0], p[1]];
+    }
+  }
   for (let pass = 0; pass < 6; pass++) {
     const ang = (s / n) * Math.PI * 2 + pass * 0.37;
     const r = 130 - pass * 12;
