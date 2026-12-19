@@ -112,22 +112,29 @@ function ghHeaders() {
   };
 }
 // No GitHub token: make the free jsonblob document once and remember its id
+let blobError = "";
 async function ensureBlob() {
   if (TOKEN || blobId) return;
   try {
+    const probe = await fetch("https://jsonblob.com/", { method: "GET" });
+    blobError = "probe " + probe.status;
     const r = await fetch(BLOB_API, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(store),
     });
-    if (!r.ok) return;
+    blobError += " · post " + r.status;
+    if (!r.ok) { blobError += " " + (await r.text()).slice(0, 100); return; }
     const loc = r.headers.get("location") || "";
     const id = loc.split("/").filter(Boolean).pop() || "";
-    if (/^[A-Za-z0-9-]{6,}$/.test(id)) {
-      blobId = id;
-      console.log("Stick Mayhem data store: jsonblob " + id);
-    }
-  } catch (_) {}
+    blobError += " · loc " + loc.slice(0, 80);
+    if (!id || !/^[A-Za-z0-9-]{6,}$/.test(id)) { blobError += " · body " + (await r.text()).slice(0, 80); return; }
+    blobId = id;
+    blobError = "";
+    console.log("Stick Mayhem data store: jsonblob " + id);
+  } catch (e) {
+    blobError = "fetch " + String((e && e.message) || e);
+  }
 }
 async function loadStore() {
   if (!storeDurable()) return;
@@ -401,7 +408,7 @@ function adminData() {
     : (blobId ? `jsonblob:${blobId}` : "memory-only");
   return {
     accounts, devices, reports, reportCounts: pending, storage, updatedAt: store.updatedAt,
-    loadedFrom, loadedAt, lastSaveOk, lastSaveAt, lastSaveError,
+    loadedFrom, loadedAt, lastSaveOk, lastSaveAt, lastSaveError, blobError,
   };
 }
 function adminBan(body) {
