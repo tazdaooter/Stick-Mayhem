@@ -6862,7 +6862,7 @@ function buildProjectsInteriors(solid) {
       for (const sx of [-1, 1]) {
         for (const rz of [-3.6, 0, 3.6]) {
           const rx = bx + sx * 4.05, rz0 = bz + rz;
-          put(1.9, 0.45, 1.25, bx + sx * 4.5, y0 + 0.225, rz0 - 0.95, mDark);
+          put(1.9, 0.45, 1.15, bx + sx * 4.5, y0 + 0.225, rz0 - 1.05, mDark);
           put(1.4, 0.9, 0.55, bx + sx * 4.5, y0 + 0.45, rz0 + 1.05, mDesk);
           put(0.5, 0.06, 0.5, rx, y0 + 2.95, rz0, mGlow, false);
           spots.push([bx + sx * 4.0, rz0, y0 + 0.35]);
@@ -6895,8 +6895,8 @@ function buildProjectsInteriors(solid) {
       // the wall across the back room, with its doorway off the hall
       wallX(x - ix, x + 1.5, bz - 0.5, y0, h, 0.15, mInWall, [x - 2.4]);
       // bed, counter, light and a loot spot in the back room, a light in the hall
-      put(1.9, 0.45, 1.25, x - 2.4, y0 + 0.225, bz - 3.6, mDark);
-      put(1.4, 0.9, 0.55, x - 2.4, y0 + 0.45, bz - 1.4, mDesk);
+      put(1.9, 0.45, 1.25, x - 2.4, y0 + 0.225, bz - 3.95, mDark);
+      put(1.4, 0.9, 0.55, x - 0.4, y0 + 0.45, bz - 1.4, mDesk);
       put(0.5, 0.06, 0.5, x - 2.2, y0 + h - 0.1, bz - 2.6, mGlow, false);
       spots.push([x - 2.2, bz - 2.8, y0 + 0.35]);
       put(0.5, 0.06, 0.5, x - 1.0, y0 + h - 0.1, bz + 2.6, mGlow, false);
