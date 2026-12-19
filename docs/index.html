@@ -20572,6 +20572,8 @@ const PAD_ACTIONS = [
   { id: 'slotPrimary', label: 'PRIMARY WEAPON' },
   { id: 'slotSecondary', label: 'SECONDARY WEAPON' },
   { id: 'slotMelee', label: 'MELEE WEAPON' },
+  { id: 'loot', label: 'OPEN CASE / TAKE LOOT' },
+  { id: 'heal', label: 'USE MEDKIT' },
   { id: 'sprint', label: 'TACTICAL SPRINT' },
   { id: 'score', label: 'SCOREBOARD' },
   { id: 'pause', label: 'PAUSE' }
@@ -20579,6 +20581,7 @@ const PAD_ACTIONS = [
 const DEFAULT_PAD_BINDINGS = {
   fire: 7, ads: 6, jump: 0, crouch: 1, reload: 2, swap: 3, grapple: 5,
   slotPrimary: 12, slotSecondary: 13, slotMelee: 14,
+  loot: 15, heal: 11,
   sprint: 10, score: 8, pause: 9
 };
 const PAD_BUTTONS = [
@@ -20933,6 +20936,11 @@ function pollGamepad(dt) {
     if (padBoundEdge(gp, 'slotPrimary')) cycleEquippedLoadoutSlot('primary');
     if (padBoundEdge(gp, 'slotSecondary')) cycleEquippedLoadoutSlot('secondary');
     if (padBoundEdge(gp, 'slotMelee')) cycleEquippedLoadoutSlot('melee');
+    if (padBoundEdge(gp, 'loot')) {
+      if (state.nearCase) openNearbyCase();
+      else if (state.nearLoot) equipNearbyLoot();
+    }
+    if (padBoundEdge(gp, 'heal')) useAntibiotic();
     if (padBoundEdge(gp, 'score')) {
       if (state.activeMode) smScoreboardToggle();
     }
