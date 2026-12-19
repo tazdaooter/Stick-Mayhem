@@ -1835,11 +1835,11 @@ function playSample(out, name, o = {}) {
 // the one you just fired: offset from the top of the file, length, and the
 // short fade at the end so the cut itself never clicks.
 const SHOT_CUTS = {
-  shotRifle: { offset: 0.02, duration: 0.34, fadeOut: 0.12 },
-  shotAkm: { offset: 0.10, duration: 0.26, fadeOut: 0.08 },
-  shotPistol: { offset: 0.0, duration: 0.32, fadeOut: 0.12 },
-  shotGeneric: { offset: 0.02, duration: 0.24, fadeOut: 0.06 },
-  shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2 }
+  shotRifle: { offset: 0.02, duration: 0.34, fadeOut: 0.12, volume: 0.85 },
+  shotAkm: { offset: 0.10, duration: 0.26, fadeOut: 0.08, volume: 1.7 },
+  shotPistol: { offset: 0.0, duration: 0.32, fadeOut: 0.12, volume: 0.95 },
+  shotGeneric: { offset: 0.02, duration: 0.24, fadeOut: 0.06, volume: 1.5 },
+  shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2, volume: 1.6 }
 };
 
 function playM4ShotSound() {
@@ -1877,7 +1877,7 @@ function playM4ShotSound() {
   if (gunId === 'shotgun' || gunId === 'spas' || gunId === 'db') pick = 'shotShotgun';
   else if (gunId === 'ak47' || gunId === 'akm') pick = 'shotAkm';
   else if (gunId === 'g17' || gunId === 'magnum') pick = 'shotPistol';
-  if (playSample(master, pick, { volume: 1.0, ...(SHOT_CUTS[pick] || {}) })) return;
+  if (playSample(master, pick, { ...(SHOT_CUTS[pick] || { volume: 1.0 }) })) return;
   if (!noiseBuffer) return;
 
   const crackSrc = ctx.createBufferSource();
@@ -2124,8 +2124,8 @@ function playBotShotSound(bot) {
   if (!ctx || !out) return;
   const now = ctx.currentTime;
   // the recorded rifle shot, at the bot's place: its one shot, not the echoes
-  if (playSample(out, 'shotRifle', { volume: 1.0, ...(SHOT_CUTS.shotRifle || {}) })) return;
-  if (playSample(out, 'shotGeneric', { volume: 1.0, ...(SHOT_CUTS.shotGeneric || {}) })) return;
+  if (playSample(out, 'shotRifle', { ...(SHOT_CUTS.shotRifle || { volume: 1.0 }) })) return;
+  if (playSample(out, 'shotGeneric', { ...(SHOT_CUTS.shotGeneric || { volume: 1.0 }) })) return;
   if (!noiseBuffer) return;
   soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 2350 + (Math.random() - 0.5) * 220, decay: 0.065, gain: 1.0, q: 1.35, attack: 0.002 });
   // bolt snap
