@@ -1059,6 +1059,13 @@
     .sm-play-btn { padding: 10px 12px; font-size: 15px; }
   }
 
+  /* controller navigation: the button the gamepad cursor is on */
+  button.gp-focus {
+    outline: 3px solid #ffd75e;
+    outline-offset: -1px;
+    box-shadow: 0 0 0 2px #1a1a1a, 0 0 14px rgba(255, 215, 94, 0.85) !important;
+  }
+
 </style>
 </head>
 <body>
@@ -1564,6 +1571,16 @@
           </div>
         </div>
         <div class="category-desc" id="ads-fire-desc">Standard firing: FIRE shoots without auto-aiming.</div>
+      </div>
+
+      <div class="settings-category">
+        <div class="category-heading">CONTROLLER (GAMEPAD)</div>
+        <div class="category-desc">Play with a PlayStation, Xbox or any standard gamepad. Left stick moves, right stick looks, and every button below can be changed and is remembered. The controller and the touch screen work side by side: pick either one up at any time and keep playing.</div>
+        <div class="category-desc" id="gamepad-status">NO CONTROLLER CONNECTED — PRESS A BUTTON ON YOUR CONTROLLER TO WAKE IT.</div>
+        <div id="gamepad-bindings" style="display: flex; flex-direction: column; gap: 6px;"></div>
+        <div class="category-actions">
+          <button id="btn-reset-gamepad" class="menu-btn" type="button">RESET CONTROLS</button>
+        </div>
       </div>
 
       <div class="settings-category">
@@ -13450,6 +13467,8 @@ const state = {
   grapplePoint: new THREE.Vector3(),
   grappleThrowAnim: 0,
   moveInput: new THREE.Vector2(0, 0),
+  padMove: new THREE.Vector2(0, 0),
+  padSprint: false,
   tacSprintEngaged: false,
   wasTacSprinting: false,
   tacToAdsBlendTimer: 0,
@@ -16322,8 +16341,8 @@ function applyLook(dx, dy) {
 
 
 function getCurrentInputVec() {
-  let inX = state.moveInput.x;
-  let inY = state.moveInput.y;
+  let inX = state.moveInput.x + state.padMove.x;
+  let inY = state.moveInput.y + state.padMove.y;
   if (keys['KeyA']) inX -= 1;
   if (keys['KeyD']) inX += 1;
   if (keys['KeyW']) inY -= 1;
@@ -16341,7 +16360,7 @@ function isTacSprintingNow(inputVec) {
   if (inputVec.length() <= 0.14 || isMovingBackward(inputVec) || state.isADS || state.isCrouching || state.isFiring) {
     return false;
   }
-  return state.tacSprintEngaged || !!keys['ShiftLeft'];
+  return state.tacSprintEngaged || !!keys['ShiftLeft'] || !!state.padSprint;
 }
 
 function isRegularSprintingNow(inputVec) {
@@ -20518,6 +20537,418 @@ function drawOverhaulMinimap() {
   }
 }
 
+// ---- controller (gamepad) support --------------------------------------------
+// One set of intentions: the gamepad writes the same state the keys, the mouse
+// and the touch buttons do (state.padMove joins the sticks, state.isFiring is
+// the fire button, state.isADS is the sights), so gameplay reads one thing only.
+// The gamepad and the touch screen can be used together, or one after another.
+const GAMEPAD_STORAGE_KEY = 'sketch_fps_gamepad_v1';
+const PAD_ACTIONS = [
+  { id: 'fire', label: 'FIRE' },
+  { id: 'ads', label: 'AIM DOWN SIGHTS' },
+  { id: 'jump', label: 'JUMP' },
+  { id: 'crouch', label: 'CROUCH / SLIDE' },
+  { id: 'reload', label: 'RELOAD' },
+  { id: 'swap', label: 'SWAP WEAPON' },
+  { id: 'grapple', label: 'GRAPPLE HOOK' },
+  { id: 'slotPrimary', label: 'PRIMARY WEAPON' },
+  { id: 'slotSecondary', label: 'SECONDARY WEAPON' },
+  { id: 'slotMelee', label: 'MELEE WEAPON' },
+  { id: 'sprint', label: 'TACTICAL SPRINT' },
+  { id: 'score', label: 'SCOREBOARD' },
+  { id: 'pause', label: 'PAUSE' }
+];
+const DEFAULT_PAD_BINDINGS = {
+  fire: 7, ads: 6, jump: 0, crouch: 1, reload: 2, swap: 3, grapple: 5,
+  slotPrimary: 12, slotSecondary: 13, slotMelee: 14,
+  sprint: 10, score: 8, pause: 9
+};
+const PAD_BUTTONS = [
+  { idx: 0, label: 'CROSS (A)' },
+  { idx: 1, label: 'CIRCLE (B)' },
+  { idx: 2, label: 'SQUARE (X)' },
+  { idx: 3, label: 'TRIANGLE (Y)' },
+  { idx: 4, label: 'L1 (LB)' },
+  { idx: 5, label: 'R1 (RB)' },
+  { idx: 6, label: 'L2 (LT)' },
+  { idx: 7, label: 'R2 (RT)' },
+  { idx: 8, label: 'SHARE (SELECT)' },
+  { idx: 9, label: 'OPTIONS (START)' },
+  { idx: 10, label: 'L3 (LEFT STICK CLICK)' },
+  { idx: 11, label: 'R3 (RIGHT STICK CLICK)' },
+  { idx: 12, label: 'D-PAD UP' },
+  { idx: 13, label: 'D-PAD DOWN' },
+  { idx: 14, label: 'D-PAD LEFT' },
+  { idx: 15, label: 'D-PAD RIGHT' },
+  { idx: 16, label: 'HOME (GUIDE)' }
+];
+let padBindings = { ...DEFAULT_PAD_BINDINGS };
+let padPrev = {};
+let padHooks = { firing: false, ads: false, grappling: false };
+let padStatusText = '';
+let padMenuEl = null;
+let padFocusIdx = -1;
+let padMenuStickY = 0;
+let padMenuStickX = 0;
+const PAD_LOOK_RATE = 2.4;
+
+function loadGamepadBindings() {
+  let parsed = null;
+  try { parsed = JSON.parse(localStorage.getItem(GAMEPAD_STORAGE_KEY) || 'null'); } catch (_) {}
+  if (!parsed || typeof parsed !== 'object') return;
+  for (const a of PAD_ACTIONS) {
+    const v = parsed[a.id];
+    if (typeof v === 'number' && v >= -1 && v <= 16) padBindings[a.id] = v;
+  }
+}
+
+function saveGamepadBindings() {
+  try { localStorage.setItem(GAMEPAD_STORAGE_KEY, JSON.stringify(padBindings)); } catch (_) {}
+}
+
+function buildGamepadUI() {
+  const host = document.getElementById('gamepad-bindings');
+  if (!host) return;
+  host.innerHTML = '';
+  for (const a of PAD_ACTIONS) {
+    const row = document.createElement('div');
+    row.className = 'mode-switch-row';
+    const label = document.createElement('span');
+    label.className = 'mode-switch-label';
+    label.textContent = a.label;
+    const sel = document.createElement('select');
+    sel.className = 'hud-target-select';
+    sel.style.width = 'auto';
+    sel.style.maxWidth = '56%';
+    sel.dataset.action = a.id;
+    const off = document.createElement('option');
+    off.value = '-1';
+    off.textContent = 'OFF';
+    sel.appendChild(off);
+    for (const b of PAD_BUTTONS) {
+      const o = document.createElement('option');
+      o.value = String(b.idx);
+      o.textContent = b.label;
+      sel.appendChild(o);
+    }
+    sel.value = String(padBindings[a.id] === undefined ? -1 : padBindings[a.id]);
+    sel.addEventListener('change', () => {
+      const v = parseInt(sel.value, 10);
+      padBindings[a.id] = (isNaN(v) || v < 0) ? -1 : v;
+      saveGamepadBindings();
+    });
+    row.appendChild(label);
+    row.appendChild(sel);
+    host.appendChild(row);
+  }
+}
+
+function getActiveGamepad() {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  let pads;
+  try { pads = navigator.getGamepads(); } catch (_) { return null; }
+  if (!pads) return null;
+  for (let i = 0; i < pads.length; i++) {
+    const gp = pads[i];
+    if (gp && gp.connected) return gp;
+  }
+  return null;
+}
+
+function updateGamepadStatus(gp) {
+  const el = document.getElementById('gamepad-status');
+  if (!el) return;
+  const name = gp && gp.id ? String(gp.id).toUpperCase().slice(0, 64) : 'GAMEPAD';
+  const txt = gp
+    ? 'CONNECTED: ' + name + ' — READY TO PLAY'
+    : 'NO CONTROLLER CONNECTED — PRESS A BUTTON ON YOUR CONTROLLER TO WAKE IT.';
+  if (txt !== padStatusText) {
+    padStatusText = txt;
+    el.textContent = txt;
+  }
+}
+
+function padButtonDown(gp, idx) {
+  if (idx === undefined || idx === null || idx < 0) return false;
+  const b = gp.buttons && gp.buttons[idx];
+  return !!(b && (b.pressed || b.value > 0.4));
+}
+
+function padButtonEdge(gp, idx) {
+  return padButtonDown(gp, idx) && !padPrev[idx];
+}
+
+function padAxis(gp, idx) {
+  const a = gp.axes && gp.axes[idx];
+  return (typeof a === 'number' && isFinite(a)) ? a : 0;
+}
+
+function padStickCurve(v, deadzone) {
+  const a = Math.abs(v);
+  if (a <= deadzone) return 0;
+  const n = Math.min(1, (a - deadzone) / (1 - deadzone));
+  return Math.sign(v) * Math.pow(n, 1.55);
+}
+
+function padBoundDown(gp, action) {
+  return padButtonDown(gp, padBindings[action]);
+}
+
+function padBoundEdge(gp, action) {
+  return padButtonEdge(gp, padBindings[action]);
+}
+
+function padVisibleMenu() {
+  const attachEl = document.getElementById('attach-panel');
+  if (attachEl && attachEl.style.display !== 'none') return attachEl;
+  const list = [
+    document.getElementById('report-screen'),
+    document.getElementById('account-screen'),
+    settingsView,
+    skinsScreen,
+    loadoutScreen,
+    gameModeScreen,
+    mapSelectScreen,
+    document.getElementById('duel-screen'),
+    document.getElementById('play-choice-overlay'),
+    document.getElementById('br-end-overlay'),
+    document.getElementById('mm-overlay'),
+    titleScreen,
+    document.getElementById('map-loading-overlay')
+  ];
+  for (const el of list) {
+    if (el && el.classList.contains('open')) return el;
+  }
+  if (hudCustomBar && hudCustomBar.classList.contains('open')) return hudCustomBar;
+  if (pauseOverlay.classList.contains('open')) return pauseOverlay;
+  return null;
+}
+
+function padMenuButtons(menu) {
+  const out = [];
+  if (!menu) return out;
+  const list = menu.querySelectorAll('button');
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    if (b.disabled) continue;
+    if (b.classList.contains('sm-tab') && !b.id) continue;
+    if (!b.getClientRects().length) continue;
+    out.push(b);
+  }
+  return out;
+}
+
+function padClearMenuFocus() {
+  try { document.querySelectorAll('.gp-focus').forEach((el) => el.classList.remove('gp-focus')); } catch (_) {}
+  padFocusIdx = -1;
+  padMenuEl = null;
+}
+
+function padSetMenuFocus(btns, idx) {
+  try { document.querySelectorAll('.gp-focus').forEach((el) => el.classList.remove('gp-focus')); } catch (_) {}
+  if (idx < 0 || idx >= btns.length) { padFocusIdx = -1; return; }
+  padFocusIdx = idx;
+  btns[idx].classList.add('gp-focus');
+  try { btns[idx].scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+}
+
+function padMenuBackButton(menu) {
+  if (!menu) return null;
+  const list = menu.querySelectorAll('button');
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    if (b.disabled || !b.getClientRects().length) continue;
+    const t = (b.textContent || '').trim().toUpperCase();
+    if (/^(BACK|CLOSE|RESUME|CANCEL|RETURN|DONE|YES|NO)\b/.test(t)) return b;
+  }
+  return null;
+}
+
+function releasePadGameplay() {
+  if (padHooks.firing) {
+    padHooks.firing = false;
+    try { stopFiringInput(); } catch (_) {}
+  }
+  if (padHooks.ads) {
+    padHooks.ads = false;
+    try { setADSState(false, false); } catch (_) {}
+  }
+  if (padHooks.grappling) {
+    padHooks.grappling = false;
+    try { cutGrappleLine(true, true); } catch (_) {}
+  }
+  if (state.padMove.lengthSq() > 0) state.padMove.set(0, 0);
+  state.padSprint = false;
+}
+
+function pollGamepadMenu(gp, menu) {
+  const btns = padMenuButtons(menu);
+  if (menu !== padMenuEl || padFocusIdx >= btns.length) {
+    padClearMenuFocus();
+    padMenuEl = menu;
+  }
+  const axisY = padAxis(gp, 1);
+  const axisX = padAxis(gp, 0);
+  const stickUp = axisY < -0.55 && padMenuStickY >= -0.55;
+  const stickDown = axisY > 0.55 && padMenuStickY <= 0.55;
+  const stickLeft = axisX < -0.55 && padMenuStickX >= -0.55;
+  const stickRight = axisX > 0.55 && padMenuStickX <= 0.55;
+  padMenuStickY = axisY;
+  padMenuStickX = axisX;
+
+  if (btns.length > 0) {
+    const up = padButtonEdge(gp, 12) || stickUp;
+    const down = padButtonEdge(gp, 13) || stickDown;
+    if (up) {
+      const next = padFocusIdx < 0 ? btns.length - 1 : (padFocusIdx - 1 + btns.length) % btns.length;
+      padSetMenuFocus(btns, next);
+    } else if (down) {
+      const next = padFocusIdx < 0 ? 0 : (padFocusIdx + 1) % btns.length;
+      padSetMenuFocus(btns, next);
+    } else if ((padButtonEdge(gp, 14) && padFocusIdx > 0) || stickLeft) {
+      padSetMenuFocus(btns, Math.max(0, (padFocusIdx < 0 ? 0 : padFocusIdx) - 1));
+    } else if ((padButtonEdge(gp, 15) || stickRight)) {
+      padSetMenuFocus(btns, Math.min(btns.length - 1, (padFocusIdx < 0 ? 0 : padFocusIdx) + 1));
+    }
+  }
+
+  // Cross / A presses the focused button
+  if (padButtonEdge(gp, 0)) {
+    if (btns.length > 0) {
+      const idx = padFocusIdx >= 0 ? padFocusIdx : 0;
+      try { btns[idx].click(); } catch (_) {}
+    }
+  }
+  // Circle / B goes back
+  if (padButtonEdge(gp, 1)) {
+    const back = padMenuBackButton(menu);
+    if (back) {
+      try { back.click(); } catch (_) {}
+    } else if (menu === pauseOverlay || menu === pauseMainView) {
+      try { setPaused(false); } catch (_) {}
+    }
+  }
+  // Options / Start closes the menu in front, or resumes from the pause menu
+  if (padButtonEdge(gp, 9)) {
+    const back = padMenuBackButton(menu);
+    if (back) {
+      try { back.click(); } catch (_) {}
+    } else if (menu === pauseOverlay || menu === pauseMainView) {
+      try { setPaused(false); } catch (_) {}
+    }
+  }
+}
+
+function pollGamepad(dt) {
+  const gp = getActiveGamepad();
+  updateGamepadStatus(gp);
+  if (!gp) {
+    releasePadGameplay();
+    padPrev = {};
+    padClearMenuFocus();
+    padMenuStickY = 0;
+    padMenuStickX = 0;
+    return;
+  }
+
+  const menu = padVisibleMenu();
+  if (menu) {
+    releasePadGameplay();
+    pollGamepadMenu(gp, menu);
+  } else if (state.isPaused || state.isCustomizingHUD || !state.activeMode) {
+    releasePadGameplay();
+    padClearMenuFocus();
+  } else {
+    padClearMenuFocus();
+    padMenuStickY = 0;
+    padMenuStickX = 0;
+
+    // left stick moves, right stick looks — both follow the sensitivity settings
+    const mx = padStickCurve(padAxis(gp, 0), 0.18);
+    const my = padStickCurve(padAxis(gp, 1), 0.18);
+    state.padMove.set(mx, my);
+    if (my > 0.35) {
+      state.tacSprintEngaged = false;
+      joyZone.classList.remove('tac-active');
+    }
+    const lx = padStickCurve(padAxis(gp, 2), 0.16);
+    const ly = padStickCurve(padAxis(gp, 3), 0.16);
+    if (lx !== 0 || ly !== 0) applyLook(lx * PAD_LOOK_RATE * dt, ly * PAD_LOOK_RATE * dt);
+
+    // hold-to-fire (R2), hold-to-aim (L2), hold-to-hook (R1)
+    if (padBoundDown(gp, 'fire')) {
+      if (!padHooks.firing) {
+        padHooks.firing = true;
+        startFiringInput();
+      }
+    } else if (padHooks.firing) {
+      padHooks.firing = false;
+      stopFiringInput();
+    }
+    if (padBoundDown(gp, 'ads')) {
+      if (!padHooks.ads) {
+        padHooks.ads = true;
+        setADSState(true, false);
+      }
+    } else if (padHooks.ads) {
+      padHooks.ads = false;
+      setADSState(false, false);
+    }
+    if (padBoundDown(gp, 'grapple')) {
+      if (!padHooks.grappling) {
+        padHooks.grappling = true;
+        startGrappleHold();
+      }
+    } else if (padHooks.grappling) {
+      padHooks.grappling = false;
+      cutGrappleLine(true, true);
+    }
+
+    // single presses
+    if (padBoundEdge(gp, 'jump')) doJump();
+    if (padBoundEdge(gp, 'crouch')) triggerCrouchOrSlide();
+    if (padBoundEdge(gp, 'reload')) startReload();
+    if (padBoundEdge(gp, 'swap')) swapWeapon();
+    if (padBoundEdge(gp, 'slotPrimary')) cycleEquippedLoadoutSlot('primary');
+    if (padBoundEdge(gp, 'slotSecondary')) cycleEquippedLoadoutSlot('secondary');
+    if (padBoundEdge(gp, 'slotMelee')) cycleEquippedLoadoutSlot('melee');
+    if (padBoundEdge(gp, 'score')) {
+      if (state.activeMode) smScoreboardToggle();
+    }
+    if (padBoundEdge(gp, 'pause')) setPaused(true);
+    state.padSprint = padBoundDown(gp, 'sprint');
+  }
+
+  // remember every button for the next frame's edges
+  const count = gp.buttons ? gp.buttons.length : 0;
+  for (let i = 0; i < count; i++) {
+    const b = gp.buttons[i];
+    padPrev[i] = !!(b && (b.pressed || b.value > 0.4));
+  }
+  for (const k in padPrev) {
+    if (+k >= count) delete padPrev[k];
+  }
+}
+
+loadGamepadBindings();
+buildGamepadUI();
+(function initGamepadUI() {
+  const resetBtn = document.getElementById('btn-reset-gamepad');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      padBindings = { ...DEFAULT_PAD_BINDINGS };
+      saveGamepadBindings();
+      buildGamepadUI();
+    });
+  }
+  window.addEventListener('gamepadconnected', (e) => {
+    updateGamepadStatus(e.gamepad || getActiveGamepad());
+  });
+  window.addEventListener('gamepaddisconnected', () => {
+    updateGamepadStatus(getActiveGamepad());
+  });
+})();
+
 let lastTime = performance.now();
 let perfAccum = 0, perfFrames = 0;
 function animate(now) {
@@ -20548,6 +20979,7 @@ function animate(now) {
     }
   }
 
+  pollGamepad(dt);
   updatePlayer(dt);
   updateCityDoors(dt);
   // keep the harbor sky level in the world, so the clouds stay put as you turn
@@ -20590,6 +21022,9 @@ function resetStuckTouches() {
   try { adsTouchId = null; setADSState(false, false); } catch (_) {}
   try { if (typeof resetJoy === 'function') resetJoy(); } catch (_) {}
   try { state.moveInput.set(0, 0); } catch (_) {}
+  try { if (state.padMove) state.padMove.set(0, 0); } catch (_) {}
+  try { state.padSprint = false; } catch (_) {}
+  try { padHooks = { firing: false, ads: false, grappling: false }; padPrev = {}; padClearMenuFocus(); } catch (_) {}
   try { for (const k in keys) keys[k] = false; } catch (_) {}
   try { cancelHudDrag(); } catch (_) {}
   try { if (typeof cutGrappleLine === 'function') cutGrappleLine(true, false); } catch (_) {}
