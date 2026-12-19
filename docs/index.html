@@ -1810,8 +1810,22 @@ function playM4ShotSound() {
   const now = ctx.currentTime;
 
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.5, now);
-  master.connect(ctx.destination);
+  master.gain.setValueAtTime(0.34, now);
+  // The recorded gunshots peak over 1.0 (the pistol is 1.24), so overlapping
+  // first-person shots used to clip. A soft limiter on the way out keeps the
+  // report quiet and clean instead of crackling.
+  if (ctx.createDynamicsCompressor) {
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.setValueAtTime(-10, now);
+    limiter.knee.setValueAtTime(4, now);
+    limiter.ratio.setValueAtTime(12, now);
+    limiter.attack.setValueAtTime(0.002, now);
+    limiter.release.setValueAtTime(0.12, now);
+    master.connect(limiter);
+    limiter.connect(ctx.destination);
+  } else {
+    master.connect(ctx.destination);
+  }
 
   // A recorded gunshot for what is in your hands: the shotgun blast for the
   // shell-fed guns, the AK for the AKs, the pistol for the sidearms and the
@@ -2042,14 +2056,14 @@ function botSoundOut(bot, range = 55) {
   const ctx = ensureAudio();
   if (!ctx) return null;
   const out = ctx.createGain();
-  out.gain.value = 0.55;
+  out.gain.value = 0.45;
   out.connect(ctx.destination);
   if (!bot || !bot.position || typeof head === 'undefined' || !head) return out;
   const dx = bot.position.x - head.position.x;
   const dz = bot.position.z - head.position.z;
   const dist = Math.hypot(dx, dz);
   if (dist > range) return null;
-  out.gain.value = 0.55 / (1 + (dist / 10) * (dist / 10));
+  out.gain.value = 0.45 / (1 + (dist / 10) * (dist / 10));
   if (ctx.createStereoPanner && dist > 0.01) {
     const yaw = head.rotation ? head.rotation.y : 0;
     const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
