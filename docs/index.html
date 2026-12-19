@@ -14789,12 +14789,78 @@ function setPaused(paused) {
   }
 }
 
+// ---- menus: a finger sliding the page is scrolling, not choosing -----------
+// A touch that starts in a scrolling panel and slides more than a few pixels is
+// a scroll: lifting it must not press whatever button is under the finger, and
+// nothing should press while the list is still moving under momentum. Only
+// gestures that start in a scrollable panel are watched, so dragging to look
+// around in a match never holds up the pause button.
+let scrollTap = { tracking: false, downX: 0, downY: 0, downT: 0, moved: false, lastDragAt: -1e9, lastScrollAt: -1e9 };
+function tapInScroller(target) {
+  let n = target;
+  let depth = 0;
+  while (n && n !== document.body && n !== document.documentElement && depth < 8) {
+    try {
+      if (n.scrollHeight > n.clientHeight + 2) {
+        const oy = window.getComputedStyle(n).overflowY;
+        if (oy === 'auto' || oy === 'scroll') return true;
+      }
+    } catch (_) {}
+    n = n.parentElement;
+    depth++;
+  }
+  return false;
+}
+window.addEventListener('scroll', () => { scrollTap.lastScrollAt = performance.now(); }, true);
+window.addEventListener('touchstart', (e) => {
+  const t = e.touches && e.touches[0];
+  if (!t) return;
+  scrollTap.tracking = tapInScroller(e.target);
+  if (!scrollTap.tracking) return;
+  scrollTap.downX = t.clientX;
+  scrollTap.downY = t.clientY;
+  scrollTap.downT = performance.now();
+  scrollTap.moved = false;
+}, { capture: true, passive: true });
+window.addEventListener('touchmove', (e) => {
+  if (!scrollTap.tracking) return;
+  const t = e.touches && e.touches[0];
+  if (!t) return;
+  if (Math.hypot(t.clientX - scrollTap.downX, t.clientY - scrollTap.downY) > 10) scrollTap.moved = true;
+}, { capture: true, passive: true });
+window.addEventListener('touchend', () => {
+  if (!scrollTap.tracking) return;
+  const wasMoved = scrollTap.moved;
+  scrollTap.tracking = false;
+  if (wasMoved) scrollTap.lastDragAt = performance.now();
+}, { capture: true, passive: true });
+window.addEventListener('touchcancel', () => {
+  if (!scrollTap.tracking) return;
+  scrollTap.tracking = false;
+  scrollTap.lastDragAt = performance.now();
+}, { capture: true, passive: true });
+
+function isMenuScrollTap(e) {
+  if (!e) return false;
+  const now = performance.now();
+  // keyboard (Enter/Space) or a gamepad press: those are always meant
+  if (e.type === 'click' && e.detail === 0 && !e.pointerType) return false;
+  // the finger is still down and has slid: this pointerup is the end of a scroll
+  if (e.type === 'pointerup' && scrollTap.tracking && scrollTap.moved) return true;
+  // the finger just lifted after sliding
+  if (now - scrollTap.lastDragAt < 420) return true;
+  // the panel is still coasting (or only just stopped)
+  if (now - scrollTap.lastScrollAt < 300) return true;
+  return false;
+}
+
 function bindAction(el, fn) {
   if (!el) return;
   let handledRecently = false;
   const run = (e) => {
     e.stopPropagation();
     if (handledRecently) return;
+    if (isMenuScrollTap(e)) return;
     handledRecently = true;
     setTimeout(() => { handledRecently = false; }, 160);
     fn(e);
