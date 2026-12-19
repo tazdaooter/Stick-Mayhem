@@ -7216,7 +7216,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
           if (!cellOn[gz * GN + gx]) open++;
         }
       }
-      if (open > bestOpen) { bestOpen = open; doorSide = side; }
+      if (open > bestOpen || (open === bestOpen && side === 's')) { bestOpen = open; doorSide = side; }
     }
     const ix0 = bx0 + 2, ix1 = bx1 - 2, iz0 = bz0 + 2, iz1 = bz1 - 2;
     const iw = ix1 - ix0, id = iz1 - iz0;
@@ -7235,19 +7235,25 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     const roomW = office ? 3.0 : 4.4;
     const nRooms = Math.max(1, Math.min(4, Math.floor(availX / roomW)));
     const rw = availX / nRooms;
-    const doorX = (ix0 + ix1) / 2, doorZ = (iz0 + iz1) / 2;
+    // the doorway sits in the middle room (clear of the party walls)
+    const doorZ = (iz0 + iz1) / 2;
+    const doorX = ix0 + 0.15 + rw * (Math.floor(nRooms / 2) + 0.5);
     // the doorway through the model's wall: drop the wall columns in the gap
-    // (two cells wide, so the doorway is really walkable)
+    // (two cells wide, so the doorway is really walkable). Big blocks (the
+    // tower and the NYCHA towers) get a door on each of their four faces.
     const cutHalf = 2.1;
+    const doorSides = (W >= 24 && D >= 24) ? ['n', 's', 'e', 'w'] : [doorSide];
     for (let gz = c.z0; gz <= c.z1; gz++) {
       for (let gx = c.x0; gx <= c.x1; gx++) {
         const k = gz * GN + gx;
         if (compOf[k] !== c.id) continue;
         const inX = -190 + (gx + 0.5) * CELL, inZ = -190 + (gz + 0.5) * CELL;
-        if (doorSide === 's' && Math.abs(inZ - bz1) < 1.5 && Math.abs(inX - doorX) < cutHalf) skipCol[k] = 1;
-        else if (doorSide === 'n' && Math.abs(inZ - bz0) < 1.5 && Math.abs(inX - doorX) < cutHalf) skipCol[k] = 1;
-        else if (doorSide === 'e' && Math.abs(inX - bx1) < 1.5 && Math.abs(inZ - doorZ) < cutHalf) skipCol[k] = 1;
-        else if (doorSide === 'w' && Math.abs(inX - bx0) < 1.5 && Math.abs(inZ - doorZ) < cutHalf) skipCol[k] = 1;
+        for (const side of doorSides) {
+          if (side === 's' && Math.abs(inZ - bz1) < 1.5 && Math.abs(inX - doorX) < cutHalf) skipCol[k] = 1;
+          else if (side === 'n' && Math.abs(inZ - bz0) < 1.5 && Math.abs(inX - doorX) < cutHalf) skipCol[k] = 1;
+          else if (side === 'e' && Math.abs(inX - bx1) < 1.5 && Math.abs(inZ - doorZ) < cutHalf) skipCol[k] = 1;
+          else if (side === 'w' && Math.abs(inX - bx0) < 1.5 && Math.abs(inZ - doorZ) < cutHalf) skipCol[k] = 1;
+        }
       }
     }
     for (let f = 0; f < nf; f++) {
@@ -7257,8 +7263,8 @@ function buildProjectsFromModel(isBattleRoyale = false) {
       if (f === 0) slabWithHole(ix0, ix1, iz0, iz1, 0, 0, 0, 0, f * fh + 0.1, office ? mCarpet : mFloor);
       else slabWithHole(ix0, ix1, iz0, iz1, stX0, stX1, stZb - sRunLen, stZb, f * fh + 0.1, office ? mCarpet : mFloor);
       // inner walls against the model's shell, so every wall reads from inside
-      const isDoorS = doorSide === 's' && f === 0, isDoorN = doorSide === 'n' && f === 0;
-      const isDoorE = doorSide === 'e' && f === 0, isDoorW = doorSide === 'w' && f === 0;
+      const isDoorS = doorSides.indexOf('s') >= 0 && f === 0, isDoorN = doorSides.indexOf('n') >= 0 && f === 0;
+      const isDoorE = doorSides.indexOf('e') >= 0 && f === 0, isDoorW = doorSides.indexOf('w') >= 0 && f === 0;
       const dfx = doorX, dfz = doorZ;
       // the entry doorway: 2.4 m wide and 2.3 m tall, cut through the wall
       if (isDoorS) wallX(ix0, ix1, iz1, y0, h, wallT, mWall, [dfx], true, 1.2, 2.3);
