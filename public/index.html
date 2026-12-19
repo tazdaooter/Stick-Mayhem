@@ -4746,19 +4746,15 @@ const FFA_SPAWN_POINTS = {
   ]
 };
 
-// Battle royale spawn slots for the Projects district: the crossings of the
-// road grid and the open avenue between the blocks, so no one starts inside
-// a building. Every slot is checked clear of walls before it is used.
-const PROJECT_SPAWN_POINTS = (() => {
-  const out = [];
-  for (const x of [-120, -40, 40, 120]) for (const z of [-120, -40, 40, 120]) out.push([x, z]);
-  for (const x of [-120, -40, 40, 120]) out.push([x, 0], [x, -160], [x, 160]);
-  out.push([0, -120], [0, -40], [0, 40], [0, 120], [-160, 0], [160, 0], [-160, 120], [160, -120]);
-  return out;
-})();
+// Battle royale spawn slots for the Projects district, computed from the
+// loaded model (the middle of its open streets), so no one starts inside a
+// building. Filled in by buildProjectsFromModel.
+const smProjectOpenSpawns = [];
 
 function spawnFreeForAllBots(mapKey) {
-  const spawns = FFA_SPAWN_POINTS[mapKey] || FFA_SPAWN_POINTS['city-lights'];
+  const spawns = (mapKey === 'projects' && smProjectOpenSpawns.length)
+    ? smProjectOpenSpawns
+    : (FFA_SPAWN_POINTS[mapKey] || FFA_SPAWN_POINTS['city-lights']);
   const botNames = ['TARGET-1', 'TARGET-2', 'TARGET-3', 'TARGET-4'];
   botNames.forEach((name, idx) => {
     const [sx, sz] = spawns[idx % spawns.length];
@@ -6571,9 +6567,10 @@ const STORM_DAMAGE_INTERVAL = 6;
 // each ring as a fraction of the map half size. The first ring already holds
 // everyone who spawned, so players meet within the first couple of minutes.
 const STORM_RING_FACTORS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
-// The Projects district: the first ring already holds the whole 380 m block
-// grid (so the opening fight runs across the district) and then it closes in.
-const STORM_RING_FACTORS_PROJECTS = [0.98, 0.74, 0.54, 0.38, 0.25, 0.14, 0.06];
+// The Projects district is a 380 m square: the opening ring holds the whole
+// square (its corners too, at 1.42 x 190 m) and then it closes in on the
+// middle of the district.
+const STORM_RING_FACTORS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
 function stormFactorsFor(mapKey) {
   return mapKey === 'projects' ? STORM_RING_FACTORS_PROJECTS : STORM_RING_FACTORS;
 }
@@ -7077,93 +7074,110 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     }
   });
 
-  // ---- colliders: the GLB has no physics in it, so the solids get their boxes
+  // ---- the district's real shape: every 2 m cell of the model with geometry
+  // above waist height is a solid column from the street to its top (a wall, a
+  // roof, a rooftop), merged along x. The player can neither walk through a
+  // building nor end up inside one, and nothing is built where the model has
+  // no building.
+  const CELL = 2, GN = 190;
+  const heights = new Float32Array(GN * GN);
+  const hv = new THREE.Vector3();
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry;
+    const pos = geo && geo.attributes && geo.attributes.position;
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) {
+      hv.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (hv.y > 420) continue;                 // the sky dome
+      if (hv.y <= 1.0) continue;                // streets, sidewalks, river
+      const gx = Math.floor((hv.x + 190) / CELL), gz = Math.floor((hv.z + 190) / CELL);
+      if (gx < 0 || gx >= GN || gz < 0 || gz >= GN) continue;
+      const k = gz * GN + gx;
+      if (hv.y > heights[k]) heights[k] = hv.y;
+    }
+  });
   const solid = (w, h, d, x, y, z) => addBoxCollider(w, h, d, x, y, z);
-  for (const x of [-180, -171, -162, -153, -144, -135]) {
-    solid(8, 4.4, 5.6, x, 2.2, -54); solid(8, 4.4, 5.6, x, 2.2, -106);
-    solid(8, 4.4, 5.6, x, 2.2, 27); solid(8, 4.4, 5.6, x, 2.2, -27);
-  }
-  for (const x of [133, 142, 151, 160, 169, 178]) {
-    solid(8, 4.4, 5.6, x, 2.2, -27); solid(8, 4.4, 5.6, x, 2.2, 27);
-    solid(8, 4.4, 5.6, x, 2.2, -54); solid(8, 4.4, 5.6, x, 2.2, -106);
-  }
-  for (const x of [-24, -15, -6, 3, 12, 21]) solid(8, 4.4, 5.6, x, 2.2, 150);
-
-  // ---- the glass towers: hollow walls with a lobby door in the south face
-  for (const t of [[0, 0, 60, 48, 30], [80, 0, 26, 28, 120], [80, -80, 26, 28, 120], [-80, -80, 26, 28, 120], [160, -80, 26, 28, 120], [160, 80, 26, 28, 120], [160, 0, 30, 30, 110], [-80, -160, 30, 30, 130], [0, 141, 30, 30, 120]]) {
-    const tx = t[0], tz = t[1], tw = t[2], td = t[3], th = t[4];
-    solid(tw, th, 0.6, tx, th / 2, tz - td / 2 + 0.3);
-    solid(0.6, th, td, tx - tw / 2 + 0.3, th / 2, tz);
-    solid(0.6, th, td, tx + tw / 2 - 0.3, th / 2, tz);
-    const gap = 4.4;
-    const seg = (tw - gap) / 2;
-    solid(seg, th, 0.6, tx - (gap + seg) / 2, th / 2, tz + td / 2 - 0.3);
-    solid(seg, th, 0.6, tx + (gap + seg) / 2, th / 2, tz + td / 2 - 0.3);
-    solid(gap, th - 4.4, 0.6, tx, 4.4 + (th - 4.4) / 2, tz + td / 2 - 0.3);
-    solid(tw, 0.4, td, tx, th + 0.2, tz);
-  }
-
-  // ---- the interiors: wall colliders, floors you stand on, hallways, stairs,
-  // rooms, office floors and the inside loot spots
-  const interiorSpots = buildProjectsInteriors(solid);
-
-  // ---- loot cases in smart places: lot stalls, alleys, tower bases, stores
-  const alleySpots = [];
-  for (const r of PROJECT_ROWS) {
-    const xs = r[1];
-    for (let i = 0; i < xs.length - 1; i++) {
-      if (xs[i + 1] - xs[i] < 19.5) alleySpots.push([(xs[i] + xs[i + 1]) / 2, r[0]]);
+  for (let gz = 0; gz < GN; gz++) {
+    let gx = 0;
+    while (gx < GN) {
+      let best = heights[gz * GN + gx];
+      if (!(best > 2.0)) { gx++; continue; }
+      let run = gx;
+      while (run + 1 < GN) {
+        const nh = heights[gz * GN + run + 1];
+        if (!(nh > 2.0) || Math.abs(nh - best) > 0.75) break;
+        run++;
+        if (nh > best) best = nh;
+      }
+      const len = (run - gx + 1) * CELL;
+      solid(len, best, CELL, -190 + (gx + (run - gx + 1) / 2) * CELL, best / 2, -190 + (gz + 0.5) * CELL);
+      gx = run + 1;
     }
   }
-  for (const b of [[-158.5, 0, true], [-80, 0, true], [-158.5, -80, true], [80, -158.5, false], [80, 139.5, false], [158.5, 139.5, false]]) {
-    const cx = b[0], cz = b[1], skip = b[2];
-    const xs = skip ? [cx - 19, cx + 19] : [cx - 19, cx, cx + 19];
-    const zs = skip ? [cz - 19, cz, cz + 19] : [cz];
-    for (const x of xs) for (let i = 0; i < zs.length - 1; i++) alleySpots.push([(xs[0] + xs[xs.length - 1]) / 2, zs[i]]);
-    alleySpots.push([cx, zs[0]]);
-  }
-  const caseSpots = [];
-  // the inside spots first: every one carries its own floor height
-  for (const sp of interiorSpots) {
-    if (caseSpots.length >= 56) break;
-    caseSpots.push(sp);
-  }
-  for (let i = 0; i < 11; i++) { caseSpots.push([-29.4 + i * 5.6, -158]); caseSpots.push([-29.4 + i * 5.6, -59]); }
-  for (let i = 0; i < 12; i++) { caseSpots.push([-169 + i * 9.2, 20]); caseSpots.push([-169 + i * 9.2, 160]); }
-  for (let i = 0; i < alleySpots.length && caseSpots.length < 92; i += 2) caseSpots.push(alleySpots[i]);
-  for (const t of [[-145, 55], [-85, 55], [-145, 125], [-85, 125]]) {
-    caseSpots.push([t[0] - 10, t[1] + 16], [t[0] + 10, t[1] + 16]);
-  }
-  for (const x of [-16, 2, 18]) caseSpots.push([x, 80]);
-  for (const t of [[-24, 0], [24, 0], [0, -32], [0, 32], [64, 0], [96, 0]]) caseSpots.push([t[0], t[1]]);
-  for (const x of [-162, -144, -126, 142, 160, 178]) caseSpots.push([x, 34], [x, -62]);
 
-  let placed = 0;
-  for (const sp of caseSpots) {
-    if (placed >= 100) break;
-    spawnLootCase(sp[0], sp[1], sp[2] !== undefined ? sp[2] : 0.35);
-    placed++;
+  // ---- open ground of the model: the sidewalk beside a building takes the
+  // loot cases, the middle of a street (clear of every building) the spawns
+  const isBuilding = (gx, gz) => gx >= 0 && gx < GN && gz >= 0 && gz < GN && heights[gz * GN + gx] > 2.0;
+  const openNear = [], openStreet = [];
+  for (let gz = 2; gz < GN - 2; gz++) {
+    for (let gx = 2; gx < GN - 2; gx++) {
+      if (heights[gz * GN + gx] > 1.5) continue;
+      const cx = -190 + (gx + 0.5) * CELL, cz = -190 + (gz + 0.5) * CELL;
+      if (cz > 148) continue;                  // not out on the river
+      let near = false, close = false;
+      for (let dz = -2; dz <= 2 && !close; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (!isBuilding(gx + dx, gz + dz)) continue;
+          near = true;
+          if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) close = true;
+        }
+      }
+      if (near) openNear.push([cx, cz]);
+      if (!close) openStreet.push([cx, cz]);
+    }
   }
-  while (placed < 100) {
-    const a = (placed * 2.399963) % 6.283185;
-    const rad = 40 + (placed % 7) * 18;
-    const px = Math.cos(a) * rad;
-    const pz = Math.sin(a) * rad;
-    if (Math.abs(px) < 186 && Math.abs(pz) < 150 && Math.hypot(px, pz) > 24) spawnLootCase(px, pz, 0.35);
-    placed++;
+  // a loot case on the sidewalk next to the buildings, spread over the district
+  let placed = 0;
+  if (openNear.length) {
+    const step = Math.max(1, Math.floor(openNear.length / 100));
+    for (let i = 0; i < openNear.length && placed < 100; i += step) {
+      spawnLootCase(openNear[i][0], openNear[i][1], 0.35);
+      placed++;
+    }
+  }
+  if (placed < 100 && openStreet.length) {
+    const step = Math.max(1, Math.floor(openStreet.length / (100 - placed)));
+    for (let i = 0; i < openStreet.length && placed < 100; i += step) {
+      spawnLootCase(openStreet[i][0], openStreet[i][1], 0.35);
+      placed++;
+    }
+  }
+
+  // spawns on the open streets, spread so no squad lands on top of each other
+  smProjectOpenSpawns.length = 0;
+  if (openStreet.length) {
+    const k = Math.min(48, openStreet.length);
+    for (let i = 0; i < k; i++) {
+      const idx = Math.floor(i * openStreet.length / k) % openStreet.length;
+      const sp = openStreet[(idx + (i % 3)) % openStreet.length];
+      smProjectOpenSpawns.push(sp);
+    }
   }
 
   if (isBattleRoyale && !smNetSuppressBots) {
     const botSpawns = [];
-    for (let i = 0; i < 44; i++) {
-      const ang = i * 2.399963229728653;
-      const rad = 130 * Math.sqrt((i + 0.5) / 44);
-      let sx = Math.cos(ang) * rad;
-      let sz = Math.sin(ang) * rad;
-      if (Math.hypot(sx, sz - 28) < 22) { sx *= 1.24; sz *= 1.24; }
-      sx = Math.max(-176, Math.min(176, sx));
-      sz = Math.max(-176, Math.min(176, sz));
-      botSpawns.push([sx, sz]);
+    if (openStreet.length) {
+      for (let i = 0; i < 44; i++) {
+        const idx = Math.floor(i * openStreet.length / 44) % openStreet.length;
+        botSpawns.push(openStreet[(idx + 7) % openStreet.length]);
+      }
+    } else {
+      for (let i = 0; i < 44; i++) {
+        const ang = i * 2.399963229728653;
+        const rad = 130 * Math.sqrt((i + 0.5) / 44);
+        botSpawns.push([Math.max(-176, Math.min(176, Math.cos(ang) * rad)), Math.max(-176, Math.min(176, Math.sin(ang) * rad))]);
+      }
     }
     botSpawns.forEach((sp, i) => {
       spawnTarget(sp[0], sp[1], 'roam', {
@@ -12149,7 +12163,9 @@ function respawnPlayerInFFA() {
     const sp = duelSpawnAt(state.duelTeamSize || 1, duelMyTeam(), 0);
     pick = [sp[0], sp[2]];
   } else {
-    const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
+    const spawns = (state.activeMap === 'projects' && smProjectOpenSpawns.length)
+      ? smProjectOpenSpawns
+      : (FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights']);
     pick = spawns[Math.floor(Math.random() * spawns.length)];
   }
   // the respawn is on the floor: looking up from 20 m would find a ceiling
@@ -12901,7 +12917,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
     state.pitch = 0;
   } else if (mapKey === 'projects') {
     buildProjectsMap(isBR);
-    head.position.set(0, 1.65, 120);
+    const sp = smProjectOpenSpawns.length ? smProjectOpenSpawns[0] : [0, 120];
+    head.position.set(sp[0], 1.65, sp[1]);
     state.yaw = 0;
     state.pitch = 0;
   } else if (mapKey === 'harbor') {
@@ -15332,7 +15349,9 @@ function updateBotsArticulationAndAI(dt) {
           const c = duelSpawnAt(n, (d.team | 0) === 1 ? 1 : 0, i % n);
           sp = [c[0], c[2]];
         } else {
-          const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'];
+          const spawns = (state.activeMap === 'projects' && smProjectOpenSpawns.length)
+            ? smProjectOpenSpawns
+            : (FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights']);
           sp = spawns[(i + Math.floor(Math.random() * spawns.length)) % spawns.length];
         }
         // the bot's respawn is on the floor, below any ceiling slab
@@ -16639,13 +16658,10 @@ function smSpawnFor(mapKey, slot, total) {
     const sp = duelSpawnAt(n, team, s % n, mapKey);
     return [sp[0], sp[2]];
   }
-  // projects: a road slot of the new district, then the ring inside the map
-  // edge as a fallback
-  if (mapKey === 'projects') {
-    for (let pass = 0; pass < PROJECT_SPAWN_POINTS.length; pass++) {
-      const p = PROJECT_SPAWN_POINTS[(s + pass) % PROJECT_SPAWN_POINTS.length];
-      if (isClear(p[0], p[1])) return [p[0], p[1]];
-    }
+  // projects: the middle of a street of the loaded model, then the ring inside
+  // the map edge as a fallback
+  if (mapKey === 'projects' && smProjectOpenSpawns.length) {
+    return smProjectOpenSpawns[s % smProjectOpenSpawns.length].slice();
   }
   for (let pass = 0; pass < 6; pass++) {
     const ang = (s / n) * Math.PI * 2 + pass * 0.37;

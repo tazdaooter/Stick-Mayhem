@@ -42,9 +42,9 @@ const STORM_SHRINK_TIME = 35;
 const STORM_DAMAGE = 25;
 const STORM_DAMAGE_INTERVAL = 6;
 const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
-// The Projects district is a 380 m block grid: its opening ring holds the
-// whole grid, then closes in (same shape as the client's storm).
-const STORM_RINGS_PROJECTS = [0.98, 0.74, 0.54, 0.38, 0.25, 0.14, 0.06];
+// The Projects district is a 380 m square: its opening ring holds the whole
+// square (corners too), then closes in (same shape as the client's storm).
+const STORM_RINGS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
 const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22 };
 
 function stormRingsFor(mapKey) {
