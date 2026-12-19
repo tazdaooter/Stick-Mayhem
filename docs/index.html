@@ -1728,7 +1728,13 @@ const SAMPLE_FILES = {
   grappleMech: 'grapple_hook_mech.mp3',
   reloadRifle: 'rifle_reload_click.wav',
   reloadPistol: 'pistol_reload.wav',
-  reloadShotgun: 'shotgun_pump_rack.wav'
+  reloadShotgun: 'shotgun_pump_rack.wav',
+  // the gunshots: real recordings, loud and dry (Pixabay Content License)
+  shotRifle: 'shot_rifle.mp3',      // "Rifle Gunshot" by freesound_community
+  shotAkm: 'shot_akm.mp3',          // "AKM Gunshot" by Ahsbt
+  shotPistol: 'shot_pistol.mp3',    // "Single Pistol Gunshot 3" by freesound_community
+  shotGeneric: 'shot_generic.mp3',  // "Gunshot" by Universfield
+  shotShotgun: 'shot_shotgun.mp3'   // "Shotgun Blast" by Universfield
 };
 const sampleBuffers = {};
 const sampleLoading = {};
@@ -1803,12 +1809,26 @@ function playSample(out, name, o = {}) {
 
 function playM4ShotSound() {
   const ctx = ensureAudio();
-  if (!ctx || !noiseBuffer) return;
+  if (!ctx) return;
   const now = ctx.currentTime;
 
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.46, now);
+  master.gain.setValueAtTime(0.5, now);
   master.connect(ctx.destination);
+
+  // A recorded gunshot for what is in your hands: the shotgun blast for the
+  // shell-fed guns, the AK for the AKs, the pistol for the sidearms and the
+  // rifle for everything else. The whole file, exactly as downloaded: no
+  // trimming and no pitch shift, only the volume.
+  let spec = null;
+  try { spec = getEquippedWeaponSpec(); } catch (_) {}
+  const gunId = (spec && spec.id) || 'm4';
+  let pick = 'shotRifle';
+  if (gunId === 'shotgun' || gunId === 'spas' || gunId === 'db') pick = 'shotShotgun';
+  else if (gunId === 'ak47' || gunId === 'akm') pick = 'shotAkm';
+  else if (gunId === 'g17' || gunId === 'magnum') pick = 'shotPistol';
+  if (playSample(master, pick, { volume: 1.0, fadeOut: 0 })) return;
+  if (!noiseBuffer) return;
 
   const crackSrc = ctx.createBufferSource();
   crackSrc.buffer = noiseBuffer;
@@ -2051,9 +2071,12 @@ function botSoundOut(bot, range = 55) {
 function playBotShotSound(bot) {
   const ctx = ensureAudio();
   const out = botSoundOut(bot, 70);
-  if (!ctx || !out || !noiseBuffer) return;
+  if (!ctx || !out) return;
   const now = ctx.currentTime;
-  // crack
+  // the recorded rifle shot, at the bot's place: the whole file as downloaded
+  if (playSample(out, 'shotRifle', { volume: 1.0, fadeOut: 0 })) return;
+  if (playSample(out, 'shotGeneric', { volume: 1.0, fadeOut: 0 })) return;
+  if (!noiseBuffer) return;
   soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 2350 + (Math.random() - 0.5) * 220, decay: 0.065, gain: 1.0, q: 1.35, attack: 0.002 });
   // bolt snap
   soundNoise(ctx, out, { t: now + 0.012, type: 'highpass', freq: 3400 + (Math.random() - 0.5) * 350, decay: 0.036, gain: 0.32, attack: 0.002 });
