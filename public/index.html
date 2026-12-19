@@ -1749,7 +1749,6 @@ const SAMPLE_BASE = (typeof location !== 'undefined' && /\.onrender\.com$/i.test
 // reloadPistol: CC BY 4.0 "Clean Pistol Reload" by BudgetPixel AI (budgetpixel.com)
 // reloadShotgun: CC BY 4.0 "Shotgun Pump Rack" by BudgetPixel AI (budgetpixel.com)
 const SAMPLE_FILES = {
-  grapple: 'grapple_freesound_hq.mp3',
   grappleGun: 'grapple_gun_action.mp3',
   grappleMech: 'grapple_hook_mech.mp3',
   reloadRifle: 'rifle_reload_click.wav',
@@ -1986,59 +1985,108 @@ function soundTone(ctx, out, o) {
   osc.stop(t + o.decay + 0.03);
 }
 
-// Grapple launcher: the spring-loaded hook leaves the barrel with a puff of air
-// and a metallic clank, the line hisses out, and the reel whirrs.
+// A real grappling hook does not beep: it is a small heavy thing thrown fast
+// through the air on a line. So the sound is all moving air — a band of noise
+// that slides up as the line cuts through it, softened at the top so it reads
+// as breath rather than hiss, over a low, warm push of displaced air. Every
+// play varies a little in pitch, length and level, so repeats never sound the
+// same. 'fall' flips the sweep downward for the line snapping back.
+function playGrappleWhoosh(ctx, out, o = {}) {
+  if (!noiseBuffer) return;
+  const t = o.t !== undefined ? o.t : ctx.currentTime;
+  const dur = (o.duration || 0.44) * (0.94 + Math.random() * 0.12);
+  const peak = (o.gain !== undefined ? o.gain : 0.6) * (0.9 + Math.random() * 0.2);
+  const pitch = (o.pitch || 1) * (0.94 + Math.random() * 0.12);
+  const rise = dur * (o.rise !== undefined ? o.rise : 0.34);
+  const falling = !!o.fall;
+  const fLow = 230 * pitch;
+  const fHigh = (falling ? 1500 : 1900) * pitch;
+  const fEnd = (falling ? 240 : 380) * pitch;
+
+  // the air the hook and line move through: the band slides up as the hook
+  // leaves and falls away as the line runs out, with a soft top so it is air
+  // and not hiss
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  src.loop = true;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.setValueAtTime(0.75 + Math.random() * 0.2, t);
+  if (falling) {
+    bp.frequency.setValueAtTime(fHigh, t);
+    bp.frequency.exponentialRampToValueAtTime(fEnd, t + dur);
+  } else {
+    bp.frequency.setValueAtTime(fLow, t);
+    bp.frequency.exponentialRampToValueAtTime(fHigh, t + rise);
+    bp.frequency.exponentialRampToValueAtTime(fEnd, t + dur);
+  }
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.setValueAtTime(0.4, t);
+  lp.frequency.setValueAtTime(800 * pitch, t);
+  lp.frequency.exponentialRampToValueAtTime(4200 * pitch, t + (falling ? dur * 0.25 : rise));
+  lp.frequency.exponentialRampToValueAtTime(1100 * pitch, t + dur);
+  const g = ctx.createGain();
+  const attack = Math.min(0.06, dur * 0.22);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + attack);
+  g.gain.exponentialRampToValueAtTime(peak * 0.5, t + dur * 0.55);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(bp);
+  bp.connect(lp);
+  lp.connect(g);
+  g.connect(out);
+  src.start(t, Math.random() * 0.3);
+  src.stop(t + dur + 0.05);
+
+  // a short, warm push of low air where the launcher fires (or the line rips
+  // loose) — low noise, no tone
+  const body = o.body !== undefined ? o.body : 0.45;
+  if (body > 0) {
+    const low = ctx.createBufferSource();
+    low.buffer = noiseBuffer;
+    low.loop = true;
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.Q.setValueAtTime(0.7, t);
+    lpf.frequency.setValueAtTime(200 * pitch, t);
+    lpf.frequency.exponentialRampToValueAtTime(75 * pitch, t + Math.min(0.22, dur * 0.5));
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(0.0001, t);
+    lg.gain.exponentialRampToValueAtTime(peak * body, t + 0.025);
+    lg.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(0.26, dur * 0.6));
+    low.connect(lpf);
+    lpf.connect(lg);
+    lg.connect(out);
+    low.start(t, Math.random() * 0.3);
+    low.stop(t + 0.36);
+  }
+}
+
+// Grapple launch: the hook shoots out on its line — a fast breath of air that
+// rises as it leaves, with a lighter, longer swish of the line paying out
+// behind it.
 function playGrappleLaunchSound() {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.55, now);
+  master.connect(ctx.destination);
+  playGrappleWhoosh(ctx, master, { t: now, duration: 0.42, gain: 0.62, body: 0.55, rise: 0.3, pitch: 1.0 });
+  playGrappleWhoosh(ctx, master, { t: now + 0.05, duration: 0.58, gain: 0.24, body: 0, rise: 0.48, pitch: 1.85 });
+}
+
+// Grapple release: the line lets go and whips back through the air — a short,
+// falling whoosh instead of a latch click.
+function playGrappleCutSound() {
   const ctx = ensureAudio();
   if (!ctx) return;
   const now = ctx.currentTime;
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.42, now);
   master.connect(ctx.destination);
-
-  // The recorded grapple: the hook fires and the line runs out. In the clip
-  // that is the burst from 0.66s to 1.28s (the rest is the pause and the
-  // retract), so only that part is played.
-  if (playSample(master, 'grapple', { volume: 1.0, offset: 0.66, duration: 0.62, fadeOut: 0.1 })) return;
-  if (!noiseBuffer) return;
-
-  // air puff out of the launcher
-  soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 940, freqTo: 360, decay: 0.09, gain: 0.6, q: 0.9, attack: 0.004 });
-  // launcher body thunk
-  soundTone(ctx, master, { t: now, type: 'triangle', freq: 130, freqTo: 58, decay: 0.085, gain: 0.55 });
-  // hook leaving the barrel: short metal clank (two inharmonic partials)
-  soundTone(ctx, master, { t: now + 0.008, type: 'square', freq: 1340, freqTo: 1180, decay: 0.055, gain: 0.16 });
-  soundTone(ctx, master, { t: now + 0.012, type: 'square', freq: 2090, freqTo: 1840, decay: 0.04, gain: 0.1 });
-  soundNoise(ctx, master, { t: now + 0.006, type: 'bandpass', freq: 2800, decay: 0.035, gain: 0.22, q: 2.2 });
-  // line zipping out
-  soundNoise(ctx, master, { t: now + 0.03, type: 'bandpass', freq: 1700, freqTo: 5200, decay: 0.2, gain: 0.2, q: 3.0, attack: 0.02 });
-  // reel whirr
-  soundTone(ctx, master, { t: now + 0.05, type: 'sawtooth', freq: 240, freqTo: 310, decay: 0.26, gain: 0.06, attack: 0.02 });
-  soundTone(ctx, master, { t: now + 0.05, type: 'sine', freq: 480, freqTo: 570, decay: 0.24, gain: 0.03, attack: 0.02 });
-}
-
-// Grapple release: the latch snaps, the line zips back in and the reel spins down.
-function playGrappleCutSound() {
-  const ctx = ensureAudio();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  const master = ctx.createGain();
-  master.gain.setValueAtTime(0.34, now);
-  master.connect(ctx.destination);
-
-  // The latch snaps and the line zips back in: the retracting burst at 2.28s
-  // to 3.0s of the same clip.
-  if (playSample(master, 'grapple', { volume: 1.0, offset: 2.28, duration: 0.72, fadeOut: 0.15 })) return;
-  if (!noiseBuffer) return;
-
-  // latch click
-  soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 2600, decay: 0.02, gain: 0.5, q: 2.4 });
-  soundTone(ctx, master, { t: now, type: 'square', freq: 1620, freqTo: 1400, decay: 0.03, gain: 0.14 });
-  // line snapping back
-  soundNoise(ctx, master, { t: now + 0.01, type: 'bandpass', freq: 5200, freqTo: 1600, decay: 0.14, gain: 0.26, q: 2.6, attack: 0.01 });
-  // reel spinning down
-  soundTone(ctx, master, { t: now + 0.02, type: 'sawtooth', freq: 430, freqTo: 150, decay: 0.22, gain: 0.08, attack: 0.01 });
-  soundTone(ctx, master, { t: now + 0.04, type: 'triangle', freq: 95, freqTo: 55, decay: 0.1, gain: 0.22 });
+  playGrappleWhoosh(ctx, master, { t: now, duration: 0.3, gain: 0.55, body: 0.35, rise: 0.14, pitch: 1.3, fall: true });
 }
 
 // Magazine out: the release catch clicks, the magazine scrapes out of the well
@@ -2141,27 +2189,19 @@ function playBotShotSound(bot) {
   soundNoise(ctx, out, { t: now + 0.015, type: 'lowpass', freq: 1650, freqTo: 340, decay: 0.11, gain: 0.38, q: 0.8, attack: 0.004 });
 }
 
-// A bot's grapple gun: the same recorded launch and release the player hears
-// (the synth steps in while the sample is still decoding).
+// A bot's grapple: the same realistic whoosh as the player's, from the bot's
+// place — a rise as its hook leaves and a falling swish as the line lets go.
 function playBotGrappleSound(bot, launching) {
   const ctx = ensureAudio();
   const out = botSoundOut(bot);
   if (!ctx || !out) return;
   const now = ctx.currentTime;
   if (launching) {
-    if (playSample(out, 'grapple', { volume: 1.0, offset: 0.66, duration: 0.62, fadeOut: 0.1 })) return;
-    if (!noiseBuffer) return;
-    soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 940, freqTo: 360, decay: 0.09, gain: 0.6, q: 0.9, attack: 0.004 });
-    soundTone(ctx, out, { t: now, type: 'triangle', freq: 130, freqTo: 58, decay: 0.085, gain: 0.55 });
-    soundTone(ctx, out, { t: now + 0.008, type: 'square', freq: 1340, freqTo: 1180, decay: 0.055, gain: 0.16 });
-    soundNoise(ctx, out, { t: now + 0.03, type: 'bandpass', freq: 1700, freqTo: 5200, decay: 0.2, gain: 0.2, q: 3.0, attack: 0.02 });
+    playGrappleWhoosh(ctx, out, { t: now, duration: 0.42, gain: 0.5, body: 0.45, rise: 0.3, pitch: 0.95 });
+    playGrappleWhoosh(ctx, out, { t: now + 0.05, duration: 0.56, gain: 0.2, body: 0, rise: 0.48, pitch: 1.7 });
     return;
   }
-  if (playSample(out, 'grapple', { volume: 1.0, offset: 2.28, duration: 0.72, fadeOut: 0.15 })) return;
-  if (!noiseBuffer) return;
-  soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 2600, decay: 0.02, gain: 0.5, q: 2.4 });
-  soundNoise(ctx, out, { t: now + 0.01, type: 'bandpass', freq: 5200, freqTo: 1600, decay: 0.14, gain: 0.26, q: 2.6, attack: 0.01 });
-  soundTone(ctx, out, { t: now + 0.02, type: 'sawtooth', freq: 430, freqTo: 150, decay: 0.22, gain: 0.08, attack: 0.01 });
+  playGrappleWhoosh(ctx, out, { t: now, duration: 0.3, gain: 0.42, body: 0.3, rise: 0.14, pitch: 1.2, fall: true });
 }
 
 function playHitDingSound(zone = 'body') {
