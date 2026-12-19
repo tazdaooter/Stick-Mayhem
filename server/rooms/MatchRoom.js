@@ -610,9 +610,10 @@ export class MatchRoom extends Room {
     // account stats: the server counts every kill (headshots too) and death
     if (this.accountOf) {
       const ka = killer ? this.accountOf.get(attackerId) : "";
-      if (ka) accounts.recordKill(ka, zone);
+      const killerHuman = !!killer && !killer.isBot;
+      if (ka) accounts.recordKill(ka, zone, killerHuman);
       const va = this.accountOf.get(targetId);
-      if (va) accounts.recordDeath(va);
+      if (va) accounts.recordDeath(va, killerHuman);
     }
 
     this.broadcast("elim", {

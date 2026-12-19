@@ -18811,7 +18811,9 @@ function showProgressToast(title, sub) {
 }
 
 // Adds XP and levels up (possibly several times). Returns the XP given.
+// The Shooting Range is a practice drill, so nothing there earns XP.
 function awardXP(amount) {
+  if (state.activeMode === 'shooting-range') return 0;
   const gained = Math.max(0, Math.round(amount));
   if (gained <= 0) return 0;
   progress.xp += gained;
@@ -18835,6 +18837,8 @@ function awardXP(amount) {
 }
 
 function awardKillXP(zone) {
+  // the Shooting Range earns no XP and does not count towards the stats
+  if (state.activeMode === 'shooting-range') return 0;
   progress.kills++;
   let gain = XP_KILL;
   if (zone === 'head') gain += XP_HEADSHOT;

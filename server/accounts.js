@@ -60,6 +60,8 @@ function newToken() {
 }
 function publicView(a) {
   const kills = a.kills | 0, deaths = a.deaths | 0, hs = a.headshots | 0;
+  // player against player: counted apart, so bot kills never blur these
+  const pk = a.pvpKills | 0, pd = a.pvpDeaths | 0, ph = a.pvpHeadshots | 0;
   return {
     name: a.name,
     kills,
@@ -67,6 +69,11 @@ function publicView(a) {
     headshots: hs,
     kd: +(kills / Math.max(1, deaths)).toFixed(2),
     hsPct: kills > 0 ? +((hs / kills) * 100).toFixed(1) : 0,
+    pvpKills: pk,
+    pvpDeaths: pd,
+    pvpHeadshots: ph,
+    pvpKd: +(pk / Math.max(1, pd)).toFixed(2),
+    pvpHsPct: pk > 0 ? +((ph / pk) * 100).toFixed(1) : 0,
     banned: !!a.banned,
   };
 }
@@ -190,6 +197,7 @@ function signup(rawName, password, deviceId, fp) {
   const a = {
     name, pass: hashPassword(password, salt), salt,
     devices: [], kills: 0, headshots: 0, deaths: 0,
+    pvpKills: 0, pvpHeadshots: 0, pvpDeaths: 0,
     banned: false, banReason: "", createdAt: Date.now(), lastSeenAt: Date.now(),
   };
   store.accounts[key] = a;
@@ -230,18 +238,27 @@ function verifyToken(token, deviceId) {
   return { account: nameKey(a.name), name: a.name, banned: isBanned(a.name, deviceId) };
 }
 // match stats (the server sees every kill) — `account` is the name key or ""
-function recordKill(accountKey, zone) {
+// `victimHuman` is true when the player killed was a signed-in human account
+// (a bot never has one), which is what the PvP numbers count.
+function recordKill(accountKey, zone, victimHuman) {
   const a = store.accounts[accountKey];
   if (!a) return;
   a.kills = (a.kills | 0) + 1;
   if (zone === "head") a.headshots = (a.headshots | 0) + 1;
+  if (victimHuman) {
+    a.pvpKills = (a.pvpKills | 0) + 1;
+    if (zone === "head") a.pvpHeadshots = (a.pvpHeadshots | 0) + 1;
+  }
   a.lastSeenAt = Date.now();
   scheduleSave();
 }
-function recordDeath(accountKey) {
+// `killerHuman` is true when a signed-in human got the kill (bots and the storm
+// kill nobody's account, so those deaths only count in the overall total)
+function recordDeath(accountKey, killerHuman) {
   const a = store.accounts[accountKey];
   if (!a) return;
   a.deaths = (a.deaths | 0) + 1;
+  if (killerHuman) a.pvpDeaths = (a.pvpDeaths | 0) + 1;
   a.lastSeenAt = Date.now();
   scheduleSave();
 }
@@ -356,8 +373,8 @@ const el=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function load(){const r=await fetch('/admin/data?key='+encodeURIComponent(key));if(!r.ok){el('status').textContent='Wrong key or admin off.';return;}data=await r.json();el('status').textContent=data.storage+' · accounts '+data.accounts.length+' · reports '+data.reports.length;el('main').style.display='';render();}
 function render(){const q=el('q').value.trim().toLowerCase();const list=data.accounts.filter(a=>!q||a.name.toLowerCase().includes(q));
- let h='<table><tr><th>NAME</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>HEADSHOT %</th><th>REPORTS</th><th>DEVICES</th><th></th></tr>';
- for(const a of list){const n=data.reportCounts[a.name.toLowerCase()]||0;h+='<tr class="'+(a.banned?'banned':'')+'"><td>'+esc(a.name)+(a.banned?' <span class="tag">BANNED</span>':'')+'</td><td>'+a.kills+'</td><td>'+a.deaths+'</td><td>'+a.kd.toFixed(2)+'</td><td>'+a.hsPct.toFixed(1)+'%</td><td>'+n+'</td><td class="small">'+esc((a.devices||[]).join(', ').slice(0,40))+'</td><td>'+(a.banned
+ let h='<table><tr><th>NAME</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>HS %</th><th>PVP K</th><th>PVP D</th><th>PVP K/D</th><th>PVP HS %</th><th>REPORTS</th><th>DEVICES</th><th></th></tr>';
+ for(const a of list){const n=data.reportCounts[a.name.toLowerCase()]||0;h+='<tr class="'+(a.banned?'banned':'')+'"><td>'+esc(a.name)+(a.banned?' <span class="tag">BANNED</span>':'')+'</td><td>'+a.kills+'</td><td>'+a.deaths+'</td><td>'+a.kd.toFixed(2)+'</td><td>'+a.hsPct.toFixed(1)+'%</td><td>'+a.pvpKills+'</td><td>'+a.pvpDeaths+'</td><td>'+a.pvpKd.toFixed(2)+'</td><td>'+a.pvpHsPct.toFixed(1)+'%</td><td>'+n+'</td><td class="small">'+esc((a.devices||[]).join(', ').slice(0,40))+'</td><td>'+(a.banned
    ?'<button onclick="ban(&#39;'+esc(a.name)+'&#39;,false)">UNBAN</button>'
    :'<button onclick="ban(&#39;'+esc(a.name)+'&#39;,true)">BAN</button>')+'</td></tr>';}
  h+='</table>';el('accounts').innerHTML=h;
