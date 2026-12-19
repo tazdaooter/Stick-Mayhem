@@ -28,7 +28,7 @@ const LOBBY_EARLY_AFTER = 18;        // seconds waited before an early start (mi
 // A beat held after somebody joins the queue before the map loads: the room
 // counts its last seconds down instead of snapping into the match the instant
 // the second player arrives (it reads like a queue again).
-const LOBBY_HOLD_ON_JOIN = 4;
+const LOBBY_HOLD_ON_JOIN = 6;
 const LOADING_MAX_WAIT = 30;         // seconds for clients to report the map loaded
 
 // ---- match rules -----------------------------------------------------------
