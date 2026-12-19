@@ -5,7 +5,8 @@
 //   GH_DATA_TOKEN   fine-grained token, repo Stick Mayhem, Contents: read + write
 //   GH_DATA_REPO    owner/repo (default tazdaooter/Stick-Mayhem)
 //   GH_DATA_BRANCH  branch holding the data (default game-data)
-//   ADMIN_KEY       passcode for /admin (the admin page is off when unset)
+//   ADMIN_KEY       passcode for /admin (optional; when it is unset the
+//                   owner's built-in passcode is checked by its hash)
 //
 // With no token the accounts still work for the life of the process (memory
 // only), so the game never depends on GitHub being reachable.
@@ -16,6 +17,16 @@ const REPO = process.env.GH_DATA_REPO || "tazdaooter/Stick-Mayhem";
 const BRANCH = process.env.GH_DATA_BRANCH || "game-data";
 const DATA_PATH = "data/store.json";
 const ADMIN_KEY = process.env.ADMIN_KEY || "";
+// The owner's built-in admin passcode, kept as a SHA-256 hash so the passcode
+// itself is not written in this public repository. ADMIN_KEY, when set in the
+// server environment, replaces it.
+const ADMIN_KEY_HASH = "3e10e2c6cd4afda5674a1ff59f1462391d6ebe4faeb368782eac648ba706bd66";
+function adminKeyOk(key) {
+  const k = String(key == null ? "" : key);
+  if (!k) return false;
+  if (ADMIN_KEY) return k === ADMIN_KEY;
+  return crypto.createHash("sha256").update(k).digest("hex") === ADMIN_KEY_HASH;
+}
 
 const store = {
   accounts: {},   // nameKey -> account
@@ -238,17 +249,22 @@ let reportSeq = 0;
 function report(data) {
   const target = cleanName(data && data.target);
   if (!target) return { ok: false, error: "NO PLAYER" };
-  const auth = verifyToken(data.token, cleanDevice(data.deviceId));
-  const last = store.reports[store.reports.length - 1];
-  if (last && Date.now() - last.at < 4000 && last.deviceId === cleanDevice(data.deviceId)) {
-    return { ok: false, error: "TOO FAST — WAIT A MOMENT" };
+  const dev = cleanDevice(data.deviceId);
+  const auth = verifyToken(data.token, dev);
+  // one device can report once every 4 seconds (its own last report is checked,
+  // so other players reporting in between do not skip the wait)
+  for (let i = store.reports.length - 1; i >= 0 && i >= store.reports.length - 12; i--) {
+    const r = store.reports[i];
+    if (r.reporterDevice === dev && Date.now() - r.at < 4000) {
+      return { ok: false, error: "TOO FAST — WAIT A MOMENT" };
+    }
   }
   reportSeq++;
   store.reports.push({
     id: Date.now().toString(36) + "-" + reportSeq,
     at: Date.now(),
     reporter: auth ? auth.name : "GUEST",
-    reporterDevice: cleanDevice(data.deviceId),
+    reporterDevice: dev,
     target,
     reason: String((data && data.reason) || "OTHER").slice(0, 24),
     details: String((data && data.details) || "").replace(/[^\w \-\[\]\.\!\?\,]/g, "").slice(0, 200),
@@ -381,15 +397,14 @@ export function accountRoutes(app) {
     res.json(report(body || {}));
   });
   app.get("/admin", (req, res) => {
-    if (!ADMIN_KEY) { res.status(404).type("text/plain").send("The admin page is off (ADMIN_KEY is not set)."); return; }
     res.type("html").send(ADMIN_PAGE);
   });
   app.get("/admin/data", (req, res) => {
-    if (!ADMIN_KEY || String(req.query.key || "") !== ADMIN_KEY) { res.status(403).json({ ok: false }); return; }
+    if (!adminKeyOk(req.query.key)) { res.status(403).json({ ok: false }); return; }
     res.json(adminData());
   });
   app.post("/admin/ban", (req, res) => {
-    if (!ADMIN_KEY || String(req.query.key || "") !== ADMIN_KEY) { res.status(403).json({ ok: false }); return; }
+    if (!adminKeyOk(req.query.key)) { res.status(403).json({ ok: false }); return; }
     res.json(adminBan(req.body || {}));
   });
 }
