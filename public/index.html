@@ -1801,56 +1801,6 @@ function getStickMat(hex) {
 // A true capsule: the cylinder and its spherical end caps share the exact same
 // radius and endpoint centers. There is no overlap offset, so joints read as one
 // continuous sculpted surface instead of stacked balls or tubes.
-// A capsule (cylinder + its two end caps) as ONE merged geometry, cached and
-// shared by every character of the same size: the rig used to upload three
-// meshes per arm, leg and neck for each of the 44 bots.
-const stickCapCache = new Map();
-function stickMergeGeos(list) {
-  let total = 0, idxTotal = 0;
-  for (const g of list) {
-    total += g.attributes.position.count;
-    idxTotal += g.index ? g.index.count : g.attributes.position.count;
-  }
-  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3);
-  const idx = new Uint32Array(idxTotal);
-  let vo = 0, io = 0, hasUv = true;
-  for (const g of list) if (!g.attributes.uv) hasUv = false;
-  const uv = hasUv ? new Float32Array(total * 2) : null;
-  for (const g of list) {
-    pos.set(g.attributes.position.array, vo * 3);
-    nor.set(g.attributes.normal.array, vo * 3);
-    if (uv) uv.set(g.attributes.uv.array, vo * 2);
-    const gi = g.index;
-    if (gi) {
-      for (let i = 0; i < gi.count; i++) idx[io++] = gi.getX(i) + vo;
-    } else {
-      for (let i = 0; i < g.attributes.position.count; i++) idx[io++] = i + vo;
-    }
-    vo += g.attributes.position.count;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.computeBoundingSphere();
-  return geo;
-}
-function getStickCapsuleGeo(radius, length) {
-  const key = radius.toFixed(4) + ':' + length.toFixed(4);
-  const hit = stickCapCache.get(key);
-  if (hit) return hit;
-  const cyl = new THREE.CylinderGeometry(radius, radius, length, 14, 1);
-  const top = new THREE.SphereGeometry(radius, 14, 10);
-  top.translate(0, length * 0.5, 0);
-  const bot = new THREE.SphereGeometry(radius, 14, 10);
-  bot.translate(0, -length * 0.5, 0);
-  const merged = stickMergeGeos([cyl, top, bot]);
-  cyl.dispose(); top.dispose(); bot.dispose();
-  stickCapCache.set(key, merged);
-  return merged;
-}
-
 function makeStickSegment(parent, radius, length, x, y, z, col, rx = 0, ry = 0, rz = 0, options = {}) {
   const group = new THREE.Group();
   group.position.set(x, y, z);
@@ -1859,16 +1809,28 @@ function makeStickSegment(parent, radius, length, x, y, z, col, rx = 0, ry = 0, 
   const mat = getStickMat(col);
   const safeLen = Math.max(0.01, length);
 
-  // one merged capsule mesh (cylinder + two caps) shared across characters
-  const mesh = new THREE.Mesh(getStickCapsuleGeo(radius, safeLen), mat);
+  const cylGeo = new THREE.CylinderGeometry(radius, radius, safeLen, 20, 1);
+  const cyl = new THREE.Mesh(cylGeo, mat);
+  group.add(cyl);
+
+  const capGeo = new THREE.SphereGeometry(radius, 20, 14);
+  const topCap = new THREE.Mesh(capGeo, mat);
+  topCap.position.set(0, safeLen * 0.5, 0);
+  group.add(topCap);
+
+  const botCap = new THREE.Mesh(capGeo, mat);
+  botCap.position.set(0, -safeLen * 0.5, 0);
+  group.add(botCap);
+
   if (options.hittable) {
-    mesh.userData.hittable = true;
-    mesh.userData.hitZone = options.hitZone || 'body';
-    mesh.userData.botGroup = options.botGroup || null;
-    hittableBotMeshes.push(mesh);
+    [cyl, topCap, botCap].forEach((part) => {
+      part.userData.hittable = true;
+      part.userData.hitZone = options.hitZone || 'body';
+      part.userData.botGroup = options.botGroup || null;
+      hittableBotMeshes.push(part);
+    });
   }
 
-  group.add(mesh);
   parent.add(group);
   return group;
 }
@@ -1941,8 +1903,8 @@ function makeSmoothTorsoShell(parent, col, options = {}) {
     (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t
   );
 
-  const sampleCount = 40;
-  const radialSegments = 22;
+  const sampleCount = 64;
+  const radialSegments = 32;
   const minY = controls[0].y;
   const maxY = controls[controls.length - 1].y;
   const rings = [];
@@ -3789,7 +3751,7 @@ function createRoundedStickLimb(parent, x, y, z, upperLen, lowerLen, radius, col
   if (isArm) {
     // Rounded hand that continues smoothly from the forearm cap
     const hand = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 12, 8),
+      new THREE.SphereGeometry(radius, 16, 12),
       getStickMat(col)
     );
     hand.scale.set(0.98, 0.84, 1.12);
@@ -3804,7 +3766,7 @@ function createRoundedStickLimb(parent, x, y, z, upperLen, lowerLen, radius, col
   } else {
     // Rounded foot — centered on the ankle so the leg flows into the foot
     const foot = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.03, 12, 8),
+      new THREE.SphereGeometry(radius * 1.03, 16, 12),
       getStickMat(col)
     );
     foot.scale.set(1.0, 0.72, 1.36);
@@ -3887,7 +3849,7 @@ function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, b
   // Short neck sleeve hidden between the torso top and the head bottom.
   makeStickSegment(bodyRig, 0.065, 0.12, 0, 0.61, 0, botCol, 0, 0, 0, body);
 
-  const headPart = new THREE.Mesh(new THREE.SphereGeometry(S.headRadius, 20, 14), getStickMat(botCol));
+  const headPart = new THREE.Mesh(new THREE.SphereGeometry(S.headRadius, 28, 22), getStickMat(botCol));
   headPart.position.set(0, 0.82, 0);
   if (hittable) {
     headPart.userData.hittable = true;
@@ -3909,7 +3871,6 @@ function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, b
   wristGrapple.position.set(0, -S.armLower + 0.02, 0);
   wristGrapple.rotation.y = Math.PI;
   leftArm.jointPivot.add(wristGrapple);
-  bodyRig.userData.watchGroup = wristGrapple;
 
   const legs = { ...opts, hitZone: 'legs' };
   const leftLeg = createRoundedStickLimb(bodyRig, -0.11, 0.02, 0, S.legUpper, S.legLower, S.legRadius, botCol, trimCol, false, legs);
@@ -4642,7 +4603,6 @@ const ikDown = new THREE.Vector3(0, -1, 0);
 const updFwd = new THREE.Vector3();
 const updRight = new THREE.Vector3();
 const updWish = new THREE.Vector3();
-const botPlayerPos = new THREE.Vector3();
 const ikDir = new THREE.Vector3();
 const ikPole = new THREE.Vector3();
 const ikElbow = new THREE.Vector3();
@@ -4829,20 +4789,10 @@ function buildShootingRangeMap(isFreeForAll = false) {
   grid.position.y = 0.01;
   mapWorldGroup.add(grid);
 
-  // Every wall, backstop, barrier and crate on the range is merged into one
-  // mesh per material (with its outlined edges kept as a single line batch),
-  // instead of a dozen meshes a piece.
-  const srBatches = new Map();
-  const srBox = (w, h, d, x, y, z, mat = wallMat) => {
-    let b = srBatches.get(mat);
-    if (!b) { b = clBatch(); srBatches.set(mat, b); }
-    clAddBox(b, w, h, d, x, y, z, 2.6);
-    addBoxCollider(w, h, d, x, y, z);
-  };
-  srBox(44, 6, 1, 0, 3, -22);
-  srBox(44, 6, 1, 0, 3, 22);
-  srBox(1, 6, 44, -22, 3, 0);
-  srBox(1, 6, 44, 22, 3, 0);
+  createSketchBox(44, 6, 1, 0, 3, -22);
+  createSketchBox(44, 6, 1, 0, 3, 22);
+  createSketchBox(1, 6, 44, -22, 3, 0);
+  createSketchBox(1, 6, 44, 22, 3, 0);
 
   // An invisible barrier rises high over the walls, just outside them: no
   // jump, slide, wall-kick or grapple pull can carry her over the range
@@ -4857,23 +4807,16 @@ function buildShootingRangeMap(isFreeForAll = false) {
   addBoxCollider(0.5, srBarrierH, srBarrierLen, -srBarrierAt, srBarrierY, 0);
   addBoxCollider(0.5, srBarrierH, srBarrierLen, srBarrierAt, srBarrierY, 0);
 
-  srBox(8, 5.5, 16, -15, 2.75, -4);
-  srBox(8, 5.5, 16, 15, 2.75, 2);
-  srBox(12, 2.2, 1.5, 0, 4.4, -10);
-  srBox(2, 3.5, 1.5, -5, 1.75, -10);
-  srBox(2, 3.5, 1.5, 5, 1.75, -10);
+  createSketchBox(8, 5.5, 16, -15, 2.75, -4);
+  createSketchBox(8, 5.5, 16, 15, 2.75, 2);
+  createSketchBox(12, 2.2, 1.5, 0, 4.4, -10);
+  createSketchBox(2, 3.5, 1.5, -5, 1.75, -10);
+  createSketchBox(2, 3.5, 1.5, 5, 1.75, -10);
 
-  srBox(2.4, 1.4, 1.8, -3.5, 0.7, 4, crateMat);
-  srBox(1.5, 1.5, 1.5, -3.2, 2.15, 4.1, crateMat);
-  srBox(3.2, 1.1, 1.2, 4.2, 0.55, -2, crateMat);
-  srBox(2.0, 1.2, 2.0, 6.5, 0.6, 9, crateMat);
-  srBatches.forEach((b, mat) => {
-    const mesh = clBatchMesh(b, mat, true);
-    if (mesh && mesh.geometry) {
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 30), lineMat);
-      mapWorldGroup.add(edges);
-    }
-  });
+  createSketchBox(2.4, 1.4, 1.8, -3.5, 0.7, 4, crateMat);
+  createSketchBox(1.5, 1.5, 1.5, -3.2, 2.15, 4.1, crateMat);
+  createSketchBox(3.2, 1.1, 1.2, 4.2, 0.55, -2, crateMat);
+  createSketchBox(2.0, 1.2, 2.0, 6.5, 0.6, 9, crateMat);
 
   if (smNetSuppressBots) {
     // online or duel: the network / duel spawn brings the bots
@@ -5198,13 +5141,6 @@ function clModel(key, x, y, z, rotY = 0, opts = {}) {
   const center = box.getCenter(new THREE.Vector3());
   m.scale.setScalar(s);
   m.position.set(x - center.x * s, y - box.min.y * s, z - center.z * s);
-  if (opts.batch) {
-    // merged into the map's shared prop batches (a handful of draw calls for
-    // every crate, planter, shrub, lamp, bin, table and bench on the block)
-    m.updateMatrixWorld(true);
-    m.traverse((o) => { if (o.isMesh) clWinAdd(o); });
-    return m;
-  }
   mapWorldGroup.add(m);
   m.traverse((o) => { if (o.isMesh) grappleableMeshes.push(o); });
   return m;
@@ -5408,10 +5344,10 @@ function clShutter(side, x, z, w, d, along, y, key, fitW, fitH) {
   const rot = side === 's' ? 0 : side === 'n' ? Math.PI : side === 'e' ? Math.PI / 2 : -Math.PI / 2;
   if (side === 'n' || side === 's') {
     const dir = side === 's' ? 1 : -1;
-    clModel(key, x + along, y, z + dir * (d / 2 + wallT / 2 + 0.16), rot, { w: fitW, h: fitH, batch: true });
+    clModel(key, x + along, y, z + dir * (d / 2 + wallT / 2 + 0.16), rot, { w: fitW, h: fitH });
   } else {
     const dir = side === 'e' ? 1 : -1;
-    clModel(key, x + dir * (w / 2 + wallT / 2 + 0.16), y, z + along, rot, { w: fitW, h: fitH, batch: true });
+    clModel(key, x + dir * (w / 2 + wallT / 2 + 0.16), y, z + along, rot, { w: fitW, h: fitH });
   }
 }
 
@@ -5564,10 +5500,10 @@ function clBuilding(cfg) {
     // The rooms: a table, a bench and, by the entrance, a planter.
     for (let f = 0; f < floors; f++) {
       const y = f * floorHeight + 0.02;
-      clModel('table', x - w * 0.18, y, z - d * 0.16, f * 0.9, { h: 0.78, batch: true });
-      clModel('bench', x + w * 0.26, y, z - d * 0.22, Math.PI / 2, { w: 1.6, batch: true });
-      if (f === 0) clModel('planter', x - w * 0.28, y, z + d * 0.3, 0, { w: 0.95, batch: true });
-      else clModel('crate', x + w * 0.26, y, z + d * 0.24, 0.3, { w: 0.8, batch: true });
+      clModel('table', x - w * 0.18, y, z - d * 0.16, f * 0.9, { h: 0.78 });
+      clModel('bench', x + w * 0.26, y, z - d * 0.22, Math.PI / 2, { w: 1.6 });
+      if (f === 0) clModel('planter', x - w * 0.28, y, z + d * 0.3, 0, { w: 0.95 });
+      else clModel('crate', x + w * 0.26, y, z + d * 0.24, 0.3, { w: 0.8 });
     }
   }
 
@@ -5600,10 +5536,10 @@ function clTower(x, z, w, h, d, wall, roof) {
   clWindows(sill, 'n', x, z, w, d, 1.4, h - 1.2, rows, cols, 'factory');
   clWindows(sill, 'e', x, z, w, d, 1.4, h - 1.2, rows, colsD, 'factory');
   clWindows(sill, 'w', x, z, w, d, 1.4, h - 1.2, rows, colsD, 'factory');
-  clModel('door', x + w * 0.2, 0.02, z + d / 2 + 0.16, 0, { h: 2.5, batch: true });
+  clModel('door', x + w * 0.2, 0.02, z + d / 2 + 0.16, 0, { h: 2.5 });
   // the blue rusted shutter wound up above the door
   clBox(w * 0.42, 0.42, 0.3, x + w * 0.2, 2.72, z + d / 2 + 0.2, clMat('door_shutter', { tint: 0xdcdeda, metal: 0.45 }), false, false, 1.8);
-  clModel('window2', x - w * 0.18, h * 0.55, z + d / 2 + 0.16, 0, { w: 1.3, batch: true });
+  clModel('window2', x - w * 0.18, h * 0.55, z + d / 2 + 0.16, 0, { w: 1.3 });
   // the roof unit the sketch tower carried keeps its cover
   clBox(2.2, 1.1, 2.2, x, h + 0.55, z, clMat('metal_plate', { tint: 0x949893, metal: 0.5 }), true, true, 1.4);
   clBatchMesh(body, wallMat, true);
@@ -5619,7 +5555,7 @@ function clCrateStack(w, h, d, x, y, z) {
   addBoxCollider(w, h, d, x, y, z);
   const n = Math.max(1, Math.round(h / 1.3));
   for (let i = 0; i < n; i++) {
-    clModel('crate', x, y - h / 2 + (i * h) / n, z, (i % 2) * 0.4 - 0.2, { w: w * 0.96, h: (h / n) * 0.97, batch: true });
+    clModel('crate', x, y - h / 2 + (i * h) / n, z, (i % 2) * 0.4 - 0.2, { w: w * 0.96, h: (h / n) * 0.97 });
   }
 }
 
@@ -5627,9 +5563,9 @@ function clCrateStack(w, h, d, x, y, z) {
 /// the tree's place as a solid obstacle.
 function clPlanterTree(x, z, scale = 1) {
   const pw = 1.5 * scale;
-  clModel('planter', x, 0, z, 0, { w: pw, batch: true });
+  clModel('planter', x, 0, z, 0, { w: pw });
   addBoxCollider(pw * 0.92, 0.55 * scale, pw * 0.92, x, 0.275 * scale, z);
-  clModel('shrub', x, 0.45 * scale, z, Math.random() * Math.PI * 2, { h: 2.5 * scale, w: 1.9 * scale, batch: true });
+  clModel('shrub', x, 0.45 * scale, z, Math.random() * Math.PI * 2, { h: 2.5 * scale, w: 1.9 * scale });
 }
 
 function buildCityLightsMap(isFreeForAll = false) {
@@ -5705,7 +5641,11 @@ function buildCityLightsMap(isFreeForAll = false) {
   clBox(1.8, 0.35, mapSize + 0.3, -half, 12.15, 0, borderCap, false, false, 2.4);
   clBox(1.8, 0.35, mapSize + 0.3, half, 12.15, 0, borderCap, false, false, 2.4);
 
-  // the street cars are gone (the road is clear to run across the block)
+  addStreetCar(-3.6, 12, 0, carBodyYellowMat);
+  addStreetCar(3.6, -15, Math.PI, carBodyBlueMat);
+  addStreetCar(-16, 3.6, Math.PI / 2, carBodyRedMat);
+  addStreetCar(18, -3.6, -Math.PI / 2, carBodyBlueMat);
+
   // ---- the four corner buildings she can walk into ------------------------
   clBuilding({
     x: -24, z: -22, w: 12, d: 11, floors: 2, floorHeight: 4.2,
@@ -5776,17 +5716,13 @@ function buildCityLightsMap(isFreeForAll = false) {
     [-12.0, 27.0, 3.6], [12.0, 27.0, 5.8],
     [-27.0, -12.0, 1.2], [27.0, 12.0, 4.4]
   ]) {
-    clModel('lamp', lx, 0.22, lz, lr, { h: 5.4, batch: true });
-    // the pole is solid: you cannot walk through a lamp
-    addBoxCollider(0.34, 5.4, 0.34, lx, 0.22 + 2.7, lz);
+    clModel('lamp', lx, 0.22, lz, lr, { h: 5.4 });
   }
   for (const [bx, bz, br] of [
     [-11.6, -16.4, 0.4], [11.8, -15.2, 2.2],
     [-16.2, 11.4, 1.1], [15.8, 11.8, 3.0]
   ]) {
-    clModel('bin', bx, 0.22, bz, br, { h: 0.95, batch: true });
-    // the bin is solid too
-    addBoxCollider(0.62, 0.95, 0.62, bx, 0.22 + 0.475, bz);
+    clModel('bin', bx, 0.22, bz, br, { h: 0.95 });
   }
 
   clFlushWindows();
@@ -14369,8 +14305,8 @@ let lobbyPreview = null;
 function createPreviewStage(canvasEl) {
   if (!canvasEl || typeof buildCharacterRig !== 'function') return null;
 
-  const previewRenderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: !isTouchDevice, alpha: true, powerPreference: 'high-performance' });
-  previewRenderer.setPixelRatio(Math.min(isTouchDevice ? 1.5 : 2, window.devicePixelRatio || 1));
+  const previewRenderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
+  previewRenderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   previewRenderer.setClearColor(0x000000, 0);
   previewRenderer.outputEncoding = THREE.sRGBEncoding || previewRenderer.outputEncoding;
 
@@ -15819,16 +15755,11 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
 
 function updateBotsArticulationAndAI(dt) {
   const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel';
-  const playerPos = botPlayerPos.set(head.position.x, head.position.y - 0.35, head.position.z);
-  // bots far from the camera skip their limb pose maths (at 60 m+ a limb swing
-  // is under a pixel); their movement, shooting and AI still run every frame.
-  const camX = head.position.x, camZ = head.position.z;
+  const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
 
   for (let i = 0; i < targets.length; i++) {
     const bot = targets[i];
     const d = bot.userData;
-    const offX = bot.position.x - camX, offZ = bot.position.z - camZ;
-    const nearCam = offX * offX + offZ * offZ < 3600;
 
     // Remote bodies (other human players, and bots hosted by another client)
     // are driven by the network: interpolate to the last network transform and
@@ -15919,7 +15850,7 @@ function updateBotsArticulationAndAI(dt) {
         d.velY = 0;
         d.grounded = true;
       }
-      if (nearCam) animateBotArticulation(bot, dt);
+      animateBotArticulation(bot, dt);
       continue;
     }
 
@@ -16354,7 +16285,7 @@ function updateBotsArticulationAndAI(dt) {
       }
     }
 
-    if (nearCam) animateBotArticulation(bot, dt);
+    animateBotArticulation(bot, dt);
   }
 }
 
@@ -18595,29 +18526,6 @@ function animate(now) {
       .multiply(hcHeadQInv.copy(head.quaternion).invert());
   }
   applyDrawDistance();
-  // LOD without touching the look: the 8 cm wrist watch of a bot is invisible
-  // past 30 m and a loot case is under a metre (hidden past 90 m), so only the
-  // ones in reach are drawn. That is most of the draw calls on a full map.
-  state.lodTimer = (state.lodTimer || 0) - dt;
-  if (state.lodTimer <= 0) {
-    state.lodTimer = 0.2;
-    const lx = head.position.x, ly = head.position.y, lz = head.position.z;
-    for (let i = 0; i < lootCases.length; i++) {
-      const c = lootCases[i];
-      const dx = c.position.x - lx, dy = c.position.y - ly, dz = c.position.z - lz;
-      const vis = dx * dx + dz * dz < 8100 && dy * dy < 400;
-      if (c.visible !== vis) c.visible = vis;
-    }
-    for (let i = 0; i < targets.length; i++) {
-      const b = targets[i];
-      const d = b.userData;
-      const wg = d.bodyRig && d.bodyRig.userData ? d.bodyRig.userData.watchGroup : null;
-      if (!wg) continue;
-      const dx = b.position.x - lx, dy = b.position.y - ly, dz = b.position.z - lz;
-      const vis = !d.isDead && dx * dx + dz * dz < 900 && dy * dy < 400;
-      if (wg.visible !== vis) wg.visible = vis;
-    }
-  }
   updateStorm(dt);
   if (state.activeMap === 'overhaul') drawOverhaulMinimap();
   updateNeonCycle(dt);
