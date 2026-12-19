@@ -4391,9 +4391,28 @@ function magBottomInPivot(magPivot) {
   };
 }
 
+// The gun's own two metals, read from the colours it is already painted in:
+// the attachments wear them, so a black MP5 gets black parts and the AK's grey
+// steel gets grey ones, instead of one fixed grey on every gun. The skin pass
+// that runs next still re-tints everything together.
+function weaponGunPalette(r) {
+  const cols = [];
+  r.traverse((o) => {
+    if (!o.isMesh || !o.material || !o.material.color) return;
+    const c = o.material.color;
+    cols.push({ hex: c.getHex(), lum: c.r * 0.299 + c.g * 0.587 + c.b * 0.114 });
+  });
+  if (!cols.length) return { dark: gunMetalDark, mid: gunMetalMid };
+  cols.sort((a, b) => a.lum - b.lum);
+  return {
+    dark: cols[Math.floor(cols.length * 0.2)].hex,
+    mid: cols[Math.floor(cols.length * 0.62)].hex
+  };
+}
+
 // Adds the chosen attachments onto a freshly built gun. The parts are painted
-// in the gun's usual metals (gunMetalDark / gunMetalMid), so the skin pass
-// that runs next re-tints them with the rest of the gun.
+// in the gun's own metals (see weaponGunPalette), so the skin pass that runs
+// next re-tints them with the rest of the gun.
 function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
   const r = rig && rig.userData ? rig.userData.modelRoot : null;
   if (!r) return;
@@ -4403,7 +4422,10 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
   const A = computeWeaponAttachAnchors(rig);
   if (!A) return;
   rig.userData.attachAnchors = A;
-  const add = (w, h, d, x, y, z, col = gunMetalDark, rx = 0, ry = 0, rz = 0) =>
+  const P = weaponGunPalette(r);
+  const DN = P.dark;
+  const MD = P.mid;
+  const add = (w, h, d, x, y, z, col = DN, rx = 0, ry = 0, rz = 0) =>
     makeOutlinedPart(r, w, h, d, x, y, z, col, rx, ry, rz);
 
   // ---- optic: a low mount on the rail, then the hood round an open window ----
@@ -4416,13 +4438,13 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       const tall = big ? 0.03 : 0.024;
       const deep = big ? 0.06 : 0.05;
       // the low mount that clamps the rail
-      add(wide + 0.008, 0.009, deep + 0.004, 0, oy + 0.0045, oz, gunMetalMid);
+      add(wide + 0.008, 0.009, deep + 0.004, 0, oy + 0.0045, oz, MD);
       // the hood: thin bottom, top and two side bars round an open window
       const by = oy + 0.009;
-      add(wide, 0.006, deep, 0, by + 0.003, oz, gunMetalDark);
-      add(wide, 0.006, deep, 0, by + tall + 0.009, oz, gunMetalDark);
+      add(wide, 0.006, deep, 0, by + 0.003, oz, DN);
+      add(wide, 0.006, deep, 0, by + tall + 0.009, oz, DN);
       [-wide * 0.5 + 0.003, wide * 0.5 - 0.003].forEach((x) =>
-        add(0.006, tall, deep, x, by + 0.006 + tall * 0.5, oz, gunMetalDark));
+        add(0.006, tall, deep, x, by + 0.006 + tall * 0.5, oz, DN));
       const cy = by + 0.006 + tall * 0.5;
       const lens = new THREE.Mesh(new THREE.CircleGeometry(Math.min(wide, tall) * 0.46, 20), new THREE.MeshBasicMaterial({ color: 0x1c2b32 }));
       lens.position.set(0, cy, oz + deep * 0.5 - 0.004);
@@ -4431,8 +4453,8 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       dot.position.set(0, cy, oz + deep * 0.5 + 0.0005);
       r.add(dot);
     } else if (sel.optic === 'scope4') {
-      gunScope(r, 0, oy + 0.036, oz, 0.19, 0.017, 0.026, 0.02, gunMetalDark);
-      [-0.055, 0.055].forEach((z) => add(0.024, 0.03, 0.024, 0, oy + 0.015, oz + z, gunMetalMid));
+      gunScope(r, 0, oy + 0.036, oz, 0.19, 0.017, 0.026, 0.02, DN);
+      [-0.055, 0.055].forEach((z) => add(0.024, 0.03, 0.024, 0, oy + 0.015, oz + z, MD));
     }
   }
 
@@ -4442,19 +4464,19 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
     const mz = A.muzzle.z;
     if (sel.muzzle === 'suppressor') {
       // a slim can a touch fatter than the barrel, on a short mount collar
-      makeGunTube(r, 0.023, 0.21, 0, my, mz - 0.105, gunMetalDark);
-      makeGunTube(r, 0.027, 0.018, 0, my, mz, gunMetalMid);
-      makeGunTube(r, 0.019, 0.01, 0, my, mz - 0.215, gunMetalMid);
+      makeGunTube(r, 0.023, 0.21, 0, my, mz - 0.105, DN);
+      makeGunTube(r, 0.027, 0.018, 0, my, mz, MD);
+      makeGunTube(r, 0.019, 0.01, 0, my, mz - 0.215, MD);
       rig.userData.muzzleLocal = new THREE.Vector3(0, my, mz - 0.2);
     } else if (sel.muzzle === 'flash') {
-      makeGunTube(r, 0.021, 0.09, 0, my, mz - 0.045, gunMetalDark);
+      makeGunTube(r, 0.021, 0.09, 0, my, mz - 0.045, DN);
       for (let i = 0; i < 3; i++) {
         [-0.012, 0.012].forEach((x) =>
           add(0.006, 0.012, 0.018, x, my + (i - 1) * 0.006, mz - 0.03 - i * 0.022, 0x101214));
       }
       rig.userData.muzzleLocal = new THREE.Vector3(0, my, mz - 0.08);
     } else if (sel.muzzle === 'comp') {
-      add(0.042, 0.036, 0.075, 0, my, mz - 0.038, gunMetalDark);
+      add(0.042, 0.036, 0.075, 0, my, mz - 0.038, DN);
       for (let i = 0; i < 2; i++) {
         [-0.021, 0.021].forEach((x) => add(0.008, 0.02, 0.02, x, my, mz - 0.025 - i * 0.03, 0x101214));
       }
@@ -4466,21 +4488,21 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
   if (sel.underbarrel !== 'none') {
     const uy = A.underY;
     const uz = A.underZ;
-    add(0.04, 0.018, 0.055, 0, uy - 0.008, uz, gunMetalMid);
+    add(0.04, 0.018, 0.055, 0, uy - 0.008, uz, MD);
     if (sel.underbarrel === 'foregrip') {
       // a vertical grip: a short cylinder standing straight down, not a tube
       // lying along the barrel
       const geo = new THREE.CylinderGeometry(0.015, 0.017, 0.09, 12);
-      const grip = new THREE.Mesh(geo, getStickMat(gunMetalDark));
+      const grip = new THREE.Mesh(geo, getStickMat(DN));
       grip.position.set(0, uy - 0.062, uz);
       grip.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), lineMat));
       r.add(grip);
-      add(0.03, 0.012, 0.04, 0, uy - 0.11, uz, gunMetalMid);
+      add(0.03, 0.012, 0.04, 0, uy - 0.11, uz, MD);
     } else if (sel.underbarrel === 'angled') {
-      add(0.032, 0.09, 0.05, 0, uy - 0.052, uz - 0.014, gunMetalDark, 0.5, 0, 0);
-      add(0.03, 0.016, 0.05, 0, uy - 0.09, uz - 0.036, gunMetalMid);
+      add(0.032, 0.09, 0.05, 0, uy - 0.052, uz - 0.014, DN, 0.5, 0, 0);
+      add(0.03, 0.016, 0.05, 0, uy - 0.09, uz - 0.036, MD);
     } else if (sel.underbarrel === 'laser') {
-      add(0.03, 0.03, 0.07, 0, uy - 0.015, uz, gunMetalDark);
+      add(0.03, 0.03, 0.07, 0, uy - 0.015, uz, DN);
       const lens = new THREE.Mesh(new THREE.CircleGeometry(0.009, 16), new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
       lens.position.set(0, uy - 0.015, uz - 0.036);
       lens.rotation.y = Math.PI;
@@ -4502,11 +4524,11 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       const d = M.d;
       const h = M.h;
       const a = { y: M.ly + sy * 0.72, z: M.lz + sz * 0.72, rx: M.rx + srx * 0.72 };
-      makeOutlinedPart(mp, w, h, d, M.cx, a.y, a.z, gunMetalDark, a.rx, 0, 0);
+      makeOutlinedPart(mp, w, h, d, M.cx, a.y, a.z, DN, a.rx, 0, 0);
       const b2 = { y: M.ly + sy * 1.44, z: M.lz + sz * 1.44, rx: M.rx + srx * 1.44 };
-      makeOutlinedPart(mp, w * 0.97, h, d * 0.96, M.cx, b2.y, b2.z, gunMetalDark, b2.rx, 0, 0);
+      makeOutlinedPart(mp, w * 0.97, h, d * 0.96, M.cx, b2.y, b2.z, DN, b2.rx, 0, 0);
       // the floor plate across the end of the magazine
-      makeOutlinedPart(mp, w + 0.004, 0.014, d + 0.004, M.cx, b2.y + sy * 0.5, b2.z + sz * 0.5, gunMetalMid, b2.rx, 0, 0);
+      makeOutlinedPart(mp, w + 0.004, 0.014, d + 0.004, M.cx, b2.y + sy * 0.5, b2.z + sz * 0.5, MD, b2.rx, 0, 0);
     }
   }
 
@@ -4518,9 +4540,9 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
     });
     // the cap plate sits on the receiver's rear end (no gap behind it), with
     // the sling loop hanging under it
-    add(0.05, 0.072, 0.026, 0, 0.008, -0.03, gunMetalDark);
-    add(0.036, 0.014, 0.016, 0, -0.03, -0.036, gunMetalMid);
-    add(0.02, 0.02, 0.008, 0, -0.044, -0.036, gunMetalMid);
+    add(0.05, 0.072, 0.026, 0, 0.008, -0.03, DN);
+    add(0.036, 0.014, 0.016, 0, -0.03, -0.036, MD);
+    add(0.02, 0.02, 0.008, 0, -0.044, -0.036, MD);
   }
 }
 
