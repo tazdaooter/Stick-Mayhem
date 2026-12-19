@@ -1565,6 +1565,7 @@
             <option value="btn-reload">RELOAD BUTTON</option>
             <option value="btn-grapple">HOOK BUTTON</option>
             <option value="btn-pause">PAUSE BUTTON</option>
+            <option value="btn-scoreboard">SCOREBOARD BUTTON</option>
             <option value="joy-zone">JOYSTICK</option>
           </select>
         </div>
@@ -13755,6 +13756,7 @@ function enterCustomizeHUD() {
   state.isPaused = true;
   cancelHudDrag();
   clearActiveInputs();
+  if (typeof smScoreboardClose === 'function') smScoreboardClose();
   pauseOverlay.classList.remove('open');
   titleScreen.classList.remove('open');
   loadoutScreen.classList.remove('open');
@@ -17805,7 +17807,11 @@ function smScoreboardTick(dt) {
   if (scoreboardAcc >= 0.3) { scoreboardAcc = 0; smScoreboardRender(); }
 }
 (function initScoreboardUI() {
-  bindAction(smEl('btn-scoreboard'), () => { if (state.activeMode) smScoreboardToggle(); });
+  // in the HUD editor the button is dragged, so a tap there does not open it
+  bindAction(smEl('btn-scoreboard'), () => {
+    if (state.isCustomizingHUD) return;
+    if (state.activeMode) smScoreboardToggle();
+  });
   bindAction(smEl('scoreboard-close'), smScoreboardClose);
 })();
 
