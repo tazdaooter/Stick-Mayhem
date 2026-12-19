@@ -6793,6 +6793,11 @@ function checkBRWinCondition() {
   if (state.activeMode !== 'battle-royale' || state.brEnded || state.playerDead) return;
   // Online the server decides the last one standing and sends the result.
   if (typeof SMNet !== 'undefined' && SMNet.online) return;
+  // The bots are placed as the match opens: an empty or not-yet-placed map
+  // must not read as "last one standing" (it ended the match at once).
+  if (!targets.length) return;
+  if (!state.brStartAt) state.brStartAt = performance.now();
+  if (performance.now() - state.brStartAt < 2500) return;
   const alive = countAliveBots();
   state.brAliveCount = alive;
   if (alive <= 0) {
@@ -13635,6 +13640,7 @@ function enterMatchLocal(modeKey, mapKey, net) {
   state.lastKiller = null;
   state.matchDeaths = 0;
   state.matchScore = 0;
+  state.brStartAt = 0;
   if (typeof smScoreboardClose === 'function') smScoreboardClose();
   state.brAliveCount = 0;
   state.nearCase = null;
