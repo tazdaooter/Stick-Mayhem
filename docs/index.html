@@ -4053,7 +4053,12 @@ const WEAPON_SKINS = {
   fluorescentGreen: {
     id: 'fluorescentGreen', name: 'Fluorescent Green',
     dark: 0x0f7a2e, mid: 0x0f7a2e, light: 0x0f7a2e, accent: 0x0f7a2e,
-    white: true, glow: 0x00b32d
+    white: true,
+    // the same self-lit glow and soft halo as the white AK, in a vivid green:
+    // the body stays a dark green, the glow makes it read as a lit neon
+    glow: 0x00ff45, glowIntensity: 0.6,
+    haloOpacity: 0.62, haloOpacityHeld: 0.5,
+    haloScale: 0.82, haloScaleHeld: 0.52
   }
 };
 // Which skins each gun's slot offers: each fluorescent is its own gun's.
@@ -4121,9 +4126,10 @@ function applyWeaponSkinToModel(model, skinId) {
         }
       }
       if (skin.glow && mat.emissive) {
-        // fluorescent: the part lights itself in white, well above the shade
+        // fluorescent: the part lights itself in the skin's glow, well above the shade
         mat.emissive.setHex(skin.glow);
-        mat.emissiveIntensity = model.userData.playerHeld ? 0.8 : 1.0;
+        const baseGlow = skin.glowIntensity !== undefined ? skin.glowIntensity : 0.8;
+        mat.emissiveIntensity = model.userData.playerHeld ? baseGlow : baseGlow * 1.25;
       }
       mat.userData = { ...(mat.userData || {}), weaponSkin: skinId };
       cache.set(o.material, mat);
@@ -4131,21 +4137,29 @@ function applyWeaponSkinToModel(model, skinId) {
     o.material = mat;
   });
   if (skin.glow && !model.userData.glowSprite) {
-    // a soft white halo round the gun so it glows in the hand: in your hands
-    // the halo is tight (it sits right in front of the camera), out in the
-    // world it is wide. No extra light is added: the scene's light count is
-    // left alone, so nothing has to recompile its shaders when you swap guns.
+    // a soft halo round the gun so it glows in the hand: in your hands the
+    // halo is tight (it sits right in front of the camera), out in the world
+    // it is wide. No extra light is added: the scene's light count is left
+    // alone, so nothing has to recompile its shaders when you swap guns.
+    // The fluorescent green twin takes the same halo, stronger and green,
+    // so its dark body glows the way the white AK does.
     const held = !!model.userData.playerHeld;
+    const haloOpacity = held
+      ? (skin.haloOpacityHeld !== undefined ? skin.haloOpacityHeld : (skin.haloOpacity !== undefined ? skin.haloOpacity * 0.755 : 0.34))
+      : (skin.haloOpacity !== undefined ? skin.haloOpacity : 0.45);
+    const haloScale = held
+      ? (skin.haloScaleHeld !== undefined ? skin.haloScaleHeld : (skin.haloScale !== undefined ? skin.haloScale * 0.587 : 0.44))
+      : (skin.haloScale !== undefined ? skin.haloScale : 0.75);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: getWeaponGlowTexture(),
       color: new THREE.Color(skin.glow).convertSRGBToLinear(),
       transparent: true,
-      opacity: held ? 0.34 : 0.45,
+      opacity: haloOpacity,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     }));
     halo.position.set(0, 0.02, -0.3);
-    halo.scale.setScalar(held ? 0.44 : 0.75);
+    halo.scale.setScalar(haloScale);
     model.add(halo);
     model.userData.glowSprite = halo;
   }
