@@ -4642,6 +4642,7 @@ const ikDown = new THREE.Vector3(0, -1, 0);
 const updFwd = new THREE.Vector3();
 const updRight = new THREE.Vector3();
 const updWish = new THREE.Vector3();
+const botPlayerPos = new THREE.Vector3();
 const ikDir = new THREE.Vector3();
 const ikPole = new THREE.Vector3();
 const ikElbow = new THREE.Vector3();
@@ -5197,6 +5198,13 @@ function clModel(key, x, y, z, rotY = 0, opts = {}) {
   const center = box.getCenter(new THREE.Vector3());
   m.scale.setScalar(s);
   m.position.set(x - center.x * s, y - box.min.y * s, z - center.z * s);
+  if (opts.batch) {
+    // merged into the map's shared prop batches (a handful of draw calls for
+    // every crate, planter, shrub, lamp, bin, table and bench on the block)
+    m.updateMatrixWorld(true);
+    m.traverse((o) => { if (o.isMesh) clWinAdd(o); });
+    return m;
+  }
   mapWorldGroup.add(m);
   m.traverse((o) => { if (o.isMesh) grappleableMeshes.push(o); });
   return m;
@@ -5400,10 +5408,10 @@ function clShutter(side, x, z, w, d, along, y, key, fitW, fitH) {
   const rot = side === 's' ? 0 : side === 'n' ? Math.PI : side === 'e' ? Math.PI / 2 : -Math.PI / 2;
   if (side === 'n' || side === 's') {
     const dir = side === 's' ? 1 : -1;
-    clModel(key, x + along, y, z + dir * (d / 2 + wallT / 2 + 0.16), rot, { w: fitW, h: fitH });
+    clModel(key, x + along, y, z + dir * (d / 2 + wallT / 2 + 0.16), rot, { w: fitW, h: fitH, batch: true });
   } else {
     const dir = side === 'e' ? 1 : -1;
-    clModel(key, x + dir * (w / 2 + wallT / 2 + 0.16), y, z + along, rot, { w: fitW, h: fitH });
+    clModel(key, x + dir * (w / 2 + wallT / 2 + 0.16), y, z + along, rot, { w: fitW, h: fitH, batch: true });
   }
 }
 
@@ -5556,10 +5564,10 @@ function clBuilding(cfg) {
     // The rooms: a table, a bench and, by the entrance, a planter.
     for (let f = 0; f < floors; f++) {
       const y = f * floorHeight + 0.02;
-      clModel('table', x - w * 0.18, y, z - d * 0.16, f * 0.9, { h: 0.78 });
-      clModel('bench', x + w * 0.26, y, z - d * 0.22, Math.PI / 2, { w: 1.6 });
-      if (f === 0) clModel('planter', x - w * 0.28, y, z + d * 0.3, 0, { w: 0.95 });
-      else clModel('crate', x + w * 0.26, y, z + d * 0.24, 0.3, { w: 0.8 });
+      clModel('table', x - w * 0.18, y, z - d * 0.16, f * 0.9, { h: 0.78, batch: true });
+      clModel('bench', x + w * 0.26, y, z - d * 0.22, Math.PI / 2, { w: 1.6, batch: true });
+      if (f === 0) clModel('planter', x - w * 0.28, y, z + d * 0.3, 0, { w: 0.95, batch: true });
+      else clModel('crate', x + w * 0.26, y, z + d * 0.24, 0.3, { w: 0.8, batch: true });
     }
   }
 
@@ -5592,10 +5600,10 @@ function clTower(x, z, w, h, d, wall, roof) {
   clWindows(sill, 'n', x, z, w, d, 1.4, h - 1.2, rows, cols, 'factory');
   clWindows(sill, 'e', x, z, w, d, 1.4, h - 1.2, rows, colsD, 'factory');
   clWindows(sill, 'w', x, z, w, d, 1.4, h - 1.2, rows, colsD, 'factory');
-  clModel('door', x + w * 0.2, 0.02, z + d / 2 + 0.16, 0, { h: 2.5 });
+  clModel('door', x + w * 0.2, 0.02, z + d / 2 + 0.16, 0, { h: 2.5, batch: true });
   // the blue rusted shutter wound up above the door
   clBox(w * 0.42, 0.42, 0.3, x + w * 0.2, 2.72, z + d / 2 + 0.2, clMat('door_shutter', { tint: 0xdcdeda, metal: 0.45 }), false, false, 1.8);
-  clModel('window2', x - w * 0.18, h * 0.55, z + d / 2 + 0.16, 0, { w: 1.3 });
+  clModel('window2', x - w * 0.18, h * 0.55, z + d / 2 + 0.16, 0, { w: 1.3, batch: true });
   // the roof unit the sketch tower carried keeps its cover
   clBox(2.2, 1.1, 2.2, x, h + 0.55, z, clMat('metal_plate', { tint: 0x949893, metal: 0.5 }), true, true, 1.4);
   clBatchMesh(body, wallMat, true);
@@ -5611,7 +5619,7 @@ function clCrateStack(w, h, d, x, y, z) {
   addBoxCollider(w, h, d, x, y, z);
   const n = Math.max(1, Math.round(h / 1.3));
   for (let i = 0; i < n; i++) {
-    clModel('crate', x, y - h / 2 + (i * h) / n, z, (i % 2) * 0.4 - 0.2, { w: w * 0.96, h: (h / n) * 0.97 });
+    clModel('crate', x, y - h / 2 + (i * h) / n, z, (i % 2) * 0.4 - 0.2, { w: w * 0.96, h: (h / n) * 0.97, batch: true });
   }
 }
 
@@ -5619,9 +5627,9 @@ function clCrateStack(w, h, d, x, y, z) {
 /// the tree's place as a solid obstacle.
 function clPlanterTree(x, z, scale = 1) {
   const pw = 1.5 * scale;
-  clModel('planter', x, 0, z, 0, { w: pw });
+  clModel('planter', x, 0, z, 0, { w: pw, batch: true });
   addBoxCollider(pw * 0.92, 0.55 * scale, pw * 0.92, x, 0.275 * scale, z);
-  clModel('shrub', x, 0.45 * scale, z, Math.random() * Math.PI * 2, { h: 2.5 * scale, w: 1.9 * scale });
+  clModel('shrub', x, 0.45 * scale, z, Math.random() * Math.PI * 2, { h: 2.5 * scale, w: 1.9 * scale, batch: true });
 }
 
 function buildCityLightsMap(isFreeForAll = false) {
@@ -5697,11 +5705,7 @@ function buildCityLightsMap(isFreeForAll = false) {
   clBox(1.8, 0.35, mapSize + 0.3, -half, 12.15, 0, borderCap, false, false, 2.4);
   clBox(1.8, 0.35, mapSize + 0.3, half, 12.15, 0, borderCap, false, false, 2.4);
 
-  addStreetCar(-3.6, 12, 0, carBodyYellowMat);
-  addStreetCar(3.6, -15, Math.PI, carBodyBlueMat);
-  addStreetCar(-16, 3.6, Math.PI / 2, carBodyRedMat);
-  addStreetCar(18, -3.6, -Math.PI / 2, carBodyBlueMat);
-
+  // the street cars are gone (the road is clear to run across the block)
   // ---- the four corner buildings she can walk into ------------------------
   clBuilding({
     x: -24, z: -22, w: 12, d: 11, floors: 2, floorHeight: 4.2,
@@ -5772,13 +5776,17 @@ function buildCityLightsMap(isFreeForAll = false) {
     [-12.0, 27.0, 3.6], [12.0, 27.0, 5.8],
     [-27.0, -12.0, 1.2], [27.0, 12.0, 4.4]
   ]) {
-    clModel('lamp', lx, 0.22, lz, lr, { h: 5.4 });
+    clModel('lamp', lx, 0.22, lz, lr, { h: 5.4, batch: true });
+    // the pole is solid: you cannot walk through a lamp
+    addBoxCollider(0.34, 5.4, 0.34, lx, 0.22 + 2.7, lz);
   }
   for (const [bx, bz, br] of [
     [-11.6, -16.4, 0.4], [11.8, -15.2, 2.2],
     [-16.2, 11.4, 1.1], [15.8, 11.8, 3.0]
   ]) {
-    clModel('bin', bx, 0.22, bz, br, { h: 0.95 });
+    clModel('bin', bx, 0.22, bz, br, { h: 0.95, batch: true });
+    // the bin is solid too
+    addBoxCollider(0.62, 0.95, 0.62, bx, 0.22 + 0.475, bz);
   }
 
   clFlushWindows();
@@ -14361,8 +14369,8 @@ let lobbyPreview = null;
 function createPreviewStage(canvasEl) {
   if (!canvasEl || typeof buildCharacterRig !== 'function') return null;
 
-  const previewRenderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
-  previewRenderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const previewRenderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: !isTouchDevice, alpha: true, powerPreference: 'high-performance' });
+  previewRenderer.setPixelRatio(Math.min(isTouchDevice ? 1.5 : 2, window.devicePixelRatio || 1));
   previewRenderer.setClearColor(0x000000, 0);
   previewRenderer.outputEncoding = THREE.sRGBEncoding || previewRenderer.outputEncoding;
 
@@ -15811,11 +15819,16 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
 
 function updateBotsArticulationAndAI(dt) {
   const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel';
-  const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
+  const playerPos = botPlayerPos.set(head.position.x, head.position.y - 0.35, head.position.z);
+  // bots far from the camera skip their limb pose maths (at 60 m+ a limb swing
+  // is under a pixel); their movement, shooting and AI still run every frame.
+  const camX = head.position.x, camZ = head.position.z;
 
   for (let i = 0; i < targets.length; i++) {
     const bot = targets[i];
     const d = bot.userData;
+    const offX = bot.position.x - camX, offZ = bot.position.z - camZ;
+    const nearCam = offX * offX + offZ * offZ < 3600;
 
     // Remote bodies (other human players, and bots hosted by another client)
     // are driven by the network: interpolate to the last network transform and
@@ -15906,7 +15919,7 @@ function updateBotsArticulationAndAI(dt) {
         d.velY = 0;
         d.grounded = true;
       }
-      animateBotArticulation(bot, dt);
+      if (nearCam) animateBotArticulation(bot, dt);
       continue;
     }
 
@@ -16341,7 +16354,7 @@ function updateBotsArticulationAndAI(dt) {
       }
     }
 
-    animateBotArticulation(bot, dt);
+    if (nearCam) animateBotArticulation(bot, dt);
   }
 }
 
