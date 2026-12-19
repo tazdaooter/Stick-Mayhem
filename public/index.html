@@ -17793,8 +17793,19 @@ async function smResolveServerUrl() {
       const r = await fetch('./net-config.json', { cache: 'no-store' });
       if (r.ok) {
         const j = await r.json();
-        const u = smCleanServerUrl(j && j.serverUrl);
-        if (u) { smAutoDetect.url = u; return u; }
+        // net-config.json may name one server (serverUrl) or a list to try in
+        // order (serverUrls): the first one that answers /health is used, so
+        // when the game moves hosts the old address can stay as the back-up.
+        const list = [];
+        const add = (raw) => { const c = smCleanServerUrl(raw); if (c && !list.includes(c)) list.push(c); };
+        if (j && Array.isArray(j.serverUrls)) j.serverUrls.forEach(add);
+        if (j) add(j.serverUrl);
+        if (list.length === 1) { smAutoDetect.url = list[0]; return list[0]; }
+        for (const cand of list) {
+          const ok = await smProbeServer(cand);
+          if (ok) { smAutoDetect.url = ok; return ok; }
+        }
+        if (list.length) { smAutoDetect.url = list[0]; return list[0]; }
       }
     } catch (_) {}
     if (typeof location !== 'undefined' && (location.protocol === 'https:' || location.protocol === 'http:')) {
