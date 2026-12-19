@@ -1,22 +1,29 @@
 // Stick Mayhem accounts, devices, reports and bans.
 //
 // The data is one JSON document, kept in the first place that answers:
-//   1. GitHub: a data branch of the game's own repository (needs GH_DATA_TOKEN)
+//   1. A disk file on the server's own volume (DATA_DIR, default /data):
+//      the volume is mounted at /data and keeps store.json across every deploy,
+//      restart and update. This is the store the game uses.
+//   2. GitHub: a data branch of the game's own repository (needs GH_DATA_TOKEN)
 //      GH_DATA_TOKEN   fine-grained token, repo Stick Mayhem, Contents: read + write
 //      GH_DATA_REPO    owner/repo (default tazdaooter/Stick-Mayhem)
 //      GH_DATA_BRANCH  branch holding the data (default game-data)
-//   2. jsonblob.com: a free document with no account to sign up for. Its id is
+//   3. jsonblob.com: a free document with no account to sign up for. Its id is
 //      picked up on the first boot and kept below (JSONBLOB_ID replaces it).
-// With neither the accounts still work for the life of the process (memory
+// With none of these the accounts still work for the life of the process (memory
 // only), so the game never depends on the store being reachable.
 //   ADMIN_KEY       passcode for /admin (optional; when it is unset the
 //                   owner's built-in passcode is checked by its hash)
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
 const TOKEN = process.env.GH_DATA_TOKEN || "";
 const REPO = process.env.GH_DATA_REPO || "tazdaooter/Stick-Mayhem";
 const BRANCH = process.env.GH_DATA_BRANCH || "game-data";
 const DATA_PATH = "data/store.json";
+const DATA_DIR = process.env.DATA_DIR || "/data";
+const DATA_FILE = process.env.DATA_FILE || path.join(DATA_DIR, "store.json");
 const ADMIN_KEY = process.env.ADMIN_KEY || "";
 // The owner's built-in admin passcode, kept as a SHA-256 hash so the passcode
 // itself is not written in this public repository. ADMIN_KEY, when set in the
@@ -88,15 +95,34 @@ function publicView(a) {
 }
 
 // ---- storage ----------------------------------------------------------------
-// The data lives in the repository's data branch (GH_DATA_TOKEN), so a restart
-// or a new deploy keeps every account, device, report and ban.
+// The accounts live in store.json on the server's volume (DATA_DIR, mounted at
+// /data), so a restart, a new deploy or a game update keeps every account,
+// device, login token, report and ban exactly as it was.
 const apiBase = `https://api.github.com/repos/${REPO}`;
 const BLOB_API = "https://jsonblob.com/api/jsonBlob";
 // the document the game's data lives in (found on the first boot, then kept here)
 const BLOB_ID = process.env.JSONBLOB_ID || "";
 let blobId = BLOB_ID;
+// the volume store: on when the data folder can be written
+let fileStoreOk = false;
+function initFileStore() {
+  try {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    // prove the folder really takes a write (a read-only mount fails here)
+    const probe = path.join(path.dirname(DATA_FILE), ".write-test-" + process.pid);
+    fs.writeFileSync(probe, "ok");
+    fs.unlinkSync(probe);
+    fileStoreOk = true;
+    loadedFrom = "volume";
+    loadedAt = Date.now();
+    return true;
+  } catch (e) {
+    fileStoreOk = false;
+    return false;
+  }
+}
 function storeDurable() {
-  return !!(TOKEN || blobId);
+  return !!(fileStoreOk || TOKEN || blobId);
 }
 function applyStoreData(data) {
   if (!data || typeof data !== "object") return;
@@ -118,7 +144,7 @@ function ghHeaders() {
 // No GitHub token: make the free jsonblob document once and remember its id
 let blobError = "";
 async function ensureBlob() {
-  if (TOKEN || blobId) return;
+  if (fileStoreOk || TOKEN || blobId) return;
   try {
     const probe = await fetch("https://jsonblob.com/", { method: "GET" });
     blobError = "probe " + probe.status;
@@ -143,6 +169,18 @@ async function ensureBlob() {
 async function loadStore() {
   if (!storeDurable()) return;
   lastLoad = Date.now();
+  if (fileStoreOk) {
+    try {
+      if (fs.existsSync(DATA_FILE)) {
+        applyStoreData(JSON.parse(fs.readFileSync(DATA_FILE, "utf8")));
+        loadedFrom = "volume";
+        loadedAt = Date.now();
+      }
+    } catch (e) {
+      lastSaveError = "load " + String((e && e.message) || e);
+    }
+    return;
+  }
   if (!TOKEN) {
     try {
       const r = await fetch(`${BLOB_API}/${blobId}?t=${Date.now()}`);
@@ -175,11 +213,22 @@ async function ensureBranch() {
 let retryTimer = null;
 async function flushSave() {
   if (saving) return;
-  if (!TOKEN && !blobId) await ensureBlob();
+  if (!fileStoreOk && !TOKEN && !blobId) await ensureBlob();
   if (!storeDurable()) return;
   saving = true;
   try {
     store.updatedAt = Date.now();
+    if (fileStoreOk) {
+      // write beside the file, then swap it in, so a crash mid-write never
+      // leaves half a store behind (two files even on a power cut)
+      const tmp = DATA_FILE + ".tmp";
+      fs.writeFileSync(tmp, JSON.stringify(store));
+      fs.renameSync(tmp, DATA_FILE);
+      lastSaveAt = Date.now();
+      lastSaveOk = true;
+      lastSaveError = "";
+      return;
+    }
     if (!TOKEN) {
       const r = await fetch(`${BLOB_API}/${blobId}`, {
         method: "PUT",
@@ -407,9 +456,11 @@ function adminData() {
     const k = nameKey(r.target);
     pending[k] = (pending[k] || 0) + 1;
   }
-  const storage = TOKEN
-    ? `github:${REPO}@${BRANCH}`
-    : (blobId ? `jsonblob:${blobId}` : "memory-only");
+  const storage = fileStoreOk
+    ? `volume:${DATA_FILE}`
+    : (TOKEN
+      ? `github:${REPO}@${BRANCH}`
+      : (blobId ? `jsonblob:${blobId}` : "memory-only"));
   return {
     accounts, devices, reports, reportCounts: pending, storage, updatedAt: store.updatedAt,
     devNotes: store.devNotes.slice().reverse().slice(0, 200),
@@ -531,12 +582,27 @@ el('refresh').onclick=()=>load();el('q').oninput=()=>{if(data)render();};
 </script></body></html>`;
 
 export function accountRoutes(app) {
-  // load the saved data (the free document is made first when there is no token)
+  // load the saved data: the volume file first (made and kept on the disk);
+  // without a volume the free document is made once, or GitHub's data branch
   (async () => {
-    await ensureBlob();
+    if (!initFileStore()) {
+      await ensureBlob();
+    }
     await loadStore();
+    if (fileStoreOk) {
+      // first boot on a fresh volume: write the (empty) store straight away so
+      // the file exists before the first player signs up
+      if (!fs.existsSync(DATA_FILE)) scheduleSave();
+      console.log("Stick Mayhem data store: " + DATA_FILE + " (" + Object.keys(store.accounts).length + " accounts)");
+    } else if (blobId) {
+      console.log("Stick Mayhem data store: jsonblob " + blobId);
+    } else if (TOKEN) {
+      console.log("Stick Mayhem data store: github " + REPO + "@" + BRANCH);
+    } else {
+      console.log("Stick Mayhem data store: memory only (no volume, no token)");
+    }
   })();
-  setInterval(() => { if (storeDurable() && Date.now() - lastLoad > 5 * 60 * 1000) loadStore(); }, 60 * 1000);
+  setInterval(() => { if (!fileStoreOk && storeDurable() && Date.now() - lastLoad > 5 * 60 * 1000) loadStore(); }, 60 * 1000);
 
   app.post("/account/signup", (req, res) => {
     const b = req.body || {};
