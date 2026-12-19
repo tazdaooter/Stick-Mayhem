@@ -18082,6 +18082,10 @@ function smErrorText(err) {
   if (/BANNED:/i.test(msg)) return msg.trim();
   // the room already left the lobby: a fresh queue finds another one
   if (/ROOM IN PROGRESS/i.test(msg)) return 'That room is already playing. Tap CANCEL and queue again.';
+  // the matchmaker refused with no text (the room started while joining)
+  if (err && (err.name === 'MatchMakeError' || err.code === 522)) {
+    return 'That room is already playing. Tap CANCEL and queue again.';
+  }
   if (/failed to fetch|network|err_connection|load failed|timeout|timed out/i.test(msg)) {
     return 'Could not reach the server. Check your internet connection and the server URL, then tap RETRY.';
   }
