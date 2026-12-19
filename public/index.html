@@ -7074,11 +7074,9 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     }
   });
 
-  // ---- the district's real shape: every 2 m cell of the model with geometry
-  // above waist height is a solid column from the street to its top (a wall, a
-  // roof, a rooftop), merged along x. The player can neither walk through a
-  // building nor end up inside one, and nothing is built where the model has
-  // no building.
+  // ---- the district's real shape, read from the model's triangles: the 2 m
+  // grid takes the top of whatever geometry a triangle covers, so a wall few
+  // vertices wide still fills every cell it spans (nothing to walk through).
   const CELL = 2, GN = 190;
   const heights = new Float32Array(GN * GN);
   const hv = new THREE.Vector3();
@@ -7087,43 +7085,276 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     const geo = o.geometry;
     const pos = geo && geo.attributes && geo.attributes.position;
     if (!pos) return;
-    // fast path: read the packed float array straight (no per-vertex calls)
+    const idx = geo.index || null;
     const arr = pos.array;
-    if (arr && pos.itemSize === 3) {
-      const m = o.matrixWorld.elements;
-      for (let i = 0; i < pos.count; i++) {
-        const px = arr[i * 3], py = arr[i * 3 + 1], pz = arr[i * 3 + 2];
-        const wy = m[1] * px + m[5] * py + m[9] * pz + m[13];
-        if (wy > 420 || wy <= 1.0) continue;
-        const wx = m[0] * px + m[4] * py + m[8] * pz + m[12];
-        const wz = m[2] * px + m[6] * py + m[10] * pz + m[14];
-        const gx = Math.floor((wx + 190) / CELL), gz = Math.floor((wz + 190) / CELL);
-        if (gx < 0 || gx >= GN || gz < 0 || gz >= GN) continue;
-        const k = gz * GN + gx;
-        if (wy > heights[k]) heights[k] = wy;
+    const m = o.matrixWorld.elements;
+    const nI = idx ? idx.count : pos.count;
+    const vAt = (v) => {
+      const px = arr[v * 3], py = arr[v * 3 + 1], pz = arr[v * 3 + 2];
+      hv.set(
+        m[0] * px + m[4] * py + m[8] * pz + m[12],
+        m[1] * px + m[5] * py + m[9] * pz + m[13],
+        m[2] * px + m[6] * py + m[10] * pz + m[14]
+      );
+    };
+    for (let t = 0; t + 2 < nI; t += 3) {
+      vAt(idx ? idx.getX(t) : t); const aX = hv.x, aY = hv.y, aZ = hv.z;
+      vAt(idx ? idx.getX(t + 1) : t + 1); const bX = hv.x, bY = hv.y, bZ = hv.z;
+      vAt(idx ? idx.getX(t + 2) : t + 2); const cX = hv.x, cY = hv.y, cZ = hv.z;
+      const minY = Math.min(aY, bY, cY), maxY = Math.max(aY, bY, cY);
+      if (maxY <= 1.0 || minY > 420) continue;
+      const minX = Math.min(aX, bX, cX), maxX = Math.max(aX, bX, cX);
+      const minZ = Math.min(aZ, bZ, cZ), maxZ = Math.max(aZ, bZ, cZ);
+      const gx0 = Math.max(0, Math.floor((minX + 190) / CELL)), gx1 = Math.min(GN - 1, Math.floor((maxX + 190) / CELL));
+      const gz0 = Math.max(0, Math.floor((minZ + 190) / CELL)), gz1 = Math.min(GN - 1, Math.floor((maxZ + 190) / CELL));
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const row = gz * GN;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          if (maxY > heights[row + gx]) heights[row + gx] = maxY;
+        }
       }
-      return;
-    }
-    for (let i = 0; i < pos.count; i++) {
-      hv.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-      if (hv.y > 420) continue;                 // the sky dome
-      if (hv.y <= 1.0) continue;                // streets, sidewalks, river
-      const gx = Math.floor((hv.x + 190) / CELL), gz = Math.floor((hv.z + 190) / CELL);
-      if (gx < 0 || gx >= GN || gz < 0 || gz >= GN) continue;
-      const k = gz * GN + gx;
-      if (hv.y > heights[k]) heights[k] = hv.y;
     }
   });
   const solid = (w, h, d, x, y, z) => addBoxCollider(w, h, d, x, y, z);
+
+  // ---- group the tall cells into buildings
+  const cellOn = new Uint8Array(GN * GN);
+  for (let i = 0; i < GN * GN; i++) if (heights[i] > 6.0) cellOn[i] = 1;
+  const compOf = new Int16Array(GN * GN).fill(-1);
+  const comps = [];
+  const cStack = [];
+  for (let i = 0; i < GN * GN; i++) {
+    if (!cellOn[i] || compOf[i] >= 0) continue;
+    const id = comps.length;
+    const list = [];
+    let x0 = GN, x1 = 0, z0 = GN, z1 = 0, topY = 0;
+    compOf[i] = id; cStack.push(i);
+    while (cStack.length) {
+      const k = cStack.pop();
+      const gx = k % GN, gz = (k / GN) | 0;
+      list.push(k);
+      if (gx < x0) x0 = gx; if (gx > x1) x1 = gx;
+      if (gz < z0) z0 = gz; if (gz > z1) z1 = gz;
+      if (heights[k] > topY) topY = heights[k];
+      if (gx > 0 && cellOn[k - 1] && compOf[k - 1] < 0) { compOf[k - 1] = id; cStack.push(k - 1); }
+      if (gx < GN - 1 && cellOn[k + 1] && compOf[k + 1] < 0) { compOf[k + 1] = id; cStack.push(k + 1); }
+      if (gz > 0 && cellOn[k - GN] && compOf[k - GN] < 0) { compOf[k - GN] = id; cStack.push(k - GN); }
+      if (gz < GN - 1 && cellOn[k + GN] && compOf[k + GN] < 0) { compOf[k + GN] = id; cStack.push(k + GN); }
+    }
+    comps.push({ id, list, x0, x1, z0, z1, topY });
+  }
+  const skipCol = new Uint8Array(GN * GN);   // model columns dropped at a doorway
+
+  // ---- the interiors the model left out: inner walls that close each floor,
+  // doorways off the hallway into every room, a stairwell with stairs up to the
+  // next floor, beds and desks, and a loot spot inside every room. All of it is
+  // merged into one mesh per material (a handful of draws).
+  const batches = new Map();
+  const put = (w, h, d, x, y, z, mat, solidToo = true) => {
+    let b = batches.get(mat);
+    if (!b) { b = clBatch(); batches.set(mat, b); }
+    clAddBox(b, w, h, d, x, y, z, 2.6);
+    if (solidToo) solid(w, h, d, x, y, z);
+  };
+  const mFloor = new THREE.MeshLambertMaterial({ color: 0x6b4a2e });
+  const mWall = new THREE.MeshLambertMaterial({ color: 0xb8ad98 });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x2a2d30 });
+  const mDesk = new THREE.MeshLambertMaterial({ color: 0x7a5c3c });
+  const mGlow = new THREE.MeshLambertMaterial({ color: 0xffd8a8, emissive: 0xffc27a, emissiveIntensity: 1 });
+  const mCarpet = new THREE.MeshLambertMaterial({ color: 0x4b5361 });
+  const mPart = new THREE.MeshLambertMaterial({ color: 0x8d949c });
+  const mChair = new THREE.MeshLambertMaterial({ color: 0x23272c });
+  const innerSpots = [];
+  // a wall along x at z with a doorway cut out of it
+  const wallX = (x0, x1, z, y0, h, thick, mat, doors, solidToo) => {
+    const cuts = doors.map((c) => [c - 0.75, c + 0.75]).sort((a, b) => a[0] - b[0]);
+    let cur = x0;
+    for (const cut of cuts) {
+      const a = Math.max(x0, cut[0]), b = Math.min(x1, cut[1]);
+      if (a - cur > 0.05) put(a - cur, h, thick, (cur + a) / 2, y0 + h / 2, z, mat, solidToo);
+      if (b - a > 0.05 && h > 2.25) put(b - a, h - 2.25, thick, (a + b) / 2, y0 + 2.25 + (h - 2.25) / 2, z, mat, solidToo);
+      if (b > cur) cur = b;
+    }
+    if (x1 - cur > 0.05) put(x1 - cur, h, thick, (cur + x1) / 2, y0 + h / 2, z, mat, solidToo);
+  };
+  // a floor slab with the stair flight's opening left through it
+  const slabWithHole = (x0, x1, z0, z1, hx0, hx1, hz0, hz1, y, mat) => {
+    if (hx1 <= hx0 || hz1 <= hz0) { put(x1 - x0, 0.2, z1 - z0, (x0 + x1) / 2, y, (z0 + z1) / 2, mat); return; }
+    if (z1 - hz1 > 0.05) put(x1 - x0, 0.2, z1 - hz1, (x0 + x1) / 2, y, (hz1 + z1) / 2, mat);
+    if (hz0 - z0 > 0.05) put(x1 - x0, 0.2, hz0 - z0, (x0 + x1) / 2, y, (z0 + hz0) / 2, mat);
+    if (hz1 - hz0 > 0.05) {
+      if (hx0 - x0 > 0.05) put(hx0 - x0, 0.2, hz1 - hz0, (x0 + hx0) / 2, y, (hz0 + hz1) / 2, mat);
+      if (x1 - hx1 > 0.05) put(x1 - hx1, 0.2, hz1 - hz0, (hx1 + x1) / 2, y, (hz0 + hz1) / 2, mat);
+    }
+  };
+  for (const c of comps) {
+    const bx0 = -190 + c.x0 * CELL, bx1 = -190 + (c.x1 + 1) * CELL;
+    const bz0 = -190 + c.z0 * CELL, bz1 = -190 + (c.z1 + 1) * CELL;
+    const W = bx1 - bx0, D = bz1 - bz0, H = c.topY;
+    if (W < 12 || D < 12 || c.list.length < 24) continue;
+    // the entry side: the face with the most open ground outside it
+    let doorSide = 's', bestOpen = -1;
+    for (const side of ['n', 's', 'e', 'w']) {
+      let open = 0;
+      for (let t = -3; t <= 3; t++) {
+        for (let dd = 3; dd <= 5; dd++) {
+          const gx = side === 'n' ? c.x0 + Math.round((c.x1 - c.x0) / 2) + t : (side === 's' ? c.x0 + Math.round((c.x1 - c.x0) / 2) + t : (side === 'w' ? c.x0 - dd : c.x1 + dd));
+          const gz = side === 'n' ? c.z0 - dd : (side === 's' ? c.z1 + dd : (side === 'w' ? c.z0 + Math.round((c.z1 - c.z0) / 2) + t : c.z0 + Math.round((c.z1 - c.z0) / 2) + t));
+          if (gx < 0 || gx >= GN || gz < 0 || gz >= GN) continue;
+          if (!cellOn[gz * GN + gx]) open++;
+        }
+      }
+      if (open > bestOpen) { bestOpen = open; doorSide = side; }
+    }
+    const ix0 = bx0 + 2, ix1 = bx1 - 2, iz0 = bz0 + 2, iz1 = bz1 - 2;
+    const iw = ix1 - ix0, id = iz1 - iz0;
+    const office = H > 40;
+    const fh = office ? 3.6 : 3.2;
+    const nf = Math.max(1, Math.min(5, Math.floor((H - 0.6) / fh)));
+    const wallT = 0.14;
+    const mz = (iz0 + iz1) / 2;
+    const hallHalf = 0.95;
+    const stairW = 1.6;
+    const stX0 = ix1 - stairW, stX1 = ix1;
+    const stZb = iz1 - 0.95;
+    const nStep = Math.max(1, Math.round(fh / 0.3));
+    const sRise = fh / nStep, sRun = 0.3, sRunLen = nStep * sRun;
+    const availX = stX0 - ix0 - 0.3;
+    const roomW = office ? 3.0 : 4.4;
+    const nRooms = Math.max(1, Math.min(4, Math.floor(availX / roomW)));
+    const rw = availX / nRooms;
+    const doorX = (ix0 + ix1) / 2, doorZ = (iz0 + iz1) / 2;
+    // the doorway through the model's wall: drop the wall columns in the gap
+    const cutHalf = 1.1;
+    for (let gz = c.z0; gz <= c.z1; gz++) {
+      for (let gx = c.x0; gx <= c.x1; gx++) {
+        const k = gz * GN + gx;
+        if (compOf[k] !== c.id) continue;
+        const inX = -190 + (gx + 0.5) * CELL, inZ = -190 + (gz + 0.5) * CELL;
+        if (doorSide === 's' && Math.abs(inZ - bz1) < 1.5 && Math.abs(inX - doorX) < cutHalf) skipCol[k] = 1;
+        else if (doorSide === 'n' && Math.abs(inZ - bz0) < 1.5 && Math.abs(inX - doorX) < cutHalf) skipCol[k] = 1;
+        else if (doorSide === 'e' && Math.abs(inX - bx1) < 1.5 && Math.abs(inZ - doorZ) < cutHalf) skipCol[k] = 1;
+        else if (doorSide === 'w' && Math.abs(inX - bx0) < 1.5 && Math.abs(inZ - doorZ) < cutHalf) skipCol[k] = 1;
+      }
+    }
+    for (let f = 0; f < nf; f++) {
+      const y0 = f * fh + 0.2;
+      const h = fh - 0.1;
+      // the floor: a hole is left for the stair flight arriving from below
+      if (f === 0) slabWithHole(ix0, ix1, iz0, iz1, 0, 0, 0, 0, f * fh + 0.1, office ? mCarpet : mFloor);
+      else slabWithHole(ix0, ix1, iz0, iz1, stX0, stX1, stZb - sRunLen, stZb, f * fh + 0.1, office ? mCarpet : mFloor);
+      // inner walls against the model's shell, so every wall reads from inside
+      const isDoorS = doorSide === 's' && f === 0, isDoorN = doorSide === 'n' && f === 0;
+      const isDoorE = doorSide === 'e' && f === 0, isDoorW = doorSide === 'w' && f === 0;
+      put(iw, h, wallT, (ix0 + ix1) / 2, y0 + h / 2, iz0, mWall);
+      put(iw, h, wallT, (ix0 + ix1) / 2, y0 + h / 2, iz1, mWall);
+      put(wallT, h, id, ix0, y0 + h / 2, (iz0 + iz1) / 2, mWall);
+      put(wallT, h, id, ix1, y0 + h / 2, (iz0 + iz1) / 2, mWall);
+      // the entry doorway: 1.8 m wide and 2.3 m tall in the inner face
+      const dfx = doorX, dfz = doorZ;
+      if (isDoorS) { put(1.8, 2.3, wallT, dfx, y0 + 1.15, iz1, mDark, false); put(1.8, h - 2.3, wallT, dfx, y0 + 2.3 + (h - 2.3) / 2, iz1, mWall); put(0.05, 2.3, 0.05, dfx, y0 + 1.15, iz1 - 0.12, mGlow, false); }
+      if (isDoorN) { put(1.8, 2.3, wallT, dfx, y0 + 1.15, iz0, mDark, false); put(1.8, h - 2.3, wallT, dfx, y0 + 2.3 + (h - 2.3) / 2, iz0, mWall); }
+      if (isDoorE) { put(wallT, 2.3, 1.8, ix1, y0 + 1.15, dfz, mDark, false); put(wallT, h - 2.3, 1.8, ix1, y0 + 2.3 + (h - 2.3) / 2, dfz, mWall); }
+      if (isDoorW) { put(wallT, 2.3, 1.8, ix0, y0 + 1.15, dfz, mDark, false); put(wallT, h - 2.3, 1.8, ix0, y0 + 2.3 + (h - 2.3) / 2, dfz, mWall); }
+      // hallway walls (a doorway off the hall into every room)
+      const roomCx = [];
+      for (let i = 0; i < nRooms; i++) roomCx.push(ix0 + 0.15 + rw * (i + 0.5));
+      wallX(ix0, stX0, mz - hallHalf, y0, h, wallT, mWall, roomCx);
+      wallX(ix0, stX0, mz + hallHalf, y0, h, wallT, mWall, roomCx);
+      // the party walls between rooms, and the wall of the stairwell
+      for (let i = 0; i < nRooms; i++) {
+        const px = ix0 + 0.15 + rw * i;
+        const qx = ix0 + 0.15 + rw * (i + 1);
+        for (const [z0, z1] of [[iz0, mz - hallHalf], [mz + hallHalf, iz1]]) {
+          if (z1 - z0 < 0.05) continue;
+          put(wallT, h, z1 - z0, px, y0 + h / 2, (z0 + z1) / 2, mWall);
+          if (i === nRooms - 1 && Math.abs(qx - stX0) > 0.3) put(wallT, h, z1 - z0, qx, y0 + h / 2, (z0 + z1) / 2, mWall);
+        }
+      }
+      // the stairwell wall, open to the hallway at its middle
+      put(wallT, h, (mz - 0.9 - iz0), stX0, y0 + h / 2, (iz0 + mz - 0.9) / 2, mWall);
+      put(wallT, h, (iz1 - mz - 0.9), stX0, y0 + h / 2, (mz + 0.9 + iz1) / 2, mWall);
+      put(wallT, h - 2.3, 1.8, stX0, y0 + 2.3 + (h - 2.3) / 2, mz, mWall);
+      // the flight up to the next floor: solid steps from this floor up
+      if (f < nf - 1) {
+        for (let i = 0; i < nStep; i++) {
+          const sh = (i + 1) * sRise;
+          put(stairW - 0.2, sh, sRun + 0.02, (stX0 + stX1) / 2, y0 + sh / 2, stZb - i * sRun - sRun / 2, mFloor);
+        }
+      }
+      // furniture, a ceiling light and a loot spot in every room
+      for (const cx of roomCx) {
+        for (const side of [-1, 1]) {
+          const rz0 = side < 0 ? (iz0 + mz - hallHalf) / 2 : (mz + hallHalf + iz1) / 2;
+          if (office) {
+            const dz = (side < 0 ? mz - hallHalf - iz0 : iz1 - (mz + hallHalf));
+            if (dz > 4.0) {
+              put(0.7, 0.72, 1.3, cx - rw * 0.2, y0 + 0.36, rz0 - dz * 0.18, mDesk, false);
+              put(0.05, 0.34, 0.5, cx - rw * 0.2, y0 + 0.89, rz0 - dz * 0.18, mGlow, false);
+              put(0.45, 0.45, 0.45, cx - rw * 0.2 - 0.45, y0 + 0.225, rz0 - dz * 0.18, mChair, false);
+              put(0.7, 0.72, 1.3, cx + rw * 0.2, y0 + 0.36, rz0 + dz * 0.18, mDesk, false);
+              put(0.05, 0.34, 0.5, cx + rw * 0.2, y0 + 0.89, rz0 + dz * 0.18, mGlow, false);
+              put(0.45, 0.45, 0.45, cx + rw * 0.2 + 0.45, y0 + 0.225, rz0 + dz * 0.18, mChair, false);
+              put(rw * 0.6, 1.07, 0.06, cx, y0 + 0.535, rz0, mPart, false);
+            } else {
+              put(0.7, 0.72, 1.3, cx, y0 + 0.36, rz0, mDesk, false);
+              put(0.05, 0.34, 0.5, cx, y0 + 0.89, rz0, mGlow, false);
+            }
+          } else {
+            put(1.15, 0.45, 1.9, cx - rw * 0.25, y0 + 0.225, rz0, mDark, false);
+            put(0.55, 0.9, 1.3, cx + rw * 0.25, y0 + 0.45, rz0, mDesk, false);
+          }
+          put(0.4, 0.06, 0.4, cx, y0 + h - 0.06, rz0, mGlow, false);
+          if (innerSpots.length < 70) innerSpots.push([cx, rz0, y0 + 0.35]);
+        }
+      }
+    }
+    // the roof slab over the top floor of the interior
+    put(iw, 0.2, id, (ix0 + ix1) / 2, nf * fh + 0.3, (iz0 + iz1) / 2, mDark);
+  }
+  batches.forEach((b, mat) => clBatchMesh(b, mat, true));
+
+  // ---- the model's own columns: only the outer walls of a building stand
+  // (its ring), plus everything that is not inside a building at all. Merged
+  // along x rows. The doorway gap is left blank.
+  const isBuilding = (gx, gz) => gx >= 0 && gx < GN && gz >= 0 && gz < GN && heights[gz * GN + gx] > 2.0;
+  const colAt = (k) => {
+    if (!(heights[k] > 2.0)) return 0;
+    return heights[k];
+  };
   for (let gz = 0; gz < GN; gz++) {
     let gx = 0;
     while (gx < GN) {
-      let best = heights[gz * GN + gx];
+      const k = gz * GN + gx;
+      let best = heights[k];
       if (!(best > 2.0)) { gx++; continue; }
+      const id = compOf[k];
+      let solidCol = true;
+      let isRing = true;
+      if (id >= 0) {
+        // a building: only its ring (outer wall) cells stand here
+        solidCol = false;
+      }
+      if (id >= 0) {
+        const gzN = gz > 0 ? compOf[k - GN] : -1, gzS = gz < GN - 1 ? compOf[k + GN] : -1;
+        const gxW = gx > 0 ? compOf[k - 1] : -1, gxE = gx < GN - 1 ? compOf[k + 1] : -1;
+        isRing = gzN !== id || gzS !== id || gxW !== id || gxE !== id;
+        solidCol = isRing && !skipCol[k];
+      }
+      if (!solidCol) { gx++; continue; }
       let run = gx;
       while (run + 1 < GN) {
-        const nh = heights[gz * GN + run + 1];
+        const kk = gz * GN + run + 1;
+        const nh = heights[kk];
         if (!(nh > 2.0) || Math.abs(nh - best) > 0.75) break;
+        const nid = compOf[kk];
+        if (nid !== id) break;
+        if (nid >= 0) {
+          const gzN = gz > 0 ? compOf[kk - GN] : -1, gzS = gz < GN - 1 ? compOf[kk + GN] : -1;
+          const gxW = run > 0 ? compOf[kk - 1] : -1, gxE = run < GN - 1 ? compOf[kk + 1] : -1;
+          if (!(gzN !== nid || gzS !== nid || gxW !== nid || gxE !== nid)) break;
+        }
+        if (skipCol[kk]) break;
         run++;
         if (nh > best) best = nh;
       }
@@ -7135,7 +7366,6 @@ function buildProjectsFromModel(isBattleRoyale = false) {
 
   // ---- open ground of the model: the sidewalk beside a building takes the
   // loot cases, the middle of a street (clear of every building) the spawns
-  const isBuilding = (gx, gz) => gx >= 0 && gx < GN && gz >= 0 && gz < GN && heights[gz * GN + gx] > 2.0;
   const openNear = [], openStreet = [];
   for (let gz = 2; gz < GN - 2; gz++) {
     for (let gx = 2; gx < GN - 2; gx++) {
@@ -7154,10 +7384,17 @@ function buildProjectsFromModel(isBattleRoyale = false) {
       if (!close) openStreet.push([cx, cz]);
     }
   }
-  // a loot case on the sidewalk next to the buildings, spread over the district
+  // a loot case inside the rooms first, then on the sidewalk by the buildings
   let placed = 0;
-  if (openNear.length) {
-    const step = Math.max(1, Math.floor(openNear.length / 100));
+  if (innerSpots.length) {
+    const step = Math.max(1, Math.floor(innerSpots.length / 56));
+    for (let i = 0; i < innerSpots.length && placed < 56; i += step) {
+      spawnLootCase(innerSpots[i][0], innerSpots[i][1], innerSpots[i][2]);
+      placed++;
+    }
+  }
+  if (placed < 100 && openNear.length) {
+    const step = Math.max(1, Math.floor(openNear.length / (100 - placed)));
     for (let i = 0; i < openNear.length && placed < 100; i += step) {
       spawnLootCase(openNear[i][0], openNear[i][1], 0.35);
       placed++;
@@ -7171,10 +7408,9 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     }
   }
 
-  // spawns on the sidewalk beside the buildings (so the district is in view
-  // and not an empty corner of the map), spread so no squad lands together
+  // ---- spawns in the middle of open streets, spread over the map
   smProjectOpenSpawns.length = 0;
-  const spawnPool = openNear.length ? openNear : openStreet;
+  const spawnPool = openStreet.length ? openStreet : openNear;
   if (spawnPool.length) {
     const k = Math.min(48, spawnPool.length);
     for (let i = 0; i < k; i++) {
