@@ -1716,7 +1716,10 @@ function playHitDingSound(zone = 'body') {
 // the other sound helpers)
 
 const canvas = document.getElementById('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+// Touch phones: skip MSAA (it costs a lot on older phones and the small
+// screen hides the edge lines) and ask for the fast GPU so frames stay smooth.
+const isTouchDevice = window.matchMedia('(any-pointer: coarse)').matches;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouchDevice, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 
 const scene = new THREE.Scene();
@@ -1973,9 +1976,10 @@ function makeStickJointSphere(parent, radius, x, y, z, col, options = {}) {
   return mesh;
 }
 
-// Colliders are bucketed into a coarse grid so walking, jumping and ceiling
-// checks only look at the boxes near the player (the 2.9 km map has thousands).
-const COLLIDER_CELL = 24;
+// Colliders are bucketed into a fine grid so walking, jumping and ceiling
+// checks only look at the boxes right next to the player (the district has
+// thousands of them).
+const COLLIDER_CELL = 8;
 let colliderGrid = null;
 let colliderGridCount = -1;
 const colliderCandidates = [];
@@ -4594,6 +4598,11 @@ function setCharacterWeapon(d, weaponId, skinId = null) {
 }
 
 const ikDown = new THREE.Vector3(0, -1, 0);
+// Scratch vectors for the frame loop: reused every frame so walking allocates
+// nothing (garbage collection hitches are what drop frames on a phone).
+const updFwd = new THREE.Vector3();
+const updRight = new THREE.Vector3();
+const updWish = new THREE.Vector3();
 const ikDir = new THREE.Vector3();
 const ikPole = new THREE.Vector3();
 const ikElbow = new THREE.Vector3();
@@ -5777,21 +5786,24 @@ function furnishRoom(cx, cz, floorY, roomW, roomD) {
   addFurniturePiece(cx + roomW * 0.38, floorY + 0.9, cz - roomD * 0.05, 0.7, 1.8, 0.65, 0xe8e4dc);
 }
 
+// Every loot case shares one box, one lid, one edge set and two materials
+// (100 cases used to upload 400 geometries and 200 materials of their own).
+const lootCaseBodyGeo = new THREE.BoxGeometry(0.85, 0.45, 0.55);
+const lootCaseLidGeo = new THREE.BoxGeometry(0.88, 0.08, 0.58);
+const lootCaseBodyEdges = new THREE.EdgesGeometry(lootCaseBodyGeo);
+const lootCaseLidEdges = new THREE.EdgesGeometry(lootCaseLidGeo);
+const lootCaseBodyMat = new THREE.MeshLambertMaterial({ color: 0xd97706 });
+const lootCaseLidMat = new THREE.MeshLambertMaterial({ color: 0xb45309 });
+
 function spawnLootCase(x, z, y = 0.35) {
   const group = new THREE.Group();
   group.position.set(x, y, z);
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(0.85, 0.45, 0.55),
-    new THREE.MeshLambertMaterial({ color: 0xd97706 })
-  );
-  body.add(new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), lineMat));
+  const body = new THREE.Mesh(lootCaseBodyGeo, lootCaseBodyMat);
+  body.add(new THREE.LineSegments(lootCaseBodyEdges, lineMat));
   group.add(body);
-  const lid = new THREE.Mesh(
-    new THREE.BoxGeometry(0.88, 0.08, 0.58),
-    new THREE.MeshLambertMaterial({ color: 0xb45309 })
-  );
+  const lid = new THREE.Mesh(lootCaseLidGeo, lootCaseLidMat);
   lid.position.y = 0.26;
-  lid.add(new THREE.LineSegments(new THREE.EdgesGeometry(lid.geometry), lineMat));
+  lid.add(new THREE.LineSegments(lootCaseLidEdges, lineMat));
   group.add(lid);
   const hasHeal = Math.random() < 0.55;
   const weaponId = LOOT_WEAPON_IDS[Math.floor(Math.random() * LOOT_WEAPON_IDS.length)];
@@ -7144,6 +7156,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     comps.push({ id, list, x0, x1, z0, z1, topY });
   }
   const skipCol = new Uint8Array(GN * GN);   // model columns dropped at a doorway
+  const doorBoxes = [];                      // the model's bricks cut at a doorway
 
   // ---- the interiors the model left out: inner walls that close each floor,
   // doorways off the hallway into every room, a stairwell with stairs up to the
@@ -7243,6 +7256,14 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     // tower and the NYCHA towers) get a door on each of their four faces.
     const cutHalf = 2.1;
     const doorSides = (W >= 24 && D >= 24) ? ['n', 's', 'e', 'w'] : [doorSide];
+    // the doorway cut out of the model's own wall (2.4 m wide, 2.3 m tall from
+    // the floor inside, slightly proud so the opening is clear from outside)
+    for (const side of doorSides) {
+      if (side === 's') doorBoxes.push([doorX - 1.2, doorX + 1.2, 0, 2.55, bz1 - 2.6, bz1 + 0.4]);
+      else if (side === 'n') doorBoxes.push([doorX - 1.2, doorX + 1.2, 0, 2.55, bz0 - 0.4, bz0 + 2.6]);
+      else if (side === 'e') doorBoxes.push([bx1 - 2.6, bx1 + 0.4, 0, 2.55, doorZ - 1.2, doorZ + 1.2]);
+      else doorBoxes.push([bx0 - 0.4, bx0 + 2.6, 0, 2.55, doorZ - 1.2, doorZ + 1.2]);
+    }
     for (let gz = c.z0; gz <= c.z1; gz++) {
       for (let gx = c.x0; gx <= c.x1; gx++) {
         const k = gz * GN + gx;
@@ -7338,7 +7359,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
             put(0.55, 0.9, 1.3, cx + rw * 0.25, y0 + 0.45, rz0, mDesk, false);
           }
           put(0.4, 0.06, 0.4, cx, y0 + h - 0.06, rz0, mGlow, false);
-          if (innerSpots.length < 70) innerSpots.push([cx, rz0, y0 + 0.35]);
+          if (innerSpots.length < 4000) innerSpots.push([cx, rz0, y0 + 0.35]);
         }
       }
     }
@@ -7346,6 +7367,142 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     put(iw, 0.2, id, (ix0 + ix1) / 2, nf * fh + 0.3, (iz0 + iz1) / 2, mDark);
   }
   batches.forEach((b, mat) => clBatchMesh(b, mat, true));
+
+  // ---- open every doorway in the model itself: the wall triangles that fall
+  // inside a doorway box are clipped out of the merged mesh (in the wall's own
+  // plane, UVs and normals carried over), so the opening is a real hole
+  // through the wall instead of a solid wall you would have to break.
+  if (doorBoxes.length) {
+    const clipHalf = (poly, axis, val, greater) => {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const da = (axis === 0 ? a.a : a.b) - val, db = (axis === 0 ? b.a : b.b) - val;
+        const ina = greater ? da >= 0 : da <= 0;
+        const inb = greater ? db >= 0 : db <= 0;
+        if (ina) out.push(a);
+        if (ina !== inb) {
+          const t = da / (da - db);
+          out.push({
+            orig: false,
+            a: a.a + (b.a - a.a) * t,
+            b: a.b + (b.b - a.b) * t,
+            c: a.c + (b.c - a.c) * t,
+            t0: a.t0 + (b.t0 - a.t0) * t,
+            t1: a.t1 + (b.t1 - a.t1) * t,
+            n0: a.n0 + (b.n0 - a.n0) * t,
+            n1: a.n1 + (b.n1 - a.n1) * t,
+            n2: a.n2 + (b.n2 - a.n2) * t
+          });
+        }
+      }
+      return out;
+    };
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      const geo = o.geometry;
+      const pos = geo && geo.attributes && geo.attributes.position;
+      if (!pos) return;
+      const e = o.matrixWorld.elements;
+      const ident = Math.abs(e[0] - 1) < 1e-4 && Math.abs(e[5] - 1) < 1e-4 && Math.abs(e[10] - 1) < 1e-4 &&
+        Math.abs(e[12]) < 1e-3 && Math.abs(e[13]) < 1e-3 && Math.abs(e[14]) < 1e-3 &&
+        Math.abs(e[1]) + Math.abs(e[2]) + Math.abs(e[4]) + Math.abs(e[6]) + Math.abs(e[8]) + Math.abs(e[9]) < 1e-3;
+      if (!ident) return;
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox;
+      let hit = false;
+      for (const bx of doorBoxes) {
+        if (bb.max.x > bx[0] && bb.min.x < bx[1] && bb.max.y > bx[2] && bb.min.y < bx[3] && bb.max.z > bx[4] && bb.min.z < bx[5]) { hit = true; break; }
+      }
+      if (!hit) return;
+      const nor = geo.attributes.normal, uv = geo.attributes.uv;
+      const idx = geo.index;
+      const arr = pos.array;
+      const nI = idx ? idx.count : pos.count;
+      const outPos = [], outNor = [], outUv = [];
+      for (let t = 0; t + 2 < nI; t += 3) {
+        const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+        const axx = arr[i0 * 3], ayy = arr[i0 * 3 + 1], azz = arr[i0 * 3 + 2];
+        const bxx = arr[i1 * 3], byy = arr[i1 * 3 + 1], bzz = arr[i1 * 3 + 2];
+        const cxx = arr[i2 * 3], cyy = arr[i2 * 3 + 1], czz = arr[i2 * 3 + 2];
+        const pnx = (byy - ayy) * (czz - azz) - (bzz - azz) * (cyy - ayy);
+        const pny = (bzz - azz) * (cxx - axx) - (bxx - axx) * (czz - azz);
+        const pnz = (bxx - axx) * (cyy - ayy) - (byy - ayy) * (cxx - axx);
+        const ln = Math.hypot(pnx, pny, pnz) || 1;
+        const ux = Math.abs(pnx) / ln, uy = Math.abs(pny) / ln, uz = Math.abs(pnz) / ln;
+        let planeAxis = -1;
+        if (uz > 0.9 && ux < 0.2 && uy < 0.2) planeAxis = 0;
+        else if (ux > 0.9 && uz < 0.2 && uy < 0.2) planeAxis = 1;
+        const pushRaw = () => {
+          outPos.push(axx, ayy, azz, bxx, byy, bzz, cxx, cyy, czz);
+          if (nor) outNor.push(nor.getX(i0), nor.getY(i0), nor.getZ(i0), nor.getX(i1), nor.getY(i1), nor.getZ(i1), nor.getX(i2), nor.getY(i2), nor.getZ(i2));
+          if (uv) outUv.push(uv.getX(i0), uv.getY(i0), uv.getX(i1), uv.getY(i1), uv.getX(i2), uv.getY(i2));
+        };
+        if (planeAxis < 0) { pushRaw(); continue; }
+        const planeC = planeAxis === 0 ? azz : axx;   // the wall's fixed coordinate (the plane of the triangle)
+        const rects = [];
+        for (const bx of doorBoxes) {
+          if (planeAxis === 0) {
+            if (planeC < bx[4] - 0.06 || planeC > bx[5] + 0.06) continue;
+            rects.push([bx[0], bx[1], bx[2], bx[3]]);
+          } else {
+            if (planeC < bx[0] - 0.06 || planeC > bx[1] + 0.06) continue;
+            rects.push([bx[4], bx[5], bx[2], bx[3]]);
+          }
+        }
+        if (!rects.length) { pushRaw(); continue; }
+        const mk = (x, y, z, j) => ({
+          orig: true,
+          a: planeAxis === 0 ? x : z, b: y, c: planeAxis === 0 ? z : x,
+          t0: uv ? uv.getX(j) : 0, t1: uv ? uv.getY(j) : 0,
+          n0: nor ? nor.getX(j) : pnx / ln, n1: nor ? nor.getY(j) : pny / ln, n2: nor ? nor.getZ(j) : pnz / ln
+        });
+        let polys = [[mk(axx, ayy, azz, i0), mk(bxx, byy, bzz, i1), mk(cxx, cyy, czz, i2)]];
+        for (const r of rects) {
+          const remain = [];
+          for (const poly of polys) {
+            let pieces = [{ poly, inside: true }];
+            for (const cut of [[0, r[0], true], [0, r[1], false], [1, r[2], true], [1, r[3], false]]) {
+              const next = [];
+              for (const pc of pieces) {
+                if (!pc.inside) { next.push(pc); continue; }
+                const p1 = clipHalf(pc.poly, cut[0], cut[1], cut[2]);
+                const p2 = clipHalf(pc.poly, cut[0], cut[1], !cut[2]);
+                if (p1.length >= 3) next.push({ poly: p1, inside: true });
+                if (p2.length >= 3) next.push({ poly: p2, inside: false });
+              }
+              pieces = next;
+            }
+            for (const pc of pieces) if (!pc.inside && pc.poly.length >= 3) remain.push(pc.poly);
+          }
+          polys = remain;
+        }
+        if (polys.length === 1 && polys[0].length === 3 && polys[0][0].orig && polys[0][1].orig && polys[0][2].orig) {
+          pushRaw();
+          continue;
+        }
+        for (const poly of polys) {
+          for (let k = 1; k + 1 < poly.length; k++) {
+            const tri = [poly[0], poly[k], poly[k + 1]];
+            for (const v of tri) {
+              const x = planeAxis === 0 ? v.a : v.c, z = planeAxis === 0 ? v.c : v.a;
+              outPos.push(x, v.b, z);
+              if (nor) outNor.push(v.n0, v.n1, v.n2);
+              if (uv) outUv.push(v.t0, v.t1);
+            }
+          }
+        }
+      }
+      geo.index = null;
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+      if (nor) geo.setAttribute('normal', new THREE.Float32BufferAttribute(outNor, 3));
+      if (uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+      if (geo.clearGroups) geo.clearGroups();
+      geo.setDrawRange(0, outPos.length / 3);
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+    });
+  }
 
   // ---- the model's own columns: only the outer walls of a building stand
   // (its ring), plus everything that is not inside a building at all. Merged
@@ -7417,12 +7574,17 @@ function buildProjectsFromModel(isBattleRoyale = false) {
       if (!close) openStreet.push([cx, cz]);
     }
   }
-  // a loot case inside the rooms first, then on the sidewalk by the buildings
+  // every loot case goes inside a room, spread over all the buildings of the
+  // district (the sidewalks only make up the shortfall if there are too few)
   let placed = 0;
   if (innerSpots.length) {
-    const step = Math.max(1, Math.floor(innerSpots.length / 56));
-    for (let i = 0; i < innerSpots.length && placed < 56; i += step) {
-      spawnLootCase(innerSpots[i][0], innerSpots[i][1], innerSpots[i][2]);
+    const want = Math.min(100, innerSpots.length);
+    const used = new Uint8Array(innerSpots.length);
+    for (let i = 0; i < innerSpots.length && placed < want; i++) {
+      const idx = Math.floor(i * innerSpots.length / want) % innerSpots.length;
+      if (used[idx]) continue;
+      used[idx] = 1;
+      spawnLootCase(innerSpots[idx][0], innerSpots[idx][1], innerSpots[idx][2]);
       placed++;
     }
   }
@@ -12747,9 +12909,12 @@ function applyGraphicsQuality() {
   const q = (state.graphicsQuality === 'low' || state.graphicsQuality === 'high') ? state.graphicsQuality : 'medium';
   state.graphicsQuality = q;
   const dpr = window.devicePixelRatio || 1;
-  if (q === 'low') renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, 1) * 0.7));
-  else if (q === 'high') renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, 2)));
-  else renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, 1.2)));
+  if (q === 'low') state.basePixelRatio = Math.max(0.5, Math.min(dpr, 1) * 0.7);
+  else if (q === 'high') state.basePixelRatio = Math.max(0.5, Math.min(dpr, 2));
+  else state.basePixelRatio = Math.max(0.5, Math.min(dpr, 1.2));
+  // the adaptive resolution in animate() scales this (never above it)
+  state.pixelScale = 1;
+  renderer.setPixelRatio(state.basePixelRatio);
   ['low', 'medium', 'high'].forEach((k) => {
     const b = document.getElementById('btn-gfx-' + k);
     if (b) b.classList.toggle('active', k === q);
@@ -16263,8 +16428,8 @@ function updatePlayer(dt) {
   syncPoseEyeHeight();
 
   if (!state.isGrappling) {
-    const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
-    const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+    const forward = updFwd.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+    const right = updRight.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
 
     if (state.isSliding) {
       state.slideTimer -= dt;
@@ -16303,7 +16468,7 @@ function updatePlayer(dt) {
 
       const speedMult = state.isADS ? 0.58 : (state.isCrouching ? 0.55 : (isTacSprinting ? 1.66 : (isRegularSprinting ? 1.24 : 1.0)));
       const moveSpeed = 7.4 * speedMult;
-      const wishDir = new THREE.Vector3()
+      const wishDir = updWish.set(0, 0, 0)
         .addScaledVector(forward, -inputVec.y)
         .addScaledVector(right, inputVec.x);
       if (wishDir.length() > 1) wishDir.normalize();
@@ -18324,14 +18489,34 @@ function drawOverhaulMinimap() {
 }
 
 let lastTime = performance.now();
+let perfAccum = 0, perfFrames = 0;
 function animate(now) {
   requestAnimationFrame(animate);
   // FPS cap: skip the whole frame (logic + draw) when it is not time yet, so a
   // lower cap really saves the phone. MAX (0) draws every frame.
   const cap = state.fpsCap | 0;
   if (cap > 0 && now - lastTime < (1000 / cap) - 1.2) return;
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const realDt = (now - lastTime) / 1000;
+  const dt = Math.min(0.05, realDt);
   lastTime = now;
+
+  // Adaptive resolution: when frames run long on this phone, draw fewer pixels
+  // (down to 60% of the chosen quality); raise it back when there is room.
+  perfAccum += realDt;
+  perfFrames++;
+  if (perfFrames >= 40) {
+    const avg = perfAccum / perfFrames;
+    perfAccum = 0;
+    perfFrames = 0;
+    const scale = state.pixelScale === undefined ? 1 : state.pixelScale;
+    if (avg > 0.0185 && scale > 0.6) {
+      state.pixelScale = Math.max(0.6, scale - 0.08);
+      renderer.setPixelRatio((state.basePixelRatio || 1) * state.pixelScale);
+    } else if (avg < 0.0145 && scale < 1) {
+      state.pixelScale = Math.min(1, scale + 0.05);
+      renderer.setPixelRatio((state.basePixelRatio || 1) * state.pixelScale);
+    }
+  }
 
   updatePlayer(dt);
   updateCityDoors(dt);
