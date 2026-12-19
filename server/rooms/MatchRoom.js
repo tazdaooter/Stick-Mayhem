@@ -664,7 +664,12 @@ export class MatchRoom extends Room {
     target.alive = false;
     target.hp = 0;
     const killer = attackerId && attackerId !== targetId ? this.state.players.get(attackerId) : null;
-    if (killer) killer.kills += 1;
+    if (killer) {
+      killer.kills += 1;
+      // the scoreboard's points: 100 a kill, 150 when it was a headshot
+      killer.score = Math.min(4294967295, (killer.score | 0) + (zone === "head" ? 150 : 100));
+    }
+    target.deaths = Math.min(65535, (target.deaths | 0) + 1);
     // account stats: the server counts every kill (headshots too) and death
     if (this.accountOf) {
       const ka = killer ? this.accountOf.get(attackerId) : "";

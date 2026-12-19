@@ -105,6 +105,59 @@
   }
   #btn-pause:active { background: #1a1a1a; color: #f7f4ee; }
 
+  /* the scoreboard: a HUD button pulls up the match table in the menu's style */
+  #btn-scoreboard {
+    pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    position: absolute; right: 100px; top: 18px; z-index: 50;
+    background: rgba(247, 244, 238, 0.95); border: 2px solid #1a1a1a;
+    padding: 7px 11px; font-family: inherit; font-weight: bold; font-size: 12px;
+    letter-spacing: 0.5px; color: #1a1a1a; box-shadow: 2px 2px 0px #1a1a1a; cursor: pointer;
+  }
+  #btn-scoreboard:active { background: #1a1a1a; color: #f7f4ee; }
+  #btn-scoreboard.open { background: linear-gradient(180deg, #e8b34a, #c98f2a); color: #17130c; border-color: #f8d87e; }
+  #scoreboard-overlay {
+    display: none; position: fixed; inset: 0; z-index: 60;
+    pointer-events: none; align-items: flex-start; justify-content: center;
+    padding: 66px 10px 12px;
+  }
+  #scoreboard-overlay.open { display: flex; }
+  #scoreboard-panel {
+    pointer-events: auto; touch-action: manipulation;
+    width: 600px; max-width: 96vw; max-height: 68vh; overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background: linear-gradient(180deg, rgba(40, 35, 27, 0.96) 0%, rgba(18, 16, 13, 0.97) 100%);
+    border: 1px solid rgba(245, 190, 80, 0.32); border-radius: 10px;
+    color: #f0ebe3;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(0, 0, 0, 0.55) inset, 0 0 26px rgba(242, 177, 58, 0.08);
+    padding: 12px 12px 8px;
+  }
+  #scoreboard-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  #scoreboard-title {
+    font-size: 17px; font-weight: 900; font-style: italic; letter-spacing: 1.4px;
+    color: #f8f3e8; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+  }
+  #scoreboard-sub { font-size: 11px; letter-spacing: 0.6px; color: #b8a888; margin-top: 2px; }
+  #scoreboard-close { padding: 6px 12px; font-size: 11px; }
+  .sb-row {
+    display: grid; grid-template-columns: 38px 1fr 64px 52px 58px 54px;
+    gap: 4px; align-items: center;
+    padding: 7px 8px; font-size: 12px;
+    border-bottom: 1px solid rgba(245, 190, 80, 0.14);
+  }
+  .sb-row.sb-head {
+    font-size: 10px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;
+    color: #e8b34a; border-bottom: 1px solid rgba(245, 190, 80, 0.34);
+  }
+  .sb-row.me {
+    background: linear-gradient(90deg, rgba(242, 177, 58, 0.24) 0%, rgba(242, 177, 58, 0.04) 100%);
+    border-left: 3px solid #e8b34a; padding-left: 5px;
+  }
+  .sb-row.dead { opacity: 0.55; }
+  .sb-rank { color: #f8d87e; font-weight: 900; font-style: italic; }
+  .sb-name { font-weight: 800; color: #f0ebe3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sb-num { text-align: right; color: #f0ebe3; font-variant-numeric: tabular-nums; }
+  .sb-empty { padding: 14px 8px; font-size: 12px; color: #b8a888; text-align: center; }
+
   #crosshair {
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: 20px; height: 20px; pointer-events: none; transition: opacity 0.1s;
@@ -1321,6 +1374,20 @@
   </div>
 
   <button id="btn-pause" class="hud-movable" type="button">PAUSE</button>
+  <button id="btn-scoreboard" class="hud-movable" type="button">SCORE</button>
+
+  <div id="scoreboard-overlay">
+    <div id="scoreboard-panel">
+      <div id="scoreboard-head">
+        <div>
+          <div id="scoreboard-title">SCOREBOARD</div>
+          <div id="scoreboard-sub">FREE FOR ALL</div>
+        </div>
+        <button id="scoreboard-close" class="menu-btn" type="button">CLOSE</button>
+      </div>
+      <div id="scoreboard-rows"></div>
+    </div>
+  </div>
 
   <div id="crosshair"></div>
   <div id="hitmarker"></div>
@@ -12514,6 +12581,9 @@ const state = {
   brEnded: false,
   // who got the local player in Battle Royale: { name, bot } or { storm }
   lastKiller: null,
+  // this match's own tally for the scoreboard (offline play)
+  matchDeaths: 0,
+  matchScore: 0,
   nearCase: null,
   nearLoot: null,
   brPickupWeapons: [],
@@ -12687,6 +12757,18 @@ function damagePlayer(dmg, killerName, killerIsBot) {
   if (state.hp <= 0) {
     // who got you: the bot that landed the last hit, or the storm
     state.lastKiller = killerName ? { name: String(killerName), bot: !!killerIsBot } : { storm: true };
+    // the scoreboard's tally: your death, and the bot's kill
+    state.matchDeaths = Math.min(65535, (state.matchDeaths | 0) + 1);
+    if (killerName && Array.isArray(targets)) {
+      for (let i = 0; i < targets.length; i++) {
+        const ud = targets[i] && targets[i].userData;
+        if (ud && ud.name === killerName) {
+          ud.kills = (ud.kills | 0) + 1;
+          ud.score = (ud.score | 0) + 100;
+          break;
+        }
+      }
+    }
     state.playerDead = true;
     dropPlayerWeaponOnDeath();
     cancelHealing();
@@ -13173,6 +13255,7 @@ function showTitleScreen() {
   state.playerRespawnTimer = 0;
   state.lastKiller = null;
   smHideDeathCard();
+  if (typeof smScoreboardClose === 'function') smScoreboardClose();
   state.nearCase = null;
   try {
     if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
@@ -13449,6 +13532,9 @@ function enterMatchLocal(modeKey, mapKey, net) {
   state.brHeals = (isFFA || isDuel) ? 1 : 0;
   state.brEnded = false;
   state.lastKiller = null;
+  state.matchDeaths = 0;
+  state.matchScore = 0;
+  if (typeof smScoreboardClose === 'function') smScoreboardClose();
   state.brAliveCount = 0;
   state.nearCase = null;
   state.nearLoot = null;
@@ -15357,7 +15443,14 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
 
 const keys = {};
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab' && state.activeMode) {
+    // Tab (or the SCORE button) pulls the scoreboard up and down
+    e.preventDefault();
+    smScoreboardToggle();
+    return;
+  }
   if (e.code === 'Escape') {
+    if (smScoreboardIsOpen()) { smScoreboardClose(); return; }
     if (state.isCustomizingHUD) {
       exitCustomizeHUD();
       return;
@@ -15699,6 +15792,9 @@ function fireShotgun(spec) {
 
 function eliminateBot(obj, zone = 'body') {
   state.score++;
+  // the scoreboard's tally for offline play: 100 a kill, 150 a headshot
+  state.matchScore = Math.min(4294967295, (state.matchScore | 0) + (zone === 'head' ? 150 : 100));
+  if (obj && obj.userData) obj.userData.deaths = Math.min(65535, (obj.userData.deaths | 0) + 1);
   awardKillXP(zone);
   updateHUD();
   triggerKillFlash();
@@ -17589,6 +17685,130 @@ function closeReportScreen() {
   setTimeout(() => { try { smAutoSignIn(); } catch (_) {} }, 400);
 })();
 
+// ============================================================================
+// SCOREBOARD
+// ----------------------------------------------------------------------------
+// The SCORE button on the HUD (or Tab) pulls up the match table in the menu
+// style: place, player, score, kills, deaths and K/D, sorted by score. Online
+// it reads the room's own players (the server keeps every player's kills,
+// deaths and score); offline it lists you and the bots. The match keeps
+// running behind it, it is a HUD panel, not a pause menu.
+// ============================================================================
+let scoreboardAcc = 0;
+function smEscHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function smScoreboardRows() {
+  const rows = [];
+  const online = typeof SMNet !== 'undefined' && SMNet.room && SMNet.roomState && SMNet.roomState.players;
+  if (online) {
+    SMNet.roomState.players.forEach((p, id) => {
+      if (!p) return;
+      rows.push({
+        name: String(p.name || 'PLAYER'),
+        kills: p.kills | 0,
+        deaths: p.deaths | 0,
+        score: p.score | 0,
+        me: id === SMNet.sessionId,
+        dead: p.alive === false,
+        bot: !!p.isBot,
+      });
+    });
+  } else {
+    rows.push({
+      name: smPlayerName(),
+      kills: state.score | 0,
+      deaths: state.matchDeaths | 0,
+      score: state.matchScore | 0,
+      me: true,
+      dead: !!state.playerDead,
+      bot: false,
+    });
+    if (Array.isArray(targets)) {
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        const ud = t && t.userData;
+        if (!ud || !ud.isPvP || !ud.name) continue;
+        rows.push({
+          name: String(ud.name),
+          kills: ud.kills | 0,
+          deaths: ud.deaths | 0,
+          score: ud.score | 0,
+          me: false,
+          dead: !!ud.isDead,
+          bot: true,
+        });
+      }
+    }
+  }
+  rows.sort((a, b) => (b.score - a.score) || (b.kills - a.kills) || (a.deaths - b.deaths));
+  return rows;
+}
+function smScoreboardRender() {
+  const box = smEl('scoreboard-rows');
+  const sub = smEl('scoreboard-sub');
+  if (!box) return;
+  const modeKey = state.activeMode || SMNet.mode;
+  const mapKey = state.activeMap || SMNet.map;
+  const modeTitle = SM_MODE_TITLES[modeKey] || 'MATCH';
+  const mapTitle = SM_MAP_TITLES[mapKey] || '';
+  if (sub) {
+    sub.textContent = (mapTitle ? (modeTitle + ' · ' + mapTitle) : modeTitle) +
+      (SMNet.online ? ' · ONLINE' : ' · OFFLINE');
+  }
+  const rows = smScoreboardRows();
+  let h = '<div class="sb-row sb-head"><span>PLACE</span><span>PLAYER</span>' +
+    '<span class="sb-num">SCORE</span><span class="sb-num">KILLS</span>' +
+    '<span class="sb-num">DEATHS</span><span class="sb-num">K/D</span></div>';
+  if (!rows.length) h += '<div class="sb-empty">No players in this match.</div>';
+  for (let i = 0; i < rows.length && i < 60; i++) {
+    const r = rows[i];
+    const kd = r.deaths > 0 ? (r.kills / r.deaths) : r.kills;
+    h += '<div class="sb-row' + (r.me ? ' me' : '') + (r.dead ? ' dead' : '') + '">' +
+      '<span class="sb-rank">' + (i + 1) + '</span>' +
+      '<span class="sb-name">' + smEscHtml(r.name) +
+        (r.bot ? ' <span style="color:#b8a888;font-size:10px">BOT</span>' : '') +
+        (r.me ? ' <span style="color:#e8b34a;font-size:10px">YOU</span>' : '') + '</span>' +
+      '<span class="sb-num">' + r.score + '</span>' +
+      '<span class="sb-num">' + r.kills + '</span>' +
+      '<span class="sb-num">' + r.deaths + '</span>' +
+      '<span class="sb-num">' + kd.toFixed(2) + '</span>' +
+      '</div>';
+  }
+  box.innerHTML = h;
+}
+function smScoreboardIsOpen() {
+  const o = smEl('scoreboard-overlay');
+  return !!(o && o.classList.contains('open'));
+}
+function smScoreboardOpen() {
+  const o = smEl('scoreboard-overlay');
+  if (!o) return;
+  scoreboardAcc = 0;
+  smScoreboardRender();
+  o.classList.add('open');
+  const b = smEl('btn-scoreboard');
+  if (b) b.classList.add('open');
+}
+function smScoreboardClose() {
+  const o = smEl('scoreboard-overlay');
+  if (o) o.classList.remove('open');
+  const b = smEl('btn-scoreboard');
+  if (b) b.classList.remove('open');
+}
+function smScoreboardToggle() {
+  if (smScoreboardIsOpen()) smScoreboardClose(); else smScoreboardOpen();
+}
+function smScoreboardTick(dt) {
+  if (!smScoreboardIsOpen()) return;
+  scoreboardAcc += dt;
+  if (scoreboardAcc >= 0.3) { scoreboardAcc = 0; smScoreboardRender(); }
+}
+(function initScoreboardUI() {
+  bindAction(smEl('btn-scoreboard'), () => { if (state.activeMode) smScoreboardToggle(); });
+  bindAction(smEl('scoreboard-close'), smScoreboardClose);
+})();
+
 function smErrorText(err) {
   const raw = err && (err.message || err.reason || String(err));
   const msg = raw ? String(raw) : '';
@@ -19150,6 +19370,7 @@ function animate(now) {
   updatePlayerCharacter(dt);
   updateBotsArticulationAndAI(dt);
   SMNet.frame(dt);
+  smScoreboardTick(dt);
   updateBullets(dt);
   updateKillDustFX(dt);
   if (state.activeMode === 'battle-royale' && !state.brEnded) {

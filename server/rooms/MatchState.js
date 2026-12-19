@@ -18,6 +18,9 @@ export const NetPlayer = schema({
   hp: t.uint16().default(300),
   maxHp: t.uint16().default(300),
   kills: t.uint16().default(0),
+  // deaths and score: the scoreboard reads them (100 a kill, 150 a headshot)
+  deaths: t.uint16().default(0),
+  score: t.uint32().default(0),
   weapon: t.string().default("knife"),
   alive: t.boolean().default(true),
   connected: t.boolean().default(true),
