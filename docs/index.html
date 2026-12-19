@@ -14170,6 +14170,9 @@ function startGrappleHold() {
 }
 
 function clearActiveInputs() {
+  fireTouchHeld = false;
+  fireMouseHeld = false;
+  grappleTouchHeld = false;
   stopFiringInput();
   setADSState(false, false);
   cutGrappleLine(false, false);
@@ -16538,10 +16541,16 @@ btnFire.addEventListener('touchstart', (e) => {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
   e.preventDefault();
   e.stopPropagation();
+  fireTouchHeld = true;
   startFiringInput();
 }, { passive: false });
-btnFire.addEventListener('touchend', stopFiringInput);
-btnFire.addEventListener('touchcancel', stopFiringInput);
+const releaseFireTouch = () => {
+  fireTouchHeld = false;
+  if (padHooks.firing || fireMouseHeld) return;
+  stopFiringInput();
+};
+btnFire.addEventListener('touchend', releaseFireTouch);
+btnFire.addEventListener('touchcancel', releaseFireTouch);
 
 btnReload.addEventListener('touchstart', (e) => {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
@@ -16554,16 +16563,17 @@ btnGrapple.addEventListener('touchstart', (e) => {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
   e.preventDefault();
   e.stopPropagation();
+  grappleTouchHeld = true;
   startGrappleHold();
 }, { passive: false });
-btnGrapple.addEventListener('touchend', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
+const releaseGrappleTouch = (e) => {
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  grappleTouchHeld = false;
+  if (padHooks.grappling) return;
   cutGrappleLine(true, true);
-}, { passive: false });
-btnGrapple.addEventListener('touchcancel', () => {
-  cutGrappleLine(true, true);
-});
+};
+btnGrapple.addEventListener('touchend', releaseGrappleTouch, { passive: false });
+btnGrapple.addEventListener('touchcancel', releaseGrappleTouch);
 
 btnJump.addEventListener('touchstart', (e) => {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
@@ -16589,6 +16599,9 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
 }, { passive: false });
 
 const keys = {};
+let fireTouchHeld = false;
+let fireMouseHeld = false;
+let grappleTouchHeld = false;
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Tab' && state.activeMode) {
     // Tab (or the SCORE button) pulls the scoreboard up and down
@@ -16647,14 +16660,16 @@ window.addEventListener('keyup', (e) => {
   if (!keys['KeyW'] && !keys['KeyA'] && !keys['KeyS'] && !keys['KeyD'] && state.moveInput.length() < 0.1) {
     state.tacSprintEngaged = false;
   }
-  if (e.code === 'KeyG' || e.code === 'ShiftRight') cutGrappleLine(true, true);
+  if (e.code === 'KeyG' || e.code === 'ShiftRight') {
+    if (!padHooks.grappling && !grappleTouchHeld) cutGrappleLine(true, true);
+  }
 });
 canvas.addEventListener('mousedown', (e) => {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
   if (document.pointerLockElement !== canvas) {
     try { canvas.requestPointerLock(); } catch (_) {}
   }
-  if (e.button === 0) startFiringInput();
+  if (e.button === 0) { fireMouseHeld = true; startFiringInput(); }
   if (e.button === 2) {
     if (state.adsMode === 'hold') {
       setADSState(true, false);
@@ -16664,7 +16679,10 @@ canvas.addEventListener('mousedown', (e) => {
   }
 });
 window.addEventListener('mouseup', (e) => {
-  if (e.button === 0) stopFiringInput();
+  if (e.button === 0) {
+    fireMouseHeld = false;
+    if (!padHooks.firing && !fireTouchHeld) stopFiringInput();
+  }
   if (e.button === 2 && state.adsMode === 'hold') {
     setADSState(false, false);
   }
@@ -20584,7 +20602,7 @@ const PAD_BUTTONS = [
 ];
 let padBindings = { ...DEFAULT_PAD_BINDINGS };
 let padPrev = {};
-let padHooks = { firing: false, ads: false, grappling: false };
+let padHooks = { firing: false, ads: false, adsWasOn: false, grappling: false };
 let padStatusText = '';
 let padMenuEl = null;
 let padFocusIdx = -1;
@@ -20771,6 +20789,7 @@ function releasePadGameplay() {
   }
   if (padHooks.ads) {
     padHooks.ads = false;
+    padHooks.adsWasOn = false;
     try { setADSState(false, false); } catch (_) {}
   }
   if (padHooks.grappling) {
@@ -20883,16 +20902,18 @@ function pollGamepad(dt) {
       }
     } else if (padHooks.firing) {
       padHooks.firing = false;
-      stopFiringInput();
+      if (!fireTouchHeld && !fireMouseHeld) stopFiringInput();
     }
     if (padBoundDown(gp, 'ads')) {
       if (!padHooks.ads) {
         padHooks.ads = true;
+        padHooks.adsWasOn = state.isADS;
         setADSState(true, false);
       }
     } else if (padHooks.ads) {
       padHooks.ads = false;
-      setADSState(false, false);
+      if (!padHooks.adsWasOn && adsTouchId === null) setADSState(false, false);
+      padHooks.adsWasOn = false;
     }
     if (padBoundDown(gp, 'grapple')) {
       if (!padHooks.grappling) {
@@ -20901,7 +20922,7 @@ function pollGamepad(dt) {
       }
     } else if (padHooks.grappling) {
       padHooks.grappling = false;
-      cutGrappleLine(true, true);
+      if (!grappleTouchHeld) cutGrappleLine(true, true);
     }
 
     // single presses
@@ -21024,7 +21045,8 @@ function resetStuckTouches() {
   try { state.moveInput.set(0, 0); } catch (_) {}
   try { if (state.padMove) state.padMove.set(0, 0); } catch (_) {}
   try { state.padSprint = false; } catch (_) {}
-  try { padHooks = { firing: false, ads: false, grappling: false }; padPrev = {}; padClearMenuFocus(); } catch (_) {}
+  try { fireTouchHeld = false; fireMouseHeld = false; grappleTouchHeld = false; } catch (_) {}
+  try { padHooks = { firing: false, ads: false, adsWasOn: false, grappling: false }; padPrev = {}; padClearMenuFocus(); } catch (_) {}
   try { for (const k in keys) keys[k] = false; } catch (_) {}
   try { cancelHudDrag(); } catch (_) {}
   try { if (typeof cutGrappleLine === 'function') cutGrappleLine(true, false); } catch (_) {}
