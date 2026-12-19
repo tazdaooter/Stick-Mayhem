@@ -1840,10 +1840,10 @@ function getStickCapsuleGeo(radius, length) {
   const key = radius.toFixed(4) + ':' + length.toFixed(4);
   const hit = stickCapCache.get(key);
   if (hit) return hit;
-  const cyl = new THREE.CylinderGeometry(radius, radius, length, 20, 1);
-  const top = new THREE.SphereGeometry(radius, 20, 14);
+  const cyl = new THREE.CylinderGeometry(radius, radius, length, 14, 1);
+  const top = new THREE.SphereGeometry(radius, 14, 10);
   top.translate(0, length * 0.5, 0);
-  const bot = new THREE.SphereGeometry(radius, 20, 14);
+  const bot = new THREE.SphereGeometry(radius, 14, 10);
   bot.translate(0, -length * 0.5, 0);
   const merged = stickMergeGeos([cyl, top, bot]);
   cyl.dispose(); top.dispose(); bot.dispose();
@@ -1941,8 +1941,8 @@ function makeSmoothTorsoShell(parent, col, options = {}) {
     (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t
   );
 
-  const sampleCount = 64;
-  const radialSegments = 32;
+  const sampleCount = 40;
+  const radialSegments = 22;
   const minY = controls[0].y;
   const maxY = controls[controls.length - 1].y;
   const rings = [];
@@ -3789,7 +3789,7 @@ function createRoundedStickLimb(parent, x, y, z, upperLen, lowerLen, radius, col
   if (isArm) {
     // Rounded hand that continues smoothly from the forearm cap
     const hand = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 16, 12),
+      new THREE.SphereGeometry(radius, 12, 8),
       getStickMat(col)
     );
     hand.scale.set(0.98, 0.84, 1.12);
@@ -3804,7 +3804,7 @@ function createRoundedStickLimb(parent, x, y, z, upperLen, lowerLen, radius, col
   } else {
     // Rounded foot — centered on the ankle so the leg flows into the foot
     const foot = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.03, 16, 12),
+      new THREE.SphereGeometry(radius * 1.03, 12, 8),
       getStickMat(col)
     );
     foot.scale.set(1.0, 0.72, 1.36);
@@ -3887,7 +3887,7 @@ function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, b
   // Short neck sleeve hidden between the torso top and the head bottom.
   makeStickSegment(bodyRig, 0.065, 0.12, 0, 0.61, 0, botCol, 0, 0, 0, body);
 
-  const headPart = new THREE.Mesh(new THREE.SphereGeometry(S.headRadius, 28, 22), getStickMat(botCol));
+  const headPart = new THREE.Mesh(new THREE.SphereGeometry(S.headRadius, 20, 14), getStickMat(botCol));
   headPart.position.set(0, 0.82, 0);
   if (hittable) {
     headPart.userData.hittable = true;
