@@ -7165,17 +7165,29 @@ function buildProjectsFromModel(isBattleRoyale = false) {
   const mPart = new THREE.MeshLambertMaterial({ color: 0x8d949c });
   const mChair = new THREE.MeshLambertMaterial({ color: 0x23272c });
   const innerSpots = [];
-  // a wall along x at z with a doorway cut out of it
-  const wallX = (x0, x1, z, y0, h, thick, mat, doors, solidToo) => {
-    const cuts = doors.map((c) => [c - 0.75, c + 0.75]).sort((a, b) => a[0] - b[0]);
+  // a wall along x at z with doorways cut out of it
+  const wallX = (x0, x1, z, y0, h, thick, mat, doors, solidToo, dHalf = 0.75, dH = 2.25) => {
+    const cuts = doors.map((c) => [c - dHalf, c + dHalf]).sort((a, b) => a[0] - b[0]);
     let cur = x0;
     for (const cut of cuts) {
       const a = Math.max(x0, cut[0]), b = Math.min(x1, cut[1]);
       if (a - cur > 0.05) put(a - cur, h, thick, (cur + a) / 2, y0 + h / 2, z, mat, solidToo);
-      if (b - a > 0.05 && h > 2.25) put(b - a, h - 2.25, thick, (a + b) / 2, y0 + 2.25 + (h - 2.25) / 2, z, mat, solidToo);
+      if (b - a > 0.05 && h > dH) put(b - a, h - dH, thick, (a + b) / 2, y0 + dH + (h - dH) / 2, z, mat, solidToo);
       if (b > cur) cur = b;
     }
     if (x1 - cur > 0.05) put(x1 - cur, h, thick, (cur + x1) / 2, y0 + h / 2, z, mat, solidToo);
+  };
+  // the same wall running along z at x
+  const wallZ = (z0, z1, x, y0, h, thick, mat, doors, solidToo, dHalf = 0.75, dH = 2.25) => {
+    const cuts = doors.map((c) => [c - dHalf, c + dHalf]).sort((a, b) => a[0] - b[0]);
+    let cur = z0;
+    for (const cut of cuts) {
+      const a = Math.max(z0, cut[0]), b = Math.min(z1, cut[1]);
+      if (a - cur > 0.05) put(thick, h, a - cur, x, y0 + h / 2, (cur + a) / 2, mat, solidToo);
+      if (b - a > 0.05 && h > dH) put(thick, h - dH, b - a, x, y0 + dH + (h - dH) / 2, (a + b) / 2, mat, solidToo);
+      if (b > cur) cur = b;
+    }
+    if (z1 - cur > 0.05) put(thick, h, z1 - cur, x, y0 + h / 2, (cur + z1) / 2, mat, solidToo);
   };
   // a floor slab with the stair flight's opening left through it
   const slabWithHole = (x0, x1, z0, z1, hx0, hx1, hz0, hz1, y, mat) => {
@@ -7225,7 +7237,8 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     const rw = availX / nRooms;
     const doorX = (ix0 + ix1) / 2, doorZ = (iz0 + iz1) / 2;
     // the doorway through the model's wall: drop the wall columns in the gap
-    const cutHalf = 1.1;
+    // (two cells wide, so the doorway is really walkable)
+    const cutHalf = 2.1;
     for (let gz = c.z0; gz <= c.z1; gz++) {
       for (let gx = c.x0; gx <= c.x1; gx++) {
         const k = gz * GN + gx;
@@ -7246,16 +7259,30 @@ function buildProjectsFromModel(isBattleRoyale = false) {
       // inner walls against the model's shell, so every wall reads from inside
       const isDoorS = doorSide === 's' && f === 0, isDoorN = doorSide === 'n' && f === 0;
       const isDoorE = doorSide === 'e' && f === 0, isDoorW = doorSide === 'w' && f === 0;
-      put(iw, h, wallT, (ix0 + ix1) / 2, y0 + h / 2, iz0, mWall);
-      put(iw, h, wallT, (ix0 + ix1) / 2, y0 + h / 2, iz1, mWall);
-      put(wallT, h, id, ix0, y0 + h / 2, (iz0 + iz1) / 2, mWall);
-      put(wallT, h, id, ix1, y0 + h / 2, (iz0 + iz1) / 2, mWall);
-      // the entry doorway: 1.8 m wide and 2.3 m tall in the inner face
       const dfx = doorX, dfz = doorZ;
-      if (isDoorS) { put(1.8, 2.3, wallT, dfx, y0 + 1.15, iz1, mDark, false); put(1.8, h - 2.3, wallT, dfx, y0 + 2.3 + (h - 2.3) / 2, iz1, mWall); put(0.05, 2.3, 0.05, dfx, y0 + 1.15, iz1 - 0.12, mGlow, false); }
-      if (isDoorN) { put(1.8, 2.3, wallT, dfx, y0 + 1.15, iz0, mDark, false); put(1.8, h - 2.3, wallT, dfx, y0 + 2.3 + (h - 2.3) / 2, iz0, mWall); }
-      if (isDoorE) { put(wallT, 2.3, 1.8, ix1, y0 + 1.15, dfz, mDark, false); put(wallT, h - 2.3, 1.8, ix1, y0 + 2.3 + (h - 2.3) / 2, dfz, mWall); }
-      if (isDoorW) { put(wallT, 2.3, 1.8, ix0, y0 + 1.15, dfz, mDark, false); put(wallT, h - 2.3, 1.8, ix0, y0 + 2.3 + (h - 2.3) / 2, dfz, mWall); }
+      // the entry doorway: 2.4 m wide and 2.3 m tall, cut through the wall
+      if (isDoorS) wallX(ix0, ix1, iz1, y0, h, wallT, mWall, [dfx], true, 1.2, 2.3);
+      else put(iw, h, wallT, (ix0 + ix1) / 2, y0 + h / 2, iz1, mWall);
+      if (isDoorN) wallX(ix0, ix1, iz0, y0, h, wallT, mWall, [dfx], true, 1.2, 2.3);
+      else put(iw, h, wallT, (ix0 + ix1) / 2, y0 + h / 2, iz0, mWall);
+      if (isDoorE) wallZ(iz0, iz1, ix1, y0, h, wallT, mWall, [dfz], true, 1.2, 2.3);
+      else put(wallT, h, id, ix1, y0 + h / 2, (iz0 + iz1) / 2, mWall);
+      if (isDoorW) wallZ(iz0, iz1, ix0, y0, h, wallT, mWall, [dfz], true, 1.2, 2.3);
+      else put(wallT, h, id, ix0, y0 + h / 2, (iz0 + iz1) / 2, mWall);
+      // the dark door frame and lit sign beside it, so the entrance reads
+      if (isDoorS || isDoorN) {
+        const dz = isDoorS ? iz1 - 0.05 : iz0 + 0.05;
+        put(2.6, 0.12, 0.12, dfx, y0 + 2.42, dz, mDark, false);
+        put(0.06, 2.4, 0.08, dfx - 1.25, y0 + 1.2, dz, mDark, false);
+        put(0.06, 2.4, 0.08, dfx + 1.25, y0 + 1.2, dz, mDark, false);
+        put(0.5, 0.14, 0.1, dfx + 0.9, y0 + 2.62, dz, mGlow, false);
+      } else if (isDoorE || isDoorW) {
+        const dx = isDoorE ? ix1 - 0.05 : ix0 + 0.05;
+        put(0.12, 0.12, 2.6, dx, y0 + 2.42, dfz, mDark, false);
+        put(0.08, 2.4, 0.06, dx, y0 + 1.2, dfz - 1.25, mDark, false);
+        put(0.08, 2.4, 0.06, dx, y0 + 1.2, dfz + 1.25, mDark, false);
+        put(0.1, 0.14, 0.5, dx, y0 + 2.62, dfz + 0.9, mGlow, false);
+      }
       // hallway walls (a doorway off the hall into every room)
       const roomCx = [];
       for (let i = 0; i < nRooms; i++) roomCx.push(ix0 + 0.15 + rw * (i + 0.5));
@@ -7408,9 +7435,10 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     }
   }
 
-  // ---- spawns in the middle of open streets, spread over the map
+  // ---- spawns on the sidewalk beside the buildings (so the district is in
+  // view, not an empty corner), spread over the map
   smProjectOpenSpawns.length = 0;
-  const spawnPool = openStreet.length ? openStreet : openNear;
+  const spawnPool = openNear.length ? openNear : openStreet;
   if (spawnPool.length) {
     const k = Math.min(48, spawnPool.length);
     for (let i = 0; i < k; i++) {
