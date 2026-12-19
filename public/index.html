@@ -1359,8 +1359,6 @@
       </button>
     </div>
     <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
-      <!-- THE PROJECTS is off the map menu for now (its 17 MB model): uncomment
-           this button to put it back as a Battle Royale map.
       <button id="btn-map-projects" class="mode-card-btn" type="button">
         <div class="mode-card-top">
           <span>THE PROJECTS</span>
@@ -1368,7 +1366,6 @@
         </div>
         <div class="mode-card-sub">Section 8 projects with 40 bots, enterable buildings, furniture and ~100 loot cases.</div>
       </button>
-      -->
       <button id="btn-map-harbor" class="mode-card-btn" type="button">
         <div class="mode-card-top">
           <span>HARBOR CITY</span>
@@ -5276,15 +5273,16 @@ const SM_ASSETS_BASE = (typeof location !== 'undefined' && /\.onrender\.com$/i.t
   : '';
 const CL_URL = SM_ASSETS_BASE + 'assets/city-lights/';
 const CL_TEX_SETS = [
-  // Only the scans you see up close are downloaded now: the street, the
-  // pavement, a brick wall, the concrete trims, the roof and the room floors.
-  // Everything else (the other walls and floors, the sills, the roof units and
-  // the shutters) falls back to a flat tinted colour in clMat, so the map
-  // still reads as a city but loads far less: it used to be 105 images (51 MB)
-  // of City Lights textures every time the map was picked, which took Render's
-  // free bandwidth down. Now it is 18 images (about 12 MB).
-  'asphalt_02', 'concrete_pavement', 'brick_wall_04',
-  'wall_concrete_006', 'roof_slates_02', 'floor_concrete_02'
+  'wall_layers', 'wall_painted_003', 'wall_concrete_005', 'wall_concrete_006',
+  'wall_block', 'wall_brick_001', 'wall_brick_010', 'wall_concrete_007',
+  'floor_worn', 'floor_damaged', 'floor_concrete_02', 'floor_concrete_03',
+  'floor_painted', 'floor_antislip', 'floor_brick',
+  'door_shutter', 'window_shutter', 'metal_plate',
+  'brick_wall_02', 'brick_wall_04', 'brick_wall_07', 'brick_wall_12',
+  'brick_wall_13', 'brick_floor_02', 'concrete_pavers', 'concrete_pavement',
+  'asphalt_02', 'asphalt_03', 'asphalt_04', 'asphalt_07',
+  'clay_roof_tiles_02', 'roof_slates_02', 'grey_roof_tiles_02',
+  'window_seal', 'window_steel'
 ];
 const CL_MODELS = {
   door: 'rollershutter_door',
@@ -13732,9 +13730,6 @@ function loadPick() {
     if (parsed.mode && PICK_MODE_NAMES[parsed.mode]) state.pickMode = parsed.mode;
     if (parsed.map && PICK_MAP_NAMES[parsed.map]) state.pickMap = parsed.map;
   }
-  // THE PROJECTS is off the map menu for now (its 17 MB model): a saved pick of
-  // it moves to HARBOR CITY so Battle Royale still has a map
-  if (state.pickMap === 'projects') state.pickMap = 'harbor';
 }
 
 function refreshPickUI() {
