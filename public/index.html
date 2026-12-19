@@ -4648,6 +4648,7 @@ const laserBeamDir = new THREE.Vector3();
 const laserDotPos = new THREE.Vector3();
 const laserBeamQuat = new THREE.Quaternion();
 const laserBeamForward = new THREE.Vector3(0, 0, -1);
+const laserGunQuat = new THREE.Quaternion();
 
 // Where a ray first hits the map: the same boxes the player walks into
 // (walls, floors, decks), walked cell by cell through the collider grid so it
@@ -4674,6 +4675,10 @@ function raycastLaserColliders(origin, dir, maxDist) {
     if (arr) {
       for (let n = 0; n < arr.length; n++) {
         const c = colliders[arr[n]];
+        // the lens is right up against this box (or inside it): point blank
+        if (origin.x > c.minX && origin.x < c.maxX &&
+            origin.y > c.minY && origin.y < c.maxY &&
+            origin.z > c.minZ && origin.z < c.maxZ) return 0;
         let tmin = 0, tmax = best;
         if (Math.abs(dir.x) < 1e-7) {
           if (origin.x < c.minX || origin.x > c.maxX) continue;
@@ -4716,13 +4721,15 @@ function raycastLaserColliders(origin, dir, maxDist) {
 }
 
 // Draw (or hide) the laser beam for the gun in your hands, once a frame.
-// The gun's own short beam from applyWeaponAttachmentsToModel is hidden here:
-// the real beam runs from the lens to the aim point under the crosshair.
+// The beam is the gun's own: it leaves the lens along the way the barrel points,
+// so it swings with the gun as you walk, bob, sprint, slide, reload or aim it.
+// The gun's own short beam from applyWeaponAttachmentsToModel is hidden here.
 function updateHeldLaserBeam() {
   const rig = activeWeaponModelRig;
   const emitter = rig && rig.userData ? rig.userData.laserEmitterLocal : null;
+  const r = rig && rig.userData ? rig.userData.modelRoot : null;
   if (rig && rig.userData && rig.userData.laserBeam) rig.userData.laserBeam.visible = false;
-  const active = !!emitter && !!state.activeMode && !state.isPaused && !state.usingKnife &&
+  const active = !!emitter && !!r && !!state.activeMode && !state.isPaused && !state.usingKnife &&
     !state.playerDead && !state.brEnded && !state.isCustomizingHUD &&
     rifleGroup.visible && weaponPivot.visible && rig.visible !== false;
   if (!active) {
@@ -4736,13 +4743,21 @@ function updateHeldLaserBeam() {
   const L = getWorldLaser();
   scene.updateMatrixWorld(true);
   laserEmitWorld.copy(emitter);
-  rig.localToWorld(laserEmitWorld);
-  camera.getWorldPosition(laserRayOrigin);
-  camera.getWorldDirection(laserRayDir).normalize();
+  r.localToWorld(laserEmitWorld);
+  // the barrel's own direction in the world, read straight off the gun's
+  // current pose (it follows every swing, tilt and kick of the gun)
+  r.getWorldQuaternion(laserGunQuat);
+  laserRayDir.set(0, 0, -1).applyQuaternion(laserGunQuat).normalize();
   const maxDist = 55;
-  const hitDist = raycastLaserColliders(laserRayOrigin, laserRayDir, maxDist);
+  const hitDist = raycastLaserColliders(laserEmitWorld, laserRayDir, maxDist);
+  if (hitDist === 0) {
+    // the lens is touching / inside a wall: no room for a beam
+    L.core.visible = false; L.glow.visible = false; L.line.visible = false;
+    L.dot.visible = false; L.dotGlow.visible = false;
+    return;
+  }
   const dist = hitDist > 0 ? hitDist : maxDist;
-  laserEndWorld.copy(laserRayOrigin).addScaledVector(laserRayDir, dist);
+  laserEndWorld.copy(laserEmitWorld).addScaledVector(laserRayDir, dist);
   laserBeamSpan.copy(laserEndWorld).sub(laserEmitWorld);
   const len = laserBeamSpan.length();
   if (len < 0.08) {
@@ -4751,14 +4766,6 @@ function updateHeldLaserBeam() {
     return;
   }
   laserBeamDir.copy(laserBeamSpan).multiplyScalar(1 / len);
-  // pressed right up against a wall: the aim point is behind the lens, so the
-  // beam would run backwards into your own gun — leave it off instead
-  const along = laserBeamSpan.dot(laserRayDir);
-  if (along < 0.08) {
-    L.core.visible = false; L.glow.visible = false; L.line.visible = false;
-    L.dot.visible = false; L.dotGlow.visible = false;
-    return;
-  }
   laserBeamQuat.setFromUnitVectors(laserBeamForward, laserBeamDir);
   L.glow.position.copy(laserEmitWorld);
   L.glow.quaternion.copy(laserBeamQuat);
