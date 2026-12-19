@@ -2016,6 +2016,68 @@ function playReloadSnapSound(isSeat = false) {
   }
 }
 
+// ---- bots make their own sounds, from where they are ------------------------
+// A bot is out in the map, not in your ears: its sound comes out quieter the
+// further away it is and panned to the side of you it is on (and is dropped
+// altogether when it is across the map), so a bot's grapple and a bot's shot
+// read as theirs and not as your own.
+function botSoundOut(bot, range = 55) {
+  const ctx = ensureAudio();
+  if (!ctx) return null;
+  const out = ctx.createGain();
+  out.connect(ctx.destination);
+  if (!bot || !bot.position || typeof head === 'undefined' || !head) return out;
+  const dx = bot.position.x - head.position.x;
+  const dz = bot.position.z - head.position.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist > range) return null;
+  out.gain.value = 1 / (1 + (dist / 10) * (dist / 10));
+  if (ctx.createStereoPanner && dist > 0.01) {
+    const yaw = head.rotation ? head.rotation.y : 0;
+    const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    out.disconnect();
+    out.connect(panner);
+    panner.connect(ctx.destination);
+  }
+  return out;
+}
+
+// A bot's gun firing: the crack and thump of a shot, at the bot's place.
+function playBotShotSound(bot) {
+  const ctx = ensureAudio();
+  const out = botSoundOut(bot, 70);
+  if (!ctx || !out || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 1900 + Math.random() * 500, decay: 0.06, gain: 0.9, q: 1.1, attack: 0.002 });
+  soundNoise(ctx, out, { t: now, type: 'highpass', freq: 3300, decay: 0.035, gain: 0.3 });
+  soundTone(ctx, out, { t: now, type: 'triangle', freq: 150, freqTo: 56, decay: 0.08, gain: 0.7 });
+}
+
+// A bot's grapple gun: the same recorded launch and release the player hears
+// (the synth steps in while the sample is still decoding).
+function playBotGrappleSound(bot, launching) {
+  const ctx = ensureAudio();
+  const out = botSoundOut(bot);
+  if (!ctx || !out) return;
+  const now = ctx.currentTime;
+  if (launching) {
+    if (playSample(out, 'grapple', { volume: 1.0, offset: 0.66, duration: 0.62, fadeOut: 0.1 })) return;
+    if (!noiseBuffer) return;
+    soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 940, freqTo: 360, decay: 0.09, gain: 0.6, q: 0.9, attack: 0.004 });
+    soundTone(ctx, out, { t: now, type: 'triangle', freq: 130, freqTo: 58, decay: 0.085, gain: 0.55 });
+    soundTone(ctx, out, { t: now + 0.008, type: 'square', freq: 1340, freqTo: 1180, decay: 0.055, gain: 0.16 });
+    soundNoise(ctx, out, { t: now + 0.03, type: 'bandpass', freq: 1700, freqTo: 5200, decay: 0.2, gain: 0.2, q: 3.0, attack: 0.02 });
+    return;
+  }
+  if (playSample(out, 'grapple', { volume: 1.0, offset: 2.28, duration: 0.72, fadeOut: 0.15 })) return;
+  if (!noiseBuffer) return;
+  soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 2600, decay: 0.02, gain: 0.5, q: 2.4 });
+  soundNoise(ctx, out, { t: now + 0.01, type: 'bandpass', freq: 5200, freqTo: 1600, decay: 0.14, gain: 0.26, q: 2.6, attack: 0.01 });
+  soundTone(ctx, out, { t: now + 0.02, type: 'sawtooth', freq: 430, freqTo: 150, decay: 0.22, gain: 0.08, attack: 0.01 });
+}
+
 function playHitDingSound(zone = 'body') {
   const ctx = ensureAudio();
   if (!ctx) return;
@@ -16430,6 +16492,7 @@ function tryBotGrapple(botGroup, targetPos) {
   d.aiGrappleTimer = 0.75;
   d.aiGrappleCooldown = 11.5 + Math.random() * 6.0;
   d.grounded = false;
+  playBotGrappleSound(botGroup, true);
   return true;
 }
 
@@ -16862,6 +16925,7 @@ function updateBotsArticulationAndAI(dt) {
         d.aiIsGrappling = false;
         if (d.ropeMesh) d.ropeMesh.visible = false;
         d.velY = Math.max(d.velY, 5.5);
+        playBotGrappleSound(bot, false);
       }
     } else {
       if (d.ropeMesh) d.ropeMesh.visible = false;
@@ -16963,6 +17027,7 @@ function updateBotsArticulationAndAI(dt) {
         }
       } else if (d.hasFirearm && hasLineOfSightBetween(botAimOrigin, aimPos)) {
         d.aiFireCooldown = 0.42 + Math.random() * 0.32;
+        playBotShotSound(bot);
         const spread = d.aiIsADS ? 0.135 : 0.255; // medium bot accuracy
         botAimDir.subVectors(aimPos, botAimOrigin).normalize();
         botAimDir.x += (Math.random() - 0.5) * spread;
