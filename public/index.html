@@ -1801,6 +1801,56 @@ function getStickMat(hex) {
 // A true capsule: the cylinder and its spherical end caps share the exact same
 // radius and endpoint centers. There is no overlap offset, so joints read as one
 // continuous sculpted surface instead of stacked balls or tubes.
+// A capsule (cylinder + its two end caps) as ONE merged geometry, cached and
+// shared by every character of the same size: the rig used to upload three
+// meshes per arm, leg and neck for each of the 44 bots.
+const stickCapCache = new Map();
+function stickMergeGeos(list) {
+  let total = 0, idxTotal = 0;
+  for (const g of list) {
+    total += g.attributes.position.count;
+    idxTotal += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3);
+  const idx = new Uint32Array(idxTotal);
+  let vo = 0, io = 0, hasUv = true;
+  for (const g of list) if (!g.attributes.uv) hasUv = false;
+  const uv = hasUv ? new Float32Array(total * 2) : null;
+  for (const g of list) {
+    pos.set(g.attributes.position.array, vo * 3);
+    nor.set(g.attributes.normal.array, vo * 3);
+    if (uv) uv.set(g.attributes.uv.array, vo * 2);
+    const gi = g.index;
+    if (gi) {
+      for (let i = 0; i < gi.count; i++) idx[io++] = gi.getX(i) + vo;
+    } else {
+      for (let i = 0; i < g.attributes.position.count; i++) idx[io++] = i + vo;
+    }
+    vo += g.attributes.position.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+function getStickCapsuleGeo(radius, length) {
+  const key = radius.toFixed(4) + ':' + length.toFixed(4);
+  const hit = stickCapCache.get(key);
+  if (hit) return hit;
+  const cyl = new THREE.CylinderGeometry(radius, radius, length, 20, 1);
+  const top = new THREE.SphereGeometry(radius, 20, 14);
+  top.translate(0, length * 0.5, 0);
+  const bot = new THREE.SphereGeometry(radius, 20, 14);
+  bot.translate(0, -length * 0.5, 0);
+  const merged = stickMergeGeos([cyl, top, bot]);
+  cyl.dispose(); top.dispose(); bot.dispose();
+  stickCapCache.set(key, merged);
+  return merged;
+}
+
 function makeStickSegment(parent, radius, length, x, y, z, col, rx = 0, ry = 0, rz = 0, options = {}) {
   const group = new THREE.Group();
   group.position.set(x, y, z);
@@ -1809,28 +1859,16 @@ function makeStickSegment(parent, radius, length, x, y, z, col, rx = 0, ry = 0, 
   const mat = getStickMat(col);
   const safeLen = Math.max(0.01, length);
 
-  const cylGeo = new THREE.CylinderGeometry(radius, radius, safeLen, 20, 1);
-  const cyl = new THREE.Mesh(cylGeo, mat);
-  group.add(cyl);
-
-  const capGeo = new THREE.SphereGeometry(radius, 20, 14);
-  const topCap = new THREE.Mesh(capGeo, mat);
-  topCap.position.set(0, safeLen * 0.5, 0);
-  group.add(topCap);
-
-  const botCap = new THREE.Mesh(capGeo, mat);
-  botCap.position.set(0, -safeLen * 0.5, 0);
-  group.add(botCap);
-
+  // one merged capsule mesh (cylinder + two caps) shared across characters
+  const mesh = new THREE.Mesh(getStickCapsuleGeo(radius, safeLen), mat);
   if (options.hittable) {
-    [cyl, topCap, botCap].forEach((part) => {
-      part.userData.hittable = true;
-      part.userData.hitZone = options.hitZone || 'body';
-      part.userData.botGroup = options.botGroup || null;
-      hittableBotMeshes.push(part);
-    });
+    mesh.userData.hittable = true;
+    mesh.userData.hitZone = options.hitZone || 'body';
+    mesh.userData.botGroup = options.botGroup || null;
+    hittableBotMeshes.push(mesh);
   }
 
+  group.add(mesh);
   parent.add(group);
   return group;
 }
@@ -3871,6 +3909,7 @@ function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, b
   wristGrapple.position.set(0, -S.armLower + 0.02, 0);
   wristGrapple.rotation.y = Math.PI;
   leftArm.jointPivot.add(wristGrapple);
+  bodyRig.userData.watchGroup = wristGrapple;
 
   const legs = { ...opts, hitZone: 'legs' };
   const leftLeg = createRoundedStickLimb(bodyRig, -0.11, 0.02, 0, S.legUpper, S.legLower, S.legRadius, botCol, trimCol, false, legs);
@@ -4789,10 +4828,20 @@ function buildShootingRangeMap(isFreeForAll = false) {
   grid.position.y = 0.01;
   mapWorldGroup.add(grid);
 
-  createSketchBox(44, 6, 1, 0, 3, -22);
-  createSketchBox(44, 6, 1, 0, 3, 22);
-  createSketchBox(1, 6, 44, -22, 3, 0);
-  createSketchBox(1, 6, 44, 22, 3, 0);
+  // Every wall, backstop, barrier and crate on the range is merged into one
+  // mesh per material (with its outlined edges kept as a single line batch),
+  // instead of a dozen meshes a piece.
+  const srBatches = new Map();
+  const srBox = (w, h, d, x, y, z, mat = wallMat) => {
+    let b = srBatches.get(mat);
+    if (!b) { b = clBatch(); srBatches.set(mat, b); }
+    clAddBox(b, w, h, d, x, y, z, 2.6);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+  srBox(44, 6, 1, 0, 3, -22);
+  srBox(44, 6, 1, 0, 3, 22);
+  srBox(1, 6, 44, -22, 3, 0);
+  srBox(1, 6, 44, 22, 3, 0);
 
   // An invisible barrier rises high over the walls, just outside them: no
   // jump, slide, wall-kick or grapple pull can carry her over the range
@@ -4807,16 +4856,23 @@ function buildShootingRangeMap(isFreeForAll = false) {
   addBoxCollider(0.5, srBarrierH, srBarrierLen, -srBarrierAt, srBarrierY, 0);
   addBoxCollider(0.5, srBarrierH, srBarrierLen, srBarrierAt, srBarrierY, 0);
 
-  createSketchBox(8, 5.5, 16, -15, 2.75, -4);
-  createSketchBox(8, 5.5, 16, 15, 2.75, 2);
-  createSketchBox(12, 2.2, 1.5, 0, 4.4, -10);
-  createSketchBox(2, 3.5, 1.5, -5, 1.75, -10);
-  createSketchBox(2, 3.5, 1.5, 5, 1.75, -10);
+  srBox(8, 5.5, 16, -15, 2.75, -4);
+  srBox(8, 5.5, 16, 15, 2.75, 2);
+  srBox(12, 2.2, 1.5, 0, 4.4, -10);
+  srBox(2, 3.5, 1.5, -5, 1.75, -10);
+  srBox(2, 3.5, 1.5, 5, 1.75, -10);
 
-  createSketchBox(2.4, 1.4, 1.8, -3.5, 0.7, 4, crateMat);
-  createSketchBox(1.5, 1.5, 1.5, -3.2, 2.15, 4.1, crateMat);
-  createSketchBox(3.2, 1.1, 1.2, 4.2, 0.55, -2, crateMat);
-  createSketchBox(2.0, 1.2, 2.0, 6.5, 0.6, 9, crateMat);
+  srBox(2.4, 1.4, 1.8, -3.5, 0.7, 4, crateMat);
+  srBox(1.5, 1.5, 1.5, -3.2, 2.15, 4.1, crateMat);
+  srBox(3.2, 1.1, 1.2, 4.2, 0.55, -2, crateMat);
+  srBox(2.0, 1.2, 2.0, 6.5, 0.6, 9, crateMat);
+  srBatches.forEach((b, mat) => {
+    const mesh = clBatchMesh(b, mat, true);
+    if (mesh && mesh.geometry) {
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 30), lineMat);
+      mapWorldGroup.add(edges);
+    }
+  });
 
   if (smNetSuppressBots) {
     // online or duel: the network / duel spawn brings the bots
@@ -18526,6 +18582,29 @@ function animate(now) {
       .multiply(hcHeadQInv.copy(head.quaternion).invert());
   }
   applyDrawDistance();
+  // LOD without touching the look: the 8 cm wrist watch of a bot is invisible
+  // past 30 m and a loot case is under a metre (hidden past 90 m), so only the
+  // ones in reach are drawn. That is most of the draw calls on a full map.
+  state.lodTimer = (state.lodTimer || 0) - dt;
+  if (state.lodTimer <= 0) {
+    state.lodTimer = 0.2;
+    const lx = head.position.x, ly = head.position.y, lz = head.position.z;
+    for (let i = 0; i < lootCases.length; i++) {
+      const c = lootCases[i];
+      const dx = c.position.x - lx, dy = c.position.y - ly, dz = c.position.z - lz;
+      const vis = dx * dx + dz * dz < 8100 && dy * dy < 400;
+      if (c.visible !== vis) c.visible = vis;
+    }
+    for (let i = 0; i < targets.length; i++) {
+      const b = targets[i];
+      const d = b.userData;
+      const wg = d.bodyRig && d.bodyRig.userData ? d.bodyRig.userData.watchGroup : null;
+      if (!wg) continue;
+      const dx = b.position.x - lx, dy = b.position.y - ly, dz = b.position.z - lz;
+      const vis = !d.isDead && dx * dx + dz * dz < 900 && dy * dy < 400;
+      if (wg.visible !== vis) wg.visible = vis;
+    }
+  }
   updateStorm(dt);
   if (state.activeMap === 'overhaul') drawOverhaulMinimap();
   updateNeonCycle(dt);
