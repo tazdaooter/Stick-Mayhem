@@ -2025,13 +2025,14 @@ function botSoundOut(bot, range = 55) {
   const ctx = ensureAudio();
   if (!ctx) return null;
   const out = ctx.createGain();
+  out.gain.value = 0.55;
   out.connect(ctx.destination);
   if (!bot || !bot.position || typeof head === 'undefined' || !head) return out;
   const dx = bot.position.x - head.position.x;
   const dz = bot.position.z - head.position.z;
   const dist = Math.hypot(dx, dz);
   if (dist > range) return null;
-  out.gain.value = 1 / (1 + (dist / 10) * (dist / 10));
+  out.gain.value = 0.55 / (1 + (dist / 10) * (dist / 10));
   if (ctx.createStereoPanner && dist > 0.01) {
     const yaw = head.rotation ? head.rotation.y : 0;
     const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
@@ -2044,15 +2045,22 @@ function botSoundOut(bot, range = 55) {
   return out;
 }
 
-// A bot's gun firing: the crack and thump of a shot, at the bot's place.
+// A bot's gun firing: the same shot the player's own gun makes (crack, bolt,
+// punch and slap), at the bot's place, so it reads as a gunshot going off over
+// there and not as a click in your ear.
 function playBotShotSound(bot) {
   const ctx = ensureAudio();
   const out = botSoundOut(bot, 70);
   if (!ctx || !out || !noiseBuffer) return;
   const now = ctx.currentTime;
-  soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 1900 + Math.random() * 500, decay: 0.06, gain: 0.9, q: 1.1, attack: 0.002 });
-  soundNoise(ctx, out, { t: now, type: 'highpass', freq: 3300, decay: 0.035, gain: 0.3 });
-  soundTone(ctx, out, { t: now, type: 'triangle', freq: 150, freqTo: 56, decay: 0.08, gain: 0.7 });
+  // crack
+  soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 2350 + (Math.random() - 0.5) * 220, decay: 0.065, gain: 1.0, q: 1.35, attack: 0.002 });
+  // bolt snap
+  soundNoise(ctx, out, { t: now + 0.012, type: 'highpass', freq: 3400 + (Math.random() - 0.5) * 350, decay: 0.036, gain: 0.32, attack: 0.002 });
+  // punch
+  soundTone(ctx, out, { t: now, type: 'triangle', freq: 195 + (Math.random() - 0.5) * 18, freqTo: 48, decay: 0.08, gain: 0.88 });
+  // slap
+  soundNoise(ctx, out, { t: now + 0.015, type: 'lowpass', freq: 1650, freqTo: 340, decay: 0.11, gain: 0.38, q: 0.8, attack: 0.004 });
 }
 
 // A bot's grapple gun: the same recorded launch and release the player hears
@@ -16995,6 +17003,7 @@ function updateBotsArticulationAndAI(dt) {
       if (d.aiIsGrappling) {
         d.aiIsGrappling = false;
         if (d.ropeMesh) d.ropeMesh.visible = false;
+        playBotGrappleSound(bot, false);
       }
     }
     const floorY = getSupportHeightAtPoint(bot.position.x, bot.position.z, bot.position.y + 0.35);
