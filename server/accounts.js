@@ -1,15 +1,16 @@
 // Stick Mayhem accounts, devices, reports and bans.
 //
-// The data is one JSON file kept in a branch of the game's GitHub repo (no
-// database service to sign up for):
-//   GH_DATA_TOKEN   fine-grained token, repo Stick Mayhem, Contents: read + write
-//   GH_DATA_REPO    owner/repo (default tazdaooter/Stick-Mayhem)
-//   GH_DATA_BRANCH  branch holding the data (default game-data)
+// The data is one JSON document, kept in the first place that answers:
+//   1. GitHub: a data branch of the game's own repository (needs GH_DATA_TOKEN)
+//      GH_DATA_TOKEN   fine-grained token, repo Stick Mayhem, Contents: read + write
+//      GH_DATA_REPO    owner/repo (default tazdaooter/Stick-Mayhem)
+//      GH_DATA_BRANCH  branch holding the data (default game-data)
+//   2. jsonblob.com: a free document with no account to sign up for. Its id is
+//      picked up on the first boot and kept below (JSONBLOB_ID replaces it).
+// With neither the accounts still work for the life of the process (memory
+// only), so the game never depends on the store being reachable.
 //   ADMIN_KEY       passcode for /admin (optional; when it is unset the
 //                   owner's built-in passcode is checked by its hash)
-//
-// With no token the accounts still work for the life of the process (memory
-// only), so the game never depends on GitHub being reachable.
 import crypto from "node:crypto";
 
 const TOKEN = process.env.GH_DATA_TOKEN || "";
@@ -39,6 +40,13 @@ let sha = null;
 let saveTimer = null;
 let saving = false;
 let lastLoad = 0;
+// what the admin page shows about the store: where the data came from, and
+// whether the last save reached it (so a broken store is visible, not silent)
+let loadedFrom = "";
+let loadedAt = 0;
+let lastSaveOk = false;
+let lastSaveAt = 0;
+let lastSaveError = "";
 
 function nameKey(v) {
   return String(v == null ? "" : v).trim().toLowerCase();
@@ -78,8 +86,23 @@ function publicView(a) {
   };
 }
 
-// ---- GitHub storage --------------------------------------------------------
+// ---- storage ----------------------------------------------------------------
 const apiBase = `https://api.github.com/repos/${REPO}`;
+const BLOB_API = "https://jsonblob.com/api/jsonBlob";
+// the document the game's data lives in (found on the first boot, then kept here)
+const BLOB_ID = process.env.JSONBLOB_ID || "";
+let blobId = BLOB_ID;
+function storeDurable() {
+  return !!(TOKEN || blobId);
+}
+function applyStoreData(data) {
+  if (!data || typeof data !== "object") return;
+  if (data.accounts) Object.assign(store.accounts, data.accounts);
+  if (data.devices) Object.assign(store.devices, data.devices);
+  if (data.tokens) Object.assign(store.tokens, data.tokens);
+  if (Array.isArray(data.reports)) store.reports = data.reports;
+  store.updatedAt = data.updatedAt || Date.now();
+}
 function ghHeaders() {
   return {
     Authorization: "Bearer " + TOKEN,
@@ -88,23 +111,39 @@ function ghHeaders() {
     "User-Agent": "stick-mayhem-server",
   };
 }
+// No GitHub token: make the free jsonblob document once and remember its id
+async function ensureBlob() {
+  if (TOKEN || blobId) return;
+  try {
+    const r = await fetch(BLOB_API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(store),
+    });
+    if (!r.ok) return;
+    const loc = r.headers.get("location") || "";
+    const id = loc.split("/").filter(Boolean).pop() || "";
+    if (/^[A-Za-z0-9-]{6,}$/.test(id)) {
+      blobId = id;
+      console.log("Stick Mayhem data store: jsonblob " + id);
+    }
+  } catch (_) {}
+}
 async function loadStore() {
-  if (!TOKEN) return;
+  if (!storeDurable()) return;
   lastLoad = Date.now();
+  if (!TOKEN) {
+    try {
+      const r = await fetch(`${BLOB_API}/${blobId}?t=${Date.now()}`);
+      if (r.ok) { applyStoreData(await r.json()); loadedFrom = "jsonblob"; loadedAt = Date.now(); }
+    } catch (_) {}
+    return;
+  }
   try {
     const raw = await fetch(
       `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${DATA_PATH}?t=${Date.now()}`
     );
-    if (raw.ok) {
-      const data = await raw.json();
-      if (data && typeof data === "object") {
-        if (data.accounts) Object.assign(store.accounts, data.accounts);
-        if (data.devices) Object.assign(store.devices, data.devices);
-        if (data.tokens) Object.assign(store.tokens, data.tokens);
-        if (Array.isArray(data.reports)) store.reports = data.reports;
-        store.updatedAt = data.updatedAt || Date.now();
-      }
-    }
+    if (raw.ok) { applyStoreData(await raw.json()); loadedFrom = "github"; loadedAt = Date.now(); }
     const head = await fetch(`${apiBase}/contents/${DATA_PATH}?ref=${BRANCH}&t=${Date.now()}`, { headers: ghHeaders() });
     if (head.ok) { const j = await head.json(); sha = j.sha || null; }
   } catch (_) {}
@@ -124,10 +163,27 @@ async function ensureBranch() {
 }
 let retryTimer = null;
 async function flushSave() {
-  if (!TOKEN || saving) return;
+  if (saving) return;
+  if (!TOKEN && !blobId) await ensureBlob();
+  if (!storeDurable()) return;
   saving = true;
   try {
     store.updatedAt = Date.now();
+    if (!TOKEN) {
+      const r = await fetch(`${BLOB_API}/${blobId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(store),
+      });
+      lastSaveAt = Date.now();
+      lastSaveOk = r.ok;
+      lastSaveError = r.ok ? "" : ("jsonblob answered " + r.status);
+      if (!r.ok) {
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => { flushSave(); }, 8000);
+      }
+      return;
+    }
     const body = JSON.stringify({
       message: "Update game data (accounts, reports, bans)",
       content: Buffer.from(JSON.stringify(store)).toString("base64"),
@@ -147,6 +203,9 @@ async function flushSave() {
       });
       r = await fetch(`${apiBase}/contents/${DATA_PATH}`, { method: "PUT", headers: ghHeaders(), body: body2 });
     }
+    lastSaveAt = Date.now();
+    lastSaveOk = r.ok;
+    lastSaveError = r.ok ? "" : ("github answered " + r.status);
     if (r.ok) { const j = await r.json(); sha = (j.content && j.content.sha) || sha; }
     else {
       clearTimeout(retryTimer);
@@ -160,7 +219,7 @@ async function flushSave() {
   }
 }
 function scheduleSave() {
-  if (!TOKEN) return;
+  if (!storeDurable()) return;
   if (saveTimer) return;
   saveTimer = setTimeout(() => { saveTimer = null; flushSave(); }, 1500);
 }
@@ -337,7 +396,13 @@ function adminData() {
     const k = nameKey(r.target);
     pending[k] = (pending[k] || 0) + 1;
   }
-  return { accounts, devices, reports, reportCounts: pending, storage: TOKEN ? `github:${REPO}@${BRANCH}` : "memory-only", updatedAt: store.updatedAt };
+  const storage = TOKEN
+    ? `github:${REPO}@${BRANCH}`
+    : (blobId ? `jsonblob:${blobId}` : "memory-only");
+  return {
+    accounts, devices, reports, reportCounts: pending, storage, updatedAt: store.updatedAt,
+    loadedFrom, loadedAt, lastSaveOk, lastSaveAt, lastSaveError,
+  };
 }
 function adminBan(body) {
   const key = nameKey(cleanName(body && body.name));
@@ -451,8 +516,12 @@ el('refresh').onclick=()=>load();el('q').oninput=()=>{if(data)render();};
 </script></body></html>`;
 
 export function accountRoutes(app) {
-  loadStore();
-  setInterval(() => { if (TOKEN && Date.now() - lastLoad > 5 * 60 * 1000) loadStore(); }, 60 * 1000);
+  // load the saved data (the free document is made first when there is no token)
+  (async () => {
+    await ensureBlob();
+    await loadStore();
+  })();
+  setInterval(() => { if (storeDurable() && Date.now() - lastLoad > 5 * 60 * 1000) loadStore(); }, 60 * 1000);
 
   app.post("/account/signup", (req, res) => {
     const b = req.body || {};
