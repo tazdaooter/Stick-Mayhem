@@ -14272,6 +14272,8 @@ function showMapLoadingScreen(mapKey) {
 var smNetSuppressBots = false;
 
 async function enterMatchLocal(modeKey, mapKey, net) {
+  // the attachment card is part of the loadout menu only, never of the game
+  closeAttachMenu();
   const isFFA = modeKey === 'free-for-all';
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel';
@@ -14583,6 +14585,8 @@ function refreshLoadoutMenuUI() {
 }
 
 function openLoadoutMenu() {
+  // the attachment card belongs to the loadout only: never left open
+  closeAttachMenu();
   refreshLoadoutMenuUI();
   loadoutScreen.classList.add('open');
 }
