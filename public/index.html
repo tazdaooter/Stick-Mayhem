@@ -4583,6 +4583,201 @@ function weaponGunPalette(r) {
 // Adds the chosen attachments onto a freshly built gun. The parts are painted
 // in the gun's own metals (see weaponGunPalette), so the skin pass that runs
 // next re-tints them with the rest of the gun.
+// ---- underbarrel laser beam -------------------------------------------------
+// The laser module does not just sit there: a red laser beam comes out of its
+// lens. In your hands the beam is cast from the lens to the exact spot under
+// the crosshair — a thin bright red line with a soft red glow round it — and a
+// bright red dot glows where it lands: on a wall, on the floor, or fading out
+// into the air when you aim at the sky. Out in the world (a bot's gun, a gun
+// on the ground) the gun carries its own short red beam out of the lens.
+const laserBeamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+laserBeamGeo.rotateX(Math.PI / 2);
+laserBeamGeo.translate(0, 0, -0.5);
+const laserCoreMat = new THREE.MeshBasicMaterial({
+  color: 0xff1e1e, transparent: true, opacity: 0.92,
+  blending: THREE.AdditiveBlending, depthWrite: false
+});
+const laserGlowMat = new THREE.MeshBasicMaterial({
+  color: 0xff0808, transparent: true, opacity: 0.2,
+  blending: THREE.AdditiveBlending, depthWrite: false
+});
+const laserLineMat = new THREE.LineBasicMaterial({
+  color: 0xff2222, transparent: true, opacity: 0.88, depthWrite: false
+});
+const laserDotMat = new THREE.SpriteMaterial({
+  map: getKillGlowTexture(),
+  color: new THREE.Color(0xff1e1e).convertSRGBToLinear(),
+  transparent: true, opacity: 0.95,
+  blending: THREE.AdditiveBlending, depthWrite: false
+});
+const laserDotGlowMat = new THREE.SpriteMaterial({
+  map: getKillGlowTexture(),
+  color: new THREE.Color(0xff0000).convertSRGBToLinear(),
+  transparent: true, opacity: 0.28,
+  blending: THREE.AdditiveBlending, depthWrite: false
+});
+let laserWorld = null;
+function getWorldLaser() {
+  if (laserWorld) return laserWorld;
+  const core = new THREE.Mesh(laserBeamGeo, laserCoreMat);
+  const glow = new THREE.Mesh(laserBeamGeo, laserGlowMat);
+  core.renderOrder = 8; glow.renderOrder = 7;
+  core.frustumCulled = false; glow.frustumCulled = false;
+  const lineGeo = new THREE.BufferGeometry();
+  const linePos = new Float32Array(6);
+  lineGeo.setAttribute('position', new THREE.BufferAttribute(linePos, 3));
+  const line = new THREE.Line(lineGeo, laserLineMat);
+  line.frustumCulled = false; line.renderOrder = 9;
+  const dot = new THREE.Sprite(laserDotMat);
+  const dotGlow = new THREE.Sprite(laserDotGlowMat);
+  dot.renderOrder = 11; dotGlow.renderOrder = 10;
+  scene.add(core); scene.add(glow); scene.add(line); scene.add(dot); scene.add(dotGlow);
+  core.visible = false; glow.visible = false; line.visible = false;
+  dot.visible = false; dotGlow.visible = false;
+  laserWorld = { core, glow, line, linePos, lineGeo, dot, dotGlow };
+  return laserWorld;
+}
+
+const laserRayOrigin = new THREE.Vector3();
+const laserRayDir = new THREE.Vector3();
+const laserEmitWorld = new THREE.Vector3();
+const laserEndWorld = new THREE.Vector3();
+const laserBeamSpan = new THREE.Vector3();
+const laserBeamDir = new THREE.Vector3();
+const laserDotPos = new THREE.Vector3();
+const laserBeamQuat = new THREE.Quaternion();
+const laserBeamForward = new THREE.Vector3(0, 0, -1);
+
+// Where a ray first hits the map: the same boxes the player walks into
+// (walls, floors, decks), walked cell by cell through the collider grid so it
+// stays cheap even in the district with thousands of boxes. Returns the
+// distance to the hit, or -1 when the ray goes out into open air.
+function raycastLaserColliders(origin, dir, maxDist) {
+  if (!colliderGrid || colliderGridCount !== colliders.length) rebuildColliderGrid();
+  if (!colliderGrid) return -1;
+  let best = maxDist;
+  let found = false;
+  let gx = Math.floor(origin.x / COLLIDER_CELL);
+  let gz = Math.floor(origin.z / COLLIDER_CELL);
+  const stepX = dir.x > 0 ? 1 : (dir.x < 0 ? -1 : 0);
+  const stepZ = dir.z > 0 ? 1 : (dir.z < 0 ? -1 : 0);
+  const tDeltaX = dir.x !== 0 ? COLLIDER_CELL / Math.abs(dir.x) : Infinity;
+  const tDeltaZ = dir.z !== 0 ? COLLIDER_CELL / Math.abs(dir.z) : Infinity;
+  let tMaxX = dir.x !== 0 ? (((gx + (dir.x > 0 ? 1 : 0)) * COLLIDER_CELL) - origin.x) / dir.x : Infinity;
+  let tMaxZ = dir.z !== 0 ? (((gz + (dir.z > 0 ? 1 : 0)) * COLLIDER_CELL) - origin.z) / dir.z : Infinity;
+  let tCell = 0;
+  let steps = 0;
+  while (tCell <= maxDist && steps < 64) {
+    steps++;
+    const arr = colliderGrid.get(gx + ',' + gz);
+    if (arr) {
+      for (let n = 0; n < arr.length; n++) {
+        const c = colliders[arr[n]];
+        let tmin = 0, tmax = best;
+        if (Math.abs(dir.x) < 1e-7) {
+          if (origin.x < c.minX || origin.x > c.maxX) continue;
+        } else {
+          const inv = 1 / dir.x;
+          let t1 = (c.minX - origin.x) * inv, t2 = (c.maxX - origin.x) * inv;
+          if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+          if (t1 > tmin) tmin = t1;
+          if (t2 < tmax) tmax = t2;
+          if (tmin > tmax) continue;
+        }
+        if (Math.abs(dir.y) < 1e-7) {
+          if (origin.y < c.minY || origin.y > c.maxY) continue;
+        } else {
+          const inv = 1 / dir.y;
+          let t1 = (c.minY - origin.y) * inv, t2 = (c.maxY - origin.y) * inv;
+          if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+          if (t1 > tmin) tmin = t1;
+          if (t2 < tmax) tmax = t2;
+          if (tmin > tmax) continue;
+        }
+        if (Math.abs(dir.z) < 1e-7) {
+          if (origin.z < c.minZ || origin.z > c.maxZ) continue;
+        } else {
+          const inv = 1 / dir.z;
+          let t1 = (c.minZ - origin.z) * inv, t2 = (c.maxZ - origin.z) * inv;
+          if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+          if (t1 > tmin) tmin = t1;
+          if (t2 < tmax) tmax = t2;
+          if (tmin > tmax) continue;
+        }
+        if (tmin > 0.02 && tmin < best) { best = tmin; found = true; }
+      }
+    }
+    if (tMaxX < tMaxZ) { tCell = tMaxX; gx += stepX; tMaxX += tDeltaX; }
+    else { tCell = tMaxZ; gz += stepZ; tMaxZ += tDeltaZ; }
+    if (!isFinite(tCell)) break;
+  }
+  return found ? best : -1;
+}
+
+// Draw (or hide) the laser beam for the gun in your hands, once a frame.
+// The gun's own short beam from applyWeaponAttachmentsToModel is hidden here:
+// the real beam runs from the lens to the aim point under the crosshair.
+function updateHeldLaserBeam() {
+  const rig = activeWeaponModelRig;
+  const emitter = rig && rig.userData ? rig.userData.laserEmitterLocal : null;
+  if (rig && rig.userData && rig.userData.laserBeam) rig.userData.laserBeam.visible = false;
+  const active = !!emitter && !!state.activeMode && !state.isPaused && !state.usingKnife &&
+    !state.playerDead && !state.brEnded && !state.isCustomizingHUD &&
+    rifleGroup.visible && weaponPivot.visible && rig.visible !== false;
+  if (!active) {
+    const w = laserWorld;
+    if (w) {
+      w.core.visible = false; w.glow.visible = false; w.line.visible = false;
+      w.dot.visible = false; w.dotGlow.visible = false;
+    }
+    return;
+  }
+  const L = getWorldLaser();
+  scene.updateMatrixWorld(true);
+  laserEmitWorld.copy(emitter);
+  rig.localToWorld(laserEmitWorld);
+  camera.getWorldPosition(laserRayOrigin);
+  camera.getWorldDirection(laserRayDir).normalize();
+  const maxDist = 55;
+  const hitDist = raycastLaserColliders(laserRayOrigin, laserRayDir, maxDist);
+  const dist = hitDist > 0 ? hitDist : maxDist;
+  laserEndWorld.copy(laserRayOrigin).addScaledVector(laserRayDir, dist);
+  laserBeamSpan.copy(laserEndWorld).sub(laserEmitWorld);
+  const len = laserBeamSpan.length();
+  if (len < 0.08) {
+    L.core.visible = false; L.glow.visible = false; L.line.visible = false;
+    L.dot.visible = false; L.dotGlow.visible = false;
+    return;
+  }
+  laserBeamDir.copy(laserBeamSpan).multiplyScalar(1 / len);
+  laserBeamQuat.setFromUnitVectors(laserBeamForward, laserBeamDir);
+  L.glow.position.copy(laserEmitWorld);
+  L.glow.quaternion.copy(laserBeamQuat);
+  L.glow.scale.set(0.0065, 0.0065, len);
+  L.core.position.copy(laserEmitWorld);
+  L.core.quaternion.copy(laserBeamQuat);
+  L.core.scale.set(0.0017, 0.0017, len);
+  const a = L.linePos;
+  a[0] = laserEmitWorld.x; a[1] = laserEmitWorld.y; a[2] = laserEmitWorld.z;
+  a[3] = laserEndWorld.x; a[4] = laserEndWorld.y; a[5] = laserEndWorld.z;
+  L.lineGeo.attributes.position.needsUpdate = true;
+  L.lineGeo.computeBoundingSphere();
+  // the dot where it lands, pulled a hair off the surface so it shows in front
+  laserDotPos.copy(laserEndWorld).addScaledVector(laserBeamDir, -0.035);
+  const dotSize = Math.min(0.24, 0.05 + dist * 0.0024);
+  L.dot.position.copy(laserDotPos);
+  L.dot.scale.setScalar(dotSize);
+  L.dotGlow.position.copy(laserDotPos);
+  L.dotGlow.scale.setScalar(dotSize * 3.2);
+  // aimed at the sky: no surface to land on, so the dot fades away with the air
+  const fade = hitDist > 0 ? 1 : Math.max(0, 1 - (dist - 18) / 37);
+  L.dot.material.opacity = 0.95 * fade;
+  L.dotGlow.material.opacity = 0.28 * fade;
+  L.core.visible = true; L.glow.visible = true; L.line.visible = true;
+  L.dot.visible = fade > 0.05;
+  L.dotGlow.visible = fade > 0.05;
+}
+
 function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
   const r = rig && rig.userData ? rig.userData.modelRoot : null;
   if (!r) return;
@@ -4694,6 +4889,19 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       lens.position.set(0, uy - 0.015, uz - 0.036);
       lens.rotation.y = Math.PI;
       r.add(lens);
+      // the red laser itself, out of the lens and down the barrel. A gun held
+      // in your hands draws the real beam to the aim point (see
+      // updateHeldLaserBeam); a bot's gun or one on the ground carries this
+      // fixed beam so everyone sees the laser is fitted and lit.
+      const beam = new THREE.Mesh(laserBeamGeo, laserCoreMat);
+      beam.position.set(0, uy - 0.015, uz - 0.04);
+      beam.scale.set(0.0022, 0.0022, 9);
+      beam.renderOrder = 6;
+      beam.frustumCulled = false;
+      if (rig.userData.playerHeld) beam.visible = false;
+      r.add(beam);
+      rig.userData.laserBeam = beam;
+      rig.userData.laserEmitterLocal = new THREE.Vector3(0, uy - 0.015, uz - 0.04);
     }
   }
 
@@ -21247,6 +21455,7 @@ function animate(now) {
 
   pollGamepad(dt);
   updatePlayer(dt);
+  updateHeldLaserBeam();
   updateCityDoors(dt);
   // keep the harbor sky level in the world, so the clouds stay put as you turn
   if (harborSky && harborSky.visible && harborSky.parent === camera) {
