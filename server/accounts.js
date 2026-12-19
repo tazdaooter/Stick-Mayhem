@@ -87,6 +87,8 @@ function publicView(a) {
 }
 
 // ---- storage ----------------------------------------------------------------
+// The data lives in the repository's data branch (GH_DATA_TOKEN), so a restart
+// or a new deploy keeps every account, device, report and ban.
 const apiBase = `https://api.github.com/repos/${REPO}`;
 const BLOB_API = "https://jsonblob.com/api/jsonBlob";
 // the document the game's data lives in (found on the first boot, then kept here)
