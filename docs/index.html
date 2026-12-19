@@ -4331,9 +4331,17 @@ function computeWeaponAttachAnchors(rig) {
     return y;
   };
   const len = Math.max(0.3, maxZ - minZ);
-  const topZ = muzzle.z + len * 0.42;
+  // the top is a median of several samples along the gun: the rail / receiver
+  // top, not the tall front or rear sight that happens to sit at one spot
+  const tops = [];
+  for (const k of [0.3, 0.38, 0.46, 0.54, 0.62, 0.7]) {
+    const y = topAt(muzzle.z + len * k);
+    if (Number.isFinite(y)) tops.push(y);
+  }
+  tops.sort((a, b) => a - b);
+  const topZ = muzzle.z + len * 0.5;
   const botZ = muzzle.z + len * 0.32;
-  const topY = topAt(topZ);
+  const topY = tops.length ? tops[Math.floor(tops.length / 2)] : NaN;
   const botY = botAt(botZ);
   return {
     muzzle,
@@ -4353,12 +4361,7 @@ function magBottomInPivot(magPivot) {
   const inv = new THREE.Matrix4().copy(magPivot.matrixWorld).invert();
   const m = new THREE.Matrix4();
   const b = new THREE.Box3();
-  let bottom = Infinity;
-  let cx = 0;
-  let cz = 0;
-  let w = 0;
-  let d = 0;
-  let count = 0;
+  const parts = [];
   magPivot.traverse((o) => {
     if (!o.isMesh || !o.geometry || o === magPivot) return;
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
@@ -4366,15 +4369,26 @@ function magBottomInPivot(magPivot) {
     b.copy(o.geometry.boundingBox);
     m.multiplyMatrices(inv, o.matrixWorld);
     b.applyMatrix4(m);
-    bottom = Math.min(bottom, b.min.y);
-    cx += (b.min.x + b.max.x) * 0.5;
-    cz += (b.min.z + b.max.z) * 0.5;
-    w = Math.max(w, b.max.x - b.min.x);
-    d = Math.max(d, b.max.z - b.min.z);
-    count++;
+    parts.push({
+      x: (b.min.x + b.max.x) * 0.5,
+      y: (b.min.y + b.max.y) * 0.5,
+      z: (b.min.z + b.max.z) * 0.5,
+      minY: b.min.y,
+      rx: o.rotation ? o.rotation.x : 0,
+      w: b.max.x - b.min.x,
+      h: b.max.y - b.min.y,
+      d: b.max.z - b.min.z
+    });
   });
-  if (!count || !Number.isFinite(bottom)) return null;
-  return { bottom, cx: cx / count, cz: cz / count, w, d };
+  if (!parts.length) return null;
+  parts.sort((p, q) => p.y - q.y);
+  const last = parts[0];
+  const prev = parts[1] || null;
+  return {
+    bottom: last.minY, cx: last.x, cz: last.z, ly: last.y, lz: last.z,
+    rx: last.rx, w: last.w, h: last.h, d: last.d,
+    prev: prev ? { y: prev.y, z: prev.z, rx: prev.rx } : null
+  };
 }
 
 // Adds the chosen attachments onto a freshly built gun. The parts are painted
@@ -4392,29 +4406,33 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
   const add = (w, h, d, x, y, z, col = gunMetalDark, rx = 0, ry = 0, rz = 0) =>
     makeOutlinedPart(r, w, h, d, x, y, z, col, rx, ry, rz);
 
-  // ---- optic: sits on the top of the gun at the anchor ----
+  // ---- optic: a low mount on the rail, then the hood round an open window ----
   if (sel.optic !== 'none') {
     const oy = A.opticY;
     const oz = A.opticZ;
-    add(0.044, 0.014, 0.05, 0, oy + 0.007, oz, gunMetalMid);
     if (sel.optic === 'reddot' || sel.optic === 'holo') {
-      const wide = sel.optic === 'holo' ? 0.05 : 0.038;
-      const tall = sel.optic === 'holo' ? 0.05 : 0.04;
-      const deep = sel.optic === 'holo' ? 0.07 : 0.056;
-      add(wide, 0.01, deep, 0, oy + 0.019, oz, gunMetalDark);
-      add(wide, tall, 0.008, 0, oy + 0.019 + tall * 0.5, oz + deep * 0.5 - 0.006, gunMetalDark);
-      add(wide, 0.008, deep, 0, oy + 0.019 + tall, oz, gunMetalDark);
-      [-wide * 0.5 + 0.006, wide * 0.5 - 0.006].forEach((x) =>
-        add(0.008, tall, deep * 0.72, x, oy + 0.019 + tall * 0.5, oz, gunMetalDark));
-      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.012, 20), new THREE.MeshBasicMaterial({ color: 0x1c2b32 }));
-      lens.position.set(0, oy + 0.019 + tall * 0.5, oz + deep * 0.5 - 0.002);
+      const big = sel.optic === 'holo';
+      const wide = big ? 0.046 : 0.036;
+      const tall = big ? 0.03 : 0.024;
+      const deep = big ? 0.06 : 0.05;
+      // the low mount that clamps the rail
+      add(wide + 0.008, 0.009, deep + 0.004, 0, oy + 0.0045, oz, gunMetalMid);
+      // the hood: thin bottom, top and two side bars round an open window
+      const by = oy + 0.009;
+      add(wide, 0.006, deep, 0, by + 0.003, oz, gunMetalDark);
+      add(wide, 0.006, deep, 0, by + tall + 0.009, oz, gunMetalDark);
+      [-wide * 0.5 + 0.003, wide * 0.5 - 0.003].forEach((x) =>
+        add(0.006, tall, deep, x, by + 0.006 + tall * 0.5, oz, gunMetalDark));
+      const cy = by + 0.006 + tall * 0.5;
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(Math.min(wide, tall) * 0.46, 20), new THREE.MeshBasicMaterial({ color: 0x1c2b32 }));
+      lens.position.set(0, cy, oz + deep * 0.5 - 0.004);
       r.add(lens);
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0035, 12), new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
-      dot.position.set(0, oy + 0.019 + tall * 0.5, oz + deep * 0.5 - 0.0005);
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0028, 12), new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
+      dot.position.set(0, cy, oz + deep * 0.5 + 0.0005);
       r.add(dot);
     } else if (sel.optic === 'scope4') {
-      gunScope(r, 0, oy + 0.055, oz, 0.2, 0.02, 0.03, 0.024, gunMetalDark);
-      [-0.06, 0.06].forEach((z) => add(0.026, 0.036, 0.026, 0, oy + 0.026, oz + z, gunMetalMid));
+      gunScope(r, 0, oy + 0.036, oz, 0.19, 0.017, 0.026, 0.02, gunMetalDark);
+      [-0.055, 0.055].forEach((z) => add(0.024, 0.03, 0.024, 0, oy + 0.015, oz + z, gunMetalMid));
     }
   }
 
@@ -4423,10 +4441,11 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
     const my = A.muzzle.y;
     const mz = A.muzzle.z;
     if (sel.muzzle === 'suppressor') {
-      makeGunTube(r, 0.03, 0.26, 0, my, mz - 0.13, gunMetalDark);
-      makeGunTube(r, 0.033, 0.02, 0, my, mz, gunMetalMid);
-      makeGunTube(r, 0.026, 0.012, 0, my, mz - 0.266, gunMetalMid);
-      rig.userData.muzzleLocal = new THREE.Vector3(0, my, mz - 0.25);
+      // a slim can a touch fatter than the barrel, on a short mount collar
+      makeGunTube(r, 0.023, 0.21, 0, my, mz - 0.105, gunMetalDark);
+      makeGunTube(r, 0.027, 0.018, 0, my, mz, gunMetalMid);
+      makeGunTube(r, 0.019, 0.01, 0, my, mz - 0.215, gunMetalMid);
+      rig.userData.muzzleLocal = new THREE.Vector3(0, my, mz - 0.2);
     } else if (sel.muzzle === 'flash') {
       makeGunTube(r, 0.021, 0.09, 0, my, mz - 0.045, gunMetalDark);
       for (let i = 0; i < 3; i++) {
@@ -4463,15 +4482,25 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
     }
   }
 
-  // ---- extended magazine: carries the magazine on further down ----
+  // ---- extended magazine: carries the magazine on along its own curve ----
   if (sel.magazine === 'extended' && rig.userData.magPivot) {
     const mp = rig.userData.magPivot;
     const M = magBottomInPivot(mp);
     if (M) {
-      const w = Math.max(0.03, Math.min(0.05, M.w));
-      const d = Math.max(0.044, Math.min(0.07, M.d));
-      makeOutlinedPart(mp, w, 0.1, d, M.cx, M.bottom - 0.048, M.cz, gunMetalDark);
-      makeOutlinedPart(mp, w + 0.004, 0.016, d + 0.004, M.cx, M.bottom - 0.1, M.cz, gunMetalMid);
+      // the last two parts of the magazine give its step (down and forward)
+      // and its turn, so the extra length follows the curve and its taper
+      const sy = M.prev ? M.ly - M.prev.y : -M.h * 0.9;
+      const sz = M.prev ? M.lz - M.prev.z : 0;
+      const srx = M.prev ? M.rx - M.prev.rx : 0;
+      const w = M.w;
+      const d = M.d;
+      const h = M.h;
+      const a = { y: M.ly + sy * 0.85, z: M.lz + sz * 0.85, rx: M.rx + srx * 0.85 };
+      makeOutlinedPart(mp, w, h, d, M.cx, a.y, a.z, gunMetalDark, a.rx, 0, 0);
+      const b2 = { y: M.ly + sy * 1.7, z: M.lz + sz * 1.7, rx: M.rx + srx * 1.7 };
+      makeOutlinedPart(mp, w * 0.97, h, d * 0.96, M.cx, b2.y, b2.z, gunMetalDark, b2.rx, 0, 0);
+      // the floor plate across the end of the magazine
+      makeOutlinedPart(mp, w + 0.004, 0.014, d + 0.004, M.cx, b2.y + sy * 0.5, b2.z + sz * 0.5, gunMetalMid, b2.rx, 0, 0);
     }
   }
 
