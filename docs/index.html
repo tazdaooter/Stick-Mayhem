@@ -5048,9 +5048,16 @@ function buildShootingRangeMap(isFreeForAll = false) {
 // the brick facades, the roofs, the doors and the steel, and 11 scanned glTF
 // models for the roll-shutter doors and windows, the street lamps, the bins,
 // the crates, the benches, the planters, the shrubs and the room furniture.
-// They load once at page start; a model still on its way is left out.
+// They load once, the first time City Lights is picked; a model still on its
+// way is left out.
 // ============================================================================
-const CL_URL = 'assets/city-lights/';
+// Render's free service counts every byte it serves (it was suspended for it):
+// the Render copy of the page takes the big assets from the GitHub Pages mirror
+// while the Pages copy and localhost use their own files. Same files, same game.
+const SM_ASSETS_BASE = (typeof location !== 'undefined' && /\.onrender\.com$/i.test(location.hostname))
+  ? 'https://tazdaooter.github.io/Stick-Mayhem/'
+  : '';
+const CL_URL = SM_ASSETS_BASE + 'assets/city-lights/';
 const CL_TEX_SETS = [
   'wall_layers', 'wall_painted_003', 'wall_concrete_005', 'wall_concrete_006',
   'wall_block', 'wall_brick_001', 'wall_brick_010', 'wall_concrete_007',
@@ -5130,8 +5137,12 @@ function clLoadImage(url) {
   });
 }
 
-// One quiet pass over every scan while the menus are up.
-async function clPreload() {
+let clPreloadPromise = null;
+function clPreload() {
+  if (!clPreloadPromise) clPreloadPromise = clPreloadOnce();
+  return clPreloadPromise;
+}
+async function clPreloadOnce() {
   const loader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
   await Promise.all(CL_TEX_SETS.map(async (name) => {
     const [diff, nor, rough] = await Promise.all([
@@ -5182,25 +5193,20 @@ async function clPreload() {
   }
   clReady = true;
 }
-clPreload();
 
 // The NYC district the Mesh Editor exported (nyc-district-light.glb): the whole
 // Projects map as one textured model. It is 17 MB, so it is NOT loaded while the
-// menus are up: it downloads the first time the Projects map is picked (every
-// visit downloading it is what blew Render's free bandwidth), and
-// buildProjectsMap places it instead of building its low-poly box stand-ins.
-const NYC_DISTRICT_URL = 'assets/nyc-district-light.glb';
-// The GitHub Pages copy of the same GLB is free bandwidth: the Render deploy
-// takes the model from there first, so its 17 MB costs the Render service
-// nothing, and falls back to the copy served next to the page.
-const NYC_DISTRICT_CDN = 'https://tazdaooter.github.io/Stick-Mayhem/assets/nyc-district-light.glb';
+// menus are up: it downloads the first time the Projects map is picked, from the
+// GitHub Pages mirror on Render (SM_ASSETS_BASE), and buildProjectsMap places it
+// instead of building its low-poly box stand-ins.
+const NYC_DISTRICT_URL = SM_ASSETS_BASE + 'assets/nyc-district-light.glb';
 let nycDistrictModel = null;
 let nycDistrictLoading = null;
 function nycDistrictPreload() {
   if (nycDistrictLoading) return nycDistrictLoading;
   const loader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
   if (!loader) return Promise.resolve(null);
-  const urls = [NYC_DISTRICT_CDN, NYC_DISTRICT_URL];
+  const urls = [NYC_DISTRICT_URL, 'assets/nyc-district-light.glb'];
   nycDistrictLoading = new Promise((resolve) => {
     const tryAt = (i) => {
       if (i >= urls.length) { resolve(null); return; }
@@ -13704,6 +13710,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   document.body.classList.toggle('in-harbor', mapKey === 'harbor');
 
   if (mapKey === 'city-lights') {
+    // the City Lights scans (104 MB) only download the first time the map is picked
+    if (!clReady) await clPreload();
     buildCityLightsMap(isFFA);
     head.position.set(0, 1.65, 22);
     state.yaw = 0;
