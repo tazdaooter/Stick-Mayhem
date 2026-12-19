@@ -24,12 +24,23 @@ const MODE_LIMITS = {
 
 // ---- matchmaking -----------------------------------------------------------
 export const LOBBY_MAX_WAIT = 120;   // seconds. The match never waits longer.
-const LOBBY_EARLY_AFTER = 18;        // seconds waited before an early start (minimum humans met)
+// The queue window is worked out from who is online right now (see
+// queueTarget), not from a fixed clock: nobody else around means a short wait
+// and then bots; a free player in a lobby is given a window to land here; a
+// player in a match is only waited for when their match is nearly over — nobody
+// is pulled out of a running game.
+const QUEUE_ALONE_WAIT = 12;     // seconds when nobody else is online
+const QUEUE_FREE_WAIT = 18;      // seconds for someone free in the same queue
+const QUEUE_OTHER_WAIT = 10;     // seconds for someone free in another queue
+const QUEUE_END_WAIT = 40;       // a match with this many seconds left is waited for
+const QUEUE_END_GRACE = 8;        // extra seconds after a match should have ended
 // A beat held after somebody joins the queue before the map loads: the room
 // counts its last seconds down instead of snapping into the match the instant
 // the second player arrives (it reads like a queue again).
 const LOBBY_HOLD_ON_JOIN = 6;
 const LOADING_MAX_WAIT = 30;         // seconds for clients to report the map loaded
+// Every live room on this server: who is online, for the queue window.
+const liveRooms = new Set();
 
 // ---- match rules -----------------------------------------------------------
 const FFA_MATCH_TIME = 240;           // seconds
@@ -127,6 +138,7 @@ export class MatchRoom extends Room {
     this.queueStart = 0;
     this.lastJoinAt = 0;
     this.phaseTimer = 0;
+    liveRooms.add(this);
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
     this.lastHitAt = new Map();
     this.lastStateAt = new Map();
@@ -391,13 +403,61 @@ export class MatchRoom extends Room {
     }
   }
 
+  // Roughly how many seconds this room's match has left, so another queue can
+  // tell when the people in it will be free again. -1 while it is a lobby.
+  matchLeft() {
+    const st = this.state;
+    if (!st) return -1;
+    if (st.phase === "lobby") return -1;
+    if (st.phase === "loading") return 10;
+    if (st.phase === "ended") return 5;
+    const t = st.matchTime || 0;
+    if (this.mode === "free-for-all") return Math.max(0, FFA_MATCH_TIME - t);
+    if (this.mode === "battle-royale") {
+      // the storm closes one ring at a time: the last ring ends the match
+      const rings = stormRingsFor(this.map).length;
+      return Math.max(0, (rings - 1) * STORM_PHASE_TIME - t);
+    }
+    // a duel has no clock: count a full one down from two minutes
+    return Math.max(15, 120 - t);
+  }
+
+  // How long this queue waits before the match starts (bots fill the empty
+  // seats), worked out from who else is online on this server:
+  //   - free players in another lobby may land here: a window is given
+  //   - players in a match nearly over are waited for until it ends
+  //   - a match far from over is not waited for: the wait goes on without
+  //     them, so nobody is pulled out of a game
+  //   - nobody else online: a short wait, then the bots fill the room
+  queueTarget() {
+    let others = 0;
+    let wait = 0;
+    for (const room of liveRooms) {
+      if (room === this || !room || !room.state) continue;
+      const st = room.state;
+      if (!st.players) continue;
+      let humans = 0;
+      st.players.forEach((p) => { if (!p.isBot && p.connected) humans++; });
+      if (!humans) continue;
+      others += humans;
+      const left = room.matchLeft();
+      if (left < 0) {
+        const same = room.mode === this.mode && room.map === this.map;
+        wait = Math.max(wait, same ? QUEUE_FREE_WAIT : QUEUE_OTHER_WAIT);
+      } else if (left <= QUEUE_END_WAIT) {
+        wait = Math.max(wait, left + QUEUE_END_GRACE);
+      }
+    }
+    if (!others) return QUEUE_ALONE_WAIT;
+    // more people around means more chances one of them lands here
+    return Math.min(LOBBY_MAX_WAIT, wait + Math.min(6, others));
+  }
+
   // ---- lobby / matchmaking ------------------------------------------------
   tickLobby() {
     if (this.state.phase !== "lobby") return;
     if (!this.queueStart) return;
     const waited = (Date.now() - this.queueStart) / 1000;
-    const left = Math.max(0, LOBBY_MAX_WAIT - waited);
-    this.state.timeLeft = Math.ceil(left);
     const humans = this.state.humans;
     if (humans <= 0) {
       // nobody left: restart the wait for the next player who shows up
@@ -406,8 +466,11 @@ export class MatchRoom extends Room {
       this.state.timeLeft = LOBBY_MAX_WAIT;
       return;
     }
+    const target = Math.min(LOBBY_MAX_WAIT, Math.max(0, this.queueTarget()));
+    this.state.queueDeadline = this.queueStart + target * 1000;
+    this.state.timeLeft = Math.ceil(Math.max(0, target - waited));
     const full = humans >= this.maxClients;
-    const early = humans >= this.minHumans && waited >= LOBBY_EARLY_AFTER;
+    const early = waited >= target;
     const expired = waited >= LOBBY_MAX_WAIT;
     // Hold off a beat after the last join: the countdown ticks its last few
     // seconds down, then the map loads. The deadline still overrides the hold,
@@ -855,6 +918,7 @@ export class MatchRoom extends Room {
   }
 
   onDispose() {
+    liveRooms.delete(this);
     this.lastHitAt.clear();
     this.lastStateAt.clear();
     this.lastBotStateAt.clear();
