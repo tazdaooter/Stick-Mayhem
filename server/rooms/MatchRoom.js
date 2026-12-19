@@ -142,6 +142,9 @@ export class MatchRoom extends Room {
     this.onMessage("bd", (client, data) => this.onBotDamage(client, data));
     this.onMessage("ready", (client) => this.onClientReady(client));
     this.onMessage("ping", (client) => { try { client.send("pong", Date.now()); } catch (_) {} });
+    // the player pressed RETURN TO LOBBY (or left the match on purpose): a real
+    // quit, so the room stops counting them at once
+    this.onMessage("leave", (client) => this.leaveMatch(client));
   }
 
   // ---- helpers -------------------------------------------------------------
@@ -268,7 +271,57 @@ export class MatchRoom extends Room {
     });
   }
 
-  async onLeave(client, consented) {
+  // A player who left for good is taken out of the room's players: the match
+  // stops counting them (no ghost humans), the bots move to the next human host,
+  // and the match goes on for everybody else. Their kills, deaths and headshots
+  // were already counted for the database when they happened, so those stay.
+  removePlayer(client) {
+    const sessionId = client.sessionId;
+    const player = this.state.players.get(sessionId);
+    if (player && player.alive && this.state.phase === "playing") {
+      player.alive = false;
+      player.hp = 0;
+      this.broadcast("elim", {
+        v: sessionId, k: "", z: "left",
+        vn: player.name, kn: "", vk: "PLAYER", kk: "",
+      });
+    }
+    if (player) this.state.players.delete(sessionId);
+    if (this.accountOf) this.accountOf.delete(sessionId);
+    this.readyClients.delete(sessionId);
+    this.lastStateAt.delete(sessionId);
+    this.lastBotStateAt.delete(sessionId);
+    if (this.hostId === sessionId) this.reassignHost();
+    this.state.players.forEach((p) => {
+      if (p.isBot && p.host === sessionId) p.host = this.hostId || "";
+    });
+    this.recount();
+    if (this.state.phase !== "playing") return;
+    // nobody left to play for: the match ends now (no room kept running on
+    // the server for a player who already quit)
+    if (this.state.humans <= 0) { this.endMatch(""); return; }
+    if (this.mode === "duel") {
+      let a = 0, b = 0;
+      this.state.players.forEach((p) => {
+        if (p.isBot) return;
+        if (p.team === 1) b++; else a++;
+      });
+      // a whole team walked out: the other team takes the duel
+      if (a === 0 || b === 0) this.endMatch(a > 0 ? this.teamMateId(0) : (b > 0 ? this.teamMateId(1) : ""));
+      return;
+    }
+    this.checkWinAfterElim();
+  }
+
+  // the player quit on purpose (RETURN TO LOBBY / TITLE SCREEN): out of the match
+  leaveMatch(client) {
+    this.removePlayer(client);
+    try { client.leave(4000); } catch (_) {}
+  }
+
+  async onLeave(client, code) {
+    // Colyseus passes the close code: 4000 is a consented leave
+    const consented = code === 4000 || code === true;
     const sessionId = client.sessionId;
     const player = this.state.players.get(sessionId);
     if (this.state.phase === "lobby") {
@@ -298,10 +351,7 @@ export class MatchRoom extends Room {
           return;
         }
       }
-      player.connected = false;
-      player.alive = false;
-      this.recount();
-      if (this.hostId === sessionId) this.reassignHost();
+      this.removePlayer(client);
       return;
     }
 
@@ -321,18 +371,9 @@ export class MatchRoom extends Room {
           return;
         }
       }
-      // gone for good: an eliminated player, and the bots move to the next human
-      if (player.alive) {
-        player.alive = false;
-        player.hp = 0;
-        this.broadcast("elim", {
-          v: sessionId, k: "", z: "left",
-          vn: player.name, kn: "", vk: "PLAYER",
-        });
-      }
-      if (this.hostId === sessionId) this.reassignHost();
-      this.recount();
-      this.checkWinAfterElim();
+      // gone for good: out of the match (an eliminated player, and the bots
+      // move to the next human)
+      this.removePlayer(client);
     }
   }
 

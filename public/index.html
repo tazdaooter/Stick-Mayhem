@@ -17948,20 +17948,25 @@ const SMNet = {
       this.phase = 'lobby';
       this.statusText = 'WAITING FOR PLAYERS…';
       if (room.state) this.roomState = room.state;
-      room.onStateChange((state) => { this.roomState = state; });
+      // the handlers below belong to this room only: once the player leaves it
+      // (RETURN TO LOBBY), a late message from it is ignored, so an old match
+      // can never pop its result screen over the menu
+      const live = () => this.room === room;
+      room.onStateChange((state) => { if (!live()) return; this.roomState = state; });
       room.onMessage('welcome', (msg) => {
-        if (!msg) return;
+        if (!live() || !msg) return;
         if (msg.sessionId) this.sessionId = msg.sessionId;
         if (msg.hostId) this.hostId = msg.hostId;
         if (typeof msg.team === 'number') this.team = msg.team | 0;
         if (typeof msg.teamSize === 'number' && msg.teamSize > 0) this.teamSize = msg.teamSize | 0;
       });
-      room.onMessage('match-start', (msg) => this.onMatchStart(msg));
-      room.onMessage('match-begin', () => this.onMatchBegin());
-      room.onMessage('shot', (msg) => this.onRemoteShot(msg));
-      room.onMessage('elim', (msg) => this.onElim(msg));
-      room.onMessage('match-end', (msg) => this.onMatchEnd(msg));
+      room.onMessage('match-start', (msg) => { if (live()) this.onMatchStart(msg); });
+      room.onMessage('match-begin', () => { if (live()) this.onMatchBegin(); });
+      room.onMessage('shot', (msg) => { if (live()) this.onRemoteShot(msg); });
+      room.onMessage('elim', (msg) => { if (live()) this.onElim(msg); });
+      room.onMessage('match-end', (msg) => { if (live()) this.onMatchEnd(msg); });
       room.onMessage('room-error', (msg) => {
+        if (!live()) return;
         const code = msg && msg.code;
         if (code === 'banned') {
           const reason = (msg && msg.reason) || 'Banned by the game owner.';
@@ -17974,9 +17979,10 @@ const SMNet = {
           : 'The server refused the join.');
       });
       room.onError((code, message) => {
+        if (!live()) return;
         this.onConnectionError('Server error ' + code + (message ? ': ' + message : ''));
       });
-      room.onLeave((code) => this.onRoomLeft(code));
+      room.onLeave((code) => { if (live()) this.onRoomLeft(code); });
       this.updateLobbyFromState();
       this.updateMatchmakingUI();
     } catch (err) {
@@ -18569,12 +18575,17 @@ const SMNet = {
 
   leaveMatch() {
     const finishing = this.phase === 'ended';
-    if (this.room) {
-      try { this.room.send('leave'); } catch (_) {}
-      try { this.room.leave(true); } catch (_) {}
+    const room = this.room;
+    // let the room go first, so a message still on its way from it is ignored
+    this.room = null;
+    if (room) {
+      // tell the server this is a real quit: it takes the player out of the
+      // match for good (no longer counted, never named the winner), then the
+      // connection closes
+      try { room.send('leave'); } catch (_) {}
+      try { room.leave(true); } catch (_) {}
     }
     this.cleanupEntities();
-    this.room = null;
     this.online = false;
     this.connecting = false;
     this.roomState = null;
