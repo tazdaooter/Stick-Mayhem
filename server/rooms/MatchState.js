@@ -26,6 +26,8 @@ export const NetPlayer = schema({
   // the gun in their hand: everyone in the room draws them the same
   look: t.string().default(""),
   skin: t.string().default("default"),
+  // the attachments on the gun in their hand: four slot digits ("" = no gun)
+  attach: t.string().default(""),
   alive: t.boolean().default(true),
   connected: t.boolean().default(true),
   spawnIndex: t.uint8().default(0),
