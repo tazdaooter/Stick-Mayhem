@@ -1,0 +1,31 @@
+name: Dev watch
+
+# Once an hour, and one deeper look a day (13:07 UTC = 8:07 in New York): look at
+# the live game and drop a short plain-words note in the owner database
+# (data/store.json on the game-data branch) — see scripts/dev-watch.mjs.
+on:
+  schedule:
+    - cron: '17 * * * *'
+    - cron: '7 13 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - 'docs/**'
+
+permissions:
+  contents: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Look at the game and write the note
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/dev-watch.mjs

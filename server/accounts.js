@@ -34,6 +34,7 @@ const store = {
   devices: {},    // deviceId -> { account, banned, lastSeenAt, fp }
   tokens: {},     // sha256(token) -> { account, deviceId, createdAt }
   reports: [],    // { id, at, reporter, target, reason, details, mode, map }
+  devNotes: [],   // { at, kind: "hourly" | "daily", text } — what the watcher saw in the game
   updatedAt: 0,
 };
 let sha = null;
@@ -103,6 +104,7 @@ function applyStoreData(data) {
   if (data.devices) Object.assign(store.devices, data.devices);
   if (data.tokens) Object.assign(store.tokens, data.tokens);
   if (Array.isArray(data.reports)) store.reports = data.reports;
+  if (Array.isArray(data.devNotes)) store.devNotes = data.devNotes;
   store.updatedAt = data.updatedAt || Date.now();
 }
 function ghHeaders() {
@@ -410,6 +412,7 @@ function adminData() {
     : (blobId ? `jsonblob:${blobId}` : "memory-only");
   return {
     accounts, devices, reports, reportCounts: pending, storage, updatedAt: store.updatedAt,
+    devNotes: store.devNotes.slice().reverse().slice(0, 200),
     loadedFrom, loadedAt, lastSaveOk, lastSaveAt, lastSaveError, blobError,
   };
 }
@@ -491,6 +494,7 @@ tr.banned td{color:#ff8a7a}
 <div class="card"><div class="small" style="margin-bottom:6px">ACCOUNTS (signed in)</div><div id="accounts"></div></div>
 <div class="card"><div class="small" style="margin-bottom:6px">PLAYERS (every player who joined a match, by player ID)</div><div id="players"></div></div>
 <div class="card"><div class="small" style="margin-bottom:6px">REPORTS (newest first)</div><div id="reports"></div></div>
+<div class="card"><div class="small" style="margin-bottom:6px">DEV NOTES — what the watcher saw in the game (newest first)</div><div id="devnotes"></div></div>
 </div></div><script>
 let key='';let data=null;
 const el=(id)=>document.getElementById(id);
@@ -519,7 +523,9 @@ function render(){const q=el('q').value.trim().toLowerCase();
   let ids='';
   for(const d of ds){ids+='<span class="tag">'+esc(d.id)+'</span><button onclick="banDevice(&#39;'+esc(d.id)+'&#39;,'+(d.banned?'false':'true')+')">'+(d.banned?'UNBAN':'BAN')+'</button> ';}
   r+='<div class="rep"><span class="tag">'+esc(x.reason)+'</span>'+esc(x.reporter)+(x.reporterName&&x.reporterName!==x.reporter?' ('+esc(x.reporterName)+')':'')+' → <b>'+esc(x.target)+'</b> · '+esc(x.mode)+'/'+esc(x.map)+' · '+new Date(x.at).toLocaleString()+(x.details?' · '+esc(x.details):'')+(ids?'<div class="small" style="margin-top:4px">TARGET PLAYER ID: '+ids+'</div>':'')+'</div>';}
- el('reports').innerHTML=r||'<div class="small">No reports yet.</div>';}
+ el('reports').innerHTML=r||'<div class="small">No reports yet.</div>';
+ let dn='';for(const x of (data.devNotes||[]).slice(0,100)){dn+='<div class="rep"><span class="tag">'+esc(x.kind||'hourly')+'</span>'+esc(new Date(x.at).toLocaleString())+' · '+esc(x.text)+'</div>';}
+ el('devnotes').innerHTML=dn||'<div class="small">No dev notes yet.</div>';}
 el('go').onclick=()=>{key=el('key').value.trim();load();};
 el('refresh').onclick=()=>load();el('q').oninput=()=>{if(data)render();};
 </script></body></html>`;
