@@ -610,9 +610,11 @@ export class MatchRoom extends Room {
     // account stats: the server counts every kill (headshots too) and death
     if (this.accountOf) {
       const ka = killer ? this.accountOf.get(attackerId) : "";
-      const killerHuman = !!killer && !killer.isBot;
-      if (ka) accounts.recordKill(ka, zone, killerHuman);
       const va = this.accountOf.get(targetId);
+      // account stats: the server counts every kill (headshots too) and death.
+      // Only a human account has a PvP record: a bot's kill or death is not one.
+      const killerHuman = !!killer && !killer.isBot;
+      if (ka) accounts.recordKill(ka, zone, !!va);
       if (va) accounts.recordDeath(va, killerHuman);
     }
 
