@@ -7154,23 +7154,25 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     }
   }
 
-  // spawns on the open streets, spread so no squad lands on top of each other
+  // spawns on the sidewalk beside the buildings (so the district is in view
+  // and not an empty corner of the map), spread so no squad lands together
   smProjectOpenSpawns.length = 0;
-  if (openStreet.length) {
-    const k = Math.min(48, openStreet.length);
+  const spawnPool = openNear.length ? openNear : openStreet;
+  if (spawnPool.length) {
+    const k = Math.min(48, spawnPool.length);
     for (let i = 0; i < k; i++) {
-      const idx = Math.floor(i * openStreet.length / k) % openStreet.length;
-      const sp = openStreet[(idx + (i % 3)) % openStreet.length];
+      const idx = Math.floor(i * spawnPool.length / k) % spawnPool.length;
+      const sp = spawnPool[(idx + (i % 3)) % spawnPool.length];
       smProjectOpenSpawns.push(sp);
     }
   }
 
   if (isBattleRoyale && !smNetSuppressBots) {
     const botSpawns = [];
-    if (openStreet.length) {
+    if (spawnPool.length) {
       for (let i = 0; i < 44; i++) {
-        const idx = Math.floor(i * openStreet.length / 44) % openStreet.length;
-        botSpawns.push(openStreet[(idx + 7) % openStreet.length]);
+        const idx = Math.floor(i * spawnPool.length / 44) % spawnPool.length;
+        botSpawns.push(spawnPool[(idx + 7) % spawnPool.length]);
       }
     } else {
       for (let i = 0; i < 44; i++) {
