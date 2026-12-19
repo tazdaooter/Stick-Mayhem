@@ -1921,9 +1921,10 @@ function playGrappleLaunchSound() {
   master.gain.setValueAtTime(0.42, now);
   master.connect(ctx.destination);
 
-  // The recorded grapple: the hook fires and the line runs out (the first part
-  // of the extending & retracting clip).
-  if (playSample(master, 'grapple', { volume: 1.0, offset: 0, duration: 1.45, fadeOut: 0.2 })) return;
+  // The recorded grapple: the hook fires and the line runs out. In the clip
+  // that is the burst from 0.66s to 1.28s (the rest is the pause and the
+  // retract), so only that part is played.
+  if (playSample(master, 'grapple', { volume: 1.0, offset: 0.66, duration: 0.62, fadeOut: 0.1 })) return;
   if (!noiseBuffer) return;
 
   // air puff out of the launcher
@@ -1950,8 +1951,9 @@ function playGrappleCutSound() {
   master.gain.setValueAtTime(0.34, now);
   master.connect(ctx.destination);
 
-  // The latch snaps and the line zips back in: the retracting half of the clip.
-  if (playSample(master, 'grapple', { volume: 1.0, offset: 1.9, duration: 1.7, fadeOut: 0.25 })) return;
+  // The latch snaps and the line zips back in: the retracting burst at 2.28s
+  // to 3.0s of the same clip.
+  if (playSample(master, 'grapple', { volume: 1.0, offset: 2.28, duration: 0.72, fadeOut: 0.15 })) return;
   if (!noiseBuffer) return;
 
   // latch click
@@ -1978,15 +1980,18 @@ function playReloadSnapSound(isSeat = false) {
   try { spec = getEquippedWeaponSpec(); } catch (_) {}
   const gunId = spec && spec.id;
   const shellFed = gunId === 'shotgun' || gunId === 'spas' || gunId === 'db';
+  // Each recorded clip is silent until its click, so the offsets start just
+  // before the sound in each: the rifle click is at 1.15s, the pistol's mag out
+  // at 0.70s and its mag in at 1.57s, the shotgun's pump rack at 1.52s.
   if (!isSeat) {
     // magazine release: the crisp click of it coming out of the well
-    if (playSample(master, 'reloadRifle', { volume: 0.9, offset: 0, duration: 0.95, fadeOut: 0.15 })) return;
+    if (playSample(master, 'reloadRifle', { volume: 0.9, offset: 1.05, duration: 0.32, fadeOut: 0.08 })) return;
   } else if (shellFed) {
     // shell-fed gun: the pump rack seats it
-    if (playSample(master, 'reloadShotgun', { volume: 0.95, offset: 0, duration: 1.55, fadeOut: 0.12 })) return;
+    if (playSample(master, 'reloadShotgun', { volume: 0.95, offset: 1.3, duration: 0.42, fadeOut: 0.08 })) return;
   } else {
     // the magazine slides home and the slide is racked
-    if (playSample(master, 'reloadPistol', { volume: 0.95, offset: 0.8, duration: 1.1, fadeOut: 0.15 })) return;
+    if (playSample(master, 'reloadPistol', { volume: 0.95, offset: 1.42, duration: 0.46, fadeOut: 0.1 })) return;
   }
   if (!noiseBuffer) return;
 
