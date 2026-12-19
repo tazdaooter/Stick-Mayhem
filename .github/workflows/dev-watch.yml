@@ -13,6 +13,9 @@ on:
     paths:
       - 'public/**'
       - 'docs/**'
+      - 'server/**'
+      - 'scripts/**'
+      - '.github/workflows/dev-watch.yml'
 
 permissions:
   contents: write
