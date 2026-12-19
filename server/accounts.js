@@ -565,6 +565,23 @@ export function accountRoutes(app) {
     if (!adminKeyOk(req.query.key)) { res.status(403).json({ ok: false }); return; }
     res.json(adminBan(req.body || {}));
   });
+  // owner-only: which free data store answers this server (setup check)
+  app.get("/admin/store-probe", async (req, res) => {
+    if (!adminKeyOk(req.query.key)) { res.status(403).json({ ok: false }); return; }
+    const out = {};
+    const probe = async (name, url, init) => {
+      try {
+        const r = await fetch(url, init);
+        out[name] = r.status + " " + (await r.text()).slice(0, 90);
+      } catch (e) { out[name] = "ERR " + String((e && e.message) || e); }
+    };
+    const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+    const body = JSON.stringify({ accounts: {}, devices: {}, tokens: {}, reports: [] });
+    await probe("jsonblobPlain", BLOB_API, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    await probe("jsonblobBrowser", BLOB_API, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": ua, Origin: "https://jsonblob.com", Referer: "https://jsonblob.com/" }, body });
+    await probe("jsonstorage", "https://api.jsonstorage.net/v1/json", { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": ua }, body });
+    res.json(out);
+  });
 }
 
 export const accounts = {
