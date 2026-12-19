@@ -1,0 +1,399 @@
+// Stick Mayhem accounts, devices, reports and bans.
+//
+// The data is one JSON file kept in a branch of the game's GitHub repo (no
+// database service to sign up for):
+//   GH_DATA_TOKEN   fine-grained token, repo Stick Mayhem, Contents: read + write
+//   GH_DATA_REPO    owner/repo (default tazdaooter/Stick-Mayhem)
+//   GH_DATA_BRANCH  branch holding the data (default game-data)
+//   ADMIN_KEY       passcode for /admin (the admin page is off when unset)
+//
+// With no token the accounts still work for the life of the process (memory
+// only), so the game never depends on GitHub being reachable.
+import crypto from "node:crypto";
+
+const TOKEN = process.env.GH_DATA_TOKEN || "";
+const REPO = process.env.GH_DATA_REPO || "tazdaooter/Stick-Mayhem";
+const BRANCH = process.env.GH_DATA_BRANCH || "game-data";
+const DATA_PATH = "data/store.json";
+const ADMIN_KEY = process.env.ADMIN_KEY || "";
+
+const store = {
+  accounts: {},   // nameKey -> account
+  devices: {},    // deviceId -> { account, banned, lastSeenAt, fp }
+  tokens: {},     // sha256(token) -> { account, deviceId, createdAt }
+  reports: [],    // { id, at, reporter, target, reason, details, mode, map }
+  updatedAt: 0,
+};
+let sha = null;
+let saveTimer = null;
+let saving = false;
+let lastLoad = 0;
+
+function nameKey(v) {
+  return String(v == null ? "" : v).trim().toLowerCase();
+}
+function cleanName(v) {
+  return String(v == null ? "" : v).replace(/[^\w \-\[\]\.]/g, "").trim().slice(0, 14);
+}
+function cleanDevice(v) {
+  return String(v == null ? "" : v).replace(/[^\w\-]/g, "").slice(0, 64);
+}
+function hashPassword(password, salt) {
+  return crypto.scryptSync(String(password), salt, 32).toString("hex");
+}
+function hashToken(t) {
+  return crypto.createHash("sha256").update(String(t)).digest("hex");
+}
+function newToken() {
+  return crypto.randomBytes(24).toString("hex");
+}
+function publicView(a) {
+  const kills = a.kills | 0, deaths = a.deaths | 0, hs = a.headshots | 0;
+  return {
+    name: a.name,
+    kills,
+    deaths,
+    headshots: hs,
+    kd: +(kills / Math.max(1, deaths)).toFixed(2),
+    hsPct: kills > 0 ? +((hs / kills) * 100).toFixed(1) : 0,
+    banned: !!a.banned,
+  };
+}
+
+// ---- GitHub storage --------------------------------------------------------
+const apiBase = `https://api.github.com/repos/${REPO}`;
+function ghHeaders() {
+  return {
+    Authorization: "Bearer " + TOKEN,
+    Accept: "application/vnd.github+json",
+    "Content-Type": "application/json",
+    "User-Agent": "stick-mayhem-server",
+  };
+}
+async function loadStore() {
+  if (!TOKEN) return;
+  lastLoad = Date.now();
+  try {
+    const raw = await fetch(
+      `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${DATA_PATH}?t=${Date.now()}`
+    );
+    if (raw.ok) {
+      const data = await raw.json();
+      if (data && typeof data === "object") {
+        if (data.accounts) Object.assign(store.accounts, data.accounts);
+        if (data.devices) Object.assign(store.devices, data.devices);
+        if (data.tokens) Object.assign(store.tokens, data.tokens);
+        if (Array.isArray(data.reports)) store.reports = data.reports;
+        store.updatedAt = data.updatedAt || Date.now();
+      }
+    }
+    const head = await fetch(`${apiBase}/contents/${DATA_PATH}?ref=${BRANCH}&t=${Date.now()}`, { headers: ghHeaders() });
+    if (head.ok) { const j = await head.json(); sha = j.sha || null; }
+  } catch (_) {}
+}
+async function ensureBranch() {
+  const r = await fetch(`${apiBase}/git/ref/heads/${BRANCH}`, { headers: ghHeaders() });
+  if (r.ok) return true;
+  const m = await fetch(`${apiBase}/git/ref/heads/main`, { headers: ghHeaders() });
+  if (!m.ok) return false;
+  const mj = await m.json();
+  const c = await fetch(`${apiBase}/git/refs`, {
+    method: "POST",
+    headers: ghHeaders(),
+    body: JSON.stringify({ ref: `refs/heads/${BRANCH}`, sha: mj.object && mj.object.sha }),
+  });
+  return c.ok || c.status === 422;
+}
+let retryTimer = null;
+async function flushSave() {
+  if (!TOKEN || saving) return;
+  saving = true;
+  try {
+    store.updatedAt = Date.now();
+    const body = JSON.stringify({
+      message: "Update game data (accounts, reports, bans)",
+      content: Buffer.from(JSON.stringify(store)).toString("base64"),
+      branch: BRANCH,
+      ...(sha ? { sha } : {}),
+    });
+    let r = await fetch(`${apiBase}/contents/${DATA_PATH}`, { method: "PUT", headers: ghHeaders(), body });
+    if (r.status === 404 || r.status === 422) {
+      await ensureBranch();
+      const head = await fetch(`${apiBase}/contents/${DATA_PATH}?ref=${BRANCH}`, { headers: ghHeaders() });
+      sha = head.ok ? ((await head.json()).sha || null) : null;
+      const body2 = JSON.stringify({
+        message: "Update game data (accounts, reports, bans)",
+        content: Buffer.from(JSON.stringify(store)).toString("base64"),
+        branch: BRANCH,
+        ...(sha ? { sha } : {}),
+      });
+      r = await fetch(`${apiBase}/contents/${DATA_PATH}`, { method: "PUT", headers: ghHeaders(), body: body2 });
+    }
+    if (r.ok) { const j = await r.json(); sha = (j.content && j.content.sha) || sha; }
+    else {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => { flushSave(); }, 8000);
+    }
+  } catch (_) {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { flushSave(); }, 8000);
+  } finally {
+    saving = false;
+  }
+}
+function scheduleSave() {
+  if (!TOKEN) return;
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => { saveTimer = null; flushSave(); }, 1500);
+}
+
+// ---- accounts --------------------------------------------------------------
+function isBanned(nameKeyOrAccount, deviceId) {
+  const a = store.accounts[nameKey(nameKeyOrAccount)];
+  if (a && a.banned) return a.banReason || "Banned by the game owner.";
+  const d = deviceId ? store.devices[deviceId] : null;
+  if (d && d.banned) return d.banReason || "This device is banned.";
+  return "";
+}
+function issueSession(a, deviceId) {
+  const token = newToken();
+  store.tokens[hashToken(token)] = { account: a.name, deviceId: deviceId || "", createdAt: Date.now() };
+  a.lastSeenAt = Date.now();
+  a.devices = Array.isArray(a.devices) ? a.devices : [];
+  if (deviceId && !a.devices.includes(deviceId)) a.devices.push(deviceId);
+  if (deviceId) {
+    store.devices[deviceId] = { account: a.name, banned: !!(store.devices[deviceId] && store.devices[deviceId].banned), banReason: (store.devices[deviceId] && store.devices[deviceId].banReason) || "", lastSeenAt: Date.now(), fp: (store.devices[deviceId] && store.devices[deviceId].fp) || "" };
+  }
+  scheduleSave();
+  return token;
+}
+function signup(rawName, password, deviceId, fp) {
+  const name = cleanName(rawName);
+  const key = nameKey(name);
+  if (!name || name.length < 3) return { ok: false, error: "NAME TOO SHORT (3+ LETTERS)" };
+  if (!password || String(password).length < 4) return { ok: false, error: "PASSWORD TOO SHORT (4+)" };
+  if (store.accounts[key]) return { ok: false, error: "NAME ALREADY TAKEN" };
+  const devBan = deviceId ? store.devices[deviceId] : null;
+  if (devBan && devBan.banned) return { ok: false, error: "DEVICE BANNED: " + (devBan.banReason || "") };
+  const salt = crypto.randomBytes(16).toString("hex");
+  const a = {
+    name, pass: hashPassword(password, salt), salt,
+    devices: [], kills: 0, headshots: 0, deaths: 0,
+    banned: false, banReason: "", createdAt: Date.now(), lastSeenAt: Date.now(),
+  };
+  store.accounts[key] = a;
+  if (deviceId) store.devices[deviceId] = { account: name, banned: false, banReason: "", lastSeenAt: Date.now(), fp: fp || "" };
+  const token = issueSession(a, deviceId);
+  return { ok: true, name, token };
+}
+function login(rawName, password, deviceId) {
+  const key = nameKey(cleanName(rawName));
+  const a = store.accounts[key];
+  if (!a) return { ok: false, error: "NO ACCOUNT WITH THAT NAME" };
+  if (hashPassword(password, a.salt) !== a.pass) return { ok: false, error: "WRONG PASSWORD" };
+  const banReason = isBanned(key, deviceId);
+  if (banReason) return { ok: false, banned: true, error: "BANNED: " + banReason };
+  const token = issueSession(a, deviceId);
+  return { ok: true, name: a.name, token };
+}
+function autoLogin(token, deviceId) {
+  const s = token ? store.tokens[hashToken(token)] : null;
+  const a = s ? store.accounts[nameKey(s.account)] : null;
+  if (!a) return { ok: false, error: "SESSION EXPIRED" };
+  const banReason = isBanned(a.name, deviceId);
+  if (banReason) return { ok: false, banned: true, error: "BANNED: " + banReason };
+  if (deviceId && !a.devices.includes(deviceId)) a.devices.push(deviceId);
+  if (deviceId) {
+    const d = store.devices[deviceId] || { account: a.name, banned: false, banReason: "", lastSeenAt: 0, fp: "" };
+    d.account = a.name; d.lastSeenAt = Date.now();
+    store.devices[deviceId] = d;
+  }
+  a.lastSeenAt = Date.now();
+  scheduleSave();
+  return { ok: true, name: a.name, token };
+}
+function verifyToken(token, deviceId) {
+  const s = token ? store.tokens[hashToken(token)] : null;
+  const a = s ? store.accounts[nameKey(s.account)] : null;
+  if (!a) return null;
+  return { account: nameKey(a.name), name: a.name, banned: isBanned(a.name, deviceId) };
+}
+// match stats (the server sees every kill) — `account` is the name key or ""
+function recordKill(accountKey, zone) {
+  const a = store.accounts[accountKey];
+  if (!a) return;
+  a.kills = (a.kills | 0) + 1;
+  if (zone === "head") a.headshots = (a.headshots | 0) + 1;
+  a.lastSeenAt = Date.now();
+  scheduleSave();
+}
+function recordDeath(accountKey) {
+  const a = store.accounts[accountKey];
+  if (!a) return;
+  a.deaths = (a.deaths | 0) + 1;
+  a.lastSeenAt = Date.now();
+  scheduleSave();
+}
+let reportSeq = 0;
+function report(data) {
+  const target = cleanName(data && data.target);
+  if (!target) return { ok: false, error: "NO PLAYER" };
+  const auth = verifyToken(data.token, cleanDevice(data.deviceId));
+  const last = store.reports[store.reports.length - 1];
+  if (last && Date.now() - last.at < 4000 && last.deviceId === cleanDevice(data.deviceId)) {
+    return { ok: false, error: "TOO FAST — WAIT A MOMENT" };
+  }
+  reportSeq++;
+  store.reports.push({
+    id: Date.now().toString(36) + "-" + reportSeq,
+    at: Date.now(),
+    reporter: auth ? auth.name : "GUEST",
+    reporterDevice: cleanDevice(data.deviceId),
+    target,
+    reason: String((data && data.reason) || "OTHER").slice(0, 24),
+    details: String((data && data.details) || "").replace(/[^\w \-\[\]\.\!\?\,]/g, "").slice(0, 200),
+    mode: String((data && data.mode) || "").slice(0, 24),
+    map: String((data && data.map) || "").slice(0, 24),
+  });
+  if (store.reports.length > 500) store.reports = store.reports.slice(-500);
+  scheduleSave();
+  return { ok: true };
+}
+
+// ---- admin -----------------------------------------------------------------
+function adminData() {
+  const accounts = Object.keys(store.accounts).map((k) => {
+    const a = store.accounts[k];
+    return { ...publicView(a), devices: a.devices || [], banReason: a.banReason || "", lastSeenAt: a.lastSeenAt || 0 };
+  }).sort((a, b) => b.kills - a.kills);
+  const devices = Object.keys(store.devices).map((id) => ({
+    id,
+    ...store.devices[id],
+  }));
+  const reports = store.reports.slice().reverse();
+  const pending = {};
+  for (const r of store.reports) {
+    const k = nameKey(r.target);
+    pending[k] = (pending[k] || 0) + 1;
+  }
+  return { accounts, devices, reports, reportCounts: pending, storage: TOKEN ? `github:${REPO}@${BRANCH}` : "memory-only", updatedAt: store.updatedAt };
+}
+function adminBan(body) {
+  const key = nameKey(cleanName(body && body.name));
+  const a = store.accounts[key];
+  if (a) {
+    a.banned = body.ban !== false;
+    a.banReason = a.banned ? String(body.reason || "Banned by the game owner.").slice(0, 120) : "";
+    for (const d of a.devices || []) {
+      const dev = store.devices[d];
+      if (!dev) continue;
+      dev.banned = a.banned;
+      dev.banReason = a.banReason;
+    }
+    scheduleSave();
+    return { ok: true };
+  }
+  const did = cleanDevice(body && body.deviceId);
+  if (did) {
+    const dev = store.devices[did] || { account: "", banned: false, banReason: "", lastSeenAt: 0, fp: "" };
+    dev.banned = body.ban !== false;
+    dev.banReason = dev.banned ? String(body.reason || "This device is banned.").slice(0, 120) : "";
+    store.devices[did] = dev;
+    scheduleSave();
+    return { ok: true };
+  }
+  return { ok: false, error: "not found" };
+}
+function recordJoin(accountKey, deviceId) {
+  const a = store.accounts[accountKey];
+  if (a) { a.lastSeenAt = Date.now(); scheduleSave(); }
+  const dev = deviceId ? store.devices[deviceId] : null;
+  if (dev) { dev.lastSeenAt = Date.now(); }
+}
+
+const ADMIN_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stick Mayhem · Admin</title><style>
+body{margin:0;background:#12100e;color:#f0ebe3;font-family:system-ui,-apple-system,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:16px}
+h1{font-size:20px;letter-spacing:2px;margin:0 0 4px}
+.sub{color:#b8a888;font-size:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+input,button{font:inherit;background:#1f1b16;color:#f0ebe3;border:1px solid #5a4a2a;border-radius:6px;padding:8px 10px}
+button{cursor:pointer}button.primary{background:#e8b34a;color:#1a1408;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid #2e2820;text-align:left;white-space:nowrap}
+th{color:#e8b34a;font-size:11px;letter-spacing:1px}
+tr.banned td{color:#ff8a7a}
+.small{font-size:11px;color:#b8a888}.card{background:#1a1612;border:1px solid #2e2820;border-radius:8px;padding:12px;margin-bottom:12px}
+.rep{font-size:12px;padding:6px 0;border-bottom:1px solid #2e2820}
+.tag{background:#3a2e1a;color:#e8b34a;border-radius:4px;padding:1px 6px;font-size:11px;margin-right:6px}
+</style></head><body><div class="wrap">
+<h1>STICK MAYHEM · OWNER DATABASE</h1><div class="sub" id="status">Enter your admin key.</div>
+<div class="row"><input id="key" type="password" placeholder="Admin key" style="min-width:220px"><button id="go" class="primary">OPEN</button></div>
+<div id="main" style="display:none">
+<div class="row"><input id="q" placeholder="Search names…" style="flex:1;min-width:180px"><button id="refresh">REFRESH</button></div>
+<div class="card"><div id="accounts"></div></div>
+<div class="card"><div class="small" style="margin-bottom:6px">REPORTS (newest first)</div><div id="reports"></div></div>
+</div></div><script>
+let key='';let data=null;
+const el=(id)=>document.getElementById(id);
+const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function load(){const r=await fetch('/admin/data?key='+encodeURIComponent(key));if(!r.ok){el('status').textContent='Wrong key or admin off.';return;}data=await r.json();el('status').textContent=data.storage+' · accounts '+data.accounts.length+' · reports '+data.reports.length;el('main').style.display='';render();}
+function render(){const q=el('q').value.trim().toLowerCase();const list=data.accounts.filter(a=>!q||a.name.toLowerCase().includes(q));
+ let h='<table><tr><th>NAME</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>HEADSHOT %</th><th>REPORTS</th><th>DEVICES</th><th></th></tr>';
+ for(const a of list){const n=data.reportCounts[a.name.toLowerCase()]||0;h+='<tr class="'+(a.banned?'banned':'')+'"><td>'+esc(a.name)+(a.banned?' <span class="tag">BANNED</span>':'')+'</td><td>'+a.kills+'</td><td>'+a.deaths+'</td><td>'+a.kd.toFixed(2)+'</td><td>'+a.hsPct.toFixed(1)+'%</td><td>'+n+'</td><td class="small">'+esc((a.devices||[]).join(', ').slice(0,40))+'</td><td>'+(a.banned
+   ?'<button onclick="ban(&#39;'+esc(a.name)+'&#39;,false)">UNBAN</button>'
+   :'<button onclick="ban(&#39;'+esc(a.name)+'&#39;,true)">BAN</button>')+'</td></tr>';}
+ h+='</table>';el('accounts').innerHTML=h;
+ let r='';for(const x of data.reports.slice(0,100)){r+='<div class="rep"><span class="tag">'+esc(x.reason)+'</span>'+esc(x.reporter)+' → <b>'+esc(x.target)+'</b> · '+esc(x.mode)+'/'+esc(x.map)+' · '+new Date(x.at).toLocaleString()+(x.details?' · '+esc(x.details):'')+'</div>';}
+ el('reports').innerHTML=r||'<div class="small">No reports yet.</div>';}
+async function ban(name,on){const reason=on?(prompt('Ban reason for '+name+':','Cheating')||'Banned by the game owner.'):'';const r=await fetch('/admin/ban?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,ban:on,reason})});if(r.ok)load();}
+el('go').onclick=()=>{key=el('key').value.trim();load();};
+el('refresh').onclick=()=>load();el('q').oninput=()=>{if(data)render();};
+</script></body></html>`;
+
+export function accountRoutes(app) {
+  loadStore();
+  setInterval(() => { if (TOKEN && Date.now() - lastLoad > 5 * 60 * 1000) loadStore(); }, 60 * 1000);
+
+  app.post("/account/signup", (req, res) => {
+    const b = req.body || {};
+    res.json(signup(b.name, b.password, cleanDevice(b.deviceId), String(b.fp || "").slice(0, 120)));
+  });
+  app.post("/account/login", (req, res) => {
+    const b = req.body || {};
+    res.json(login(b.name, b.password, cleanDevice(b.deviceId)));
+  });
+  app.post("/account/auto", (req, res) => {
+    const b = req.body || {};
+    res.json(autoLogin(String(b.token || ""), cleanDevice(b.deviceId)));
+  });
+  app.get("/community", (req, res) => {
+    const q = String(req.query.q || "").trim().toLowerCase();
+    const list = Object.keys(store.accounts).map((k) => publicView(store.accounts[k]))
+      .filter((a) => !q || a.name.toLowerCase().includes(q))
+      .sort((a, b) => b.kills - a.kills);
+    res.json({ ok: true, count: list.length, players: list });
+  });
+  app.post("/report", (req, res) => {
+    let body = req.body;
+    if (typeof body === "string") { try { body = JSON.parse(body); } catch (_) { body = {}; } }
+    res.json(report(body || {}));
+  });
+  app.get("/admin", (req, res) => {
+    if (!ADMIN_KEY) { res.status(404).type("text/plain").send("The admin page is off (ADMIN_KEY is not set)."); return; }
+    res.type("html").send(ADMIN_PAGE);
+  });
+  app.get("/admin/data", (req, res) => {
+    if (!ADMIN_KEY || String(req.query.key || "") !== ADMIN_KEY) { res.status(403).json({ ok: false }); return; }
+    res.json(adminData());
+  });
+  app.post("/admin/ban", (req, res) => {
+    if (!ADMIN_KEY || String(req.query.key || "") !== ADMIN_KEY) { res.status(403).json({ ok: false }); return; }
+    res.json(adminBan(req.body || {}));
+  });
+}
+
+export const accounts = {
+  verifyToken, recordKill, recordDeath, recordJoin, isBanned, nameKey, cleanDevice,
+};

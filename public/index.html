@@ -69,6 +69,31 @@
   #kill-card-sub {
     font-size: 10px; color: #fca5a5; margin-top: 2px; text-align: center;
   }
+  /* the small card while you are dead in Free For All or Duel: who got you,
+     and a way to report them. It stays up until you respawn. */
+  #death-card {
+    position: fixed; top: 56px; left: 50%; transform: translateX(-50%) translateY(-6px);
+    background: rgba(26, 26, 26, 0.92); color: #f7f4ee;
+    border: 2px solid #dc2626; box-shadow: 3px 3px 0px #1a1a1a;
+    padding: 6px 14px; font-size: 12px; font-weight: bold; letter-spacing: 0.8px;
+    opacity: 0; pointer-events: none; z-index: 26; white-space: nowrap;
+    transition: opacity 0.12s ease, transform 0.12s ease;
+    text-align: center;
+  }
+  #death-card.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0px);
+  }
+  #death-card-sub {
+    font-size: 10px; color: #fca5a5; margin-top: 2px; text-align: center;
+  }
+  #btn-death-report {
+    pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    margin-top: 5px; background: rgba(247, 244, 238, 0.95); border: 2px solid #1a1a1a;
+    padding: 3px 10px; font-family: inherit; font-weight: bold; font-size: 10px; letter-spacing: 0.8px;
+    color: #1a1a1a; box-shadow: 2px 2px 0px #1a1a1a; cursor: pointer;
+  }
+  #btn-death-report:active { background: #1a1a1a; color: #f7f4ee; }
 
   #btn-pause {
     pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
@@ -244,6 +269,7 @@
   #br-end-overlay.open { display: flex; }
   #br-end-overlay .menu-panel { width: 320px; }
   #br-end-title { font-size: 22px; font-weight: bold; letter-spacing: 1px; }
+  #br-end-killer { font-size: 13px; font-weight: 800; letter-spacing: 0.8px; color: var(--fx-gold-hi); margin-top: 2px; }
   #br-end-sub { font-size: 12px; color: #3a3732; line-height: 1.4; margin-top: 4px; }
 
   /* Online matchmaking (real server data: humans, bots, timer) */
@@ -382,6 +408,26 @@
     text-align: center;
   }
   #skins-screen { z-index: 235; background: rgba(242, 239, 233, 0.92); }
+  #account-screen, #report-screen {
+    display: none; position: fixed; inset: 0; z-index: 320;
+    pointer-events: auto; touch-action: manipulation;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(90, 72, 42, 0.38) 0%, rgba(12, 11, 9, 0.96) 60%, #070606 100%);
+    align-items: center; justify-content: center; padding: 14px;
+  }
+  #account-screen.open, #report-screen.open { display: flex; }
+  #account-screen .title-panel, #report-screen .title-panel { width: 400px; gap: 10px; }
+  .account-input {
+    font: inherit; width: 100%; box-sizing: border-box;
+    background: rgba(22, 19, 15, 0.95); color: var(--fx-ink);
+    border: 1px solid rgba(245, 190, 80, 0.42); border-radius: 5px;
+    padding: 9px 10px; text-align: center;
+  }
+  .account-msg { font-size: 11px; letter-spacing: 0.5px; color: var(--fx-gold-hi); min-height: 14px; }
+  .account-msg.warn { color: #ff8a7a; }
+  #report-players { display: flex; flex-direction: column; gap: 6px; max-height: 30vh; overflow-y: auto; touch-action: pan-y; }
+  .report-reason-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .report-reason-row .mode-opt-btn { flex: 1; min-width: 78px; }
   #skins-screen .title-panel { width: 560px; flex-direction: row; max-height: 94vh; overflow: hidden; padding: 12px; }
   #skin-preview { width: 190px; flex: none; align-self: stretch; min-height: 250px; background: #d9d4c9; border: 2px solid #1a1a1a; }
   .skins-column { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; touch-action: pan-y; max-height: calc(94vh - 30px); }
@@ -945,6 +991,7 @@
         <button class="sm-tab" type="button" id="btn-title-settings">SETTINGS</button>
         <button class="sm-tab" type="button">STATS</button>
         <button class="sm-tab" type="button" id="btn-title-loadout">LOADOUT</button>
+        <button class="sm-tab" type="button" id="btn-title-account">ACCOUNT</button>
       </div>
     </div>
     <div class="sm-main">
@@ -962,6 +1009,7 @@
       </div>
       <div class="sm-center">
         <div class="sm-player-name" id="sm-player-name">Operator</div>
+        <div id="account-status" style="position:absolute;top:27px;font-size:10px;letter-spacing:0.8px;color:#c4beb4;">NOT SIGNED IN</div>
         <div class="sm-char-stage" id="sm-char-stage">
           <canvas id="lobby-preview" style="width:100%;height:100%;display:block;"></canvas>
         </div>
@@ -1087,6 +1135,49 @@
       </div>
       <button id="btn-skins-back" class="menu-btn title-play-btn" type="button">DONE</button>
     </div>
+  </div>
+</div>
+
+<div id="account-screen">
+  <div class="title-panel">
+    <div class="menu-title">ACCOUNT</div>
+    <div class="category-desc" id="account-status-line">Sign in to keep your name, stats and device remembered.</div>
+    <div class="settings-category">
+      <div class="category-heading">SIGN IN OR CREATE AN ACCOUNT</div>
+      <input id="input-account-name" class="account-input" type="text" maxlength="14" autocomplete="username" placeholder="NAME" />
+      <input id="input-account-password" class="account-input" type="password" maxlength="40" autocomplete="current-password" placeholder="PASSWORD" style="margin-top: 6px;" />
+      <div class="account-msg" id="account-message"></div>
+      <div class="mode-toggle-group" style="flex-wrap: wrap; margin-top: 6px; justify-content: center;">
+        <button id="btn-account-signin" class="mode-opt-btn active" type="button">SIGN IN</button>
+        <button id="btn-account-signup" class="mode-opt-btn" type="button">CREATE ACCOUNT</button>
+      </div>
+      <button id="btn-account-signout" class="menu-btn" type="button" style="width: 100%; margin-top: 8px; display: none;">SIGN OUT</button>
+    </div>
+    <div class="category-desc" id="account-note" style="color: #ff8a7a; display: none;"></div>
+    <button id="btn-account-back" class="menu-btn title-play-btn" type="button" style="width: 100%;">BACK</button>
+  </div>
+</div>
+
+<div id="report-screen">
+  <div class="title-panel">
+    <div class="menu-title">REPORT A PLAYER</div>
+    <div class="category-desc" id="report-note">Pick a player in this match and the reason, then tap SEND REPORT.</div>
+    <div class="settings-category">
+      <div class="category-heading">PLAYERS IN THIS MATCH</div>
+      <div id="report-players"></div>
+    </div>
+    <div class="settings-category">
+      <div class="category-heading">REASON</div>
+      <div class="report-reason-row">
+        <button id="btn-report-cheating" class="mode-opt-btn active" type="button">CHEATING</button>
+        <button id="btn-report-teaming" class="mode-opt-btn" type="button">TEAMING</button>
+        <button id="btn-report-badname" class="mode-opt-btn" type="button">BAD NAME</button>
+        <button id="btn-report-other" class="mode-opt-btn" type="button">OTHER</button>
+      </div>
+      <div class="account-msg" id="report-message"></div>
+      <button id="btn-report-send" class="menu-btn title-play-btn" type="button" style="width: 100%;">SEND REPORT</button>
+    </div>
+    <button id="btn-report-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
   </div>
 </div>
 
@@ -1223,6 +1314,12 @@
     <div id="kill-card-sub">FFA TAKEDOWN</div>
   </div>
 
+  <div id="death-card">
+    <div id="death-card-title">YOU WERE ELIMINATED</div>
+    <div id="death-card-sub">RESPAWNING…</div>
+    <button id="btn-death-report" type="button">REPORT A PLAYER</button>
+  </div>
+
   <button id="btn-pause" class="hud-movable" type="button">PAUSE</button>
 
   <div id="crosshair"></div>
@@ -1263,8 +1360,10 @@
 <div id="br-end-overlay">
   <div class="menu-panel">
     <div id="br-end-title">ELIMINATED</div>
+    <div id="br-end-killer" style="display: none;"></div>
     <div id="br-end-sub">XP screen coming soon.</div>
-    <button id="btn-br-lobby" class="menu-btn title-play-btn" type="button" style="width: 100%; margin-top: 12px;">BACK TO LOBBY</button>
+    <button id="btn-br-lobby" class="menu-btn title-play-btn" type="button" style="width: 100%; margin-top: 12px;">RETURN TO LOBBY</button>
+    <button id="btn-br-report" class="menu-btn" type="button" style="width: 100%;">REPORT A PLAYER</button>
   </div>
 </div>
 
@@ -1322,6 +1421,7 @@
       <div class="menu-title">PAUSED</div>
       <button id="btn-resume" class="menu-btn" type="button" style="width: 100%;">RESUME</button>
       <button id="btn-pause-loadout" class="menu-btn" type="button" style="width: 100%;">LOADOUT</button>
+      <button id="btn-pause-report" class="menu-btn" type="button" style="width: 100%;">REPORT A PLAYER</button>
       <button id="btn-open-settings" class="menu-btn" type="button" style="width: 100%;">SETTINGS</button>
       <button id="btn-exit-title" class="menu-btn" type="button" style="width: 100%;">TITLE SCREEN</button>
     </div>
@@ -6553,6 +6653,16 @@ function showBREndScreen(won, subOverride, titleOverride) {
     title.textContent = titleOverride || 'ELIMINATED';
   }
   sub.textContent = subText;
+  // who got you: the eliminated screen names the killer and offers a report
+  const killerInfo = (!won && state.activeMode === 'battle-royale') ? (state.lastKiller || null) : null;
+  const killerEl = document.getElementById('br-end-killer');
+  const killerLine = killerInfo ? smKillerLine(killerInfo) : '';
+  if (killerEl) {
+    killerEl.textContent = killerLine;
+    killerEl.style.display = killerLine ? 'block' : 'none';
+  }
+  const reportBtn = document.getElementById('btn-br-report');
+  if (reportBtn) reportBtn.style.display = won ? 'none' : '';
   overlay.classList.add('open');
 }
 
@@ -12402,6 +12512,8 @@ const state = {
   brNoBots: false,
   drawDistance: 220,
   brEnded: false,
+  // who got the local player in Battle Royale: { name, bot } or { storm }
+  lastKiller: null,
   nearCase: null,
   nearLoot: null,
   brPickupWeapons: [],
@@ -12561,7 +12673,7 @@ function hideFirstPersonViewModel() {
   syncAllArmsToBodyRig();
 }
 
-function damagePlayer(dmg) {
+function damagePlayer(dmg, killerName, killerIsBot) {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
   if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale' && state.activeMode !== 'duel') return;
   // 5 seconds of spawn protection after a spawn or respawn
@@ -12573,6 +12685,8 @@ function damagePlayer(dmg) {
   triggerDamageFlash();
   updateHUD();
   if (state.hp <= 0) {
+    // who got you: the bot that landed the last hit, or the storm
+    state.lastKiller = killerName ? { name: String(killerName), bot: !!killerIsBot } : { storm: true };
     state.playerDead = true;
     dropPlayerWeaponOnDeath();
     cancelHealing();
@@ -12594,6 +12708,9 @@ function damagePlayer(dmg) {
     if (state.activeMode === 'battle-royale') {
       showBREndScreen(false);
     } else {
+      // Free For All and Duel: a small card names the killer and shows until
+      // the respawn, the same place the kill card pops up
+      smShowDeathCard(state.lastKiller);
       // Free For All respawns after 2.2 s. In Duel the other team gets the kill
       // and you are back at your team spawn after 3 s with spawn protection.
       if (state.activeMode === 'duel' && typeof isDuelMode === 'function' && isDuelMode()) {
@@ -12624,6 +12741,8 @@ function respawnPlayerInFFA() {
   const floorY = getSupportHeightAtPoint(pick[0], pick[1], 0.05);
   state.playerDead = false;
   state.playerRespawnTimer = 0;
+  state.lastKiller = null;
+  smHideDeathCard();
   state.maxHp = 300;
   state.hp = 300;
   cancelHealing();
@@ -13052,6 +13171,8 @@ function showTitleScreen() {
   // title screen. (The lobby preview is its own little scene.)
   state.playerDead = false;
   state.playerRespawnTimer = 0;
+  state.lastKiller = null;
+  smHideDeathCard();
   state.nearCase = null;
   try {
     if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
@@ -13327,6 +13448,7 @@ function enterMatchLocal(modeKey, mapKey, net) {
   state.hp = state.maxHp;
   state.brHeals = (isFFA || isDuel) ? 1 : 0;
   state.brEnded = false;
+  state.lastKiller = null;
   state.brAliveCount = 0;
   state.nearCase = null;
   state.nearLoot = null;
@@ -13476,6 +13598,10 @@ function enterMatchLocal(modeKey, mapKey, net) {
   mapSelectScreen.classList.remove('open');
   pauseOverlay.classList.remove('open');
   settingsView.classList.remove('open');
+  const repScr = document.getElementById('report-screen');
+  if (repScr) repScr.classList.remove('open');
+  const accScr = document.getElementById('account-screen');
+  if (accScr) accScr.classList.remove('open');
   pauseMainView.classList.remove('hidden');
   syncCanvasSize();
 }
@@ -14581,7 +14707,9 @@ bindAction(document.getElementById('loot-prompt'), () => {
 bindAction(document.getElementById('btn-br-lobby'), () => {
   const overlay = document.getElementById('br-end-overlay');
   if (overlay) overlay.classList.remove('open');
+  closeReportScreen();
   state.brEnded = false;
+  state.lastKiller = null;
   SMNet.leaveMatch();
   showTitleScreen();
 });
@@ -15234,6 +15362,10 @@ window.addEventListener('keydown', (e) => {
       exitCustomizeHUD();
       return;
     }
+    const repScreenEl = smEl('report-screen');
+    if (repScreenEl && repScreenEl.classList.contains('open')) { closeReportScreen(); return; }
+    const accScreenEl = smEl('account-screen');
+    if (accScreenEl && accScreenEl.classList.contains('open')) { closeAccountScreen(); return; }
     if (loadoutScreen.classList.contains('open')) {
       closeLoadoutMenu();
       return;
@@ -15723,7 +15855,8 @@ function damagePlayerFromBot(botGroup, dmg) {
   if (typeof isDuelMode === 'function' && isDuelMode() && botGroup &&
       botGroup.userData && botGroup.userData.team === duelMyTeam()) return;
   if (typeof SMNet !== 'undefined' && SMNet.playerDamagedByBot(botGroup, dmg)) return;
-  damagePlayer(dmg);
+  const botName = botGroup && botGroup.userData && botGroup.userData.name ? botGroup.userData.name : '';
+  damagePlayer(dmg, botName, true);
 }
 
 function damageBotFromBot(victimBot, dmg, attackerBot) {
@@ -17033,6 +17166,428 @@ function smPlayerName() {
   }
 }
 
+// ============================================================================
+// ACCOUNTS, REMEMBERED DEVICES AND REPORTS
+// ----------------------------------------------------------------------------
+// The game server holds the accounts (see server/accounts.js). Signing in is
+// optional: the device id is always sent so a ban on this device holds, and the
+// login token is kept on the device so the next visit signs in by itself.
+// ============================================================================
+const SM_DEVICE_ID_KEY = 'sm_device_id_v1';
+const SM_DEVICE_FP_KEY = 'sm_device_fp_v1';
+const SM_ACCOUNT_KEY = 'sm_account_v1';
+const SM_REPORT_REASONS = [
+  ['btn-report-cheating', 'CHEATING'],
+  ['btn-report-teaming', 'TEAMING'],
+  ['btn-report-badname', 'BAD NAME'],
+  ['btn-report-other', 'OTHER'],
+];
+let smAccountCache = null;
+let smAccountBannedNote = '';
+let smReportTarget = '';
+let smReportReason = 'CHEATING';
+
+function smHashHex(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const s = String(str == null ? '' : str);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+}
+
+function smDeviceId() {
+  try {
+    let id = localStorage.getItem(SM_DEVICE_ID_KEY);
+    if (!id || !/^[\w-]{8,64}$/.test(id)) {
+      const seed = Math.random().toString(36).slice(2) + '|' + Date.now() + '|' + (navigator.userAgent || '');
+      id = 'd-' + smHashHex(seed) + smHashHex(seed + 'x').slice(0, 6);
+      localStorage.setItem(SM_DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch (_) {
+    return '';
+  }
+}
+
+function smDeviceFp() {
+  try {
+    const saved = localStorage.getItem(SM_DEVICE_FP_KEY);
+    if (saved) return saved;
+    const bits = [
+      navigator.userAgent || '', navigator.platform || '', navigator.language || '',
+      (typeof screen !== 'undefined' && screen.width) || 0,
+      (typeof screen !== 'undefined' && screen.height) || 0,
+      new Date().getTimezoneOffset(), navigator.hardwareConcurrency || 0,
+    ].join('|');
+    const fp = smHashHex(bits);
+    localStorage.setItem(SM_DEVICE_FP_KEY, fp);
+    return fp;
+  } catch (_) {
+    return '';
+  }
+}
+
+function smAccount() {
+  if (smAccountCache) return smAccountCache;
+  try {
+    const raw = localStorage.getItem(SM_ACCOUNT_KEY);
+    if (raw) {
+      const j = JSON.parse(raw);
+      if (j && j.token) smAccountCache = { name: String(j.name || ''), token: String(j.token) };
+    }
+  } catch (_) {}
+  return smAccountCache;
+}
+
+function smAccountToken() {
+  const a = smAccount();
+  return a ? a.token : '';
+}
+
+function smApiBase() {
+  if (typeof SMNet !== 'undefined' && SMNet.serverUrl) return SMNet.serverUrl;
+  if (smAutoDetect.url) return smAutoDetect.url;
+  const saved = smServerUrl();
+  if (saved) return saved;
+  try {
+    if (typeof location !== 'undefined' && /^https?:/.test(location.protocol)) return location.origin;
+  } catch (_) {}
+  return '';
+}
+
+async function smAccountPost(path, body) {
+  const base = smApiBase();
+  if (!base) return { ok: false, error: 'NO SERVER ADDRESS — OPEN SETTINGS, MULTIPLAYER' };
+  try {
+    const r = await fetch(base + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    let j = null;
+    try { j = await r.json(); } catch (_) {}
+    if (j && typeof j === 'object') return j;
+    return { ok: false, error: 'THE SERVER ANSWERED ' + r.status };
+  } catch (_) {
+    return { ok: false, error: 'COULD NOT REACH THE SERVER' };
+  }
+}
+
+function smSetAccountMessage(text, warn) {
+  const el = smEl('account-message');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('warn', !!warn);
+}
+
+function smSetBannedNote(reason) {
+  smAccountBannedNote = String(reason || 'Banned by the game owner.');
+  smRefreshAccountUI();
+}
+
+function smRefreshAccountUI() {
+  const acc = smAccount();
+  const label = smEl('sm-player-name');
+  if (label) label.textContent = acc ? acc.name : smPlayerName();
+  const status = smEl('account-status');
+  if (status) {
+    status.textContent = smAccountBannedNote
+      ? ('BANNED · ' + smAccountBannedNote).slice(0, 34)
+      : (acc ? ('SIGNED IN · ' + acc.name) : 'NOT SIGNED IN');
+  }
+  const line = smEl('account-status-line');
+  if (line) {
+    line.textContent = acc
+      ? ('Signed in as ' + acc.name + '. This device is remembered, so the next visit signs you in by itself.')
+      : 'Sign in to keep your name, stats and device remembered. You can still play as a guest.';
+  }
+  const note = smEl('account-note');
+  if (note) {
+    note.textContent = smAccountBannedNote ? ('BANNED: ' + smAccountBannedNote) : '';
+    note.style.display = smAccountBannedNote ? '' : 'none';
+  }
+  const out = smEl('btn-account-signout');
+  if (out) out.style.display = acc ? '' : 'none';
+  const nameIn = smEl('input-account-name');
+  if (nameIn && document.activeElement !== nameIn && !nameIn.value) {
+    nameIn.value = acc ? acc.name : smPlayerName();
+  }
+}
+
+function smAccountSave(acc) {
+  smAccountCache = acc && acc.token ? { name: String(acc.name || ''), token: String(acc.token) } : null;
+  try {
+    if (smAccountCache) localStorage.setItem(SM_ACCOUNT_KEY, JSON.stringify(smAccountCache));
+    else localStorage.removeItem(SM_ACCOUNT_KEY);
+  } catch (_) {}
+  smRefreshAccountUI();
+}
+
+function openAccountScreen() {
+  smSetAccountMessage('', false);
+  smRefreshAccountUI();
+  const s = smEl('account-screen');
+  if (s) s.classList.add('open');
+  const nameIn = smEl('input-account-name');
+  if (nameIn && !nameIn.value) {
+    const acc = smAccount();
+    nameIn.value = acc ? acc.name : smPlayerName();
+  }
+}
+
+function closeAccountScreen() {
+  const s = smEl('account-screen');
+  if (s) s.classList.remove('open');
+  const passIn = smEl('input-account-password');
+  if (passIn) passIn.value = '';
+  smSetAccountMessage('', false);
+}
+
+async function smAccountAuth(kind) {
+  const nameIn = smEl('input-account-name');
+  const passIn = smEl('input-account-password');
+  const name = nameIn ? nameIn.value.trim() : '';
+  const password = passIn ? passIn.value : '';
+  if (!name || name.length < 3) { smSetAccountMessage('ENTER A NAME (3+ LETTERS)', true); return; }
+  if (!password || password.length < 4) { smSetAccountMessage('ENTER A PASSWORD (4+ CHARACTERS)', true); return; }
+  smSetAccountMessage(kind === 'signup' ? 'CREATING ACCOUNT…' : 'SIGNING IN…', false);
+  try { await smResolveServerUrl(); } catch (_) {}
+  const res = await smAccountPost(kind === 'signup' ? '/account/signup' : '/account/login', {
+    name: name,
+    password: password,
+    deviceId: smDeviceId(),
+    fp: smDeviceFp(),
+  });
+  if (!res || !res.ok) {
+    const msg = String((res && res.error) || 'ACCOUNT FAILED').toUpperCase();
+    if (res && res.banned) smSetBannedNote(msg.replace(/^BANNED:\s*/i, ''));
+    smSetAccountMessage(msg, true);
+    return;
+  }
+  smAccountBannedNote = '';
+  try { localStorage.setItem(PLAYER_NAME_KEY, res.name); } catch (_) {}
+  smAccountSave({ name: res.name, token: res.token });
+  if (passIn) passIn.value = '';
+  smSetAccountMessage('SIGNED IN AS ' + res.name, false);
+}
+
+function smAccountSignOut() {
+  smAccountSave(null);
+  smAccountBannedNote = '';
+  smSetAccountMessage('SIGNED OUT', false);
+}
+
+async function smAutoSignIn() {
+  smRefreshAccountUI();
+  const acc = smAccount();
+  if (!acc || !acc.token) return;
+  try { await smResolveServerUrl(); } catch (_) {}
+  const res = await smAccountPost('/account/auto', { token: acc.token, deviceId: smDeviceId() });
+  if (!res) return;
+  if (res.ok) {
+    smAccountBannedNote = '';
+    if (res.name && res.name !== acc.name) smAccountSave({ name: res.name, token: acc.token });
+    else smRefreshAccountUI();
+  } else if (res.banned) {
+    smSetBannedNote(String(res.error || '').replace(/^BANNED:\s*/i, ''));
+  } else if (/SESSION EXPIRED/i.test(String(res.error || ''))) {
+    smAccountSave(null);
+  }
+}
+
+// ---- the small card while you are dead (Free For All and Duel) ---------------
+function smDeathCardTitle(info) {
+  if (!info) return 'YOU WERE ELIMINATED';
+  if (info.storm) return 'KILLED BY THE STORM';
+  return 'KILLED BY ' + String(info.name || 'UNKNOWN');
+}
+
+function smDeathCardSub(info) {
+  if (!info) return 'RESPAWNING…';
+  if (info.storm) return 'THE STORM GOT YOU · RESPAWNING…';
+  return (info.bot ? 'BOT KILL' : 'PLAYER KILL') + ' · RESPAWNING…';
+}
+
+function smShowDeathCard(info) {
+  const card = smEl('death-card');
+  if (!card) return;
+  const k = info || state.lastKiller || null;
+  const title = smEl('death-card-title');
+  const sub = smEl('death-card-sub');
+  if (title) title.textContent = smDeathCardTitle(k);
+  if (sub) sub.textContent = smDeathCardSub(k);
+  card.classList.add('show');
+}
+
+function smDeathCardSetKiller(info) {
+  const card = smEl('death-card');
+  if (!card || !card.classList.contains('show')) return;
+  if (!info) return;
+  const title = smEl('death-card-title');
+  const sub = smEl('death-card-sub');
+  if (title) title.textContent = smDeathCardTitle(info);
+  if (sub) sub.textContent = smDeathCardSub(info);
+}
+
+function smHideDeathCard() {
+  const card = smEl('death-card');
+  if (card) card.classList.remove('show');
+}
+
+// ---- the eliminated screen names the killer ---------------------------------
+function smKillerLine(info) {
+  if (!info) return '';
+  if (info.storm) return 'KILLED BY THE STORM';
+  return 'KILLED BY ' + String(info.name || 'UNKNOWN') + (info.bot ? ' · BOT' : '');
+}
+
+function smEndScreenSetKiller(info) {
+  const overlay = smEl('br-end-overlay');
+  if (!overlay || !overlay.classList.contains('open')) return;
+  const title = smEl('br-end-title');
+  if (title && title.textContent !== 'ELIMINATED') return;
+  const killerEl = smEl('br-end-killer');
+  if (!killerEl) return;
+  const line = smKillerLine(info);
+  killerEl.textContent = line;
+  killerEl.style.display = line ? 'block' : 'none';
+}
+
+// ---- report a player --------------------------------------------------------
+function smReportSetReason(reason) {
+  smReportReason = reason;
+  SM_REPORT_REASONS.forEach((pair) => {
+    const b = smEl(pair[0]);
+    if (b) b.classList.toggle('active', pair[1] === reason);
+  });
+}
+
+function smReportSetMessage(text, warn) {
+  const msg = smEl('report-message');
+  if (!msg) return;
+  msg.textContent = text || '';
+  msg.classList.toggle('warn', !!warn);
+}
+
+function smPickReportTarget(name) {
+  smReportTarget = name || '';
+  const list = smEl('report-players');
+  if (!list) return;
+  for (let i = 0; i < list.children.length; i++) {
+    const b = list.children[i];
+    b.classList.toggle('active', b.textContent === smReportTarget);
+  }
+}
+
+function smReportRefreshUI() {
+  const list = smEl('report-players');
+  const note = smEl('report-note');
+  if (!list) return;
+  list.innerHTML = '';
+  const online = !!(typeof SMNet !== 'undefined' && SMNet.room && SMNet.roomState);
+  const players = [];
+  if (online && SMNet.roomState.players) {
+    SMNet.roomState.players.forEach((p, id) => {
+      if (id === SMNet.sessionId) return;
+      if (!p || p.isBot) return;
+      players.push(String(p.name || 'PLAYER'));
+    });
+  }
+  if (!online) {
+    if (note) note.textContent = 'Reports work in a live online match. You are not in one right now.';
+  } else if (!players.length) {
+    if (note) note.textContent = 'No other players in this match yet — report someone as soon as they join.';
+  } else {
+    if (note) note.textContent = 'Pick a player in this match and the reason, then tap SEND REPORT.';
+  }
+  if (players.indexOf(smReportTarget) < 0) smReportTarget = '';
+  players.forEach((name) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mode-opt-btn' + (name === smReportTarget ? ' active' : '');
+    b.textContent = name;
+    bindAction(b, () => { smPickReportTarget(name); });
+    list.appendChild(b);
+  });
+}
+
+async function smSendReport() {
+  if (typeof SMNet === 'undefined' || !SMNet.room || !SMNet.roomState) {
+    smReportSetMessage('REPORTS WORK IN A LIVE ONLINE MATCH', true);
+    return;
+  }
+  if (!smReportTarget) {
+    smReportSetMessage('PICK A PLAYER FIRST', true);
+    return;
+  }
+  smReportSetMessage('SENDING REPORT…', false);
+  try { await smResolveServerUrl(); } catch (_) {}
+  const target = smReportTarget;
+  const res = await smAccountPost('/report', {
+    token: smAccountToken(),
+    deviceId: smDeviceId(),
+    target: target,
+    reason: smReportReason,
+    mode: SMNet.mode || '',
+    map: SMNet.map || '',
+  });
+  if (res && res.ok) {
+    smReportSetMessage('REPORT SENT — THANK YOU FOR REPORTING ' + target, false);
+    smPickReportTarget('');
+  } else {
+    smReportSetMessage(String((res && res.error) || 'REPORT FAILED').toUpperCase(), true);
+  }
+}
+
+function openReportScreen(preferName) {
+  smReportSetMessage('', false);
+  smReportSetReason('CHEATING');
+  smReportTarget = '';
+  smReportRefreshUI();
+  const want = String(preferName || '');
+  if (want && want !== smPlayerName() && want !== (smAccount() ? smAccount().name : '')) {
+    smPickReportTarget(want);
+  }
+  const s = smEl('report-screen');
+  if (s) s.classList.add('open');
+}
+
+function closeReportScreen() {
+  const s = smEl('report-screen');
+  if (s) s.classList.remove('open');
+  smReportSetMessage('', false);
+}
+
+(function initAccountUI() {
+  bindAction(smEl('btn-title-account'), openAccountScreen);
+  bindAction(smEl('btn-account-back'), closeAccountScreen);
+  bindAction(smEl('btn-account-signin'), () => { smAccountAuth('login'); });
+  bindAction(smEl('btn-account-signup'), () => { smAccountAuth('signup'); });
+  bindAction(smEl('btn-account-signout'), smAccountSignOut);
+  bindAction(smEl('btn-pause-report'), () => { openReportScreen(''); });
+  bindAction(smEl('btn-br-report'), () => {
+    const killer = state.lastKiller;
+    openReportScreen(killer && !killer.storm ? killer.name : '');
+  });
+  bindAction(smEl('btn-report-back'), closeReportScreen);
+  bindAction(smEl('btn-report-send'), smSendReport);
+  bindAction(smEl('btn-death-report'), () => {
+    const killer = state.lastKiller;
+    openReportScreen(killer && !killer.storm ? killer.name : '');
+  });
+  SM_REPORT_REASONS.forEach((pair) => {
+    bindAction(smEl(pair[0]), () => { smReportSetReason(pair[1]); });
+  });
+  smReportSetReason('CHEATING');
+  smRefreshAccountUI();
+  // the remembered device signs back in a moment after the page has loaded
+  setTimeout(() => { try { smAutoSignIn(); } catch (_) {} }, 400);
+})();
+
 function smErrorText(err) {
   const raw = err && (err.message || err.reason || String(err));
   const msg = raw ? String(raw) : '';
@@ -17374,6 +17929,9 @@ const SMNet = {
         map: this.map,
         name: smPlayerName(),
         teamSize: this.mode === 'duel' ? (this.teamSize | 0) : 0,
+        // the login token (when signed in) and this device, so a ban holds
+        auth: smAccountToken(),
+        deviceId: smDeviceId(),
       });
       clearTimeout(guard);
       if (seq !== this.connectSeq) {
@@ -17402,6 +17960,12 @@ const SMNet = {
       room.onMessage('match-end', (msg) => this.onMatchEnd(msg));
       room.onMessage('room-error', (msg) => {
         const code = msg && msg.code;
+        if (code === 'banned') {
+          const reason = (msg && msg.reason) || 'Banned by the game owner.';
+          smSetBannedNote(reason);
+          this.onConnectionError('BANNED: ' + reason);
+          return;
+        }
         this.onConnectionError(code === 'in_progress'
           ? 'That room is already playing. Tap CANCEL and queue again.'
           : 'The server refused the join.');
@@ -17760,6 +18324,9 @@ const SMNet = {
       return;
     }
     state.playerDead = true;
+    // Free For All and Duel: the killer's name fills in when the server's
+    // elim message arrives, and the card stays until the respawn
+    smShowDeathCard(null);
     state.playerRespawnTimer = 999; // the server brings us back, not a local timer
     dropPlayerWeaponOnDeath();
     cancelHealing();
@@ -17790,6 +18357,8 @@ const SMNet = {
     const spec = getEquippedWeaponSpec();
     state.playerDead = false;
     state.playerRespawnTimer = 0;
+    state.lastKiller = null;
+    smHideDeathCard();
     state.maxHp = p.maxHp || 300;
     state.hp = p.hp || state.maxHp;
     cancelHealing();
@@ -17871,6 +18440,12 @@ const SMNet = {
 
   onElim(msg) {
     if (!this.online || !msg) return;
+    if (msg.v === this.sessionId && msg.k !== this.sessionId) {
+      // the server's elim broadcast names the killer (empty k = the storm)
+      state.lastKiller = msg.k ? { name: msg.kn || 'PLAYER', bot: msg.kk === 'BOT' } : { storm: true };
+      smEndScreenSetKiller(state.lastKiller);
+      smDeathCardSetKiller(state.lastKiller);
+    }
     if (msg.k === this.sessionId && msg.v !== this.sessionId) {
       state.score = (state.score || 0) + 1;
       awardKillXP(msg.z);
@@ -17965,6 +18540,14 @@ const SMNet = {
       this.phase = 'failed';
       this.statusText = 'DISCONNECTED';
       this.errorText = 'Lost connection to the server' + (code ? ' (code ' + code + ')' : '') + '.';
+      this.showMatchmaking();
+    } else if (code === 4030 || (smAccountBannedNote && this.phase === 'failed')) {
+      // refused on join (banned): keep the reason on screen
+      this.phase = 'failed';
+      this.statusText = 'REFUSED';
+      this.errorText = smAccountBannedNote
+        ? ('BANNED: ' + smAccountBannedNote)
+        : (this.errorText || 'The server refused the join.');
       this.showMatchmaking();
     } else if (!ended) {
       // left the lobby on purpose (cancel): nothing to report

@@ -15,6 +15,7 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MatchRoom, LOBBY_MAX_WAIT } from "./rooms/MatchRoom.js";
+import { accountRoutes } from "./accounts.js";
 
 const port = Number(process.env.PORT || 2567);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,6 +37,9 @@ const server = defineServer({
     });
 
     app.get("/health", (req, res) => res.json({ ok: true, game: "stick-mayhem", uptime: process.uptime() }));
+    // accounts, reports and bans (JSON bodies, CORS preflight answered above)
+    app.use(express.json({ limit: "32kb" }));
+    accountRoutes(app);
     app.get("/api/info", (req, res) => {
       res.json({
         ok: true,

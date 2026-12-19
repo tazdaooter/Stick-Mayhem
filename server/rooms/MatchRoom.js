@@ -13,6 +13,7 @@
 // their health and decides when they die.
 import { Room } from "colyseus";
 import { MatchState, NetPlayer } from "./MatchState.js";
+import { accounts } from "../accounts.js";
 
 const MODE_LIMITS = {
   "battle-royale": { maxClients: 25, minHumans: 2 },
@@ -183,6 +184,17 @@ export class MatchRoom extends Room {
       return;
     }
     const opts = options || {};
+    // account from the login token: a banned account or device is refused here,
+    // so a ban holds even if the game page is modified to skip its own check
+    this.accountOf = this.accountOf || new Map();
+    const auth = opts.auth ? accounts.verifyToken(opts.auth, accounts.cleanDevice(opts.deviceId)) : null;
+    if (auth && auth.banned) {
+      try {
+        client.send("room-error", { code: "banned", reason: auth.banned });
+        client.leave(4030);
+      } catch (_) {}
+      return;
+    }
     const usedSlots = new Set();
     this.state.players.forEach((p) => usedSlots.add(p.spawnIndex));
     let slot = 0;
@@ -204,7 +216,7 @@ export class MatchRoom extends Room {
     }
 
     const player = new NetPlayer({
-      name: cleanName(opts.name),
+      name: auth ? cleanName(auth.name) : cleanName(opts.name),
       isBot: false,
       host: "",
       hp: 300,
@@ -216,6 +228,10 @@ export class MatchRoom extends Room {
       team: team,
     });
     this.state.players.set(client.sessionId, player);
+    if (auth) {
+      this.accountOf.set(client.sessionId, auth.account);
+      accounts.recordJoin(auth.account, accounts.cleanDevice(opts.deviceId));
+    }
     client.userData = { name: player.name, joinedAt: Date.now() };
     this.lastStateAt.set(client.sessionId, 0);
     if (!this.hostId) this.hostId = client.sessionId;
@@ -591,6 +607,13 @@ export class MatchRoom extends Room {
     target.hp = 0;
     const killer = attackerId && attackerId !== targetId ? this.state.players.get(attackerId) : null;
     if (killer) killer.kills += 1;
+    // account stats: the server counts every kill (headshots too) and death
+    if (this.accountOf) {
+      const ka = killer ? this.accountOf.get(attackerId) : "";
+      if (ka) accounts.recordKill(ka, zone);
+      const va = this.accountOf.get(targetId);
+      if (va) accounts.recordDeath(va);
+    }
 
     this.broadcast("elim", {
       v: targetId,
