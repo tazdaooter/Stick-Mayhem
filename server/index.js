@@ -58,6 +58,11 @@ const server = defineServer({
       setHeaders: (res, filePath) => {
         if (/index\.html$/.test(filePath) || /net-config\.json$/.test(filePath)) {
           res.setHeader("Cache-Control", "no-cache");
+        } else {
+          // the model and the libraries are big and never change file to file:
+          // a week in the browser cache keeps them from costing bandwidth on
+          // every visit (Render's free tier counts every byte served)
+          res.setHeader("Cache-Control", "public, max-age=604800");
         }
       },
     }));
