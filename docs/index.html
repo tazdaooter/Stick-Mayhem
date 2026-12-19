@@ -5245,17 +5245,15 @@ const SM_ASSETS_BASE = (typeof location !== 'undefined' && /\.onrender\.com$/i.t
   : '';
 const CL_URL = SM_ASSETS_BASE + 'assets/city-lights/';
 const CL_TEX_SETS = [
-  // Only the scans the player sees up close are downloaded now: the street, the
-  // pavements, a brick wall, the concrete trims and borders, a roof, the room
-  // floors, the sills, the roof units and the shutters. Everything else falls
-  // back to a flat tinted colour in clMat, so the map still reads as a city but
-  // loads far less: it used to be 105 images (51 MB) of City Lights textures
-  // every time the map was picked, which took Render's free bandwidth down.
-  'asphalt_02',
-  'concrete_pavement', 'concrete_pavers',
-  'wall_concrete_006', 'wall_brick_010', 'brick_wall_04',
-  'roof_slates_02', 'floor_concrete_02',
-  'window_seal', 'metal_plate', 'door_shutter'
+  // Only the scans you see up close are downloaded now: the street, the
+  // pavement, a brick wall, the concrete trims, the roof and the room floors.
+  // Everything else (the other walls and floors, the sills, the roof units and
+  // the shutters) falls back to a flat tinted colour in clMat, so the map
+  // still reads as a city but loads far less: it used to be 105 images (51 MB)
+  // of City Lights textures every time the map was picked, which took Render's
+  // free bandwidth down. Now it is 18 images (about 12 MB).
+  'asphalt_02', 'concrete_pavement', 'brick_wall_04',
+  'wall_concrete_006', 'roof_slates_02', 'floor_concrete_02'
 ];
 const CL_MODELS = {
   door: 'rollershutter_door',
