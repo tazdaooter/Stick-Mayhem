@@ -7087,6 +7087,23 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     const geo = o.geometry;
     const pos = geo && geo.attributes && geo.attributes.position;
     if (!pos) return;
+    // fast path: read the packed float array straight (no per-vertex calls)
+    const arr = pos.array;
+    if (arr && pos.itemSize === 3) {
+      const m = o.matrixWorld.elements;
+      for (let i = 0; i < pos.count; i++) {
+        const px = arr[i * 3], py = arr[i * 3 + 1], pz = arr[i * 3 + 2];
+        const wy = m[1] * px + m[5] * py + m[9] * pz + m[13];
+        if (wy > 420 || wy <= 1.0) continue;
+        const wx = m[0] * px + m[4] * py + m[8] * pz + m[12];
+        const wz = m[2] * px + m[6] * py + m[10] * pz + m[14];
+        const gx = Math.floor((wx + 190) / CELL), gz = Math.floor((wz + 190) / CELL);
+        if (gx < 0 || gx >= GN || gz < 0 || gz >= GN) continue;
+        const k = gz * GN + gx;
+        if (wy > heights[k]) heights[k] = wy;
+      }
+      return;
+    }
     for (let i = 0; i < pos.count; i++) {
       hv.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
       if (hv.y > 420) continue;                 // the sky dome
@@ -12198,6 +12215,9 @@ function respawnPlayerInFFA() {
     // face into the container yard from the outer lane you respawn in
     if (Math.abs(pick[0]) > Math.abs(pick[1])) state.yaw = pick[0] > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
     else state.yaw = pick[1] > 0 ? 0 : Math.PI;
+  } else if (state.activeMap === 'projects') {
+    // face the district from the sidewalk you respawn on
+    state.yaw = Math.atan2(pick[0], pick[1]);
   }
   // 5 seconds of spawn protection after every spawn and respawn
   state.spawnProtectTimer = SPAWN_PROTECT_TIME;
@@ -12921,7 +12941,8 @@ function enterMatchLocal(modeKey, mapKey, net) {
     buildProjectsMap(isBR);
     const sp = smProjectOpenSpawns.length ? smProjectOpenSpawns[0] : [0, 120];
     head.position.set(sp[0], 1.65, sp[1]);
-    state.yaw = 0;
+    // face the district, not the empty edge of the map
+    state.yaw = Math.atan2(sp[0], sp[1]);
     state.pitch = 0;
   } else if (mapKey === 'harbor') {
     buildHarborCityMap(isBR);
