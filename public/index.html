@@ -4798,6 +4798,7 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
   const A = computeWeaponAttachAnchors(rig);
   if (!A) return;
   rig.userData.attachAnchors = A;
+  rig.userData.attachSelection = sel;
   const P = weaponGunPalette(r);
   const DN = P.dark;
   const MD = P.mid;
@@ -4950,6 +4951,43 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
     add(0.036, 0.014, 0.016, 0, -0.03, -0.036, MD);
     add(0.02, 0.02, 0.008, 0, -0.044, -0.036, MD);
   }
+}
+
+// ---- aiming down the sights: put the sight on the crosshair ----------------
+// The ADS pose is one fixed spot in front of the camera for every gun. A sight
+// sits at its own spot on its own gun (a pistol's slide is higher or lower
+// depending on the model, and the grip puts the gun a few millimetres to the
+// side), so aiming down the sights used to leave the red dot a little off the
+// centre of the screen — most on the G17 and the .357. This works out the shift
+// that puts the sight's aiming point exactly under the crosshair in ADS: the
+// red dot in the middle of the optic window (red dot and holo), or the axis of
+// the 4x scope down the middle of its tube.
+function computeAdsSightOffset(rig) {
+  if (!rig || !rig.userData) return;
+  rig.userData.adsSightOffset = null;
+  const A = rig.userData.attachAnchors;
+  const sel = rig.userData.attachSelection;
+  const r = rig.userData.modelRoot;
+  if (!A || !sel || !r) return;
+  let point = null;
+  if (sel.optic === 'reddot' || sel.optic === 'holo') {
+    const big = sel.optic === 'holo';
+    const tall = big ? 0.03 : 0.024;
+    const deep = big ? 0.06 : 0.05;
+    const cy = A.opticY + 0.009 + 0.006 + tall * 0.5;
+    point = new THREE.Vector3(0, cy, A.opticZ + deep * 0.5);
+  } else if (sel.optic === 'scope4') {
+    point = new THREE.Vector3(0, A.opticY + 0.04, A.opticZ);
+  } else {
+    return;
+  }
+  if (typeof weaponPivot === 'undefined' || !weaponPivot) return;
+  scene.updateMatrixWorld(true);
+  const world = r.localToWorld(point.clone());
+  const q = weaponPivot.worldToLocal(world.clone());
+  // the ADS pose's own x and y (same as adsPos, kept as numbers so this also
+  // works on the first build before adsPos exists)
+  rig.userData.adsSightOffset = { x: -(q.x + 0.0), y: -(q.y - 0.088) };
 }
 
 // ---- the attachment card in the loadout menu --------------------------------
@@ -15307,6 +15345,7 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
       muzzleFlashGroup.position.set(0, 0.014, -0.71);
       rifleMuzzleLocal.set(0, 0.014, -0.71);
     }
+    computeAdsSightOffset(builtRig);
   }
 
   if (resetAmmo) {
@@ -16629,6 +16668,7 @@ window.addEventListener('pointercancel', (e) => releaseDrag(e.pointerId), true);
 
 const hipPos = new THREE.Vector3(0.24, -0.22, -0.36);
 const adsPos = new THREE.Vector3(0.0, -0.088, -0.18);
+const adsAimedPos = new THREE.Vector3(0.0, -0.088, -0.18);
 const sprintPos = new THREE.Vector3(0.10, -0.26, -0.32);
 const sprintRot = new THREE.Euler(0.22, 0.65, -0.38);
 const tacSprintPos = new THREE.Vector3(0.22, -0.13, -0.22);
@@ -18593,7 +18633,15 @@ function updatePlayer(dt) {
   } else {
     setHandGripPose(spRifleLeftArm, 'grip');
     setHandGripPose(spRifleRightArm, 'trigger');
-    const base = state.isADS ? adsPos : hipPos;
+    let base = hipPos;
+    if (state.isADS) {
+      // the sight's aiming point sits dead centre under the crosshair
+      const aimShift = activeWeaponModelRig && activeWeaponModelRig.userData
+        ? activeWeaponModelRig.userData.adsSightOffset : null;
+      if (aimShift) adsAimedPos.set(adsPos.x + aimShift.x, adsPos.y + aimShift.y, adsPos.z);
+      else adsAimedPos.copy(adsPos);
+      base = adsAimedPos;
+    }
     const swayMult = state.isADS ? 0.0 : 1.0;
     const adsLerpSpeed = state.tacToAdsBlendTimer > 0 ? 24 : 18;
     const posLerp = Math.min(1, (state.isADS ? adsLerpSpeed : 14) * dt);
