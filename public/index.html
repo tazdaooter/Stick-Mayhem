@@ -7484,7 +7484,7 @@ function buildProjectsFromModel(isBattleRoyale = false) {
     const iw = ix1 - ix0, id = iz1 - iz0;
     const office = H > 40;
     const fh = office ? 3.6 : 3.2;
-    const nf = Math.max(1, Math.min(8, Math.floor((H - 0.6) / fh)));
+    const nf = Math.max(1, Math.min(6, Math.floor((H - 0.6) / fh)));
     const wallT = 0.14;
     const mz = (iz0 + iz1) / 2;
     const hallHalf = 0.95;
@@ -7639,6 +7639,19 @@ function buildProjectsFromModel(isBattleRoyale = false) {
   // plane, UVs and normals carried over), so the opening is a real hole
   // through the wall instead of a solid wall you would have to break.
   if (doorBoxes.length || projectDoorCuts.length) {
+    // doorway cuts bucketed by their plane (one map lookup per triangle
+    // instead of walking all of them: the map has over a thousand doorways and
+    // the clip runs on every triangle of the district model)
+    const cutBuckets = new Map();
+    for (const oc of projectDoorCuts) {
+      const c = Math.round(oc.plane);
+      for (let d = -1; d <= 1; d++) {
+        const key = (oc.ax === 0 ? 'z' : 'x') + (c + d);
+        let list = cutBuckets.get(key);
+        if (!list) { list = []; cutBuckets.set(key, list); }
+        list.push(oc);
+      }
+    }
     const clipHalf = (poly, axis, val, greater) => {
       const out = [];
       for (let i = 0; i < poly.length; i++) {
@@ -7726,11 +7739,10 @@ function buildProjectsFromModel(isBattleRoyale = false) {
         // every interior doorway: the model's bricks are cut at the doorway's
         // own plane (a 1.1 m band covers the wall's thickness), so you can
         // see straight through the open door on every floor and building
-        for (const oc of projectDoorCuts) {
+        const nearCuts = cutBuckets.get((planeAxis === 0 ? 'z' : 'x') + Math.round(planeC)) || [];
+        for (const oc of nearCuts) {
           if (oc.ax !== planeAxis) continue;
-          if (planeAxis === 0) {
-            if (planeC < oc.plane - 1.1 || planeC > oc.plane + 1.1) continue;
-          } else if (planeC < oc.plane - 1.1 || planeC > oc.plane + 1.1) continue;
+          if (planeC < oc.plane - 1.1 || planeC > oc.plane + 1.1) continue;
           rects.push([oc.a0, oc.a1, oc.y0, oc.y1]);
         }
         if (!rects.length) { pushRaw(); continue; }
