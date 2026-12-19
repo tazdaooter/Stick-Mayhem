@@ -6596,6 +6596,10 @@ function useAntibiotic() {
 
   const missing = Math.max(0, state.maxHp - state.hp);
   state.brHeals -= 1;
+  // online the server owns health: ask it to run the same heal over 6 seconds
+  if (typeof SMNet !== 'undefined' && SMNet.online && SMNet.room) {
+    try { SMNet.room.send('heal'); } catch (_) {}
+  }
 
   // Same full-heal amount as before, but spread over 6 seconds. Damage can
   // still land while healing, so the bar is not locked at full.
@@ -6625,7 +6629,10 @@ function useAntibiotic() {
 function updateHealing(dt) {
   if (!state.isHealing) return;
   state.healTimer = Math.max(0, state.healTimer - dt);
-  state.hp = Math.min(state.maxHp, state.hp + state.healRate * dt);
+  // online the server adds the health (its patches own your hp, so a local add
+  // was overwritten); offline the heal runs right here
+  const online = typeof SMNet !== 'undefined' && SMNet.online;
+  if (!online) state.hp = Math.min(state.maxHp, state.hp + state.healRate * dt);
   if (state.healTimer <= 0) {
     state.isHealing = false;
     state.healRate = 0;
@@ -14096,6 +14103,35 @@ function normalizeLook(look) {
   out.color = characterColorHex(look.color) || null;
   return out;
 }
+
+// The look as a short code sent to the room, so everyone online sees your
+// clothes, character skin and color the way you wear them: digits for the
+// clothes slots (0 = none), the character skin, then the color hex ("0" = none).
+function encodeLookCode(look) {
+  const L = normalizeLook(look);
+  const part = (slot) => {
+    const i = L[slot] ? CLOTHES_SLOTS[slot].indexOf(L[slot]) : -1;
+    return i >= 0 ? String(i + 1) : '0';
+  };
+  const skin = L.skin === 'magma' ? '1' : '0';
+  const col = L.color ? L.color.slice(1) : '0';
+  return part('shirt') + part('pants') + part('shoes') + part('hat') + part('back') + skin + ':' + col;
+}
+function decodeLookCode(code) {
+  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, skin: null, color: null };
+  const s = String(code || '');
+  const bits = s.split(':')[0] || '';
+  const col = s.split(':')[1] || '0';
+  if (bits.length < 6) return out;
+  const slots = ['shirt', 'pants', 'shoes', 'hat', 'back'];
+  slots.forEach((slot, i) => {
+    const n = parseInt(bits[i], 10);
+    if (n > 0 && CLOTHES_SLOTS[slot][n - 1]) out[slot] = CLOTHES_SLOTS[slot][n - 1];
+  });
+  if (bits[5] === '1') out.skin = 'magma';
+  if (col && col !== '0' && /^[0-9a-f]{6}$/.test(col)) out.color = characterColorHex('#' + col) || null;
+  return out;
+}
 const clothMatCache = {};
 function clothMat(hex) {
   if (!clothMatCache[hex]) clothMatCache[hex] = new THREE.MeshLambertMaterial({ color: hex });
@@ -18667,18 +18703,27 @@ const SMNet = {
       // reports it up instead.)
       if (d.isRemote) {
         const w = p.weapon || 'knife';
-        if (d.netWeapon !== w) {
-          d.netWeapon = w;
+        const ws = p.skin || 'default';
+        const wKey = w + ':' + ws;
+        if (d.netWeapon !== wKey) {
+          d.netWeapon = wKey;
           if (w !== 'knife' && WEAPON_CATALOG[w] && typeof WEAPON_CATALOG[w].build === 'function') {
-            setCharacterWeapon(d, w, 'default');
+            setCharacterWeapon(d, w, ws);
             d.hasFirearm = true;
             if (d.knifeMesh) d.knifeMesh.visible = false;
             if (d.gunHolder) d.gunHolder.visible = true;
           } else {
+            setCharacterWeapon(d, 'knife', ws);
             d.hasFirearm = false;
             if (d.knifeMesh) d.knifeMesh.visible = true;
             if (d.gunHolder) d.gunHolder.visible = false;
           }
+        }
+        // the look the player wears (clothes, character skin, color)
+        const lk = p.look || '';
+        if (lk && d.netLook !== lk) {
+          d.netLook = lk;
+          dressCharacter(group, decodeLookCode(lk));
         }
       }
       // health / life state, owned by the server
@@ -19104,6 +19149,10 @@ const SMNet = {
         head.position.x, feetY, head.position.z,
         bodyYaw, this.flagsOfLocal(),
         state.usingKnife ? 'knife' : getEquippedWeaponSpec().id,
+        // the look you wear and your held gun's skin: the room shares them so
+        // every player draws your clothes, skin and colors the way you do
+        encodeLookCode(equippedLook),
+        state.heldSkinId || 'default',
       ]);
     }
 

@@ -22,6 +22,10 @@ export const NetPlayer = schema({
   deaths: t.uint16().default(0),
   score: t.uint32().default(0),
   weapon: t.string().default("knife"),
+  // the look the player wears (clothes, character skin, color) and the skin of
+  // the gun in their hand: everyone in the room draws them the same
+  look: t.string().default(""),
+  skin: t.string().default("default"),
   alive: t.boolean().default(true),
   connected: t.boolean().default(true),
   spawnIndex: t.uint8().default(0),

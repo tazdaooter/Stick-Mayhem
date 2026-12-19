@@ -126,6 +126,8 @@ export class MatchRoom extends Room {
     this.lastHitAt = new Map();
     this.lastStateAt = new Map();
     this.lastBotStateAt = new Map();
+    // players healing with an antibiotic: sessionId -> { rate, remaining }
+    this.healing = new Map();
     this.readyClients = new Set();
     this.botCounter = 0;
     this.endedAt = 0;
@@ -145,6 +147,8 @@ export class MatchRoom extends Room {
     // the player pressed RETURN TO LOBBY (or left the match on purpose): a real
     // quit, so the room stops counting them at once
     this.onMessage("leave", (client) => this.leaveMatch(client));
+    // antibiotic: out of combat the server heals the player over 6 seconds
+    this.onMessage("heal", (client) => this.onHeal(client));
   }
 
   // ---- helpers -------------------------------------------------------------
@@ -470,6 +474,7 @@ export class MatchRoom extends Room {
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
     this.state.killsA = 0;
     this.state.killsB = 0;
+    if (this.healing) this.healing.clear();
     const spawnNow = Date.now();
     this.state.players.forEach((p) => {
       p.alive = true;
@@ -491,6 +496,19 @@ export class MatchRoom extends Room {
 
     this.phaseTimer += dt;
     this.state.matchTime = this.phaseTimer;
+
+    // antibiotics: a steady heal over 6 seconds, owned by the server (the
+    // player's health is the server's, so a client-side heal was overwritten)
+    if (this.healing && this.healing.size > 0) {
+      this.healing.forEach((h, sid) => {
+        const p = this.state.players.get(sid);
+        if (!p || !p.alive || p.hp >= p.maxHp) { this.healing.delete(sid); return; }
+        const step = Math.min(dt, h.remaining);
+        p.hp = Math.min(p.maxHp, p.hp + h.rate * step);
+        h.remaining -= step;
+        if (h.remaining <= 0 || p.hp >= p.maxHp) this.healing.delete(sid);
+      });
+    }
 
     if (this.mode === "battle-royale") {
       this.state.stormTime += dt;
@@ -524,6 +542,18 @@ export class MatchRoom extends Room {
   }
 
   // ---- messages from clients ---------------------------------------------
+  // an antibiotic: the missing health comes back over 6 seconds (one at a time)
+  onHeal(client) {
+    if (this.state.phase !== "playing") return;
+    const sid = client.sessionId;
+    const player = this.state.players.get(sid);
+    if (!player || !player.alive) return;
+    if (this.healing.has(sid)) return;
+    if (player.hp >= player.maxHp) return;
+    const missing = player.maxHp - player.hp;
+    this.healing.set(sid, { rate: missing / 6, remaining: 6 });
+  }
+
   onPlayerState(client, data) {
     if (!Array.isArray(data) || data.length < 5) return;
     const player = this.state.players.get(client.sessionId);
@@ -549,6 +579,15 @@ export class MatchRoom extends Room {
     if (data.length > 5 && typeof data[5] === "string") {
       const w = data[5].slice(0, 16);
       if (w && w !== player.weapon) player.weapon = w;
+    }
+    // the player's look (clothes, skin, color) and the held gun's skin
+    if (data.length > 6 && typeof data[6] === "string") {
+      const lk = data[6].slice(0, 48);
+      if (lk !== player.look) player.look = lk;
+    }
+    if (data.length > 7 && typeof data[7] === "string") {
+      const sk = data[7].slice(0, 16) || "default";
+      if (sk !== player.skin) player.skin = sk;
     }
     player.seenAt = now;
   }
@@ -663,6 +702,7 @@ export class MatchRoom extends Room {
 
     target.alive = false;
     target.hp = 0;
+    if (this.healing) this.healing.delete(targetId);
     const killer = attackerId && attackerId !== targetId ? this.state.players.get(attackerId) : null;
     if (killer) {
       killer.kills += 1;
