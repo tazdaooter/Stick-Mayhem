@@ -1359,6 +1359,8 @@
       </button>
     </div>
     <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
+      <!-- THE PROJECTS is off the map menu for now (its 17 MB model): uncomment
+           this button to put it back as a Battle Royale map.
       <button id="btn-map-projects" class="mode-card-btn" type="button">
         <div class="mode-card-top">
           <span>THE PROJECTS</span>
@@ -1366,6 +1368,7 @@
         </div>
         <div class="mode-card-sub">Section 8 projects with 40 bots, enterable buildings, furniture and ~100 loot cases.</div>
       </button>
+      -->
       <button id="btn-map-harbor" class="mode-card-btn" type="button">
         <div class="mode-card-top">
           <span>HARBOR CITY</span>
@@ -13494,6 +13497,9 @@ function loadPick() {
     if (parsed.mode && PICK_MODE_NAMES[parsed.mode]) state.pickMode = parsed.mode;
     if (parsed.map && PICK_MAP_NAMES[parsed.map]) state.pickMap = parsed.map;
   }
+  // THE PROJECTS is off the map menu for now (its 17 MB model): a saved pick of
+  // it moves to HARBOR CITY so Battle Royale still has a map
+  if (state.pickMap === 'projects') state.pickMap = 'harbor';
 }
 
 function refreshPickUI() {
