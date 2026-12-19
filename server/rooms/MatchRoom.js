@@ -25,6 +25,10 @@ const MODE_LIMITS = {
 // ---- matchmaking -----------------------------------------------------------
 export const LOBBY_MAX_WAIT = 120;   // seconds. The match never waits longer.
 const LOBBY_EARLY_AFTER = 18;        // seconds waited before an early start (minimum humans met)
+// A beat held after somebody joins the queue before the map loads: the room
+// counts its last seconds down instead of snapping into the match the instant
+// the second player arrives (it reads like a queue again).
+const LOBBY_HOLD_ON_JOIN = 4;
 const LOADING_MAX_WAIT = 30;         // seconds for clients to report the map loaded
 
 // ---- match rules -----------------------------------------------------------
@@ -121,6 +125,7 @@ export class MatchRoom extends Room {
 
     this.hostId = "";
     this.queueStart = 0;
+    this.lastJoinAt = 0;
     this.phaseTimer = 0;
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
     this.lastHitAt = new Map();
@@ -267,6 +272,8 @@ export class MatchRoom extends Room {
       this.state.queueDeadline = this.queueStart + LOBBY_MAX_WAIT * 1000;
     }
     this.recount();
+    // a human just joined the queue: hold the start a beat (see tickLobby)
+    if (this.state.phase === "lobby") this.lastJoinAt = Date.now();
     client.send("welcome", {
       sessionId: client.sessionId,
       mode: this.mode,
@@ -402,6 +409,13 @@ export class MatchRoom extends Room {
     const full = humans >= this.maxClients;
     const early = humans >= this.minHumans && waited >= LOBBY_EARLY_AFTER;
     const expired = waited >= LOBBY_MAX_WAIT;
+    // Hold off a beat after the last join: the countdown ticks its last few
+    // seconds down, then the map loads. The deadline still overrides the hold.
+    const holdLeft = LOBBY_HOLD_ON_JOIN - (Date.now() - (this.lastJoinAt || 0)) / 1000;
+    if (holdLeft > 0 && !expired && (full || early)) {
+      this.state.timeLeft = Math.max(1, Math.ceil(holdLeft));
+      return;
+    }
     if (full || early || expired) this.startMatch();
   }
 

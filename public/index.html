@@ -18596,7 +18596,13 @@ const SMNet = {
     const fill = Math.max(0, this.maxPlayers - this.humans);
     if (smEl('mm-bots')) smEl('mm-bots').textContent = String(fill);
     if (smEl('mm-total')) smEl('mm-total').textContent = this.humans + '/' + this.maxPlayers;
-    if (smEl('mm-timer')) smEl('mm-timer').textContent = 'WAITING ' + formatStormClock(this.timeLeft);
+    if (smEl('mm-timer')) {
+      // the last seconds are the beat the room holds after a player joins
+      // before the map loads: show them as the start countdown
+      smEl('mm-timer').textContent = this.timeLeft > 0 && this.timeLeft <= 5
+        ? 'STARTING IN ' + this.timeLeft
+        : 'WAITING ' + formatStormClock(this.timeLeft);
+    }
     if (smEl('mm-room')) smEl('mm-room').textContent = this.room ? ('ROOM ' + this.room.roomId) : 'ROOM —';
     if (smEl('mm-status')) smEl('mm-status').textContent = this.statusText;
     const errEl = smEl('mm-error');
