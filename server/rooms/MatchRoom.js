@@ -704,6 +704,20 @@ export class MatchRoom extends Room {
         const w = entry[6].slice(0, 16);
         if (w && w !== bot.weapon) bot.weapon = w;
       }
+      // the bot's own skin, attachments and clothes (rolled by its host):
+      // everyone in the room draws the bot the same way
+      if (entry.length > 7 && typeof entry[7] === "string") {
+        const sk = entry[7].slice(0, 16) || "default";
+        if (sk !== bot.skin) bot.skin = sk;
+      }
+      if (entry.length > 8 && typeof entry[8] === "string") {
+        const at = entry[8].replace(/[^0-9]/g, "").slice(0, 5);
+        if (at !== bot.attach) bot.attach = at;
+      }
+      if (entry.length > 9 && typeof entry[9] === "string") {
+        const lk = entry[9].slice(0, 48);
+        if (lk !== bot.look) bot.look = lk;
+      }
       bot.seenAt = now;
     }
   }

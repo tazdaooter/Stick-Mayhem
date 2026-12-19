@@ -4177,7 +4177,9 @@ function setWeaponSkin(weaponId, skinId) {
     }
     targets.forEach((bot) => {
       const d = bot.userData;
-      if (d && d.isPvP && d.weaponId === weaponId) {
+      // a bot with its own rolled look keeps it (only bots without one
+      // follow the player's skin for that gun)
+      if (d && d.isPvP && d.weaponId === weaponId && !d.botCustom) {
         setCharacterWeapon(d, weaponId, skinId);
       }
     });
@@ -4283,6 +4285,43 @@ function loadWeaponAttachments() {
   } catch (_) {}
 }
 loadWeaponAttachments();
+
+// ---- bot looks -------------------------------------------------------------
+// Every bot walks in like a player would: its own gun, one of that gun's skins,
+// a random attachment set, a character colour and clothes — and no two bots in
+// a match get the same combination, so none of them look alike. The roll is
+// kept on the bot so the host client can share it with the room.
+const botCustomUsed = new Set();
+function rollBotCustomization() {
+  const guns = Object.keys(WEAPON_CATALOG).filter((id) => WEAPON_CATALOG[id].slot !== 'melee');
+  const colors = CHARACTER_COLORS.map((c) => c.hex);
+  const some = (arr, p) => (Math.random() < p ? arr[Math.floor(Math.random() * arr.length)] : null);
+  let best = null;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const gunId = guns[Math.floor(Math.random() * guns.length)];
+    const skins = typeof getWeaponSkinChoices === 'function' ? getWeaponSkinChoices(gunId) : ['default'];
+    const skinId = skins[Math.floor(Math.random() * skins.length)];
+    const attachCode = ATTACH_CATS.map((c) =>
+      String(Math.floor(Math.random() * ATTACHMENTS[c.id].length))).join('');
+    const look = {
+      shirt: some(CLOTHES_SLOTS.shirt, 0.6),
+      pants: some(CLOTHES_SLOTS.pants, 0.6),
+      shoes: some(CLOTHES_SLOTS.shoes, 0.75),
+      hat: some(CLOTHES_SLOTS.hat, 0.4),
+      back: some(CLOTHES_SLOTS.back, 0.4),
+      skin: null,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    };
+    const sig = gunId + '|' + skinId + '|' + attachCode + '|' + encodeLookCode(look);
+    best = { gunId, skinId, attachCode, look, sig };
+    if (!botCustomUsed.has(sig)) {
+      botCustomUsed.add(sig);
+      return best;
+    }
+  }
+  if (best) botCustomUsed.add(best.sig);
+  return best;
+}
 
 // Where the parts sit on the finished gun, worked out from its own geometry:
 // the muzzle device goes on the gun's muzzle point, the optic sits on the
@@ -4928,10 +4967,16 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
     const holder = new THREE.Group();
     torso.add(holder);
     botGroup.userData.gunHolder = holder;
+    // every bot is its own: a rolled gun, skin, attachments, clothes and
+    // colour, different from every other bot in the match
+    const cust = options.custom || rollBotCustomization();
+    botGroup.userData.botCustom = cust;
+    botGroup.userData.botLookCode = encodeLookCode(normalizeLook(cust.look));
+    dressCharacter(botGroup, cust.look);
     if (startWithMelee) {
       holder.visible = false;
     } else {
-      setCharacterWeapon(botGroup.userData, 'm4');
+      setCharacterWeapon(botGroup.userData, cust.gunId, cust.skinId, cust.attachCode);
       botGroup.userData.hasFirearm = true;
     }
   }
@@ -5634,6 +5679,8 @@ function clearCurrentMap() {
   if (typeof neonCycle !== 'undefined') neonCycle.active = false;
   // a kill effect still running belongs to the map that just went away
   if (typeof clearKillDustFX === 'function') clearKillDustFX();
+  // a new match rolls new bot looks
+  if (typeof botCustomUsed !== 'undefined') botCustomUsed.clear();
 }
 
 const FFA_SPAWN_POINTS = {
@@ -19522,9 +19569,11 @@ const SMNet = {
         // (a Battle Royale bot loots for its own gun instead). Its weapon is
         // reported up, so every client in the room sees the same gun.
         if (isMine && state.activeMode === 'free-for-all') {
-          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum'];
-          const gunId = guns[Math.floor(Math.random() * guns.length)];
-          setCharacterWeapon(nd, gunId, 'default');
+          // the bot's own rolled gun, skin and attachments (it was rolled
+          // when the bot spawned), reported up so everyone sees the same
+          const cust = nd.botCustom || rollBotCustomization();
+          nd.botCustom = cust;
+          setCharacterWeapon(nd, cust.gunId, cust.skinId, cust.attachCode);
           nd.hasFirearm = true;
           if (nd.knifeMesh) nd.knifeMesh.visible = false;
         }
@@ -19535,8 +19584,9 @@ const SMNet = {
           const sp = duelSpawnAt(n, nd.team, (p.spawnIndex | 0) % n);
           group.position.set(sp[0], sp[1], sp[2]);
           nd.netPos.set(sp[0], sp[1], sp[2]);
-          const guns = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum'];
-          setCharacterWeapon(nd, guns[Math.floor(Math.random() * guns.length)], 'default');
+          const cust = nd.botCustom || rollBotCustomization();
+          nd.botCustom = cust;
+          setCharacterWeapon(nd, cust.gunId, cust.skinId, cust.attachCode);
           nd.hasFirearm = true;
           if (nd.knifeMesh) nd.knifeMesh.visible = false;
           nd.spawnProtectTimer = SPAWN_PROTECT_TIME;
@@ -20032,6 +20082,11 @@ const SMNet = {
             d.netId, group.position.x, group.position.y, group.position.z,
             group.rotation.y, this.flagsOfBot(d),
             d.hasFirearm ? (d.weaponId || 'm4') : 'knife',
+            // the bot's own skin, attachments and clothes: everyone in the
+            // room draws it the same way (it is set when the bot spawns)
+            d.skinId || 'default',
+            d.botCustom ? d.botCustom.attachCode : '',
+            d.botLookCode || '',
           ]);
         }
         this.room.send('b', rows);
