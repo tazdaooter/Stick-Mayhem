@@ -3102,8 +3102,10 @@ function buildScarHModel(scale = 1.0) {
 }
 
 // H&K MP5 SMG: slim stamped receiver, cocking tube with the charging handle
-// on the left, ribbed handguard, hooded front sight and rotary rear drum
-// sight, retractable stock and a curved 30-round magazine.
+// on the left, ribbed handguard, slim hooded front sight (tower, thin post and
+// two low ears like the AK's — not a fat ring), slim notch rear sight with its
+// windage drum, the HK claw-mount top rail for an optic (the piece it was
+// missing), retractable stock and a curved 30-round magazine.
 function buildMP5Model(scale = 1.0) {
   const rig = createWeaponRigShell('mp5_weapon_rig', scale);
   const r = rig.userData.modelRoot;
@@ -3124,17 +3126,23 @@ function buildMP5Model(scale = 1.0) {
   }
   makeGunTube(r, 0.016, 0.2, 0, 0.026, -0.44, steel);
   makeGunTube(r, 0.028, 0.05, 0, 0.026, -0.53, dark);
-  // hooded front sight ring on its post, and the rotary rear drum with its hole
-  makeOutlinedPart(r, 0.022, 0.038, 0.024, 0, 0.064, -0.485, dark);
-  makeOutlinedPart(r, 0.008, 0.03, 0.008, 0, 0.08, -0.485, steel);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 8, 16), getStickMat(dark));
-  ring.position.set(0, 0.094, -0.485);
-  r.add(ring);
-  makeOutlinedPart(r, 0.03, 0.016, 0.03, 0, 0.06, -0.04, dark);
-  const drum = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.007, 8, 18), getStickMat(dark));
-  drum.position.set(0, 0.09, -0.04);
-  r.add(drum);
-  [-0.024, 0.024].forEach((x) => makeOutlinedPart(r, 0.01, 0.02, 0.016, x, 0.088, -0.04, paint));
+  // front sight, slim like the AK's: a low tower on the barrel, a thin post
+  // and two low protective ears (no fat hooded ring)
+  makeOutlinedPart(r, 0.03, 0.03, 0.03, 0, 0.058, -0.485, dark);
+  makeOutlinedPart(r, 0.018, 0.028, 0.016, 0, 0.082, -0.485, dark);
+  makeOutlinedPart(r, 0.005, 0.03, 0.005, 0, 0.101, -0.485, steel);
+  [-0.011, 0.011].forEach((x) => makeOutlinedPart(r, 0.006, 0.04, 0.018, x, 0.098, -0.485, dark));
+  // rear sight: a slim leaf with a notch (two low wings) and the windage drum
+  makeOutlinedPart(r, 0.032, 0.012, 0.05, 0, 0.06, -0.04, dark);
+  makeOutlinedPart(r, 0.028, 0.008, 0.03, 0, 0.07, -0.04, steel);
+  [-0.012, 0.012].forEach((x) => makeOutlinedPart(r, 0.007, 0.016, 0.012, x, 0.08, -0.04, dark));
+  makeOutlinedPart(r, 0.04, 0.014, 0.014, 0, 0.06, -0.006, paint);
+  // the HK claw mount (it was missing): a top rail for an optic on four claw
+  // feet that clamp the receiver's shoulders
+  gunRail(r, 0, 0.071, -0.14, 0.17, dark);
+  [-0.2, -0.08].forEach((z) => {
+    [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.012, 0.03, 0.024, x, 0.056, z, dark));
+  });
   // slim retractable stock: two tubes and the butt plate
   makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, 0.036, 0.14, dark);
   makeOutlinedPart(r, 0.03, 0.026, 0.2, 0, -0.02, 0.14, dark);
