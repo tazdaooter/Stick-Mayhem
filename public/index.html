@@ -1662,6 +1662,11 @@
           </div>
         </div>
         <div class="category-desc" id="gfx-quality-desc">Medium: sharp on most phones. Low drops the resolution for the smoothest play; High is sharpest on strong phones.</div>
+        <div class="sens-row">
+          <div class="sens-header"><span>RESOLUTION</span><span id="val-resolution">75% · LIGHTER</span></div>
+          <input id="slider-resolution" class="sens-slider" type="range" min="0.30" max="2.00" step="0.05" value="0.75" />
+        </div>
+        <div class="category-desc" id="resolution-desc">100% draws at your screen's own sharpness (native). Slide it down to 30% for a trash phone or an old computer, or crank it up to 200% for the clearest, smoothest picture — higher needs a stronger device.</div>
         <div class="mode-switch-row">
           <span class="mode-switch-label">FPS</span>
           <div class="mode-toggle-group">
@@ -13525,6 +13530,9 @@ const state = {
   brAliveCount: 0,
   brNoBots: false,
   drawDistance: 220,
+  // render resolution as a share of the screen's own pixels: 1 = native sharpness,
+  // lower for a weak device, higher (up to 2) for a supersampled, extra-clean picture
+  renderResolution: 0.75,
   brEnded: false,
   // who got the local player in Battle Royale: { name, bot } or { storm }
   lastKiller: null,
@@ -14053,16 +14061,51 @@ loadReticleColors();
 // a shorter draw distance on Low), the FPS cap limits how often a frame is drawn.
 const GFX_QUALITY_KEY = 'sketch_fps_graphics_quality_v1';
 const FPS_CAP_KEY = 'sketch_fps_fps_cap_v1';
-function applyGraphicsQuality() {
+const RESOLUTION_KEY = 'sketch_fps_resolution_v1';
+// Where each quality preset puts the resolution slider: 1 = the screen's own
+// pixels (native), above 1 = supersampled, below 1 = lighter and faster.
+const GFX_PRESET_RESOLUTION = { low: 0.5, medium: 0.75, high: 1.0 };
+const RESOLUTION_MIN = 0.3;
+const RESOLUTION_MAX = 2.0;
+const RESOLUTION_MAX_RATIO = 6.0;
+const sliderResolution = document.getElementById('slider-resolution');
+const valResolution = document.getElementById('val-resolution');
+const resolutionDesc = document.getElementById('resolution-desc');
+
+function applyRenderResolution(save = true) {
+  const dpr = window.devicePixelRatio || 1;
+  let res = Number(state.renderResolution);
+  if (!isFinite(res)) res = 0.75;
+  res = Math.max(RESOLUTION_MIN, Math.min(RESOLUTION_MAX, res));
+  state.renderResolution = res;
+  // the actual buffer: the screen's pixel ratio times the slider. Clamped so a
+  // 200% on a phone still stays inside what the GPU can draw.
+  const ratio = Math.max(0.25, Math.min(RESOLUTION_MAX_RATIO, dpr * res));
+  state.basePixelRatio = ratio;
+  state.pixelScale = 1;
+  renderer.setPixelRatio(ratio);
+  if (typeof syncCanvasSize === 'function') syncCanvasSize();
+  if (sliderResolution) sliderResolution.value = res.toFixed(2);
+  if (valResolution) {
+    const pct = Math.round(res * 100);
+    valResolution.textContent = pct === 100 ? '100% · NATIVE' : (pct > 100 ? pct + '% · ULTRA SHARP' : pct + '% · LIGHTER');
+  }
+  if (resolutionDesc) {
+    resolutionDesc.textContent = res > 1.001
+      ? 'Super-sharp: drawing ' + Math.round(res * 100) + '% of your screen\'s pixels (supersampled), for a crisp, smoothed picture. Best on a strong phone or computer.'
+      : (res >= 0.999
+        ? 'Native: 100% — drawing at your screen\'s own sharpness as the clearest picture that needs no extra power. Slide right for even more.'
+        : 'Lighter: ' + Math.round(res * 100) + '% of your screen\'s pixels — easier on a weak phone or an old computer. Slide right for a clearer picture.');
+  }
+  if (save) {
+    try { localStorage.setItem(RESOLUTION_KEY, res.toFixed(2)); } catch (_) {}
+  }
+}
+function applyGraphicsQuality(usePresetResolution = true) {
   const q = (state.graphicsQuality === 'low' || state.graphicsQuality === 'high') ? state.graphicsQuality : 'medium';
   state.graphicsQuality = q;
-  const dpr = window.devicePixelRatio || 1;
-  if (q === 'low') state.basePixelRatio = Math.max(0.5, Math.min(dpr, 1) * 0.7);
-  else if (q === 'high') state.basePixelRatio = Math.max(0.5, Math.min(dpr, 2));
-  else state.basePixelRatio = Math.max(0.5, Math.min(dpr, 1.2));
-  // the adaptive resolution in animate() scales this (never above it)
-  state.pixelScale = 1;
-  renderer.setPixelRatio(state.basePixelRatio);
+  if (usePresetResolution) state.renderResolution = GFX_PRESET_RESOLUTION[q];
+  applyRenderResolution(usePresetResolution);
   ['low', 'medium', 'high'].forEach((k) => {
     const b = document.getElementById('btn-gfx-' + k);
     if (b) b.classList.toggle('active', k === q);
@@ -14070,10 +14113,10 @@ function applyGraphicsQuality() {
   const desc = document.getElementById('gfx-quality-desc');
   if (desc) {
     desc.textContent = q === 'low'
-      ? 'Low: lowest resolution and a 180 m draw distance — the lightest on the phone. Pick this if the game stutters or warms up.'
+      ? 'Low: the lightest on the phone — a 180 m draw distance and the resolution slider at 50%. Slide RESOLUTION for the exact sharpness you want.'
       : (q === 'high'
-        ? 'High: full resolution for strong phones.'
-        : 'Medium: sharp on most phones. Low drops the resolution and draw distance for the smoothest play.');
+        ? 'High: a long draw distance and the resolution slider at 100% (native). Slide RESOLUTION past 100% for an even sharper picture.'
+        : 'Medium: a quick starting point (75% of native sharpness) for most phones. Slide RESOLUTION below for a weak device or above 100% for a sharper picture.');
   }
   try { localStorage.setItem(GFX_QUALITY_KEY, q); } catch (_) {}
   if (typeof applyDrawDistance === 'function') applyDrawDistance();
@@ -14101,18 +14144,29 @@ function loadGraphicsSettings() {
     if (q === 'low' || q === 'medium' || q === 'high') state.graphicsQuality = q;
     const f = parseInt(localStorage.getItem(FPS_CAP_KEY) || '', 10);
     if (f === 0 || f === 30 || f === 60 || f === 90) state.fpsCap = f;
+    const r = parseFloat(localStorage.getItem(RESOLUTION_KEY) || '');
+    if (isFinite(r) && r >= RESOLUTION_MIN && r <= RESOLUTION_MAX) state.renderResolution = r;
+    else state.renderResolution = GFX_PRESET_RESOLUTION[(state.graphicsQuality === 'low' || state.graphicsQuality === 'high') ? state.graphicsQuality : 'medium'];
   } catch (_) {}
-  applyGraphicsQuality();
+  applyGraphicsQuality(false);
   applyFpsCap();
 }
 ['low', 'medium', 'high'].forEach((k) => {
   const b = document.getElementById('btn-gfx-' + k);
-  if (b) b.addEventListener('click', () => { state.graphicsQuality = k; applyGraphicsQuality(); });
+  if (b) b.addEventListener('click', () => { state.graphicsQuality = k; applyGraphicsQuality(true); });
 });
 [30, 60, 90, 0].forEach((k) => {
   const b = document.getElementById('btn-fps-' + k);
   if (b) b.addEventListener('click', () => { state.fpsCap = k; applyFpsCap(); });
 });
+if (sliderResolution) {
+  const onResSlider = () => {
+    state.renderResolution = Math.max(RESOLUTION_MIN, Math.min(RESOLUTION_MAX, parseFloat(sliderResolution.value) || 0.75));
+    applyRenderResolution(true);
+  };
+  sliderResolution.addEventListener('input', onResSlider);
+  sliderResolution.addEventListener('change', onResSlider);
+}
 try { loadGraphicsSettings(); } catch (_) {}
 
 function updateGrappleButtonUI() {
@@ -21006,18 +21060,23 @@ function animate(now) {
   lastTime = now;
 
   // Adaptive resolution: when frames run long on this phone, draw fewer pixels
-  // (down to 60% of the chosen quality); raise it back when there is room.
+  // (down to 60% of the chosen resolution); raise it back when there is room.
+  // Compared against the frame time the chosen FPS cap asks for, so a 30 FPS
+  // cap does not look "slow" and quietly drop the chosen resolution.
   perfAccum += realDt;
   perfFrames++;
   if (perfFrames >= 40) {
     const avg = perfAccum / perfFrames;
     perfAccum = 0;
     perfFrames = 0;
+    const capNow = state.fpsCap | 0;
+    const slowAt = capNow > 0 ? (1 / capNow) * 1.18 : 0.0185;
+    const fastAt = capNow > 0 ? (1 / capNow) * 1.04 : 0.0145;
     const scale = state.pixelScale === undefined ? 1 : state.pixelScale;
-    if (avg > 0.0185 && scale > 0.6) {
+    if (avg > slowAt && scale > 0.6) {
       state.pixelScale = Math.max(0.6, scale - 0.08);
       renderer.setPixelRatio((state.basePixelRatio || 1) * state.pixelScale);
-    } else if (avg < 0.0145 && scale < 1) {
+    } else if (avg < fastAt && scale < 1) {
       state.pixelScale = Math.min(1, scale + 0.05);
       renderer.setPixelRatio((state.basePixelRatio || 1) * state.pixelScale);
     }
