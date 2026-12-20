@@ -1453,6 +1453,13 @@
       </div>
       <div class="mode-card-sub">A vertical rooftop course: grapple and wall-kick through 6 checkpoints to the finish lift. First to finish wins.</div>
     </button>
+    <button id="btn-mode-gun-roulette" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>GUN ROULETTE</span>
+        <span class="mode-card-tag">LUCKY DRAW</span>
+      </div>
+      <div class="mode-card-sub">Every 8 seconds your gun is swapped for a random one from the whole catalogue. First to 15 kills wins.</div>
+    </button>
     <button id="btn-mode-duel" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>DUEL</span>
@@ -7362,7 +7369,13 @@ const FFA_SPAWN_POINTS = {
     [19.0, -17.5],
     [0.0, 19.5],
     [-10.5, 19.0]
-  ]
+  ],
+  'bazaar': [[-18, -18], [18, -18], [-18, 18], [18, 18], [-18, 0], [18, 0], [0, 19.5], [0, -19.5]],
+  'vault': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-17, 0], [17, 0], [0, 17], [0, -14.5]],
+  'dockyard': [[-19, -19], [19, -19], [-19, 19], [19, 19], [-19, 0], [19, 0], [0, 20], [0, -20]],
+  'railyard': [[-18, -18], [18, -18], [-18, 18], [18, 18], [-18, 0], [18, 0], [0, 21], [0, -21]],
+  'station': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-15, 0], [0, 17], [0, 4], [0, -6]],
+  'courtyard': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-11, 0], [11, 0], [0, 13], [0, -13]]
 };
 
 // Battle royale spawn slots for the Projects district, computed from the
@@ -12158,6 +12171,313 @@ function buildSakuraMap() {
 }
 
 // ============================================================================
+// SIX MORE ARENA MAPS — each with its own art style, all built in code
+// ----------------------------------------------------------------------------
+// BAZAAR    a night desert market of striped canopies, lanterns and rugs
+// VAULT     a white marble bank with teller counters, pillars and gold bars
+// DOCKYARD  a sunset container pier of painted boxes, cranes and open water
+// RAILYARD  a midnight freight yard of rails, boxcars and signal lights
+// STATION   a subway platform of tiled walls, a waiting train and lit signs
+// COURTYARD a sunlit stone quad with arcades, a fountain and hedges
+// ============================================================================
+const ARENA_MAP_DEFS = {
+  bazaar: { name: 'BAZAAR', desc: 'Bazaar: a night desert market of striped canopies, hanging lanterns and rugs.', half: 22 },
+  vault: { name: 'VAULT', desc: 'Vault: a white marble bank floor with teller counters, pillars and gold bars.', half: 20 },
+  dockyard: { name: 'DOCKYARD', desc: 'Dockyard: a sunset container pier of painted boxes, cranes and open water.', half: 22 },
+  railyard: { name: 'RAILYARD', desc: 'Railyard: a midnight freight yard of rails, boxcars and signal lights.', half: 22 },
+  station: { name: 'STATION', desc: 'Station: a subway platform with tiled walls, a waiting train and lit signs.', half: 20 },
+  courtyard: { name: 'COURTYARD', desc: 'Courtyard: a sunlit stone quad with arcades, a fountain and hedges.', half: 20 }
+};
+function buildThemeArena(key) {
+  clearCurrentMap();
+  const half = (ARENA_MAP_DEFS[key] && ARENA_MAP_DEFS[key].half) || 22;
+  const looks = {
+    bazaar: { sky: 0x2b1c3a, fogNear: 16, fogFar: 84, ambI: 0.72, ambC: 0xf2d6b4, sunI: 0.34, sunC: 0xffc48a },
+    vault: { sky: 0x8e99ab, fogNear: 22, fogFar: 90, ambI: 0.86, ambC: 0xf2f6ff, sunI: 0.5, sunC: 0xffffff },
+    dockyard: { sky: 0xd0763c, fogNear: 22, fogFar: 110, ambI: 0.78, ambC: 0xffdcb4, sunI: 0.55, sunC: 0xffb070 },
+    railyard: { sky: 0x0d1322, fogNear: 16, fogFar: 80, ambI: 0.5, ambC: 0xa9c0ff, sunI: 0.24, sunC: 0x9fb4ff },
+    station: { sky: 0x11161c, fogNear: 18, fogFar: 70, ambI: 0.62, ambC: 0xdfe8f0, sunI: 0.26, sunC: 0xeaf2ff },
+    courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc }
+  };
+  const L = looks[key] || looks.bazaar;
+  scene.fog.near = L.fogNear;
+  scene.fog.far = L.fogFar;
+  scene.fog.color.setHex(L.sky);
+  scene.background = new THREE.Color(L.sky);
+  ambientLight.intensity = L.ambI;
+  ambientLight.color.setHex(L.ambC);
+  sun.intensity = L.sunI;
+  sun.color.setHex(L.sunC);
+
+  // every map's ground is its own blocky pixel tile
+  const grounds = {
+    bazaar: ['gravel', 0xc2a06e, 0x9a7a50, 44],
+    vault: ['stone', 0xdde1e9, 0x9aa2b0, 40],
+    dockyard: ['planks', 0x8a6a4a, 0x5c4430, 40],
+    railyard: ['gravel', 0x4c4a56, 0x32303c, 40],
+    station: ['stone', 0x8f97a3, 0x5c6470, 36],
+    courtyard: ['stone', 0xd9cdb4, 0xa89a7c, 40]
+  };
+  const gs = grounds[key] || grounds.bazaar;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(84, 84), sakuraMat(gs[0], gs[1], gs[2], gs[3]));
+  ground.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(ground);
+  grappleableMeshes.push(ground);
+
+  const batches = {};
+  const batch = (name) => {
+    if (!batches[name]) batches[name] = clBatch();
+    return batches[name];
+  };
+  const solidB = (name, w, h, d, x, y, z) => {
+    clAddBox(batch(name), w, h, d, x, y, z, 2.4);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+  const decoB = (name, w, h, d, x, y, z) => {
+    const b = batch(name);
+    const base = b.pos.length / 3;
+    const tmp = clBatch();
+    clAddBox(tmp, w, h, d, x, y, z, 2.4);
+    for (let i = 0; i < tmp.pos.length; i++) b.pos.push(tmp.pos[i]);
+    for (let i = 0; i < tmp.nor.length; i++) b.nor.push(tmp.nor[i]);
+    for (let i = 0; i < tmp.uv.length; i++) b.uv.push(tmp.uv[i]);
+    for (let i = 0; i < tmp.idx.length; i++) b.idx.push(tmp.idx[i] + base);
+  };
+
+  if (key === 'bazaar') {
+    // striped stall canopies on timber posts, rugs on the sand, hung lanterns
+    solidB('wall', 45, 3.2, 0.8, 0, 1.6, -half - 0.4);
+    solidB('wall', 45, 3.2, 0.8, 0, 1.6, half + 0.4);
+    solidB('wall', 0.8, 3.2, 45, -half - 0.4, 1.6, 0);
+    solidB('wall', 0.8, 3.2, 45, half + 0.4, 1.6, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const sx1 = sx * 10.5, sz1 = sz * 9.5;
+      solidB('sand', 3.4, 1.05, 2.2, sx1, 0.52, sz1);
+      decoB(sx + sz > 0 ? 'clothA' : 'clothB', 4.2, 0.24, 3.0, sx1, 2.75, sz1);
+      [[-1.9, -1.3], [1.9, -1.3], [-1.9, 1.3], [1.9, 1.3]].forEach(([ox, oz]) =>
+        solidB('wood', 0.2, 2.75, 0.2, sx1 + ox, 1.38, sz1 + oz));
+      decoB('lantern', 0.34, 0.42, 0.34, sx1, 2.35, sz1 - 1.3);
+    }
+    solidB('sand', 4.4, 1.3, 0.9, 0, 0.65, 15.2);
+    solidB('sand', 4.4, 1.3, 0.9, 0, 0.65, -15.2);
+    solidB('sand', 1.2, 2.6, 1.2, -14.5, 1.3, -2.5);
+    solidB('sand', 1.2, 2.6, 1.2, 14.5, 1.3, 2.5);
+    decoB('clothA', 7.0, 0.06, 2.2, -6.0, 0.05, 14.5);
+    decoB('clothB', 7.0, 0.06, 2.2, 6.0, 0.05, -14.5);
+    decoB('clothA', 2.2, 0.05, 8.0, 15.5, 0.05, -8.0);
+    const lamp = new THREE.PointLight(new THREE.Color(0xffb050).convertSRGBToLinear(), 0.95, 34, 2);
+    lamp.position.set(0, 5.5, 0);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0xff8a4a).convertSRGBToLinear(), 0.7, 28, 2);
+    lamp2.position.set(0, 4.5, 13);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'vault') {
+    // white marble hall: pillars, teller counters, gold bars, the vault door
+    solidB('marble', 41, 5.0, 0.8, 0, 2.5, -half - 0.4);
+    solidB('marble', 41, 5.0, 0.8, 0, 2.5, half + 0.4);
+    solidB('marble', 0.8, 5.0, 41, -half - 0.4, 2.5, 0);
+    solidB('marble', 0.8, 5.0, 41, half + 0.4, 2.5, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      solidB('marble', 1.3, 5.0, 1.3, sx * 9.5, 2.5, sz * 9.5);
+      decoB('gold', 1.6, 0.34, 1.6, sx * 9.5, 0.2, sz * 9.5);
+      decoB('gold', 1.6, 0.34, 1.6, sx * 9.5, 4.9, sz * 9.5);
+    }
+    for (const sx of [-1, 1]) {
+      solidB('marble', 1.2, 1.15, 9.0, sx * 7.5, 0.58, 0);
+      decoB('gold', 1.3, 0.12, 9.1, sx * 7.5, 1.18, 0);
+      decoB('glass', 0.18, 1.3, 6.0, sx * 6.85, 2.15, 0);
+    }
+    // the big round vault door set in the back wall
+    const door = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.6, 24), sakuraMat('shingle', 0x9aa4b4, 0x4a5262, 3));
+    door.rotation.x = Math.PI * 0.5;
+    door.position.set(0, 3.2, -half + 0.4);
+    mapWorldGroup.add(door);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.16, 8, 20), sakuraMat('shingle', 0xe0b64a, 0x8a6a20, 2));
+    wheel.position.set(0, 3.2, -half + 0.85);
+    mapWorldGroup.add(wheel);
+    for (const [gx, gz] of [[-3.2, 12], [3.2, 12], [-3.2, -12], [3.2, -12]]) {
+      solidB('gold', 1.3, 0.9, 0.9, gx, 0.45, gz);
+      decoB('gold', 1.1, 0.4, 0.7, gx, 1.1, gz);
+    }
+    const lamp = new THREE.PointLight(new THREE.Color(0xf2f6ff).convertSRGBToLinear(), 0.9, 36, 2);
+    lamp.position.set(0, 6.0, 4);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0xffd27a).convertSRGBToLinear(), 0.7, 26, 2);
+    lamp2.position.set(0, 3.0, -14);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'dockyard') {
+    // painted containers, cranes and open water beyond the pier edge
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), sakuraMat('pond', 0x1f5a7a, 0x3590a8, 24));
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = -0.12;
+    mapWorldGroup.add(water);
+    const cont = [
+      [-15, 4.5, 0, 'cRed'], [15, -4.5, 0, 'cBlue'], [-14, -12, 1, 'cGreen'], [14, 12, 1, 'cGold'],
+      [-14, 12, 2, 'cBlue'], [14, -12, 2, 'cRed'], [0, 16.5, 0, 'cGold'], [0, -16.5, 0, 'cGreen']
+    ];
+    cont.forEach(([cx, cz, stack, name]) => {
+      for (let s = 0; s <= stack; s++) {
+        const turn = s % 2 ? 0.9 : -0.6;
+        if (s < stack) solidB(name, 6.2, 2.5, 2.5, cx, 1.25 + s * 2.55, cz, 0, turn, 0);
+        else decoB(name, 6.2, 2.5, 2.5, cx, 1.25 + s * 2.55, cz);
+      }
+    });
+    // crane masts with booms and hanging cables
+    for (const sx of [-1, 1]) {
+      solidB('steel', 1.0, 13, 1.0, sx * 18.5, 6.5, sx * 15);
+      decoB('steel', 0.6, 0.6, 16, sx * 18.5, 12.6, sx * 15 - sx * 6);
+      decoB('yellow', 0.2, 6.0, 0.2, sx * 18.5, 9.4, sx * 15 - sx * 12);
+      decoB('yellow', 0.8, 0.8, 0.8, sx * 18.5, 6.2, sx * 15 - sx * 12);
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      solidB('steel', 0.9, 2.0, 0.9, sx * 5.5, 1.0, sz * 8.5);
+      decoB('yellow', 1.0, 0.25, 1.0, sx * 5.5, 2.1, sz * 8.5);
+    }
+    const lamp = new THREE.PointLight(new THREE.Color(0xffb070).convertSRGBToLinear(), 0.85, 40, 2);
+    lamp.position.set(0, 7, 6);
+    mapWorldGroup.add(lamp);
+  } else if (key === 'railyard') {
+    // rails down the middle, wooden sleepers, boxcars, red and green signals
+    solidB('wall', 45, 3.4, 0.8, 0, 1.7, -half - 0.4);
+    solidB('wall', 45, 3.4, 0.8, 0, 1.7, half + 0.4);
+    solidB('wall', 0.8, 3.4, 45, -half - 0.4, 1.7, 0);
+    solidB('wall', 0.8, 3.4, 45, half + 0.4, 1.7, 0);
+    for (let i = -20; i <= 20; i += 1.6) decoB('sleeper', 3.4, 0.16, 0.3, 0, 0.09, i);
+    decoB('rail', 0.14, 0.14, 44, -1.1, 0.2, 0);
+    decoB('rail', 0.14, 0.14, 44, 1.1, 0.2, 0);
+    const cars = [[-10, -7, 0, 'carGreen'], [-10, 6, 0, 'carRed'], [10, -6, 0, 'carBrown'], [10, 7, 0, 'carGreen']];
+    cars.forEach(([cx, cz, ry, name]) => {
+      solidB(name, 2.9, 3.4, 10.5, cx, 1.8, cz);
+      decoB('roofDark', 3.2, 0.34, 11.0, cx, 3.66, cz);
+      decoB('window', 0.12, 0.72, 1.5, cx + (cx < 0 ? 1.5 : -1.5), 2.35, cz - 2.6);
+      decoB('window', 0.12, 0.72, 1.5, cx + (cx < 0 ? 1.5 : -1.5), 2.35, cz + 2.6);
+      decoB('steel', 0.2, 0.5, 10.6, cx + (cx < 0 ? 1.5 : -1.5), 0.3, cz);
+    });
+    solidB('carBrown', 8.5, 3.4, 2.9, 0, 1.8, -18);
+    solidB('carBrown', 8.5, 3.4, 2.9, 0, 1.8, 18);
+    for (const sx of [-1, 1]) {
+      solidB('steel', 0.3, 4.2, 0.3, sx * 5.2, 2.1, 0);
+      decoB('sigRed', 0.6, 0.6, 0.3, sx * 5.2, 4.3, 0.2);
+      decoB('sigGreen', 0.6, 0.6, 0.3, sx * 5.2, 3.5, 0.2);
+    }
+    const lamp = new THREE.PointLight(new THREE.Color(0xff4a3a).convertSRGBToLinear(), 0.7, 26, 2);
+    lamp.position.set(-5.2, 4.3, 1.2);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0x6affa0).convertSRGBToLinear(), 0.6, 26, 2);
+    lamp2.position.set(5.2, 3.6, 1.2);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'station') {
+    // tiled subway: a waiting train, steel pillars, lit signs and safety line
+    solidB('tile', 41, 4.4, 0.8, 0, 2.2, -half - 0.4);
+    solidB('tile', 41, 4.4, 0.8, 0, 2.2, half + 0.4);
+    solidB('tile', 0.8, 4.4, 41, -half - 0.4, 2.2, 0);
+    solidB('tile', 0.8, 4.4, 41, half + 0.4, 2.2, 0);
+    // the train along the back of the platform
+    solidB('train', 26, 3.2, 3.0, 0, 1.7, -11.5);
+    decoB('trainRoof', 26.4, 0.4, 3.2, 0, 3.5, -11.5);
+    for (let i = -4; i <= 4; i++) {
+      decoB('winGlow', 1.7, 0.9, 0.12, i * 2.6, 2.15, -9.95);
+      decoB('doorSeam', 0.12, 2.6, 0.14, i * 2.6 + 1.3, 1.5, -9.94);
+    }
+    decoB('yellow', 40, 0.06, 0.3, 0, 0.04, -8.9);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      solidB('steel', 0.9, 4.4, 0.9, sx * 7.5, 2.2, sz * 5.5);
+      decoB('signGlow', 0.12, 0.5, 2.6, sx * 7.2, 3.6, sz * 5.5);
+    }
+    for (const sx of [-1, 1]) {
+      solidB('bench', 3.4, 0.5, 1.1, sx * 12.5, 0.55, 8.5);
+      decoB('steel', 3.6, 0.7, 0.14, sx * 12.5, 1.15, 9.0);
+    }
+    solidB('train', 1.2, 3.0, 7.0, 16.5, 1.5, 0);
+    decoB('signGlow', 0.12, 0.85, 5.0, 12.6, 3.3, 0);
+    const lamp = new THREE.PointLight(new THREE.Color(0xeaf2ff).convertSRGBToLinear(), 0.9, 34, 2);
+    lamp.position.set(0, 4.0, 2);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0x7effc0).convertSRGBToLinear(), 0.6, 22, 2);
+    lamp2.position.set(0, 3.4, -9.5);
+    mapWorldGroup.add(lamp2);
+  } else {
+    // courtyard: arcades, fountain, hedges and benches under a bright sky
+    solidB('stone', 41, 4.0, 0.8, 0, 2.0, -half - 0.4);
+    solidB('stone', 41, 4.0, 0.8, 0, 2.0, half + 0.4);
+    solidB('stone', 0.8, 4.0, 41, -half - 0.4, 2.0, 0);
+    solidB('stone', 0.8, 4.0, 41, half + 0.4, 2.0, 0);
+    // the arcade: columns and a lintel along the two long sides
+    for (const sx of [-1, 1]) {
+      for (let i = -16; i <= 16; i += 4) {
+        solidB('stoneLt', 0.95, 4.0, 0.95, sx * 15.5, 2.0, i);
+        decoB('stoneLt', 1.2, 0.34, 1.2, sx * 15.5, 4.0, i);
+      }
+      decoB('stoneLt', 2.4, 0.55, 37, sx * 15.5, 4.4, 0);
+    }
+    // the fountain: a round stone basin with water and a central spout
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.3, 1.0, 20), sakuraMat('stone', 0xcfc6b0, 0x948a74, 2));
+    basin.position.set(0, 0.5, 0);
+    mapWorldGroup.add(basin);
+    addBoxCollider(6.2, 1.0, 6.2, 0, 0.5, 0);
+    const pool = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.2, 20), sakuraMat('pond', 0x3d8fb0, 0x63b8cc, 2));
+    pool.position.set(0, 1.03, 0);
+    mapWorldGroup.add(pool);
+    solidB('stoneLt', 0.7, 2.4, 0.7, 0, 1.9, 0);
+    decoB('stoneLt', 1.5, 0.4, 1.5, 0, 3.2, 0);
+    // hedges and benches
+    for (const [hx, hz] of [[-8.5, 7.5], [8.5, -7.5], [-8.5, -7.5], [8.5, 7.5]]) {
+      solidB('hedge', 3.6, 1.25, 1.5, hx, 0.62, hz, 0, hx * hz > 0 ? 0.7 : -0.7);
+    }
+    for (const [bx, bz] of [[-6.5, 14], [6.5, -14]]) {
+      solidB('wood', 3.4, 0.5, 1.0, bx, 0.55, bz);
+      decoB('wood', 3.6, 0.6, 0.14, bx, 1.1, bz + (bz > 0 ? 0.45 : -0.45));
+    }
+    for (const sx of [-1, 1]) {
+      solidB('stoneLt', 1.4, 0.6, 1.4, sx * 11.5, 0.3, 0);
+    }
+  }
+  sealArenaBarrier(half, 42);
+
+  // transfer every batch into one pixel-textured mesh per material
+  const matSpecs = {
+    wall: ['stone', 0x9a8a72, 0x6a5c48, 3],
+    sand: ['stone', 0xc2a06e, 0x8f7450, 2],
+    wood: ['planks', 0x6a4a30, 0x3e2a1a, 2],
+    clothA: ['cloth', 0xb23a44, 0x7a2630, 2],
+    clothB: ['cloth', 0x2a7a8a, 0x18505c, 2],
+    lantern: ['blossom', 0xffc46a, 0xff8a3a, 2],
+    marble: ['stone', 0xe6e8ee, 0xb0b6c2, 3],
+    gold: ['shingle', 0xe0b64a, 0x9a7620, 2],
+    glass: ['shingle', 0xcfe8f0, 0x8fb4c0, 2],
+    cRed: ['shingle', 0xb53a34, 0x7a221e, 2],
+    cBlue: ['shingle', 0x33609a, 0x1e3c66, 2],
+    cGreen: ['shingle', 0x3a7a4a, 0x224a2c, 2],
+    cGold: ['shingle', 0xc49a3a, 0x8a6a20, 2],
+    steel: ['stone', 0x7a8494, 0x464e5c, 2],
+    yellow: ['cloth', 0xd8b23a, 0x9a7a20, 2],
+    sleeper: ['wood', 0x4a3a2c, 0x2a1e14, 2],
+    rail: ['stone', 0x9aa2b0, 0x5c6470, 2],
+    carGreen: ['planks', 0x3a5c3e, 0x22382a, 2],
+    carRed: ['planks', 0x8a3a2e, 0x52201a, 2],
+    carBrown: ['planks', 0x5c4632, 0x38281a, 2],
+    roofDark: ['shingle', 0x2c323c, 0x181c22, 2],
+    window: ['shingle', 0x6a8a9a, 0x2a3a44, 2],
+    sigRed: ['blossom', 0xff4a3a, 0xc42a20, 2],
+    sigGreen: ['blossom', 0x58e088, 0x2a9a50, 2],
+    tile: ['shoji', 0xe4e8ee, 0x5a6270, 3],
+    train: ['shingle', 0xb4becc, 0x6a7484, 3],
+    trainRoof: ['shingle', 0x4a5260, 0x2a3038, 2],
+    winGlow: ['blossom', 0x9fe0ff, 0x4a8ab0, 2],
+    doorSeam: ['stone', 0x8a94a2, 0x4a5260, 2],
+    signGlow: ['blossom', 0x6affb0, 0x2a9a60, 2],
+    bench: ['planks', 0x7a5a3a, 0x4a3420, 2],
+    stone: ['stone', 0xd2c8b2, 0x9a907a, 3],
+    stoneLt: ['stone', 0xe8e0cc, 0xb0a690, 3],
+    hedge: ['blossom', 0x5a9a4a, 0x356a2c, 2]
+  };
+  Object.keys(batches).forEach((name) => {
+    const sp = matSpecs[name] || matSpecs.wall;
+    clBatchMesh(batches[name], sakuraMat(sp[0], sp[1], sp[2], sp[3]), true);
+  });
+}
+
+// ============================================================================
 // BATTLE ROYALE MAP 2 — HARBOR CITY (2.90 km × 2.90 km)
 // ----------------------------------------------------------------------------
 // One smooth vertex-shaded city, baked into a few merged meshes (one per
@@ -16302,6 +16622,7 @@ function updateHUD() {
     else if (state.activeMode === 'juggernaut') hudScore = (state.isJuggernaut ? 'JUGGERNAUT · YOU' : 'JUGGERNAUT') + ' · ' + state.score + '/' + JUGGERNAUT_KILLS_TO_WIN;
     else if (state.activeMode === 'kill-confirmed') hudScore = 'CONFIRMED ' + (state.kcConfirmed | 0) + '/' + KILL_CONFIRMED_KILLS_TO_WIN;
     else if (state.activeMode === 'grapple-trial') hudScore = 'CP ' + Math.min(GRAPPLE_TRIAL_CPS, grappleTrialCheckpointIndex()) + '/' + GRAPPLE_TRIAL_CPS + ' · ' + grappleTrial.time.toFixed(1) + 's';
+    else if (state.activeMode === 'gun-roulette') hudScore = 'ROULETTE · ' + state.score + '/' + GUN_ROULETTE_KILLS_TO_WIN;
     document.getElementById('score-val').textContent = hudScore;
   }
   btnReload.classList.toggle('active', state.isReloading);
@@ -17143,9 +17464,13 @@ function openMapSelectForMode(modeKey) {
   // the Neon hall is a One in the Chamber map only
   const neonCard = document.getElementById('btn-map-neon');
   if (neonCard) neonCard.style.display = isOneChamber ? '' : 'none';
-  // Sakura plays in every arena mode (never the solo range or the special maps)
-  const sakuraCard = document.getElementById('btn-map-sakura');
-  if (sakuraCard) sakuraCard.style.display = isSakuraMode(modeKey) ? '' : 'none';
+  // the arena-pool maps (Sakura and the six themed arenas) play in every
+  // arena mode; nothing else shows them
+  const arenaCardIds = ['btn-map-sakura'].concat(Object.keys(ARENA_MAP_DEFS).map((k) => 'btn-map-' + k));
+  arenaCardIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = isSakuraMode(modeKey) ? '' : 'none';
+  });
   gameModeScreen.classList.remove('open');
   mapSelectScreen.classList.add('open');
 }
@@ -17171,8 +17496,12 @@ const PICK_MAP_NAMES = {
 };
 // Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
 // keep their marks on it, the free-for-all ones their lanes
-const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'quick-draw', 'juggernaut', 'kill-confirmed'];
+const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'quick-draw', 'juggernaut', 'kill-confirmed', 'gun-roulette'];
 function isSakuraMode(mode) { return SAKURA_MODES.indexOf(mode) >= 0; }
+// every arena-pool map (Sakura plus the six themed arenas) plays in those modes
+function isArenaPoolMap(map) { return map === 'sakura' || !!ARENA_MAP_DEFS[map]; }
+Object.keys(ARENA_MAP_DEFS).forEach((k) => { PICK_MAP_NAMES[k] = ARENA_MAP_DEFS[k].name; });
+PICK_MODE_NAMES['gun-roulette'] = 'GUN ROULETTE';
 // Each of the newest modes plays on a map of its own, built for its rules.
 const MODE_OWN_MAP = {
   'quick-draw': 'dustline', 'juggernaut': 'foundry',
@@ -17191,14 +17520,15 @@ const GRAPPLE_TRIAL_CPS = 6;
 // mode families: which modes share the respawning arena rules
 function isFfaFamilyMode(m) {
   return m === 'free-for-all' || m === 'gun-game' || m === 'one-chamber' ||
-    m === 'juggernaut' || m === 'kill-confirmed';
+    m === 'juggernaut' || m === 'kill-confirmed' || m === 'gun-roulette';
 }
 function isDuelLikeMode(m) { return m === 'duel' || m === 'quick-draw'; }
 function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
 // the map a mode must play on (the newest modes always use their own map)
 function modePickMap(mode, map) {
-  if (map === 'sakura' && isSakuraMode(mode)) return 'sakura';
+  if (isArenaPoolMap(map) && isSakuraMode(mode)) return map;
   if (MODE_OWN_MAP[mode]) return MODE_OWN_MAP[mode];
+  if (mode === 'gun-roulette') return 'overhaul';
   if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
   if (mode === 'gun-game' && map !== 'overhaul') map = 'overhaul';
   if (mode === 'one-chamber' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
@@ -17252,6 +17582,7 @@ function refreshPickUI() {
     ['juggernaut', 'btn-mode-juggernaut'],
     ['kill-confirmed', 'btn-mode-kill-confirmed'],
     ['grapple-trial', 'btn-mode-grapple-trial'],
+    ['gun-roulette', 'btn-mode-gun-roulette'],
     ['duel', 'btn-mode-duel'],
     ['battle-royale', 'btn-mode-battle-royale']
   ];
@@ -17274,11 +17605,13 @@ function pickMatch(modeKey, mapKey) {
   if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') {
     map = 'overhaul';
   }
-  // the newer modes play on their own map, or on Sakura where it is allowed
-  if (map === 'sakura' && isSakuraMode(mode)) {
-    // Sakura stays picked
+  // the newer modes play on their own map, or on any arena-pool map
+  if (isArenaPoolMap(map) && isSakuraMode(mode)) {
+    // the arena map stays picked
   } else if (MODE_OWN_MAP[mode]) {
     map = MODE_OWN_MAP[mode];
+  } else if (mode === 'gun-roulette') {
+    map = 'overhaul';
   }
   state.pickMode = mode;
   state.pickMap = map;
@@ -17537,19 +17870,22 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const isJuggernaut = modeKey === 'juggernaut';
   const isKillConfirmed = modeKey === 'kill-confirmed';
   const isGrappleTrial = modeKey === 'grapple-trial';
-  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed;
+  const isGunRoulette = modeKey === 'gun-roulette';
+  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed || isGunRoulette;
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel' || isQuickDraw;
   // City Lights is in maintenance: any request for it plays Overhaul instead
   if (typeof mapKey === 'string' && CITY_LIGHTS_MAINTENANCE && mapKey === 'city-lights') mapKey = 'overhaul';
-  // the newest modes each own their map (Sakura is allowed in the arena modes)
-  if (MODE_OWN_MAP[modeKey] && mapKey !== 'sakura') mapKey = MODE_OWN_MAP[modeKey];
-  if (mapKey === 'sakura' && !isSakuraMode(modeKey)) mapKey = MODE_OWN_MAP[modeKey] || (isDuel ? 'shooting-range' : 'overhaul');
+  // the newest modes each own their map; an arena-pool map is allowed in the
+  // arena modes
+  if (MODE_OWN_MAP[modeKey] && !isArenaPoolMap(mapKey)) mapKey = MODE_OWN_MAP[modeKey];
+  if (isArenaPoolMap(mapKey) && !isSakuraMode(modeKey)) mapKey = MODE_OWN_MAP[modeKey] || (isDuel ? 'shooting-range' : 'overhaul');
+  if (isGunRoulette && !isArenaPoolMap(mapKey)) mapKey = 'overhaul';
   // the two special FFA modes play on FFA maps only: Gun Game on City Lights
   // or Overhaul, One in the Chamber on those or the Neon hall
   if (typeof mapKey !== 'string' || !mapKey) mapKey = (isGunGame || isOneChamber) ? 'overhaul' : 'shooting-range';
-  if (isGunGame && mapKey !== 'city-lights' && mapKey !== 'overhaul' && mapKey !== 'sakura') mapKey = 'overhaul';
-  if (isOneChamber && mapKey !== 'city-lights' && mapKey !== 'overhaul' && mapKey !== 'neon' && mapKey !== 'sakura') mapKey = 'overhaul';
+  if (isGunGame && mapKey !== 'city-lights' && mapKey !== 'overhaul' && !isArenaPoolMap(mapKey)) mapKey = 'overhaul';
+  if (isOneChamber && mapKey !== 'city-lights' && mapKey !== 'overhaul' && mapKey !== 'neon' && !isArenaPoolMap(mapKey)) mapKey = 'overhaul';
   const spec = getEquippedWeaponSpec();
   state.activeMode = modeKey;
   state.activeMap = mapKey;
@@ -17621,6 +17957,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.gunGame = isGunGame;
   state.gunGameStep = 0;
   state.oneChamber = isOneChamber;
+  gunRoulette.timer = 8;
   // the newest modes: clean slate for the throw arm, tags, juggernaut and trial
   state.isJuggernaut = false;
   quickDrawReset();
@@ -17665,24 +18002,29 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     head.position.set(0, 1.65, 640);
     state.yaw = 0;
     state.pitch = 0;
-  } else if (mapKey === 'sakura') {
-    // SAKURA: the shrine courtyard at dusk (arena modes; duel marks across the gate)
+  } else if (isArenaPoolMap(mapKey)) {
+    // the arena-pool maps: Sakura and the six themed arenas (duel marks or lanes)
     if (isDuel) {
       duel.online = !!(net && net.online);
       state.duelTeamSize = state.activeMode === 'quick-draw' ? 1 : (duel.teamSize || 1);
       state.duelTeam = (net && net.team !== undefined) ? (net.team | 0) : 0;
       duel.team = state.duelTeam;
       smNetSuppressBots = true;
-      try { buildSakuraMap(); } finally { smNetSuppressBots = false; }
+      try {
+        if (ARENA_MAP_DEFS[mapKey]) buildThemeArena(mapKey); else buildSakuraMap();
+      } finally {
+        smNetSuppressBots = false;
+      }
       if (!duel.online) duelSpawnBots();
-      const sk = duelSpawnAt(state.duelTeamSize, state.duelTeam, 0, 'sakura');
+      const sk = duelSpawnAt(state.duelTeamSize, state.duelTeam, 0, mapKey);
       head.position.set(sk[0], sk[1] + 1.65, sk[2]);
       state.yaw = state.duelTeam === 0 ? 0 : Math.PI;
       state.pitch = 0;
     } else {
-      buildSakuraMap();
-      if (!(net && net.online)) spawnFreeForAllBots('sakura');
-      head.position.set(0, 1.65, 19.5);
+      if (ARENA_MAP_DEFS[mapKey]) buildThemeArena(mapKey); else buildSakuraMap();
+      if (!(net && net.online)) spawnFreeForAllBots(mapKey);
+      const asp = FFA_SPAWN_POINTS[mapKey] || FFA_SPAWN_POINTS['sakura'];
+      head.position.set(asp[0][0], 1.65, asp[0][1]);
       state.yaw = 0;
       state.pitch = 0;
     }
@@ -17830,19 +18172,17 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const brOverlay = document.getElementById('br-end-overlay');
   if (brOverlay) brOverlay.classList.remove('open');
 
-  const modeTitle = isBR ? 'BATTLE ROYALE'
-    : (isGunGame ? 'GUN GAME'
-    : (isOneChamber ? 'ONE IN THE CHAMBER'
-    : (isQuickDraw ? 'QUICK DRAW'
-    : (isJuggernaut ? 'JUGGERNAUT'
-    : (isKillConfirmed ? 'KILL CONFIRMED'
-    : (isGrappleTrial ? 'GRAPPLE TRIAL'
-    : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'))))))));
+  const modeTitles = {
+    'battle-royale': 'BATTLE ROYALE', 'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
+    'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT', 'kill-confirmed': 'KILL CONFIRMED',
+    'grapple-trial': 'GRAPPLE TRIAL', 'gun-roulette': 'GUN ROULETTE'
+  };
+  let modeTitle = modeTitles[modeKey] || (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'));
   const mapTitleNames = {
     'city-lights': 'CITY LIGHTS', projects: 'THE PROJECTS', harbor: 'HARBOR CITY', overhaul: 'OVERHAUL',
     neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY', skyline: 'SKYLINE', vertical: 'VERTICAL'
   };
-  const mapTitle = mapTitleNames[mapKey] || 'SHOOTING RANGE';
+  const mapTitle = ARENA_MAP_DEFS[mapKey] ? ARENA_MAP_DEFS[mapKey].name : (mapTitleNames[mapKey] || 'SHOOTING RANGE');
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
 
   document.body.classList.add('in-match');
@@ -19684,6 +20024,21 @@ bindAction(document.getElementById('btn-mode-quick-draw'), () => openMapSelectFo
 bindAction(document.getElementById('btn-mode-juggernaut'), () => openMapSelectForMode('juggernaut'));
 bindAction(document.getElementById('btn-mode-kill-confirmed'), () => openMapSelectForMode('kill-confirmed'));
 bindAction(document.getElementById('btn-mode-grapple-trial'), () => openMapSelectForMode('grapple-trial'));
+bindAction(document.getElementById('btn-mode-gun-roulette'), () => openMapSelectForMode('gun-roulette'));
+// the six themed arenas each get their own map card (picked in the map screen)
+Object.keys(ARENA_MAP_DEFS).forEach((k) => {
+  const std = document.getElementById('map-select-standard');
+  if (!std || document.getElementById('btn-map-' + k)) return;
+  const b = document.createElement('button');
+  b.id = 'btn-map-' + k;
+  b.className = 'mode-card-btn';
+  b.type = 'button';
+  b.style.display = 'none';
+  b.innerHTML = '<div class="mode-card-top"><span>' + ARENA_MAP_DEFS[k].name + '</span><span class="mode-card-tag">ARENA</span></div>'
+    + '<div class="mode-card-sub">' + ARENA_MAP_DEFS[k].desc + '</div>';
+  std.appendChild(b);
+  bindAction(b, () => pickMatch(state.activeMode || 'free-for-all', k));
+});
 bindAction(document.getElementById('btn-mode-battle-royale'), () => openMapSelectForMode('battle-royale'));
 bindAction(document.getElementById('btn-maps-back'), openModeSelect);
 bindAction(document.getElementById('btn-map-city-lights'), () => pickMatch(state.activeMode || 'free-for-all', 'city-lights'));
@@ -20878,6 +21233,7 @@ function fireShotgun(spec) {
 function eliminateBot(obj, zone = 'body') {
   const kcMode = state.activeMode === 'kill-confirmed';
   const jugMode = state.activeMode === 'juggernaut';
+  const rouletteMode = state.activeMode === 'gun-roulette';
   // calling cards: a melee kill counts toward the knife card
   if (state.usingKnife) bumpCardStat('knife');
   // Kill Confirmed: the kill only counts once its dog tag is grabbed
@@ -20909,6 +21265,13 @@ function eliminateBot(obj, zone = 'body') {
     if ((state.score | 0) >= JUGGERNAUT_KILLS_TO_WIN) {
       showBREndScreen(true, state.score + ' kills as the heavy suit.', 'JUGGERNAUT CHAMPION');
       updateHUD();
+    }
+  } else if (rouletteMode) {
+    // Gun Roulette: every kill spins a new gun; first to 15 kills wins
+    gunRoulette.timer = 8;
+    spinGunRoulette('KILL SPIN');
+    if ((state.score | 0) >= GUN_ROULETTE_KILLS_TO_WIN) {
+      showBREndScreen(true, state.score + ' kills, a new gun every eight seconds.', 'GUN ROULETTE CHAMPION');
     }
   }
   // the scoreboard's tally for offline play: 100 a kill, 150 a headshot
@@ -22351,9 +22714,11 @@ const SM_MAP_TITLES = {
   vertical: 'VERTICAL',
   sakura: 'SAKURA'
 };
+Object.keys(ARENA_MAP_DEFS).forEach((k) => { SM_MAP_TITLES[k] = ARENA_MAP_DEFS[k].name; });
+SM_MODE_TITLES['gun-roulette'] = 'GUN ROULETTE';
 const SM_MAX_PLAYERS = {
   'battle-royale': 25, 'free-for-all': 7, 'gun-game': 7, 'one-chamber': 7,
-  'juggernaut': 7, 'kill-confirmed': 7, 'grapple-trial': 6, 'quick-draw': 2,
+  'juggernaut': 7, 'kill-confirmed': 7, 'grapple-trial': 6, 'quick-draw': 2, 'gun-roulette': 7,
   'shooting-range': 1, 'duel': 6
 };
 const SM_TOTAL_LOAD_STEPS = 8;
@@ -23164,21 +23529,22 @@ function smSpawnFor(mapKey, slot, total) {
     const fixed = FFA_SPAWN_POINTS['vertical'];
     return fixed[s % fixed.length];
   }
-  // Sakura: the clear gravel lanes round the courtyard
-  if (mapKey === 'sakura') {
-    const fixed = FFA_SPAWN_POINTS['sakura'];
+  // Sakura and the themed arenas: the clear lanes round their courtyards
+  if (mapKey === 'sakura' || ARENA_MAP_DEFS[mapKey]) {
+    const fixed = FFA_SPAWN_POINTS[mapKey] || FFA_SPAWN_POINTS['sakura'];
     if (fixed && s < fixed.length) {
       const fx = fixed[s][0], fz = fixed[s][1];
       if (isClear(fx, fz)) return [fx, fz];
     }
+    const lim = ((ARENA_MAP_DEFS[mapKey] && ARENA_MAP_DEFS[mapKey].half) || 22) - 2.2;
     for (let pass = 0; pass < 12; pass++) {
       const ang = (s / n) * Math.PI * 2 + pass * 0.52;
-      const r = 19.5 - pass * 1.2;
-      const x = Math.max(-20, Math.min(20, Math.sin(ang) * r));
-      const z = Math.max(-20, Math.min(20, Math.cos(ang) * r));
+      const r = lim - pass * 1.2;
+      const x = Math.max(-lim, Math.min(lim, Math.sin(ang) * r));
+      const z = Math.max(-lim, Math.min(lim, Math.cos(ang) * r));
       if (isClear(x, z)) return [x, z];
     }
-    return [0, 19.5];
+    return fixed ? fixed[0] : [0, 19.5];
   }
   // Overhaul: the outer lanes of the 44 m container yard, kept clear of the
   // containers and the fence (used by FFA spawns and online rooms).
@@ -23199,9 +23565,9 @@ function smSpawnFor(mapKey, slot, total) {
   }
   // duel spawn slot on the Shooting Range or Overhaul: the first half of the
   // slots are team A's seats, the second half team B's
-  if (mapKey === 'shooting-range' || mapKey === 'overhaul' || mapKey === 'neon' || mapKey === 'sakura') {
+  if (mapKey === 'shooting-range' || mapKey === 'overhaul' || mapKey === 'neon' || isArenaPoolMap(mapKey)) {
     const duelNow = isDuelLikeMode(SMNet.mode) || isDuelLikeMode(state.activeMode);
-    if (!duelNow) return mapKey === 'sakura' ? [0, 19.5] : [0, 14];
+    if (!duelNow) return FFA_SPAWN_POINTS[mapKey] ? FFA_SPAWN_POINTS[mapKey][0] : [0, 14];
     const n = state.activeMode === 'quick-draw' || SMNet.mode === 'quick-draw'
       ? 1 : Math.max(1, Math.min(3, SMNet.teamSize || state.duelTeamSize || 1));
     const team = s < n ? 0 : 1;
@@ -23330,6 +23696,9 @@ const SMNet = {
       if (size) size.textContent = 'SMALL';
     } else if (this.map === 'sakura') {
       if (desc) desc.textContent = 'Sakura: a Japanese shrine courtyard at dusk — a torii gate, paper lanterns and cherry blossom. Arena modes, first to the kill target wins.';
+      if (size) size.textContent = 'SMALL';
+    } else if (ARENA_MAP_DEFS[this.map]) {
+      if (desc) desc.textContent = ARENA_MAP_DEFS[this.map].desc;
       if (size) size.textContent = 'SMALL';
     } else if (this.map === 'neon') {
       if (desc) {
@@ -25469,6 +25838,12 @@ function duelSpawnAt(teamSize, team, slot, mapKey = null) {
   const s = Math.max(0, Math.min(n - 1, slot | 0));
   const x = (s - (n - 1) * 0.5) * 3.2;
   const key = mapKey || (state && state.activeMap) || 'shooting-range';
+  if (ARENA_MAP_DEFS[key]) {
+    // any themed arena: two facing marks with a clear lane between them
+    const zr = ARENA_MAP_DEFS[key].half - 6;
+    const z = (team | 0) === 0 ? zr : -zr;
+    return [x * 0.9, 0, z];
+  }
   if (key === 'sakura') {
     // Sakura: two facing marks inside the gate, clear down the stone path
     const z = (team | 0) === 0 ? 7.4 : -7.4;
@@ -25969,11 +26344,42 @@ function updateGrappleTrial(dt) {
   }
 }
 
+// ---- GUN ROULETTE ---------------------------------------------------------
+// Every eight seconds (and on every kill) the gun in your hands is swapped for
+// a random one from the whole catalogue. First to 15 kills wins.
+const gunRoulette = { timer: 8 };
+const GUN_ROULETTE_KILLS_TO_WIN = 15;
+function spinGunRoulette(msg) {
+  const guns = Object.keys(WEAPON_CATALOG).filter((id) => WEAPON_CATALOG[id].slot !== 'melee' && typeof WEAPON_CATALOG[id].build === 'function');
+  if (!guns.length) return;
+  let id = guns[Math.floor(Math.random() * guns.length)];
+  if (guns.length > 1 && id === loadoutState.primary) id = guns[(guns.indexOf(id) + 1) % guns.length];
+  if (!state.savedLoadout) {
+    state.savedLoadout = {
+      primary: loadoutState.primary, secondary: loadoutState.secondary, melee: loadoutState.melee,
+      throwable: loadoutState.throwable, activeSlot: loadoutState.activeSlot
+    };
+  }
+  loadoutState.primary = id;
+  loadoutState.activeSlot = 'primary';
+  applyEquippedWeaponToRig(true);
+  showProgressToast('GUN ROULETTE', (msg || 'NEW GUN') + ' · ' + WEAPON_CATALOG[id].name);
+  updateHUD();
+}
+function updateGunRoulette(dt) {
+  if (state.activeMode !== 'gun-roulette' || state.isPaused || state.isCustomizingHUD || state.playerDead) return;
+  gunRoulette.timer -= dt;
+  if (gunRoulette.timer > 0) return;
+  gunRoulette.timer = 8;
+  spinGunRoulette('TIME');
+}
+
 function updateNewModes(dt) {
   updateQuickDraw(dt);
   updateJuggernaut(dt);
   updateKillConfirmed(dt);
   updateGrappleTrial(dt);
+  updateGunRoulette(dt);
 }
 
 function openDuelMenu() {

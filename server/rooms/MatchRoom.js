@@ -30,6 +30,8 @@ const MODE_LIMITS = {
   "kill-confirmed": { maxClients: 7, minHumans: 2 },
   // grapple trial: a rooftop checkpoint race (no bots, no clock)
   "grapple-trial": { maxClients: 6, minHumans: 1 },
+  // gun roulette: a new random gun every 8 seconds, first to 15 kills wins
+  "gun-roulette": { maxClients: 7, minHumans: 2 },
   // duel: maxClients = teamSize * 2, filled in onCreate
   "duel": { maxClients: 6, minHumans: 1 },
 };
@@ -62,6 +64,10 @@ const RECONNECT_GRACE = 20;           // seconds a dropped player's seat is held
 // One in the Chamber: every shot kills, first to 15 kills wins.
 const GUN_GAME_KILLS_TO_WIN = 9;
 const ONE_CHAMBER_KILLS_TO_WIN = 15;
+const GUN_ROULETTE_KILLS_TO_WIN = 15;
+// the arena-pool maps (Sakura and the six themed arenas): allowed in the
+// arena modes, whichever of them the room asks for
+const ARENA_POOL_MAPS = ["sakura", "bazaar", "vault", "dockyard", "railyard", "station", "courtyard"];
 // Quick Draw: first to 5 rounds. Juggernaut: 900 HP, first to 15 kills.
 // Kill Confirmed: first to 15 confirmed kills. Grapple Trial: 6 checkpoints.
 const QUICK_DRAW_KILLS_TO_WIN = 5;
@@ -89,7 +95,7 @@ const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 // The Projects district is a 380 m square: its opening ring holds the whole
 // square (corners too), then closes in (same shape as the client's storm).
 const STORM_RINGS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
-const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24 };
+const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24, bazaar: 24, vault: 22, dockyard: 24, railyard: 24, station: 22, courtyard: 22 };
 
 function stormRingsFor(mapKey) {
   return mapKey === "projects" ? STORM_RINGS_PROJECTS : STORM_RINGS;
@@ -145,21 +151,29 @@ export class MatchRoom extends Room {
     else if (opts.mode === "juggernaut") mode = "juggernaut";
     else if (opts.mode === "kill-confirmed") mode = "kill-confirmed";
     else if (opts.mode === "grapple-trial") mode = "grapple-trial";
+    else if (opts.mode === "gun-roulette") mode = "gun-roulette";
     let map = typeof opts.map === "string" ? opts.map : "projects";
-    // Sakura (the shrine courtyard) plays in the arena modes; the other
-    // modes keep their own maps
-    if (mode === "free-for-all") map = opts.map === "sakura" ? "sakura" : "overhaul";
-    if (mode === "gun-game" || mode === "one-chamber") {
-      if (mode === "one-chamber" && opts.map === "neon") map = "neon";
-      else if (opts.map === "sakura") map = "sakura";
-      else map = opts.map === "city-lights" ? "city-lights" : "overhaul";
+    // Sakura and the six themed arenas play in the arena modes; every other
+    // mode keeps its own maps
+    const wantsArena = typeof opts.map === "string" && ARENA_POOL_MAPS.indexOf(opts.map) >= 0;
+    const arenaMode = mode === "free-for-all" || mode === "gun-game" || mode === "one-chamber" ||
+      mode === "duel" || mode === "quick-draw" || mode === "juggernaut" ||
+      mode === "kill-confirmed" || mode === "gun-roulette";
+    if (wantsArena && arenaMode) map = opts.map;
+    else {
+      if (mode === "free-for-all") map = "overhaul";
+      if (mode === "gun-roulette") map = "overhaul";
+      if (mode === "gun-game" || mode === "one-chamber") {
+        if (mode === "one-chamber" && opts.map === "neon") map = "neon";
+        else map = opts.map === "city-lights" ? "city-lights" : "overhaul";
+      }
+      if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : "shooting-range");
+      // each of the new modes owns its own map
+      if (mode === "quick-draw") map = "dustline";
+      if (mode === "juggernaut") map = "foundry";
+      if (mode === "kill-confirmed") map = "skyline";
+      if (mode === "grapple-trial") map = "vertical";
     }
-    if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : (opts.map === "sakura" ? "sakura" : "shooting-range"));
-    // each of the new modes owns its own map (or Sakura)
-    if (mode === "quick-draw") map = opts.map === "sakura" ? "sakura" : "dustline";
-    if (mode === "juggernaut") map = opts.map === "sakura" ? "sakura" : "foundry";
-    if (mode === "kill-confirmed") map = opts.map === "sakura" ? "sakura" : "skyline";
-    if (mode === "grapple-trial") map = "vertical";
     if (mode === "battle-royale" && map !== "harbor" && map !== "overhaul") map = "projects";
     const limits = MODE_LIMITS[mode];
     const duelLike = mode === "duel" || mode === "quick-draw";
@@ -477,7 +491,7 @@ export class MatchRoom extends Room {
   // modes that play free-for-all style (everyone for themselves)
   isFfaFamily() {
     return this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber" ||
-      this.mode === "juggernaut" || this.mode === "kill-confirmed";
+      this.mode === "juggernaut" || this.mode === "kill-confirmed" || this.mode === "gun-roulette";
   }
 
   // Roughly how many seconds this room's match has left, so another queue can
@@ -1062,6 +1076,12 @@ export class MatchRoom extends Room {
     }
     // Juggernaut: first to 15 kills wins
     if (this.mode === "juggernaut" && killer && killer.kills >= JUGGERNAUT_KILLS_TO_WIN) {
+      this.endMatch(attackerId);
+      return;
+    }
+
+    // Gun Roulette: first to 15 kills wins
+    if (this.mode === "gun-roulette" && killer && killer.kills >= GUN_ROULETTE_KILLS_TO_WIN) {
       this.endMatch(attackerId);
       return;
     }
