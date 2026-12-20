@@ -3219,6 +3219,7 @@ const throwOriginTmp = new THREE.Vector3();
 const throwDirTmp = new THREE.Vector3();
 const throwEyeTmp = new THREE.Vector3();
 const throwAimTmp = new THREE.Vector3();
+const throwAssistTmp = new THREE.Vector3();
 const throwUpTmp = new THREE.Vector3();
 const throwRightTmp = new THREE.Vector3();
 const throwBackTmp = new THREE.Vector3();
@@ -3362,7 +3363,7 @@ function thrownHitsTarget(point, tgt) {
   const highY = tgt.position.y + 1.72;
   const cy = Math.max(lowY, Math.min(highY, point.y));
   const dy = point.y - cy;
-  return (dx * dx + dz * dz + dy * dy) <= 0.42 * 0.42;
+  return (dx * dx + dz * dz + dy * dy) <= 0.46 * 0.46;
 }
 
 function landThrownWeapon(p, surface) {
@@ -14812,13 +14813,45 @@ function releaseThrowableFromHand(kind) {
   if (throwDirTmp.lengthSq() < 1e-6) throwDirTmp.set(0, 0, -1);
   throwDirTmp.normalize();
   // aim at the crosshair: the weapon leaves the hand off to the right, so it
-  // converges on whatever the crosshair is on instead of flying beside it
+  // converges on whatever the crosshair is on instead of flying beside it. A
+  // crosshair that passes just beside an enemy still snaps onto them (the same
+  // forgiving throw assist Call of Duty gives its knives and tomahawks).
   camera.getWorldPosition(throwEyeTmp);
   const aimHits = castExactAimRay(45);
   if (aimHits && aimHits.length > 0) {
     throwAimTmp.copy(aimHits[0].point);
   } else {
-    throwAimTmp.copy(throwEyeTmp).addScaledVector(throwDirTmp, kind === 'tomahawk' ? 13 : 20);
+    let bestTgt = null;
+    let bestOff = 1.1;
+    let bestAlong = 0;
+    if (Array.isArray(targets)) {
+      for (let i = 0; i < targets.length; i++) {
+        const tgt = targets[i];
+        const ud = tgt && tgt.userData;
+        if (!ud || !ud.isPvP || ud.isDead || !tgt.visible) continue;
+        if (typeof duelIsMate === 'function' && duelIsMate(tgt)) continue;
+        if ((ud.spawnProtectTimer || 0) > 0) continue;
+        throwAssistTmp.set(tgt.position.x, tgt.position.y + 1.15, tgt.position.z).sub(throwEyeTmp);
+        const along = throwAssistTmp.dot(throwDirTmp);
+        if (along < 0.8 || along > 40) continue;
+        throwAssistTmp.addScaledVector(throwDirTmp, -along);
+        const off = throwAssistTmp.length();
+        if (off < bestOff) {
+          bestOff = off;
+          bestAlong = along;
+          bestTgt = tgt;
+        }
+      }
+    }
+    if (bestTgt) {
+      const by = bestTgt.position.y;
+      const rayY = throwEyeTmp.y + throwDirTmp.y * bestAlong;
+      // a flick aimed high on the body goes for the head, anywhere else the chest
+      const aimY = (rayY - by) > 1.38 ? by + 1.62 : by + 1.08;
+      throwAimTmp.set(bestTgt.position.x, aimY, bestTgt.position.z);
+    } else {
+      throwAimTmp.copy(throwEyeTmp).addScaledVector(throwDirTmp, kind === 'tomahawk' ? 13 : 20);
+    }
   }
   throwDirTmp.copy(throwAimTmp).sub(throwOriginTmp);
   if (throwDirTmp.lengthSq() < 1) throwDirTmp.set(0, -0.05, -1);
