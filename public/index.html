@@ -22401,7 +22401,8 @@ const SMNet = {
   async createFriendRoom(modeKey, mapKey, teamSize, fillBots) {
     const mode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
     let map = PICK_MAP_NAMES[mapKey] ? mapKey : 'overhaul';
-    if (mode === 'duel') map = (map === 'neon' || map === 'overhaul') ? map : 'shooting-range';
+    if (MODE_OWN_MAP[mode]) map = MODE_OWN_MAP[mode];
+    else if (mode === 'duel') map = (map === 'neon' || map === 'overhaul') ? map : 'shooting-range';
     else if (mode === 'one-chamber') map = (map === 'neon') ? 'neon' : 'overhaul';
     else map = 'overhaul';
     this.wantedMode = mode;
@@ -24868,7 +24869,8 @@ function updateGrappleTrial(dt) {
       grappleTrial.next = cpIdx + 1;
       const online = typeof SMNet !== 'undefined' && SMNet.online;
       if (online) {
-        if (typeof SMNet.roomSendCp === 'function') SMNet.roomSendCp(grappleTrial.next);
+        // the server counts checkpoints 1..6 (6 is the finish)
+        if (typeof SMNet.roomSendCp === 'function') SMNet.roomSendCp(cpIdx);
       }
       playQuickDrawBeep(1320, 0.14, 0.34);
       if (typeof padRumble === 'function') padRumble(0.35, 0.7, 45);
@@ -24879,8 +24881,9 @@ function updateGrappleTrial(dt) {
         } else {
           showProgressToast('FINISH!', grappleTrial.time.toFixed(1) + 's');
         }
+        updateHUD();
       } else {
-        showProgressToast('CHECKPOINT ' + (grappleTrial.next - 1) + '/' + GRAPPLE_TRIAL_CPS, 'NEXT RING IS LIT BRIGHT');
+        showProgressToast('CHECKPOINT ' + cpIdx + '/' + GRAPPLE_TRIAL_CPS, 'NEXT RING IS LIT BRIGHT');
         updateHUD();
       }
     }
