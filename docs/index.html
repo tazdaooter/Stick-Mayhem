@@ -4171,41 +4171,68 @@ function buildAugModel(scale = 1.0) {
   rig.userData.muzzleLocal = new THREE.Vector3(0, 0.026, -0.575);
   return rig;
 }
-// DESERT EAGLE: a huge silver semi-auto hand cannon — big squared slide
-// with rear serrations, an external hammer, a long heavy barrel with gas
-// ports, a big angled grip with a gold medallion and a tiny 7-round magazine.
+// DESERT EAGLE (matches the Magnum Research Mark XIX reference photos):
+// huge squared silver slide with rear vertical serrations on both sides and a
+// flat top rib, the ambidextrous safety lever wings at the rear, a notched
+// rear sight and a ramped front sight, a long heavy barrel with gas ports,
+// the big triangular muzzle brake with three ports on top, an under-barrel dust
+// cover with a Picatinny rail, a big angled stippled grip with a backstrap and
+// gold medallion, and a 7-round single-stack magazine with its base plate.
 function buildDeagleModel(scale = 1.0) {
   const rig = createWeaponRigShell('deagle_weapon_rig', scale);
   const r = rig.userData.modelRoot;
   const chrome = 0xb9c2cc, silver = 0xd8dee5, dark = 0x1a1d20, grip = 0x23262b, gold = 0xd0a44a;
-  // huge squared slide over the frame, with serrations at the rear
+  // huge squared slide over the frame
   makeOutlinedPart(r, 0.058, 0.075, 0.3, 0, 0.045, -0.11, chrome);
   makeOutlinedPart(r, 0.052, 0.05, 0.17, 0, -0.005, -0.11, dark);
-  for (let i = 0; i < 7; i++) makeOutlinedPart(r, 0.06, 0.06, 0.008, 0, 0.045, 0.0 + i * 0.016, silver);
-  // ejection port and the big external hammer
+  // rear vertical slide serrations on both sides, and the flat top rib
+  for (let i = 0; i < 7; i++) {
+    [-1, 1].forEach((sx) => makeOutlinedPart(r, 0.008, 0.062, 0.012, sx * 0.029, 0.045, 0.0 + i * 0.014, silver));
+  }
+  makeOutlinedPart(r, 0.02, 0.01, 0.24, 0, 0.083, -0.12, 0x9aa4ae);
+  // ejection port and the big external spur hammer
   makeOutlinedPart(r, 0.012, 0.032, 0.09, 0.03, 0.05, -0.1, 0x0e1013);
   makeOutlinedPart(r, 0.022, 0.03, 0.04, 0, 0.045, 0.06, dark);
-  // the long heavy barrel with gas ports and a big muzzle
+  makeOutlinedPart(r, 0.016, 0.028, 0.03, 0, 0.068, 0.062, dark, 0, 0, 0.35);
+  // the ambidextrous safety lever wings at the rear of the slide (the part
+  // this model was missing)
+  [-1, 1].forEach((sx) => {
+    makeOutlinedPart(r, 0.012, 0.03, 0.055, sx * 0.037, 0.055, 0.025, dark);
+    makeOutlinedPart(r, 0.008, 0.02, 0.016, sx * 0.046, 0.06, 0.052, silver, 0, 0, sx * 0.3);
+  });
+  // notched rear sight with two posts, and the ramped front sight blade
+  makeOutlinedPart(r, 0.05, 0.022, 0.032, 0, 0.09, 0.005, dark);
+  [-0.014, 0.014].forEach((x) => makeOutlinedPart(r, 0.012, 0.028, 0.022, x, 0.1, 0.005, dark));
+  makeOutlinedPart(r, 0.02, 0.034, 0.05, 0, 0.088, -0.535, dark);
+  makeOutlinedPart(r, 0.01, 0.022, 0.014, 0, 0.105, -0.54, silver);
+  // the long heavy barrel with gas ports
   makeGunTube(r, 0.02, 0.34, 0, 0.045, -0.4, chrome);
   [-0.012, 0, 0.012].forEach((y) => makeOutlinedPart(r, 0.02, 0.008, 0.035, 0, 0.055 + y * 0.4, -0.32, 0x0e1013));
-  makeOutlinedPart(r, 0.05, 0.042, 0.05, 0, 0.045, -0.585, dark);
-  makeOutlinedPart(r, 0.03, 0.025, 0.02, 0, 0.045, -0.6, 0x0e1013);
-  // big angled grip with a checkered panel and a gold medallion
+  // the big triangular muzzle brake with three gas ports on top
+  makeOutlinedPart(r, 0.06, 0.062, 0.1, 0, 0.045, -0.6, chrome);
+  makeOutlinedPart(r, 0.05, 0.02, 0.085, 0, 0.076, -0.6, dark, 0, 0.22, 0);
+  [-0.016, 0, 0.016].forEach((z) => makeOutlinedPart(r, 0.022, 0.012, 0.03, 0, 0.072, -0.6 + z, 0x0e1013));
+  // the under-barrel dust cover with a Picatinny accessory rail
+  makeOutlinedPart(r, 0.036, 0.03, 0.24, 0, -0.008, -0.47, dark);
+  for (let i = 0; i < 7; i++) makeOutlinedPart(r, 0.042, 0.014, 0.016, 0, -0.02, -0.37 - i * 0.03, 0x0e1013);
+  // big angled grip with stippled panels, backstrap and a gold medallion
   makeOutlinedPart(r, 0.056, 0.15, 0.065, 0, -0.085, 0.03, grip, -0.32, 0, 0);
   makeOutlinedPart(r, 0.05, 0.02, 0.05, 0, -0.165, 0.05, dark, -0.32, 0, 0);
+  [-1, 1].forEach((sx) => makeOutlinedPart(r, 0.02, 0.1, 0.03, sx * 0.026, -0.075, 0.058, 0x2c3037, -0.32, 0, 0));
   makeOutlinedPart(r, 0.028, 0.028, 0.01, 0, -0.09, 0.055, gold, -0.32, 0, 0);
   // square trigger guard and trigger
   makeOutlinedPart(r, 0.04, 0.012, 0.11, 0, -0.03, -0.15, dark);
+  makeOutlinedPart(r, 0.012, 0.06, 0.012, 0, -0.065, -0.185, dark);
   addGunTrigger(r, 0.024, -0.02, dark);
-  // 7-round single stack magazine inside the grip
+  // 7-round single stack magazine inside the grip, with its base plate
   const magPivot = new THREE.Group();
   magPivot.position.set(0, -0.12, 0.045);
   r.add(magPivot);
   makeOutlinedPart(magPivot, 0.038, 0.19, 0.055, 0, -0.09, 0, dark, -0.32, 0, 0);
-  makeOutlinedPart(magPivot, 0.044, 0.022, 0.06, 0, -0.186, 0.01, gold, -0.32, 0, 0);
+  makeOutlinedPart(magPivot, 0.046, 0.024, 0.065, 0, -0.192, 0.012, gold, -0.32, 0, 0);
   rig.userData.magPivot = magPivot;
   rig.userData.magBasePos = magPivot.position.clone();
-  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.045, -0.615);
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.045, -0.62);
   return rig;
 }
 function buildScarHModel(scale = 1.0) {
