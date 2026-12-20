@@ -14228,6 +14228,9 @@ const state = {
   gunGame: false,
   gunGameStep: 0,
   oneChamber: false,
+  // the player's own loadout, put back when a Gun Game / One in the Chamber
+  // match ends: those modes hand out their own guns and never keep them
+  savedLoadout: null,
   matchShots: 0,
   matchHits: 0,
   matchHeadshots: 0,
@@ -15063,6 +15066,20 @@ function showTitleScreen() {
   state.uavTimer = 0;
   state.overdriveTimer = 0;
   clearUavMarkers();
+  state.gunGame = false;
+  state.gunGameStep = 0;
+  state.oneChamber = false;
+  // a Gun Game / One in the Chamber match hands out its own guns: put the
+  // player's own loadout back so the next match starts with their picks
+  if (state.savedLoadout) {
+    const sl = state.savedLoadout;
+    state.savedLoadout = null;
+    if (WEAPON_CATALOG[sl.primary]) loadoutState.primary = sl.primary;
+    if (WEAPON_CATALOG[sl.secondary]) loadoutState.secondary = sl.secondary;
+    if (WEAPON_CATALOG[sl.melee]) loadoutState.melee = sl.melee;
+    if (sl.activeSlot) loadoutState.activeSlot = sl.activeSlot;
+    refreshLoadoutMenuUI();
+  }
   state.nearLoot = null;
   cancelHudDrag();
   cancelHealing();
@@ -15466,7 +15483,18 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   }
 
   // Gun Game starts on the first ladder gun; One in the Chamber is the .357
-  // magnum with a single lethal shot, so the rig is set for the mode first
+  // magnum with a single lethal shot, so the rig is set for the mode first.
+  // The player's own loadout is kept aside and put back on leaving the match.
+  if (isGunGame || isOneChamber) {
+    if (!state.savedLoadout) {
+      state.savedLoadout = {
+        primary: loadoutState.primary,
+        secondary: loadoutState.secondary,
+        melee: loadoutState.melee,
+        activeSlot: loadoutState.activeSlot
+      };
+    }
+  }
   if (isGunGame) {
     applyGunGameWeapon(true);
   } else if (isOneChamber) {
