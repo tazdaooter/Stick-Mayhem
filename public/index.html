@@ -23090,6 +23090,8 @@ if (btnThrow) {
   };
   btnThrow.addEventListener('touchend', endThrowTouch, { passive: false });
   btnThrow.addEventListener('touchcancel', endThrowTouch);
+  // the finger on the throw button turns the camera too, like the fire button
+  enableLookOn(btnThrow, false);
 }
 
 btnJump.addEventListener('touchstart', (e) => {
