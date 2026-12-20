@@ -178,6 +178,13 @@
   .sb-num { text-align: right; color: #f0ebe3; font-variant-numeric: tabular-nums; }
   .sb-empty { padding: 14px 8px; font-size: 12px; color: #b8a888; text-align: center; }
 
+  #teammate-tags { position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 46; overflow: hidden; }
+  #teammate-tags span {
+    position: absolute; transform: translate(-50%, -100%);
+    font-size: 10px; font-weight: bold; letter-spacing: 0.4px; color: #dff6ff;
+    background: rgba(12, 22, 30, 0.72); border: 1px solid rgba(120, 200, 255, 0.5);
+    padding: 2px 6px; border-radius: 4px; white-space: nowrap;
+  }
   #crosshair {
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: 20px; height: 20px; pointer-events: none; transition: opacity 0.1s;
@@ -1467,6 +1474,7 @@
   </div>
 
   <div id="crosshair"></div>
+  <div id="teammate-tags"></div>
   <div id="hitmarker"></div>
 
   <div id="bottom-stats">
@@ -22247,6 +22255,49 @@ buildGamepadUI();
   });
 })();
 
+// Teammate name tags: a team-mate's name floats over their head in team modes
+// (a duel, 2v2 or 3v3), for bots and online players alike, so you can tell who
+// is on your side before you fire — and friendly fire is off for them.
+const teammateTagEls = new Map();
+const teammateTagPos = new THREE.Vector3();
+function updateTeammateTags() {
+  const box = document.getElementById('teammate-tags');
+  if (!box) return;
+  const on = state.activeMode === 'duel' && !state.isPaused && !state.isCustomizingHUD && !state.playerDead;
+  const used = new Set();
+  if (on) {
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      const d = t.userData;
+      if (!d || !d.isPvP || d.isDead || !t.visible || !duelIsMate(t)) continue;
+      if (typeof t.getWorldPosition !== 'function') continue;
+      t.getWorldPosition(teammateTagPos);
+      const dx = teammateTagPos.x - head.position.x, dz = teammateTagPos.z - head.position.z;
+      if (dx * dx + dz * dz > 70 * 70) continue;
+      teammateTagPos.y += 1.95;
+      const p = teammateTagPos.project(camera);
+      if (p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.15) continue;
+      const key = d.netId || d.name || ("tag" + i);
+      used.add(key);
+      let el = teammateTagEls.get(key);
+      if (!el) {
+        el = document.createElement('span');
+        el.textContent = d.name || 'TEAMMATE';
+        box.appendChild(el);
+        teammateTagEls.set(key, el);
+      }
+      el.style.left = ((p.x * 0.5 + 0.5) * canvas.clientWidth).toFixed(1) + 'px';
+      el.style.top = ((1 - (p.y * 0.5 + 0.5)) * canvas.clientHeight).toFixed(1) + 'px';
+      el.style.display = 'block';
+    }
+  }
+  teammateTagEls.forEach((el, key) => {
+    if (used.has(key)) return;
+    el.remove();
+    teammateTagEls.delete(key);
+  });
+}
+
 let lastTime = performance.now();
 let perfAccum = 0, perfFrames = 0;
 function animate(now) {
@@ -22302,6 +22353,7 @@ function animate(now) {
   updateBullets(dt);
   updateGrenades(dt);
   updateKillstreaks(dt);
+  updateTeammateTags();
   updateKillDustFX(dt);
   if (state.activeMode === 'battle-royale' && !state.brEnded) {
     updateCaseProximity();
