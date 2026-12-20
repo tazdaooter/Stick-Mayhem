@@ -12528,6 +12528,97 @@ function artDrawComic(g, rnd, S, fam, base, accent) {
     g.strokeRect(S * 0.5 + 4, S * 0.5 + 4, S * 0.5 - 8, S * 0.5 - 8);
   }
 }
+// A printed paper map: a sheet with a printed grid, contour lines, hatched
+// built-up blocks, a dashed route with waypoint dots, a north arrow and a
+// fold crease along the sheet edge. Two tones: a white map sheet (Station) and
+// a cream aged one (Dojo). opts carries the four ink colours.
+function artDrawPaperMap(g, rnd, S, fam, base, accent, opts) {
+  const paper = artMix(base, opts.paper, 0.86);
+  g.fillStyle = artShade(paper, 0);
+  g.fillRect(0, 0, S, S);
+  // paper fibre
+  for (let i = 0; i < 520; i++) {
+    g.fillStyle = artRGBA(artShade(paper, -18), 0.42);
+    g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6);
+  }
+  // the material's own hue, printed as a light wash so each surface still reads
+  g.fillStyle = artRGBA(artMix(paper, accent, 0.6), 0.16);
+  if (fam === 'glow') g.fillRect(S * 0.1, S * 0.1, S * 0.8, S * 0.8);
+  else if (fam === 'wood') g.fillRect(0, 0, S, S * 0.34);
+  else if (fam === 'cloth') g.fillRect(0, S * 0.7, S, S * 0.3);
+  // the printed grid of the map sheet
+  g.strokeStyle = opts.grid;
+  g.lineWidth = 1.4;
+  for (let k = 1; k < 4; k++) {
+    const p = (k / 4) * S;
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, S); g.stroke();
+    g.beginPath(); g.moveTo(0, p); g.lineTo(S, p); g.stroke();
+  }
+  // contour lines
+  g.strokeStyle = opts.contour;
+  g.lineWidth = 1.5;
+  for (let c = 0; c < 3; c++) {
+    const y0 = S * (0.2 + c * 0.28) + (rnd() - 0.5) * S * 0.1;
+    g.beginPath();
+    g.moveTo(0, y0);
+    for (let x = S / 5; x <= S + 0.1; x += S / 5) {
+      g.quadraticCurveTo(x - S / 10, y0 + (rnd() - 0.5) * S * 0.16, x, y0 + (rnd() - 0.5) * S * 0.08);
+    }
+    g.stroke();
+  }
+  // hatched built-up blocks
+  for (let b = 0; b < 2; b++) {
+    const bw = S * (0.2 + rnd() * 0.18), bh = S * (0.14 + rnd() * 0.12);
+    const bx = rnd() * (S - bw), by = rnd() * (S - bh);
+    g.strokeStyle = opts.ink;
+    g.lineWidth = 1.2;
+    g.strokeRect(bx, by, bw, bh);
+    g.save();
+    g.beginPath();
+    g.rect(bx, by, bw, bh);
+    g.clip();
+    for (let d = -bh; d < bw + bh; d += 7) {
+      g.beginPath();
+      g.moveTo(bx + d, by);
+      g.lineTo(bx + d - bh, by + bh);
+      g.stroke();
+    }
+    g.restore();
+  }
+  // the route: a dashed road with two waypoint dots
+  const ry = S * (0.35 + rnd() * 0.3);
+  g.strokeStyle = opts.route;
+  g.lineWidth = 2.6;
+  if (g.setLineDash) g.setLineDash([9, 6]);
+  g.beginPath();
+  g.moveTo(0, ry);
+  g.bezierCurveTo(S * 0.3, ry - S * 0.2, S * 0.7, ry + S * 0.2, S, ry);
+  g.stroke();
+  if (g.setLineDash) g.setLineDash([]);
+  g.fillStyle = opts.route;
+  g.beginPath(); g.arc(S * 0.25, ry - S * 0.02, 3.2, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(S * 0.75, ry + S * 0.02, 3.2, 0, Math.PI * 2); g.fill();
+  // a north arrow and two survey crosses
+  g.strokeStyle = opts.ink;
+  g.lineWidth = 1.8;
+  const nx = S * 0.82, ny = S * 0.16;
+  g.beginPath(); g.moveTo(nx, ny + 12); g.lineTo(nx, ny - 12); g.stroke();
+  g.beginPath(); g.moveTo(nx - 6, ny - 4); g.lineTo(nx, ny - 13); g.lineTo(nx + 6, ny - 4); g.stroke();
+  for (let k = 0; k < 2; k++) {
+    const cx = S * (0.2 + k * 0.5), cy = S * (0.72 + rnd() * 0.16);
+    g.beginPath(); g.moveTo(cx - 4, cy - 4); g.lineTo(cx + 4, cy + 4); g.stroke();
+    g.beginPath(); g.moveTo(cx + 4, cy - 4); g.lineTo(cx - 4, cy + 4); g.stroke();
+  }
+  // the fold crease along the sheet edge and the printed border
+  const crease = g.createLinearGradient(0, 0, 0, 10);
+  crease.addColorStop(0, 'rgba(60,50,36,0.22)');
+  crease.addColorStop(1, 'rgba(60,50,36,0)');
+  g.fillStyle = crease;
+  g.fillRect(0, 0, S, 10);
+  g.strokeStyle = opts.ink;
+  g.lineWidth = 2.2;
+  g.strokeRect(1.2, 1.2, S - 2.4, S - 2.4);
+}
 function artStyleTex(art, style, base, accent, rep = 3) {
   const key = art + ':' + style + ':' + (base >>> 0).toString(16) + ':' + (accent >>> 0).toString(16) + ':' + rep;
   if (artTexCache[key]) return artTexCache[key];
@@ -12542,7 +12633,13 @@ function artStyleTex(art, style, base, accent, rep = 3) {
   if (art === 'marble') artDrawMarble(g, rnd, S, fam, base, accent);
   else if (art === 'clay') artDrawClay(g, rnd, S, fam, base, accent);
   else if (art === 'comic') artDrawComic(g, rnd, S, fam, base, accent);
-  else {
+  else if (art === 'mapwhite' || art === 'mapcream') {
+    // a printed paper map: the white sheet (Station) or a cream aged one (Dojo)
+    const paperOpts = art === 'mapwhite'
+      ? { paper: 0xf8f4ea, grid: 'rgba(70,100,150,0.32)', contour: 'rgba(40,52,74,0.36)', route: 'rgba(190,60,50,0.8)', ink: 'rgba(24,22,20,0.88)' }
+      : { paper: 0xf2e4c4, grid: 'rgba(150,60,40,0.3)', contour: 'rgba(70,40,24,0.34)', route: 'rgba(176,40,32,0.8)', ink: 'rgba(30,20,14,0.88)' };
+    artDrawPaperMap(g, rnd, S, fam, base, accent, paperOpts);
+  } else {
     // ink on white paper (Station) and ink on a sticky note (Bazaar)
     const paper = art === 'sticky' ? artMix(base, 0xffe066, 0.82) : artMix(base, 0xffffff, 0.86);
     const ink = art === 'sticky' ? 'rgba(46,34,16,0.9)' : 'rgba(22,20,18,0.92)';
@@ -12564,7 +12661,7 @@ function artMat(art, style, base, accent, rep = 3) {
 }
 // which art style each arena uses instead of the pixel tile
 const ARENA_TEXTURE_ART = {
-  vault: 'marble', station: 'ink', bazaar: 'sticky', railyard: 'clay', dojo: 'comic'
+  vault: 'marble', station: 'mapwhite', bazaar: 'sticky', railyard: 'clay', dojo: 'mapcream'
 };
 
 function buildSakuraMap() {
@@ -12817,9 +12914,9 @@ function buildThemeArena(key) {
     vault: { sky: 0x8e99ab, fogNear: 22, fogFar: 90, ambI: 0.86, ambC: 0xf2f6ff, sunI: 0.5, sunC: 0xffffff },
     dockyard: { sky: 0xd0763c, fogNear: 22, fogFar: 110, ambI: 0.78, ambC: 0xffdcb4, sunI: 0.55, sunC: 0xffb070 },
     railyard: { sky: 0x1a2436, fogNear: 18, fogFar: 92, ambI: 0.82, ambC: 0xc2d2ff, sunI: 0.42, sunC: 0xb4c6ff },
-    station: { sky: 0x11161c, fogNear: 18, fogFar: 70, ambI: 0.62, ambC: 0xdfe8f0, sunI: 0.26, sunC: 0xeaf2ff },
+    station: { sky: 0x2e3640, fogNear: 20, fogFar: 86, ambI: 0.88, ambC: 0xf2f6fb, sunI: 0.4, sunC: 0xffffff },
     courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc },
-    dojo: { sky: 0x2a1c16, fogNear: 15, fogFar: 74, ambI: 0.82, ambC: 0xffdcb2, sunI: 0.34, sunC: 0xffb272 },
+    dojo: { sky: 0x3a2a1e, fogNear: 17, fogFar: 80, ambI: 0.86, ambC: 0xffe0b6, sunI: 0.38, sunC: 0xffb87a },
     alley: { sky: 0x0d1524, fogNear: 16, fogFar: 82, ambI: 0.72, ambC: 0xa8c0e4, sunI: 0.32, sunC: 0x9ab4e0 }
   };
   const L = looks[key] || looks.bazaar;
