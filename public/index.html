@@ -24885,11 +24885,13 @@ function updateGrappleTrial(dt) {
       }
     }
   }
-  // fell off the course: back to the last checkpoint
-  if (head.position.y < -1.5) {
-    if (grappleTrial.respawnTimer <= 0) {
-      grappleTrial.respawnTimer = 0.5;
-      showProgressToast('MISSED THE DECK', 'BACK TO THE LAST CHECKPOINT');
+  // dropped off the course: back to the last checkpoint (only once up high
+  // enough that the ground is a real fall away)
+  if (state.grounded && !state.isGrappling && grappleTrial.next > 1) {
+    const lastCp = GRAPPLE_TRIAL_POINTS[Math.min(GRAPPLE_TRIAL_POINTS.length - 1, grappleTrial.next - 1)];
+    if (lastCp && head.position.y < lastCp[1] - 6.5 && grappleTrial.respawnTimer <= 0) {
+      grappleTrial.respawnTimer = 0.7;
+      showProgressToast('FELL OFF', 'BACK TO THE LAST CHECKPOINT');
     }
   }
   if (grappleTrial.respawnTimer > 0) {
