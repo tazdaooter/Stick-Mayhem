@@ -1508,11 +1508,6 @@
       <button id="btn-duel-map-dojo" class="mode-opt-btn" type="button">DOJO</button>
       <button id="btn-duel-map-alley" class="mode-opt-btn" type="button">BACK ALLEY</button>
     </div>
-    <div class="category-heading">CAMERA</div>
-    <div class="mode-toggle-group" style="flex-wrap: wrap;">
-      <button id="btn-duel-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
-      <button id="btn-duel-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
-    </div>
     <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">DONE</button>
   </div>
 </div>
@@ -1738,11 +1733,6 @@
     <div class="mode-toggle-group" style="flex-wrap: wrap;">
       <button id="btn-fr-nobots" class="mode-opt-btn active" type="button">FRIENDS ONLY</button>
       <button id="btn-fr-bots" class="mode-opt-btn" type="button">SQUAD · BOTS FILL</button>
-    </div>
-    <div class="category-heading">CAMERA</div>
-    <div class="mode-toggle-group" style="flex-wrap: wrap;">
-      <button id="btn-fr-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
-      <button id="btn-fr-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
     </div>
     <div class="category-desc" id="fr-desc">Private room, friends only — no bots. Create a room and share the code.</div>
     <button id="btn-fr-create" class="menu-btn title-play-btn" type="button" style="width: 100%;">CREATE ROOM</button>
@@ -18837,11 +18827,8 @@ function applyPerspectiveLayers() {
 }
 function syncPerspectiveUI() {
   const third = state.perspective === 'third';
-  const rows = [
-    ['btn-persp-first', !third], ['btn-persp-third', third],
-    ['btn-duel-persp-first', !third], ['btn-duel-persp-third', third],
-    ['btn-fr-persp-first', !third], ['btn-fr-persp-third', third]
-  ];
+  // the setting lives in Settings only; P flips it in a match
+  const rows = [['btn-persp-first', !third], ['btn-persp-third', third]];
   rows.forEach((row) => {
     const el = document.getElementById(row[0]);
     if (el) el.classList.toggle('active', row[1]);
@@ -22480,12 +22467,8 @@ bindAction(document.getElementById('btn-open-settings'), () => openSettingsFrom(
 bindAction(document.getElementById('btn-exit-title'), showTitleScreen);
 bindAction(btnAdsModeToggle, () => setAdsMode('toggle', true));
 bindAction(btnAdsModeHold, () => setAdsMode('hold', true));
-['btn-persp-first', 'btn-duel-persp-first', 'btn-fr-persp-first'].forEach((id) => {
-  bindAction(document.getElementById(id), () => setPerspective('first', true));
-});
-['btn-persp-third', 'btn-duel-persp-third', 'btn-fr-persp-third'].forEach((id) => {
-  bindAction(document.getElementById(id), () => setPerspective('third', true));
-});
+bindAction(document.getElementById('btn-persp-first'), () => setPerspective('first', true));
+bindAction(document.getElementById('btn-persp-third'), () => setPerspective('third', true));
 bindAction(btnAdsFireOff, () => setAdsFire(false, true));
 bindAction(btnAdsFireOn, () => setAdsFire(true, true));
 bindAction(document.getElementById('btn-reset-sens'), () => {
@@ -23406,6 +23389,10 @@ window.addEventListener('keydown', (e) => {
     startFiringInput();
   }
   if (code === 'KeyC') triggerCrouchOrSlide();
+  // P flips the camera between first and third person right away (any mode)
+  if (code === 'KeyP' && !wasDown) {
+    setPerspective(state.perspective === 'third' ? 'first' : 'third', true);
+  }
   if ((code === 'KeyG' || code === 'ShiftRight') && !wasDown) startGrappleHold();
   if (code === 'KeyQ') swapWeapon();
   if (code === 'Digit1') cycleEquippedLoadoutSlot('primary');
