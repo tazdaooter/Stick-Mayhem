@@ -28,6 +28,9 @@ export const NetPlayer = schema({
   skin: t.string().default("default"),
   // the attachments on the gun in their hand: four slot digits ("" = no gun)
   attach: t.string().default(""),
+  // the kill effect this player wears (white, green, red ...), shown to their
+  // victims as well as themselves when they get a kill
+  fx: t.string().default(""),
   alive: t.boolean().default(true),
   connected: t.boolean().default(true),
   spawnIndex: t.uint8().default(0),

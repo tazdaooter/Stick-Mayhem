@@ -1335,6 +1335,20 @@
       </div>
       <div class="mode-card-sub">300 HP FFA PvP with range target bots that fight you &amp; each other using full movement and weapons.</div>
     </button>
+    <button id="btn-mode-gun-game" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>GUN GAME</span>
+        <span class="mode-card-tag">9 WEAPONS</span>
+      </div>
+      <div class="mode-card-sub">A new gun on every kill: climb the nine-weapon ladder and clear it with the knife. First to clear all nine wins.</div>
+    </button>
+    <button id="btn-mode-one-chamber" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>ONE IN THE CHAMBER</span>
+        <span class="mode-card-tag">ONE SHOT</span>
+      </div>
+      <div class="mode-card-sub">One bullet in the chamber: a single .357 shot kills. First to 15 kills wins.</div>
+    </button>
     <button id="btn-mode-duel" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>DUEL</span>
@@ -1544,8 +1558,6 @@
     <div id="play-choice-sub">FREE FOR ALL · SHOOTING RANGE</div>
     <button id="btn-play-online" class="menu-btn title-play-btn" type="button" style="width: 100%;">QUEUE WITH PLAYERS</button>
     <button id="btn-play-offline" class="menu-btn" type="button" style="width: 100%;">PLAY OFFLINE · VS BOTS</button>
-    <button id="btn-play-gungame" class="menu-btn" type="button" style="width: 100%;">GUN GAME · VS BOTS</button>
-    <button id="btn-play-onechamber" class="menu-btn" type="button" style="width: 100%;">ONE IN THE CHAMBER · VS BOTS</button>
     <button id="btn-play-choice-cancel" class="menu-btn" type="button" style="width: 100%;">CANCEL</button>
   </div>
 </div>
@@ -7822,7 +7834,8 @@ function dropWeaponFromBot(botGroup) {
 }
 
 function dropPlayerWeaponOnDeath() {
-  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale') return;
+  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale' &&
+      state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
   const held = getEquippedWeaponSpec().id;
   const heldIsGun = !state.usingKnife && held && WEAPON_CATALOG[held] && WEAPON_CATALOG[held].slot !== 'melee';
   // Battle Royale drops both carried guns, so the killer can pick them up
@@ -8009,7 +8022,8 @@ function brGunSlotCount() {
 }
 
 function equipNearbyLoot() {
-  if (state.activeMode !== 'battle-royale' && state.activeMode !== 'free-for-all') return;
+  if (state.activeMode !== 'battle-royale' && state.activeMode !== 'free-for-all' &&
+      state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
   if (state.isPaused || state.isCustomizingHUD || state.playerDead || state.brEnded) return;
   const p = state.nearLoot;
   if (!p) return;
@@ -8142,7 +8156,8 @@ function updateCaseProximity() {
 
 function useAntibiotic() {
   if (state.isCustomizingHUD) return;
-  if (state.activeMode !== 'battle-royale' && state.activeMode !== 'free-for-all' && state.activeMode !== 'duel') return;
+  if (state.activeMode !== 'battle-royale' && state.activeMode !== 'free-for-all' &&
+      state.activeMode !== 'duel' && state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
   if (state.playerDead || state.brEnded) return;
   if (state.isHealing) return;
   if ((state.brHeals || 0) <= 0) return;
@@ -8287,7 +8302,8 @@ function updateAntibioticUI() {
     btn.classList.toggle('empty', n <= 0);
     btn.classList.remove('healing');
   }
-  btn.style.display = (state.activeMode === 'battle-royale' || state.activeMode === 'free-for-all' || state.activeMode === 'duel') ? 'flex' : 'none';
+  btn.style.display = (state.activeMode === 'battle-royale' || state.activeMode === 'free-for-all' ||
+    state.activeMode === 'duel' || state.activeMode === 'gun-game' || state.activeMode === 'one-chamber') ? 'flex' : 'none';
 }
 
 function countAliveBots() {
@@ -14337,7 +14353,7 @@ function triggerKillFlash() {
 }
 
 function showFFAKillCard(botName, zone = 'body') {
-  if (state.activeMode !== 'free-for-all') return;
+  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
   killCardTitleEl.textContent = `ELIMINATED ${botName || 'BOT'}`;
   killCardSubEl.textContent = zone === 'head' ? `HEADSHOT · FFA KILL #${state.score}` : `FFA KILL #${state.score}`;
   killCardEl.classList.add('show');
@@ -14441,7 +14457,8 @@ function hideFirstPersonViewModel() {
 
 function damagePlayer(dmg, killerName, killerIsBot) {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
-  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale' && state.activeMode !== 'duel') return;
+  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale' && state.activeMode !== 'duel' &&
+      state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
   // 5 seconds of spawn protection after a spawn or respawn
   if ((state.spawnProtectTimer || 0) > 0) return;
   // Online: the server owns health. Damage from a local input (e.g. storm while
@@ -14455,17 +14472,32 @@ function damagePlayer(dmg, killerName, killerIsBot) {
     state.lastKiller = killerName ? { name: String(killerName), bot: !!killerIsBot } : { storm: true };
     // the scoreboard's tally: your death, and the bot's kill
     state.matchDeaths = Math.min(65535, (state.matchDeaths | 0) + 1);
+    let killerFx = null;
     if (killerName && Array.isArray(targets)) {
       for (let i = 0; i < targets.length; i++) {
         const ud = targets[i] && targets[i].userData;
         if (ud && ud.name === killerName) {
           ud.kills = (ud.kills | 0) + 1;
           ud.score = (ud.score | 0) + 100;
+          // a bot's kill effect follows the gun it wears (the glowing white AK
+          // and green MP5), so you see the dust the bot's kill throws too
+          if (ud.weaponId === 'ak47' && ud.skinId === 'fluorescent') killerFx = 'white';
+          else if (ud.weaponId === 'mp5' && ud.skinId === 'fluorescentGreen') killerFx = 'green';
           break;
         }
       }
     }
+    if (killerFx && typeof spawnWhiteoutKillFX === 'function') {
+      spawnWhiteoutKillFX(new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z), killerFx);
+    }
     state.playerDead = true;
+    // your killstreak chain breaks when you go down
+    if (state.streak || state.uavTimer > 0 || state.overdriveTimer > 0) {
+      state.streak = 0;
+      state.uavTimer = 0;
+      state.overdriveTimer = 0;
+      clearUavMarkers();
+    }
     dropPlayerWeaponOnDeath();
     cancelHealing();
     hideFirstPersonViewModel();
@@ -14525,6 +14557,8 @@ function respawnPlayerInFFA() {
   state.hp = 300;
   cancelHealing();
   state.brHeals = 1;
+  state.grenades = 2;
+  updateThrowButtonUI();
   applyEquippedWeaponToRig(true);
   state.ammo = spec.magSize || MAG_SIZE;
   state.velX = 0;
@@ -15069,13 +15103,21 @@ function openMapSelectForMode(modeKey) {
   state.screen = 'maps';
   state.activeMode = modeKey;
   const isBR = modeKey === 'battle-royale';
+  const isGunGame = modeKey === 'gun-game';
+  const isOneChamber = modeKey === 'one-chamber';
   mapSelectTitle.textContent = isBR
     ? 'BATTLE ROYALE — SELECT MAP'
-    : (modeKey === 'free-for-all' ? 'FFA — SELECT MAP' : 'RANGE — SELECT MAP');
+    : (modeKey === 'free-for-all'
+      ? 'FFA — SELECT MAP'
+      : (isGunGame ? 'GUN GAME — SELECT MAP'
+        : (isOneChamber ? 'ONE IN THE CHAMBER — SELECT MAP' : 'RANGE — SELECT MAP')));
   const stdGroup = document.getElementById('map-select-standard');
   const brGroup = document.getElementById('map-select-br');
   if (stdGroup) stdGroup.style.display = isBR ? 'none' : 'flex';
   if (brGroup) brGroup.style.display = isBR ? 'flex' : 'none';
+  // Gun Game and One in the Chamber play on the FFA maps, never the solo range
+  const rangeCard = document.getElementById('btn-map-shooting-range');
+  if (rangeCard) rangeCard.style.display = (isGunGame || isOneChamber) ? 'none' : '';
   gameModeScreen.classList.remove('open');
   mapSelectScreen.classList.add('open');
 }
@@ -15088,7 +15130,8 @@ function openMapSelectForMode(modeKey) {
 const PICK_STORAGE_KEY = 'sketch_fps_pick_v1';
 const PICK_MODE_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'free-for-all': 'FREE FOR ALL',
-  'duel': 'DUEL', 'battle-royale': 'BATTLE ROYALE'
+  'duel': 'DUEL', 'battle-royale': 'BATTLE ROYALE',
+  'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER'
 };
 const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
@@ -15122,6 +15165,8 @@ function refreshPickUI() {
   const cards = [
     ['shooting-range', 'btn-mode-shooting-range'],
     ['free-for-all', 'btn-mode-free-for-all'],
+    ['gun-game', 'btn-mode-gun-game'],
+    ['one-chamber', 'btn-mode-one-chamber'],
     ['duel', 'btn-mode-duel'],
     ['battle-royale', 'btn-mode-battle-royale']
   ];
@@ -15133,8 +15178,14 @@ function refreshPickUI() {
 
 // Picking a map only picks the match and goes back to the lobby; PLAY starts it.
 function pickMatch(modeKey, mapKey) {
-  state.pickMode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
-  state.pickMap = PICK_MAP_NAMES[mapKey] ? mapKey : 'shooting-range';
+  const mode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
+  let map = PICK_MAP_NAMES[mapKey] ? mapKey : 'shooting-range';
+  // Gun Game and One in the Chamber play on City Lights or Overhaul only
+  if ((mode === 'gun-game' || mode === 'one-chamber') && map !== 'city-lights' && map !== 'overhaul') {
+    map = 'overhaul';
+  }
+  state.pickMode = mode;
+  state.pickMap = map;
   savePick();
   refreshPickUI();
   showTitleScreen();
@@ -15173,7 +15224,10 @@ function startPickedMatch() {
 // matchmaking card still offers PLAY OFFLINE while the queue waits.
 function queuePickedMatch() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
-  const map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  if ((mode === 'gun-game' || mode === 'one-chamber') && map !== 'city-lights' && map !== 'overhaul') {
+    map = 'overhaul';
+  }
   hidePlayChoice();
   showTitleScreen();
   if (mode === 'duel') {
@@ -15188,7 +15242,10 @@ function queuePickedMatch() {
 // PLAY OFFLINE · VS BOTS: the picked mode and map at once, no server needed.
 function playOfflinePicked() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
-  const map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  if ((mode === 'gun-game' || mode === 'one-chamber') && map !== 'city-lights' && map !== 'overhaul') {
+    map = 'overhaul';
+  }
   hidePlayChoice();
   try {
     if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
@@ -15210,8 +15267,6 @@ function playOfflinePicked() {
 
 bindAction(document.getElementById('btn-play-online'), queuePickedMatch);
 bindAction(document.getElementById('btn-play-offline'), playOfflinePicked);
-bindAction(document.getElementById('btn-play-gungame'), startGunGameOffline);
-bindAction(document.getElementById('btn-play-onechamber'), startOneChamberOffline);
 bindAction(document.getElementById('btn-play-choice-cancel'), hidePlayChoice);
 
 loadPick();
@@ -15259,9 +15314,14 @@ var smNetSuppressBots = false;
 async function enterMatchLocal(modeKey, mapKey, net) {
   // the attachment card is part of the loadout menu only, never of the game
   closeAttachMenu();
-  const isFFA = modeKey === 'free-for-all';
+  const isGunGame = modeKey === 'gun-game';
+  const isOneChamber = modeKey === 'one-chamber';
+  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber;
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel';
+  // the two special FFA modes play on City Lights or Overhaul only
+  if (typeof mapKey !== 'string' || !mapKey) mapKey = (isGunGame || isOneChamber) ? 'overhaul' : 'shooting-range';
+  if ((isGunGame || isOneChamber) && mapKey !== 'city-lights' && mapKey !== 'overhaul') mapKey = 'overhaul';
   const spec = getEquippedWeaponSpec();
   state.activeMode = modeKey;
   state.activeMap = mapKey;
@@ -15329,9 +15389,9 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.matchShots = 0;
   state.matchHits = 0;
   state.matchHeadshots = 0;
-  state.gunGame = false;
+  state.gunGame = isGunGame;
   state.gunGameStep = 0;
-  state.oneChamber = false;
+  state.oneChamber = isOneChamber;
   killCardEl.classList.remove('show');
   killFlashEl.style.opacity = '0';
   btnCrouch.classList.remove('active');
@@ -15405,6 +15465,14 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     state.pitch = 0;
   }
 
+  // Gun Game starts on the first ladder gun; One in the Chamber is the .357
+  // magnum with a single lethal shot, so the rig is set for the mode first
+  if (isGunGame) {
+    applyGunGameWeapon(true);
+  } else if (isOneChamber) {
+    loadoutState.secondary = 'magnum';
+    loadoutState.activeSlot = 'secondary';
+  }
   applyEquippedWeaponToRig(true);
   if (isBR) {
     // force knife view
@@ -15438,7 +15506,9 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   if (brOverlay) brOverlay.classList.remove('open');
 
   const modeTitle = isBR ? 'BATTLE ROYALE'
-    : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'));
+    : (isGunGame ? 'GUN GAME'
+    : (isOneChamber ? 'ONE IN THE CHAMBER'
+    : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'))));
   const mapTitle = mapKey === 'city-lights'
     ? 'CITY LIGHTS'
     : (mapKey === 'projects' ? 'THE PROJECTS'
@@ -16705,6 +16775,8 @@ bindAction(document.getElementById('btn-pause-loadout'), openLoadoutMenu);
 bindAction(document.getElementById('btn-modes-back'), showTitleScreen);
 bindAction(document.getElementById('btn-mode-shooting-range'), () => openMapSelectForMode('shooting-range'));
 bindAction(document.getElementById('btn-mode-free-for-all'), () => openMapSelectForMode('free-for-all'));
+bindAction(document.getElementById('btn-mode-gun-game'), () => openMapSelectForMode('gun-game'));
+bindAction(document.getElementById('btn-mode-one-chamber'), () => openMapSelectForMode('one-chamber'));
 bindAction(document.getElementById('btn-mode-battle-royale'), () => openMapSelectForMode('battle-royale'));
 bindAction(document.getElementById('btn-maps-back'), openModeSelect);
 bindAction(document.getElementById('btn-map-city-lights'), () => pickMatch(state.activeMode || 'free-for-all', 'city-lights'));
@@ -18097,7 +18169,8 @@ function updateBotsArticulationAndAI(dt) {
   // server even while the menu is open, so the bot used to finish the duel
   // while you browsed the loadout and send you back to the lobby.
   if (state.isPaused || state.isCustomizingHUD) return;
-  const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel';
+  const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel' ||
+    state.activeMode === 'gun-game' || state.activeMode === 'one-chamber';
   const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
 
   for (let i = 0; i < targets.length; i++) {
@@ -19253,6 +19326,8 @@ const SM_MODE_TITLES = {
   'battle-royale': 'BATTLE ROYALE',
   'free-for-all': 'FREE FOR ALL',
   'duel': 'DUEL',
+  'gun-game': 'GUN GAME',
+  'one-chamber': 'ONE IN THE CHAMBER',
   'shooting-range': 'SHOOTING RANGE'
 };
 const SM_MAP_TITLES = {
@@ -19263,7 +19338,9 @@ const SM_MAP_TITLES = {
   overhaul: 'OVERHAUL',
   neon: 'NEON'
 };
-const SM_MAX_PLAYERS = { 'battle-royale': 25, 'free-for-all': 7, 'shooting-range': 1 };
+const SM_MAX_PLAYERS = {
+  'battle-royale': 25, 'free-for-all': 7, 'gun-game': 7, 'one-chamber': 7, 'shooting-range': 1
+};
 const SM_TOTAL_LOAD_STEPS = 8;
 const smDirTmp = new THREE.Vector3();
 const smShotStart = new THREE.Vector3();
@@ -20564,7 +20641,7 @@ const SMNet = {
         // A bot hosted here in a Free For All goes in with a random gun
         // (a Battle Royale bot loots for its own gun instead). Its weapon is
         // reported up, so every client in the room sees the same gun.
-        if (isMine && state.activeMode === 'free-for-all') {
+        if (isMine && (state.activeMode === 'free-for-all' || state.activeMode === 'gun-game' || state.activeMode === 'one-chamber')) {
           // the bot's own rolled gun, skin and attachments (it was rolled
           // when the bot spawned), reported up so everyone sees the same
           const cust = nd.botCustom || rollBotCustomization();
@@ -20654,8 +20731,8 @@ const SMNet = {
             const sp = duelSpawnAt(n, d.team, (p.spawnIndex | 0) % n);
             group.position.set(sp[0], sp[1], sp[2]);
             d.netPos.set(sp[0], sp[1], sp[2]);
-          } else if (state.activeMode === 'free-for-all') {
-            const spawns = FFA_SPAWN_POINTS['city-lights'] || [[0, 0]];
+          } else if (state.activeMode === 'free-for-all' || state.activeMode === 'gun-game' || state.activeMode === 'one-chamber') {
+            const spawns = FFA_SPAWN_POINTS[state.activeMap] || FFA_SPAWN_POINTS['city-lights'] || [[0, 0]];
             const c = spawns[(p.spawnIndex | 0) % spawns.length];
             group.position.set(c[0], 0, c[1]);
             d.netPos.set(c[0], 0, c[1]);
@@ -20777,6 +20854,8 @@ const SMNet = {
     state.hp = p.hp || state.maxHp;
     cancelHealing();
     state.brHeals = 1;
+    state.grenades = 2;
+    updateThrowButtonUI();
     applyEquippedWeaponToRig(true);
     state.ammo = spec.magSize || MAG_SIZE;
     state.velX = 0;
@@ -20859,10 +20938,30 @@ const SMNet = {
       state.lastKiller = msg.k ? { name: msg.kn || 'PLAYER', bot: msg.kk === 'BOT' } : { storm: true };
       smEndScreenSetKiller(state.lastKiller);
       smDeathCardSetKiller(state.lastKiller);
+      // the killer's kill effect pops where you died, so you see it too
+      if (msg.fx && typeof spawnWhiteoutKillFX === 'function') {
+        const fxPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
+        spawnWhiteoutKillFX(fxPos, msg.fx);
+      }
+      // your killstreak chain breaks when you go down
+      state.streak = 0;
+      state.uavTimer = 0;
+      state.overdriveTimer = 0;
+      clearUavMarkers();
+      updateHUD();
     }
     if (msg.k === this.sessionId && msg.v !== this.sessionId) {
       state.score = (state.score || 0) + 1;
       awardKillXP(msg.z);
+      // Free For All online: the same killstreak chain as offline
+      if (state.activeMode === 'free-for-all') {
+        state.streak = (state.streak | 0) + 1;
+        checkKillstreak();
+      }
+      // Gun Game online: each kill climbs the ladder to the next gun
+      if (state.gunGame) advanceGunGame();
+      // One in the Chamber online: a kill loads the next round
+      else if (state.oneChamber) state.ammo = getEquippedWeaponSpec().magSize || 6;
       updateHUD();
       // fluorescent AK-47 (white) / MP5 (green): the victim pops into dust
       // where they stood — whoever they are, a person or a bot, never the one
@@ -20919,6 +21018,22 @@ const SMNet = {
         title = 'TEAM LOST';
         sub = 'Team A ' + a + ' — ' + b + ' Team B. Team ' + (winnerTeam === 0 ? 'A' : 'B') +
           ' reached ' + DUEL_KILLS_TO_WIN + ' kills.';
+      }
+    } else if (msg && msg.mode === 'gun-game') {
+      if (won) {
+        title = 'GUN GAME CHAMPION';
+        sub = 'All 9 weapons cleared with ' + (state.score || 0) + ' kills.';
+      } else {
+        title = 'MATCH OVER';
+        sub = (msg.winnerName || 'NOBODY') + ' cleared all 9 weapons first. Your kills: ' + (state.score || 0) + '.';
+      }
+    } else if (msg && msg.mode === 'one-chamber') {
+      if (won) {
+        title = 'ONE IN THE CHAMBER CHAMPION';
+        sub = 'First to 15 kills: ' + (state.score || 0) + ' kills, one shot each.';
+      } else {
+        title = 'MATCH OVER';
+        sub = (msg.winnerName || 'NOBODY') + ' reached 15 kills first. Your kills: ' + (state.score || 0) + '.';
       }
     } else if (msg && msg.mode === 'free-for-all') {
       const top = msg.results && msg.results[0];
@@ -21064,6 +21179,9 @@ const SMNet = {
         // the attachments on the gun in your hand: the room shares them so
         // every player sees them (a knife carries none)
         state.usingKnife ? '' : weaponAttachCode(getEquippedWeaponSpec().id),
+        // the kill effect you wear: the room relays it with your kills so your
+        // victims see it too
+        (typeof getKillDustStyle === 'function' ? (getKillDustStyle() || '') : ''),
       ]);
     }
 
@@ -21507,9 +21625,11 @@ function updateKillstreaks(dt) {
   }
 }
 
-// ---- special offline modes: Gun Game and One in the Chamber ------------------
+// ---- special modes: Gun Game and One in the Chamber -------------------------
+// Both work offline and online: they sit in the mode menu with the rest and
+// queue through the same server, which owns kills, respawns and the winner.
 const GUN_GAME_LADDER = ['g17', 'mp5', 'm4', 'ak47', 'scarh', 'p90', 'shotgun', 'sniper', 'knife'];
-function applyGunGameWeapon() {
+function applyGunGameWeapon(silent = false) {
   const id = GUN_GAME_LADDER[Math.max(0, Math.min(GUN_GAME_LADDER.length - 1, state.gunGameStep | 0))];
   if (id === 'knife') {
     loadoutState.activeSlot = 'melee';
@@ -21521,36 +21641,20 @@ function applyGunGameWeapon() {
   }
   applyEquippedWeaponToRig(true);
   updateHUD();
-  showProgressToast('GUN GAME', 'STEP ' + ((state.gunGameStep | 0) + 1) + '/' + GUN_GAME_LADDER.length + ' · ' + WEAPON_CATALOG[id].name);
+  if (!silent) {
+    showProgressToast('GUN GAME', 'STEP ' + ((state.gunGameStep | 0) + 1) + '/' + GUN_GAME_LADDER.length + ' · ' + WEAPON_CATALOG[id].name);
+  }
 }
 function advanceGunGame() {
   if ((state.gunGameStep | 0) >= GUN_GAME_LADDER.length - 1) {
+    // online the server calls the win on the ninth kill; offline it is right here
+    if (typeof SMNet !== 'undefined' && SMNet.online && SMNet.phase === 'playing') return;
     state.gunGame = false;
     showBREndScreen(true, 'ALL 9 WEAPONS CLEARED', 'GUN GAME CHAMPION');
     return;
   }
   state.gunGameStep = (state.gunGameStep | 0) + 1;
   applyGunGameWeapon();
-}
-async function startGunGameOffline() {
-  hidePlayChoice();
-  try { if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch(); } catch (_) {}
-  await enterMatchLocal('free-for-all', 'overhaul');
-  state.gunGame = true;
-  state.gunGameStep = 0;
-  applyGunGameWeapon();
-}
-async function startOneChamberOffline() {
-  hidePlayChoice();
-  try { if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch(); } catch (_) {}
-  await enterMatchLocal('free-for-all', 'overhaul');
-  state.oneChamber = true;
-  loadoutState.secondary = 'magnum';
-  loadoutState.activeSlot = 'secondary';
-  applyEquippedWeaponToRig(true);
-  state.ammo = getEquippedWeaponSpec().magSize || 6;
-  updateHUD();
-  showProgressToast('ONE IN THE CHAMBER', 'ONE SHOT KILLS · FIRST TO 15');
 }
 function padRumble(strong, weak, ms) {
   const gp = getActiveGamepad();
@@ -22359,7 +22463,7 @@ function animate(now) {
     updateCaseProximity();
     updateGroundLoot(dt);
     checkBRWinCondition();
-  } else if (state.activeMode === 'free-for-all') {
+  } else if (state.activeMode === 'free-for-all' || state.activeMode === 'gun-game' || state.activeMode === 'one-chamber') {
     updateGroundLoot(dt);
   } else {
     state.nearLoot = null;

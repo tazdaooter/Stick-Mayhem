@@ -18,6 +18,10 @@ import { accounts } from "../accounts.js";
 const MODE_LIMITS = {
   "battle-royale": { maxClients: 25, minHumans: 2 },
   "free-for-all": { maxClients: 7, minHumans: 2 },
+  // gun game: the nine-weapon ladder, first to clear all nine wins
+  "gun-game": { maxClients: 7, minHumans: 2 },
+  // one in the chamber: one shot kills, first to 15 kills wins
+  "one-chamber": { maxClients: 7, minHumans: 2 },
   // duel: maxClients = teamSize * 2, filled in onCreate
   "duel": { maxClients: 6, minHumans: 1 },
 };
@@ -46,6 +50,12 @@ const liveRooms = new Set();
 const FFA_MATCH_TIME = 240;           // seconds
 const FFA_KILLS_TO_WIN = 20;
 const RECONNECT_GRACE = 20;           // seconds a dropped player's seat is held
+// Gun Game: the nine-weapon ladder (a kill climbs one), first to 9 kills wins.
+// One in the Chamber: every shot kills, first to 15 kills wins.
+const GUN_GAME_KILLS_TO_WIN = 9;
+const ONE_CHAMBER_KILLS_TO_WIN = 15;
+// the kill effects a player may wear: their server copy is shown to victims
+const KILL_FX_STYLES = ["white", "green", "red", "gold", "violet", "cyan"];
 // Duel: team deathmatch on the Shooting Range. First team to 10 kills wins.
 // A dead player respawns at their team spawn after 3 s with 5 s of protection.
 const DUEL_KILLS_TO_WIN = 10;
@@ -111,8 +121,11 @@ export class MatchRoom extends Room {
     let mode = "battle-royale";
     if (opts.mode === "free-for-all") mode = "free-for-all";
     else if (opts.mode === "duel") mode = "duel";
+    else if (opts.mode === "gun-game") mode = "gun-game";
+    else if (opts.mode === "one-chamber") mode = "one-chamber";
     let map = typeof opts.map === "string" ? opts.map : "projects";
     if (mode === "free-for-all") map = opts.map === "overhaul" ? "overhaul" : "city-lights";
+    if (mode === "gun-game" || mode === "one-chamber") map = opts.map === "city-lights" ? "city-lights" : "overhaul";
     if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : "shooting-range");
     if (mode === "battle-royale" && map !== "harbor" && map !== "overhaul") map = "projects";
     const limits = MODE_LIMITS[mode];
@@ -412,7 +425,9 @@ export class MatchRoom extends Room {
     if (st.phase === "loading") return 10;
     if (st.phase === "ended") return 5;
     const t = st.matchTime || 0;
-    if (this.mode === "free-for-all") return Math.max(0, FFA_MATCH_TIME - t);
+    if (this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber") {
+      return Math.max(0, FFA_MATCH_TIME - t);
+    }
     if (this.mode === "battle-royale") {
       // the storm closes one ring at a time: the last ring ends the match
       const rings = stormRingsFor(this.map).length;
@@ -610,10 +625,11 @@ export class MatchRoom extends Room {
       return;
     }
 
-    // Free For All: first to the kill target wins, or the clock runs out.
+    // Free For All / Gun Game / One in the Chamber: the clock runs out.
     // A duel ends on kills only (no clock), so browsing the loadout never
     // cuts the match short.
-    if (this.mode === "free-for-all" && this.state.matchTime >= FFA_MATCH_TIME) {
+    if ((this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber") &&
+        this.state.matchTime >= FFA_MATCH_TIME) {
       let bestId = "";
       let bestKills = -1;
       this.state.players.forEach((p, id) => {
@@ -675,6 +691,13 @@ export class MatchRoom extends Room {
     if (data.length > 8 && typeof data[8] === "string") {
       const at = data[8].replace(/[^0-9]/g, "").slice(0, 5);
       if (at !== player.attach) player.attach = at;
+    }
+    // the kill effect they wear: shown to their victims too when they kill
+    if (data.length > 9 && typeof data[9] === "string") {
+      const fx = data[9].slice(0, 12);
+      if (fx === "" || KILL_FX_STYLES.indexOf(fx) >= 0) {
+        if (fx !== player.fx) player.fx = fx;
+      }
     }
     player.seenAt = now;
   }
@@ -746,11 +769,14 @@ export class MatchRoom extends Room {
     if (!targetId || targetId === client.sessionId) return;
     const target = this.state.players.get(targetId);
     if (!target || !target.alive) return;
-    // duel: no friendly fire
+    // no friendly fire
     if (this.mode === "duel" && target.team === attacker.team) return;
     const now = Date.now();
-    if (now - (this.lastHitAt.get(client.sessionId) || 0) < HIT_COOLDOWN_MS) return;
-    this.lastHitAt.set(client.sessionId, now);
+    // the cooldown is per attacker and target, so one burst (a frag's splash,
+    // an airstrike) can hurt several targets in the same beat
+    const hitKey = client.sessionId + "|" + targetId;
+    if (now - (this.lastHitAt.get(hitKey) || 0) < HIT_COOLDOWN_MS) return;
+    this.lastHitAt.set(hitKey, now);
 
     const dist = Math.hypot(target.x - attacker.x, target.z - attacker.z);
     if (dist > MAX_HIT_DISTANCE) return;
@@ -776,8 +802,9 @@ export class MatchRoom extends Room {
     if (attacker.isBot && attacker.host !== client.sessionId) return;
     if (this.mode === "duel" && target.team === attacker.team) return;
     const now = Date.now();
-    if (now - (this.lastHitAt.get(attackerId) || 0) < HIT_COOLDOWN_MS) return;
-    this.lastHitAt.set(attackerId, now);
+    const hitKey = attackerId + "|" + targetId;
+    if (now - (this.lastHitAt.get(hitKey) || 0) < HIT_COOLDOWN_MS) return;
+    this.lastHitAt.set(hitKey, now);
     let dmg = Number(data.d);
     if (!Number.isFinite(dmg) || dmg <= 0) dmg = 25;
     dmg = clamp(dmg, 1, MAX_HIT_DAMAGE);
@@ -794,10 +821,13 @@ export class MatchRoom extends Room {
     // be hit and the kill is not counted, so the duel never ends while they
     // are picking a loadout (a bot hosted elsewhere keeps shooting otherwise)
     if (this.mode === "duel" && zone !== "storm" && (target.flags & 128)) return;
-    // duel: 5 s of spawn protection after every spawn and respawn
-    if (this.mode === "duel" && zone !== "storm" &&
-        Date.now() < (target.spawnAt || 0) + SPAWN_PROTECT_MS) return;
-    const amount = clamp(Math.round(dmg), 1, MAX_HIT_DAMAGE);
+    // 5 s of spawn protection after every spawn and respawn, in the modes that
+    // respawn in place (duel, gun game and one in the chamber)
+    if ((this.mode === "duel" || this.mode === "gun-game" || this.mode === "one-chamber") &&
+        zone !== "storm" && Date.now() < (target.spawnAt || 0) + SPAWN_PROTECT_MS) return;
+    // one in the chamber: every shot kills, the server sets the damage
+    let amount = clamp(Math.round(dmg), 1, MAX_HIT_DAMAGE);
+    if (this.mode === "one-chamber") amount = Math.max(1, target.hp);
     target.hp = Math.max(0, target.hp - amount);
     if (target.hp > 0) return;
 
@@ -822,6 +852,18 @@ export class MatchRoom extends Room {
       if (va) accounts.recordDeath(va, killerHuman);
     }
 
+    // the killer's kill effect travels with the elim, so the victim sees it too:
+    // a person's is the one their client wears, a bot's follows its gun's skin
+    let killFx = "";
+    if (killer) {
+      if (killer.isBot) {
+        if (killer.weapon === "ak47" && killer.skin === "fluorescent") killFx = "white";
+        else if (killer.weapon === "mp5" && killer.skin === "fluorescentGreen") killFx = "green";
+      } else {
+        killFx = KILL_FX_STYLES.indexOf(killer.fx) >= 0 ? killer.fx : "";
+      }
+    }
+
     this.broadcast("elim", {
       v: targetId,
       k: killer ? attackerId : "",
@@ -830,6 +872,7 @@ export class MatchRoom extends Room {
       kn: killer ? killer.name : "",
       vk: target.isBot ? "BOT" : "PLAYER",
       kk: killer ? (killer.isBot ? "BOT" : "PLAYER") : "",
+      fx: killFx,
     });
 
     if (this.mode === "duel") {
@@ -859,13 +902,25 @@ export class MatchRoom extends Room {
       return;
     }
 
+    // Gun Game: the ninth kill clears the ladder and wins
+    if (this.mode === "gun-game" && killer && killer.kills >= GUN_GAME_KILLS_TO_WIN) {
+      this.endMatch(attackerId);
+      return;
+    }
+    // One in the Chamber: first to 15 kills wins
+    if (this.mode === "one-chamber" && killer && killer.kills >= ONE_CHAMBER_KILLS_TO_WIN) {
+      this.endMatch(attackerId);
+      return;
+    }
+
     // Free For All: first to the kill target ends the match
     if (this.mode === "free-for-all" && killer && killer.kills >= FFA_KILLS_TO_WIN) {
       this.endMatch(attackerId);
       return;
     }
-    // Free For All: a dead player comes back in on a fresh spawn slot shortly
-    if (this.mode === "free-for-all") {
+    // Free For All, Gun Game and One in the Chamber: a dead player comes back
+    // in on a fresh spawn slot shortly
+    if (this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber") {
       const victimId = targetId;
       this.clock.setTimeout(() => {
         if (this.state.phase !== "playing") return;
@@ -874,6 +929,7 @@ export class MatchRoom extends Room {
         p.alive = true;
         p.hp = p.maxHp;
         p.spawnIndex = (p.spawnIndex + 3) % this.maxClients;
+        p.spawnAt = Date.now();
       }, 2200);
     }
     this.checkWinAfterElim();
