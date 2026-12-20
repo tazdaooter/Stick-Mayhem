@@ -7366,10 +7366,13 @@ function animateBotArticulation(botGroup, dt) {
   d.rightArm.rootPivot.rotation.z = THREE.MathUtils.lerp(d.rightArm.rootPivot.rotation.z, rShZ, lerpK);
   d.rightArm.jointPivot.rotation.x = THREE.MathUtils.lerp(d.rightArm.jointPivot.rotation.x, rElbX, lerpK);
 
-  // Her own actions read on the body: the reload drops the gun in front of her
-  // and the left hand works the magazine, and the throw winds the right arm up
-  // over the shoulder and whips it forward. Bots and other players have neither
-  // (their values are 0), so nothing changes for them.
+  updateGunHold(d, dt, isSliding, isTacSprinting, isADS);
+
+  // Her own actions read on the body, applied AFTER the gun hold has solved the
+  // arms onto the gun: the reload drops the gun in front of her and the left
+  // hand works the magazine, and the throw winds the right arm up over the
+  // shoulder and whips it forward. Bots and other players carry neither value,
+  // so nothing changes for them.
   if (d.aiReload > 0.001) {
     const dip = Math.sin(Math.min(1, d.aiReload) * Math.PI);
     d.rightArm.rootPivot.rotation.x -= dip * 0.32;
@@ -7387,8 +7390,6 @@ function animateBotArticulation(botGroup, dt) {
     d.rightArm.jointPivot.rotation.x += 1.1 * wind - 0.8 * cut;
     if (d.torsoMesh) d.torsoMesh.rotation.y += 0.2 * wind - 0.45 * cut;
   }
-
-  updateGunHold(d, dt, isSliding, isTacSprinting, isADS);
 }
 
 
