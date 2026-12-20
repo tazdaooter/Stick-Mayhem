@@ -1458,7 +1458,7 @@
         <span>GUN ROULETTE</span>
         <span class="mode-card-tag">LUCKY DRAW</span>
       </div>
-      <div class="mode-card-sub">Every 8 seconds your gun is swapped for a random one from the whole catalogue. First to 15 kills wins.</div>
+      <div class="mode-card-sub">Every 15 seconds every player's gun is swapped for the same random one from the whole catalogue. No swapping. First to 15 kills wins.</div>
     </button>
     <button id="btn-mode-duel" class="mode-card-btn" type="button">
       <div class="mode-card-top">
@@ -11956,6 +11956,347 @@ function sakuraMat(style, base, accent, rep = 3) {
   return new THREE.MeshLambertMaterial({ color: 0xffffff, map: sakuraPixelTex(style, base, accent, rep) });
 }
 
+// ============================================================================
+// ARENA ART STYLES — hand-drawn looks instead of the blocky pixel tiles
+// ----------------------------------------------------------------------------
+// Five arenas stopped using the pixel tile and each got a real art style of
+// its own, painted in code at 128px and filtered smoothly:
+//   marble  — polished marble slabs with veining and brushed brass (Vault)
+//   ink     — black ink linework on white paper (Station)
+//   sticky  — the same ink linework on a sticky note (Bazaar)
+//   clay    — soft matte clay / playdough, thumb-pressed (Railyard)
+//   comic   — flat comic-book colour, halftone dots and bold ink lines (Dojo)
+// They take the same (style, base, accent, repeat) as sakuraMat, so the arena
+// builders keep passing their own colours.
+// ============================================================================
+const artTexCache = {};
+function artShade(hex, amt) {
+  const r = Math.max(0, Math.min(255, ((hex >> 16) & 255) + amt));
+  const g = Math.max(0, Math.min(255, ((hex >> 8) & 255) + amt));
+  const b = Math.max(0, Math.min(255, (hex & 255) + amt));
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+function artRGBA(hex, alpha) {
+  return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + alpha + ')';
+}
+function artMix(a, b, t) {
+  const r = Math.round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
+  const g = Math.round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
+  const bl = Math.round((a & 255) * (1 - t) + (b & 255) * t);
+  return (r << 16) | (g << 8) | bl;
+}
+function artFamily(style) {
+  if (style === 'planks' || style === 'wood' || style === 'bamboo') return 'wood';
+  if (style === 'cloth' || style === 'blossom') return 'cloth';
+  if (style === 'shoji' || style === 'pond') return 'glow';
+  return 'solid';
+}
+// one hand-drawn ink stroke: a straight line broken into a few wobbles
+function artInkLine(g, rnd, x1, y1, x2, y2, w, color) {
+  g.strokeStyle = color;
+  g.lineWidth = w;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(x1, y1);
+  for (let i = 1; i <= 4; i++) {
+    const t = i / 4;
+    g.lineTo(x1 + (x2 - x1) * t + (rnd() - 0.5) * 1.5, y1 + (y2 - y1) * t + (rnd() - 0.5) * 1.5);
+  }
+  g.stroke();
+}
+function artDrawInk(g, rnd, S, fam, paper, accent, ink) {
+  // the paper itself, with a faint fibre grain
+  g.fillStyle = artShade(paper, 0);
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = artRGBA(artShade(paper, -24), 0.5);
+    g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6);
+  }
+  // a light coloured-pencil wash so every surface keeps its own hue
+  g.fillStyle = artRGBA(artMix(paper, accent, 0.55), 0.22);
+  if (fam === 'glow') {
+    g.beginPath();
+    g.arc(S * 0.5, S * 0.5, S * 0.32, 0, Math.PI * 2);
+    g.fill();
+  } else if (fam === 'cloth') {
+    g.beginPath();
+    g.moveTo(0, S * 0.72); g.lineTo(S, S * 0.28); g.lineTo(S, S * 0.44); g.lineTo(0, S * 0.88);
+    g.closePath();
+    g.fill();
+  } else {
+    g.fillRect(S * 0.08, S * 0.56, S * 0.84, S * 0.32);
+  }
+  // the ink: a hand-drawn outline round the tile, then the detail of it
+  artInkLine(g, rnd, 2, 2, S - 2, 2, 2.4, ink);
+  artInkLine(g, rnd, S - 2, 2, S - 2, S - 2, 2.4, ink);
+  artInkLine(g, rnd, S - 2, S - 2, 2, S - 2, 2.4, ink);
+  artInkLine(g, rnd, 2, S - 2, 2, 2, 2.4, ink);
+  if (fam === 'solid') {
+    // masonry: staggered brick courses, then a little shading hatch
+    for (let row = 0; row < 4; row++) {
+      const y0 = row * (S / 4);
+      artInkLine(g, rnd, 3, y0, S - 3, y0, 1.4, ink);
+      const off = row % 2 ? S * 0.5 : S * 0.25;
+      for (let x = off; x < S - 2; x += S * 0.5) artInkLine(g, rnd, x, y0 + 2, x, y0 + S / 4 - 2, 1.2, ink);
+    }
+    for (let i = 0; i < 6; i++) artInkLine(g, rnd, S * 0.58 + i * 5, S * 0.62, S * 0.44 + i * 5, S * 0.92, 0.9, ink);
+  } else if (fam === 'wood') {
+    // planks with loose grain lines
+    for (let y = S / 3; y < S; y += S / 3) artInkLine(g, rnd, 3, y, S - 3, y, 1.6, ink);
+    for (let i = 0; i < 9; i++) {
+      const y = 6 + rnd() * (S - 12);
+      artInkLine(g, rnd, 8, y, S - 8, y + (rnd() - 0.5) * 9, 0.8, ink);
+    }
+  } else if (fam === 'cloth') {
+    for (let i = 0; i < 7; i++) artInkLine(g, rnd, i * (S / 5) - S * 0.2, S, i * (S / 5) + S * 0.2, 0, 0.9, ink);
+  } else {
+    // a drawn lattice: window panes and lit panels
+    for (let y = S / 4; y < S; y += S / 4) artInkLine(g, rnd, 3, y, S - 3, y, 1.5, ink);
+    for (let x = S / 4; x < S; x += S / 4) artInkLine(g, rnd, x, 3, x, S - 3, 1.5, ink);
+  }
+}
+function artDrawMarble(g, rnd, S, fam, base, accent) {
+  const metal = ((base >> 16) & 255) > 150 && ((base >> 8) & 255) > 110 && (base & 255) < 130;
+  g.fillStyle = artShade(base, 0);
+  g.fillRect(0, 0, S, S);
+  if (metal) {
+    // brushed brass: fine streaks and one bright sheen band
+    for (let i = 0; i < 90; i++) {
+      const y = rnd() * S;
+      g.strokeStyle = artRGBA(rnd() < 0.5 ? 0xffffff : 0x000000, 0.04 + rnd() * 0.07);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(S, y + (rnd() - 0.5) * 3);
+      g.stroke();
+    }
+    const sheen = g.createLinearGradient(0, 0, S, S);
+    sheen.addColorStop(0.30, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.46, 'rgba(255,250,220,0.32)');
+    sheen.addColorStop(0.60, 'rgba(255,255,255,0)');
+    g.fillStyle = sheen;
+    g.fillRect(0, 0, S, S);
+    g.strokeStyle = artRGBA(artMix(base, accent, 0.55), 0.5);
+    g.lineWidth = 2;
+    g.strokeRect(1.5, 1.5, S - 3, S - 3);
+    return;
+  }
+  if (fam === 'wood' || fam === 'cloth' || fam === 'glow') {
+    // walnut floor, brocade or a glass panel: a soft wash and an inlay edge
+    const wash = fam === 'wood' ? artMix(base, 0x000000, 0.3) : artMix(base, accent, fam === 'cloth' ? 0.45 : 0.3);
+    for (let i = 0; i < 16; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 16 + rnd() * 30;
+      const grad = g.createRadialGradient(x, y, 0, x, y, r);
+      grad.addColorStop(0, artRGBA(wash, 0.3));
+      grad.addColorStop(1, artRGBA(wash, 0));
+      g.fillStyle = grad;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    if (fam === 'wood') {
+      for (let i = 0; i < 14; i++) {
+        const y = rnd() * S;
+        g.strokeStyle = artRGBA(artShade(base, -50), 0.32);
+        g.lineWidth = 1 + rnd() * 1.5;
+        g.beginPath();
+        g.moveTo(0, y);
+        g.bezierCurveTo(S * 0.3, y + (rnd() - 0.5) * 12, S * 0.6, y + (rnd() - 0.5) * 12, S, y);
+        g.stroke();
+      }
+    }
+    g.strokeStyle = artRGBA(artMix(accent, 0xffffff, 0.25), 0.6);
+    g.lineWidth = 2.2;
+    g.strokeRect(1.2, 1.2, S - 2.4, S - 2.4);
+    return;
+  }
+  // polished marble: soft clouding, veins, and a thin brass inlay at the joint
+  for (let i = 0; i < 22; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 18 + rnd() * 34;
+    const tone = rnd() < 0.5 ? artMix(base, accent, 0.35) : artMix(base, 0xffffff, 0.55);
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, artRGBA(tone, 0.26));
+    grad.addColorStop(1, artRGBA(tone, 0));
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const vein = artMix(base, accent, 0.72);
+  for (let v = 0; v < 5; v++) {
+    let x = rnd() * S, y = rnd() * S;
+    g.strokeStyle = artRGBA(vein, 0.32);
+    g.lineWidth = 0.8 + rnd() * 1.8;
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let s = 0; s < 5; s++) {
+      x += (rnd() - 0.3) * S * 0.34;
+      y += (rnd() - 0.5) * S * 0.3;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  g.strokeStyle = artRGBA(artMix(base, accent, 0.55), 0.45);
+  g.lineWidth = 3;
+  g.strokeRect(1.5, 1.5, S - 3, S - 3);
+  g.strokeStyle = artRGBA(artMix(accent, 0xffffff, 0.2), 0.85);
+  g.lineWidth = 1.2;
+  g.strokeRect(4.6, 4.6, S - 9.2, S - 9.2);
+}
+function artDrawClay(g, rnd, S, fam, base, accent) {
+  const clay = artMix(base, 0xffffff, 0.18);
+  g.fillStyle = artShade(clay, 0);
+  g.fillRect(0, 0, S, S);
+  // thumb presses: soft raised and pressed patches
+  for (let i = 0; i < 20; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 10 + rnd() * 22;
+    const tone = rnd() < 0.5 ? artMix(clay, 0xffffff, 0.4) : artMix(clay, accent, 0.5);
+    const grad = g.createRadialGradient(x, y, r * 0.2, x, y, r);
+    grad.addColorStop(0, artRGBA(tone, 0.32));
+    grad.addColorStop(1, artRGBA(tone, 0));
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // pressed clay coils: a soft groove with a raised rim above it
+  const seam = artRGBA(artShade(clay, -48), 0.32);
+  const rim = artRGBA(artMix(clay, 0xffffff, 0.55), 0.4);
+  const coil = (x1, y1, x2, y2) => {
+    g.lineCap = 'round';
+    g.strokeStyle = seam;
+    g.lineWidth = 5.5;
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    g.strokeStyle = rim;
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x1, y1 - 2.6); g.lineTo(x2, y2 - 2.6); g.stroke();
+  };
+  if (fam === 'wood') {
+    for (let y = S / 3; y < S; y += S / 3) coil(2, y, S - 2, y);
+  } else if (fam === 'cloth') {
+    for (let i = 0; i < 5; i++) coil(6 + i * (S / 5.5), S * 0.16, 6 + i * (S / 5.5), S * 0.84);
+  } else if (fam === 'glow') {
+    g.lineJoin = 'round';
+    g.strokeStyle = rim;
+    g.lineWidth = 4.5;
+    g.beginPath(); g.arc(S * 0.5, S * 0.5, S * 0.3, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = seam;
+    g.lineWidth = 2.4;
+    g.beginPath(); g.arc(S * 0.5, S * 0.5, S * 0.3, 0, Math.PI * 2); g.stroke();
+  } else {
+    // a round-edged block of clay
+    g.lineJoin = 'round';
+    g.strokeStyle = seam;
+    g.lineWidth = 6;
+    g.strokeRect(4, 4, S - 8, S - 8);
+    g.strokeStyle = rim;
+    g.lineWidth = 2.4;
+    g.strokeRect(7.5, 7.5, S - 15, S - 15);
+  }
+  // soft top light, then the doughy grain
+  const vg = g.createLinearGradient(0, 0, 0, S);
+  vg.addColorStop(0, 'rgba(255,255,255,0.13)');
+  vg.addColorStop(0.45, 'rgba(255,255,255,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.15)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 300; i++) {
+    g.fillStyle = artRGBA(rnd() < 0.5 ? 0xffffff : 0x000000, 0.05);
+    g.beginPath();
+    g.arc(rnd() * S, rnd() * S, 0.8 + rnd() * 1.1, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+function artDrawComic(g, rnd, S, fam, base, accent) {
+  // flat comic-book colour (no gradient), then halftone shading and ink
+  g.fillStyle = artShade(base, 0);
+  g.fillRect(0, 0, S, S);
+  const dots = artMix(accent, base, 0.28);
+  g.fillStyle = artRGBA(dots, 0.8);
+  const step = 9;
+  for (let y = 0; y < S + step; y += step) {
+    for (let x = 0; x < S + step; x += step) {
+      const k = Math.max(0, Math.min(1, ((x + y) / (S * 2)) * 1.9 - 0.55));
+      const r = k * step * 0.46;
+      if (r < 0.5) continue;
+      g.beginPath();
+      g.arc(x + (Math.floor(y / step) % 2 ? step * 0.5 : 0), y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  // the ink: a heavy panel border and sure, thick detail lines
+  g.strokeStyle = 'rgba(10,8,12,0.94)';
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.lineWidth = 5.5;
+  g.strokeRect(2.8, 2.8, S - 5.6, S - 5.6);
+  g.lineWidth = 3;
+  if (fam === 'wood') {
+    for (let y = S / 3; y < S; y += S / 3) { g.beginPath(); g.moveTo(3, y); g.lineTo(S - 3, y); g.stroke(); }
+    g.lineWidth = 1.8;
+    for (let i = 0; i < 5; i++) {
+      const y = S * 0.16 + i * S * 0.15;
+      g.beginPath(); g.moveTo(S * 0.22, y); g.lineTo(S * 0.74, y + 4); g.stroke();
+    }
+  } else if (fam === 'cloth') {
+    for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(i * (S / 4), S - 6); g.lineTo(i * (S / 4) + S * 0.3, 6); g.stroke(); }
+  } else if (fam === 'glow') {
+    // speed lines bursting out from behind a lit panel
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.lineWidth = i % 2 ? 2 : 3.2;
+      g.beginPath();
+      g.moveTo(S * 0.5 + Math.cos(a) * S * 0.13, S * 0.5 + Math.sin(a) * S * 0.13);
+      g.lineTo(S * 0.5 + Math.cos(a) * S * 0.47, S * 0.5 + Math.sin(a) * S * 0.47);
+      g.stroke();
+    }
+    g.lineWidth = 3.4;
+    g.beginPath(); g.arc(S * 0.5, S * 0.5, S * 0.115, 0, Math.PI * 2); g.stroke();
+  } else {
+    // a brick panel with one knockout accent block
+    g.beginPath(); g.moveTo(3, S * 0.5); g.lineTo(S - 3, S * 0.5); g.stroke();
+    g.beginPath(); g.moveTo(S * 0.5, 3); g.lineTo(S * 0.5, S * 0.5); g.stroke();
+    g.beginPath(); g.moveTo(S * 0.25, S * 0.5); g.lineTo(S * 0.25, S - 3); g.stroke();
+    g.beginPath(); g.moveTo(S * 0.75, S * 0.5); g.lineTo(S * 0.75, S - 3); g.stroke();
+    g.fillStyle = artRGBA(artMix(accent, base, 0.15), 0.85);
+    g.fillRect(S * 0.5 + 4, S * 0.5 + 4, S * 0.5 - 8, S * 0.5 - 8);
+    g.lineWidth = 2.6;
+    g.strokeRect(S * 0.5 + 4, S * 0.5 + 4, S * 0.5 - 8, S * 0.5 - 8);
+  }
+}
+function artStyleTex(art, style, base, accent, rep = 3) {
+  const key = art + ':' + style + ':' + (base >>> 0).toString(16) + ':' + (accent >>> 0).toString(16) + ':' + rep;
+  if (artTexCache[key]) return artTexCache[key];
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  let seed = (7919 + (base | 0) * 13 + (accent | 0) * 7 + art.length * 31 + style.length * 5) >>> 0;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const fam = artFamily(style);
+  if (art === 'marble') artDrawMarble(g, rnd, S, fam, base, accent);
+  else if (art === 'clay') artDrawClay(g, rnd, S, fam, base, accent);
+  else if (art === 'comic') artDrawComic(g, rnd, S, fam, base, accent);
+  else {
+    // ink on white paper (Station) and ink on a sticky note (Bazaar)
+    const paper = art === 'sticky' ? artMix(base, 0xffe066, 0.82) : artMix(base, 0xffffff, 0.86);
+    const ink = art === 'sticky' ? 'rgba(46,34,16,0.9)' : 'rgba(22,20,18,0.92)';
+    artDrawInk(g, rnd, S, fam, paper, accent, ink);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(rep, rep);
+  tex.needsUpdate = true;
+  artTexCache[key] = tex;
+  return tex;
+}
+function artMat(art, style, base, accent, rep = 3) {
+  return new THREE.MeshLambertMaterial({ color: 0xffffff, map: artStyleTex(art, style, base, accent, rep) });
+}
+// which art style each arena uses instead of the pixel tile
+const ARENA_TEXTURE_ART = {
+  vault: 'marble', station: 'ink', bazaar: 'sticky', railyard: 'clay', dojo: 'comic'
+};
+
 function buildSakuraMap() {
   clearCurrentMap();
   scene.fog.near = 16;
@@ -12198,11 +12539,14 @@ const ARENA_MAP_DEFS = {
 function buildThemeArena(key) {
   clearCurrentMap();
   const half = (ARENA_MAP_DEFS[key] && ARENA_MAP_DEFS[key].half) || 22;
+  // the arena's own art style, when it no longer uses the pixel tile
+  const art = ARENA_TEXTURE_ART[key] || null;
+  const mat = (style, base, accent, rep) => (art ? artMat(art, style, base, accent, rep) : sakuraMat(style, base, accent, rep));
   const looks = {
     bazaar: { sky: 0x2b1c3a, fogNear: 16, fogFar: 84, ambI: 0.72, ambC: 0xf2d6b4, sunI: 0.34, sunC: 0xffc48a },
     vault: { sky: 0x8e99ab, fogNear: 22, fogFar: 90, ambI: 0.86, ambC: 0xf2f6ff, sunI: 0.5, sunC: 0xffffff },
     dockyard: { sky: 0xd0763c, fogNear: 22, fogFar: 110, ambI: 0.78, ambC: 0xffdcb4, sunI: 0.55, sunC: 0xffb070 },
-    railyard: { sky: 0x0d1322, fogNear: 16, fogFar: 80, ambI: 0.5, ambC: 0xa9c0ff, sunI: 0.24, sunC: 0x9fb4ff },
+    railyard: { sky: 0x0f1626, fogNear: 16, fogFar: 84, ambI: 0.64, ambC: 0xb4c6ff, sunI: 0.32, sunC: 0xa8baff },
     station: { sky: 0x11161c, fogNear: 18, fogFar: 70, ambI: 0.62, ambC: 0xdfe8f0, sunI: 0.26, sunC: 0xeaf2ff },
     courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc },
     dojo: { sky: 0x2a1c16, fogNear: 15, fogFar: 74, ambI: 0.82, ambC: 0xffdcb2, sunI: 0.34, sunC: 0xffb272 },
@@ -12230,7 +12574,7 @@ function buildThemeArena(key) {
     alley: ['gravel', 0x5e626c, 0x3c4048, 30]
   };
   const gs = grounds[key] || grounds.bazaar;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(84, 84), sakuraMat(gs[0], gs[1], gs[2], gs[3]));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(84, 84), mat(gs[0], gs[1], gs[2], gs[3]));
   ground.rotation.x = -Math.PI / 2;
   mapWorldGroup.add(ground);
   grappleableMeshes.push(ground);
@@ -12299,11 +12643,11 @@ function buildThemeArena(key) {
       decoB('glass', 0.18, 1.3, 6.0, sx * 6.85, 2.15, 0);
     }
     // the big round vault door set in the back wall
-    const door = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.6, 24), sakuraMat('shingle', 0x9aa4b4, 0x4a5262, 3));
+    const door = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.6, 24), mat('shingle', 0x9aa4b4, 0x4a5262, 3));
     door.rotation.x = Math.PI * 0.5;
     door.position.set(0, 3.2, -half + 0.4);
     mapWorldGroup.add(door);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.16, 8, 20), sakuraMat('shingle', 0xe0b64a, 0x8a6a20, 2));
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.16, 8, 20), mat('shingle', 0xe0b64a, 0x8a6a20, 2));
     wheel.position.set(0, 3.2, -half + 0.85);
     mapWorldGroup.add(wheel);
     for (const [gx, gz] of [[-3.2, 12], [3.2, 12], [-3.2, -12], [3.2, -12]]) {
@@ -12579,7 +12923,7 @@ function buildThemeArena(key) {
   };
   Object.keys(batches).forEach((name) => {
     const sp = matSpecs[name] || matSpecs.wall;
-    clBatchMesh(batches[name], sakuraMat(sp[0], sp[1], sp[2], sp[3]), true);
+    clBatchMesh(batches[name], mat(sp[0], sp[1], sp[2], sp[3]), true);
   });
 }
 
@@ -16728,7 +17072,7 @@ function updateHUD() {
     else if (state.activeMode === 'juggernaut') hudScore = (state.isJuggernaut ? 'JUGGERNAUT · YOU' : 'JUGGERNAUT') + ' · ' + state.score + '/' + JUGGERNAUT_KILLS_TO_WIN;
     else if (state.activeMode === 'kill-confirmed') hudScore = 'CONFIRMED ' + (state.kcConfirmed | 0) + '/' + KILL_CONFIRMED_KILLS_TO_WIN;
     else if (state.activeMode === 'grapple-trial') hudScore = 'CP ' + Math.min(GRAPPLE_TRIAL_CPS, grappleTrialCheckpointIndex()) + '/' + GRAPPLE_TRIAL_CPS + ' · ' + grappleTrial.time.toFixed(1) + 's';
-    else if (state.activeMode === 'gun-roulette') hudScore = 'ROULETTE · ' + state.score + '/' + GUN_ROULETTE_KILLS_TO_WIN;
+    else if (state.activeMode === 'gun-roulette') hudScore = 'ROULETTE · ' + state.score + '/' + GUN_ROULETTE_KILLS_TO_WIN + ' · NEXT ' + Math.max(0, Math.ceil(gunRoulette.timer)) + 's';
     document.getElementById('score-val').textContent = hudScore;
   }
   btnReload.classList.toggle('active', state.isReloading);
@@ -17473,8 +17817,8 @@ function showTitleScreen() {
   state.gunGame = false;
   state.gunGameStep = 0;
   state.oneChamber = false;
-  // a Gun Game / One in the Chamber match hands out its own guns: put the
-  // player's own loadout back so the next match starts with their picks
+  // a Gun Game / One in the Chamber / Gun Roulette match hands out its own
+  // guns: put the player's own loadout back so the next match starts with their picks
   if (state.savedLoadout) {
     const sl = state.savedLoadout;
     state.savedLoadout = null;
@@ -17489,6 +17833,7 @@ function showTitleScreen() {
   kcClearTags();
   quickDrawReset();
   grappleTrialReset();
+  gunRouletteReset();
   state.isJuggernaut = false;
   state.kcConfirmed = 0;
   state.nearLoot = null;
@@ -17661,6 +18006,14 @@ const DUEL_MAP_MENU = {
 function duelPickMap() {
   return DUEL_MAPS.indexOf(state.duelMap) >= 0 ? state.duelMap : 'shooting-range';
 }
+// any map Duel can really play on: the three originals plus every arena-pool
+// map (Sakura, the themed arenas and the two duel halls). Used everywhere a
+// duel map is handed to a match, so a pick never falls back to the range.
+function duelMapKey(map) {
+  if (map === 'overhaul' || map === 'neon' || map === 'shooting-range') return map;
+  if (isArenaPoolMap(map) && isSakuraMode('duel')) return map;
+  return 'shooting-range';
+}
 
 function savePick() {
   try {
@@ -17776,7 +18129,7 @@ function queuePickedMatch() {
   showTitleScreen();
   if (mode === 'duel') {
     if (typeof SMNet !== 'undefined' && SMNet.queueDuel) {
-      SMNet.queueDuel(state.duelTeamSize || 1, map === 'overhaul' || map === 'neon' ? map : 'shooting-range');
+      SMNet.queueDuel(state.duelTeamSize || 1, duelMapKey(map));
     }
     return;
   }
@@ -17797,7 +18150,7 @@ function playOfflinePicked() {
     duel.online = false;
     state.duelTeamSize = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
     state.duelTeam = 0;
-    enterMatchLocal('duel', map === 'overhaul' ? 'overhaul' : (map === 'neon' ? 'neon' : 'shooting-range'));
+    enterMatchLocal('duel', duelMapKey(map));
     return;
   }
   if (mode === 'shooting-range' || map === 'shooting-range') {
@@ -17820,7 +18173,7 @@ const FR_MODE_IDS = {
   'btn-fr-mode-onechamber': 'one-chamber'
 };
 function friendMapsFor(mode) {
-  if (mode === 'duel') return ['shooting-range', 'overhaul', 'neon'];
+  if (mode === 'duel') return DUEL_MAPS.slice();
   if (mode === 'one-chamber') return ['overhaul', 'neon'];
   return ['overhaul'];
 }
@@ -18074,7 +18427,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.gunGame = isGunGame;
   state.gunGameStep = 0;
   state.oneChamber = isOneChamber;
-  gunRoulette.timer = 8;
+  gunRouletteReset();
   // the newest modes: clean slate for the throw arm, tags, juggernaut and trial
   state.isJuggernaut = false;
   quickDrawReset();
@@ -18646,9 +18999,9 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
 }
 
 function cycleEquippedLoadoutSlot(forceSlot = null) {
-  // Gun Game and One in the Chamber hand out their own gun for the match:
-  // swapping (Q, the SWAP button, the weapon slots, the pad) does nothing
-  if (state.gunGame || state.oneChamber) return;
+  // Gun Game, One in the Chamber and Gun Roulette hand out their own gun for
+  // the match: swapping (Q, the SWAP button, the weapon slots, the pad) does nothing
+  if (state.gunGame || state.oneChamber || state.activeMode === 'gun-roulette') return;
   const isBR = state.activeMode === 'battle-royale';
   const order = ['primary', 'secondary', 'melee'].filter((slot) => {
     if (!isBR) return true;
@@ -21384,11 +21737,10 @@ function eliminateBot(obj, zone = 'body') {
       updateHUD();
     }
   } else if (rouletteMode) {
-    // Gun Roulette: every kill spins a new gun; first to 15 kills wins
-    gunRoulette.timer = 8;
-    spinGunRoulette('KILL SPIN');
+    // Gun Roulette: the gun changes on its own fifteen-second timer (never on
+    // a kill); first to 15 kills wins
     if ((state.score | 0) >= GUN_ROULETTE_KILLS_TO_WIN) {
-      showBREndScreen(true, state.score + ' kills, a new gun every eight seconds.', 'GUN ROULETTE CHAMPION');
+      showBREndScreen(true, state.score + ' kills, a new gun every fifteen seconds.', 'GUN ROULETTE CHAMPION');
     }
   }
   // the scoreboard's tally for offline play: 100 a kill, 150 a headshot
@@ -23864,8 +24216,7 @@ const SMNet = {
   // ---- matchmaking / connecting -------------------------------------------
   queueDuel(teamSize, mapKey) {
     this.teamSize = Math.max(1, Math.min(3, teamSize | 0));
-    const map = mapKey === 'overhaul' ? 'overhaul' : (mapKey === 'neon' ? 'neon' : 'shooting-range');
-    this.queue('duel', map);
+    this.queue('duel', duelMapKey(mapKey));
   },
 
   async queue(modeKey, mapKey) {
@@ -26461,15 +26812,34 @@ function updateGrappleTrial(dt) {
 }
 
 // ---- GUN ROULETTE ---------------------------------------------------------
-// Every eight seconds (and on every kill) the gun in your hands is swapped for
-// a random one from the whole catalogue. First to 15 kills wins.
-const gunRoulette = { timer: 8 };
+// Every fifteen seconds the whole lobby's gun is swapped for the same random
+// one from the catalogue: the roll is derived from the roll number alone, so
+// every player and bot in the match lands on the same gun together. Nothing
+// swaps a gun early (no per-kill ladder, no manual swap). First to 15 kills.
+const gunRoulette = { timer: 15, roll: 0, shownSec: -1 };
+const GUN_ROULETTE_ROLL_SECONDS = 15;
 const GUN_ROULETTE_KILLS_TO_WIN = 15;
+function gunRouletteReset() {
+  gunRoulette.timer = GUN_ROULETTE_ROLL_SECONDS;
+  gunRoulette.roll = 0;
+}
+function gunRoulettePool() {
+  return Object.keys(WEAPON_CATALOG).filter((id) => WEAPON_CATALOG[id].slot !== 'melee' && typeof WEAPON_CATALOG[id].build === 'function');
+}
+// the gun this roll number lands on: a plain integer hash of the roll, so the
+// same roll gives the same gun on every client without any network message
+function gunRouletteGunForRoll(roll) {
+  const guns = gunRoulettePool();
+  if (!guns.length) return null;
+  let h = (Math.imul((roll | 0) + 1, 2654435761)) >>> 0;
+  h = (h ^ (h >>> 15)) >>> 0;
+  h = (Math.imul(h, 2246822519)) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return guns[h % guns.length];
+}
 function spinGunRoulette(msg) {
-  const guns = Object.keys(WEAPON_CATALOG).filter((id) => WEAPON_CATALOG[id].slot !== 'melee' && typeof WEAPON_CATALOG[id].build === 'function');
-  if (!guns.length) return;
-  let id = guns[Math.floor(Math.random() * guns.length)];
-  if (guns.length > 1 && id === loadoutState.primary) id = guns[(guns.indexOf(id) + 1) % guns.length];
+  const id = gunRouletteGunForRoll(gunRoulette.roll);
+  if (!id) return;
   if (!state.savedLoadout) {
     state.savedLoadout = {
       primary: loadoutState.primary, secondary: loadoutState.secondary, melee: loadoutState.melee,
@@ -26479,14 +26849,30 @@ function spinGunRoulette(msg) {
   loadoutState.primary = id;
   loadoutState.activeSlot = 'primary';
   applyEquippedWeaponToRig(true);
+  // the bots in the match carry the same rolled gun
+  if (Array.isArray(targets)) {
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      const d = t && t.userData;
+      if (!d || !d.isPvP) continue;
+      if (typeof setCharacterWeapon === 'function') setCharacterWeapon(d, id);
+    }
+  }
   showProgressToast('GUN ROULETTE', (msg || 'NEW GUN') + ' · ' + WEAPON_CATALOG[id].name);
   updateHUD();
 }
 function updateGunRoulette(dt) {
-  if (state.activeMode !== 'gun-roulette' || state.isPaused || state.isCustomizingHUD || state.playerDead) return;
+  if (state.activeMode !== 'gun-roulette' || state.isPaused || state.isCustomizingHUD) return;
   gunRoulette.timer -= dt;
+  // keep the HUD's countdown honest (one redraw a second, not one a frame)
+  const secs = Math.max(0, Math.ceil(gunRoulette.timer));
+  if (secs !== gunRoulette.shownSec) {
+    gunRoulette.shownSec = secs;
+    updateHUD();
+  }
   if (gunRoulette.timer > 0) return;
-  gunRoulette.timer = 8;
+  gunRoulette.timer = GUN_ROULETTE_ROLL_SECONDS;
+  gunRoulette.roll = (gunRoulette.roll | 0) + 1;
   spinGunRoulette('TIME');
 }
 
