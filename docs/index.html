@@ -24723,24 +24723,24 @@ function updateGrappleLineVisual() {
 // ----------------------------------------------------------------------------
 // THIRD PERSON CAMERA
 // ----------------------------------------------------------------------------
-// The framing the good third-person shooters share (Fortnite, Apex): at rest the
-// camera sits dead centre behind her, a little above her head, low in the frame;
-// aiming shifts it over the right shoulder and pulls it in. The arm shortens when
-// a wall is behind her so the camera never goes through it.
+// The framing the good third-person shooters share (Fortnite, Apex): the camera
+// sits behind her at eye level, shifted off her to the right so she never covers
+// the crosshair line — as far over as the sights put it — and aiming pulls it in.
+// The arm shortens when a wall is behind her so the camera never goes through it.
 const tpsDesired = new THREE.Vector3();
 const tpsPoint = new THREE.Vector3();
 const tpsOffset = new THREE.Vector3();
 const tpsInverse = new THREE.Quaternion();
 const TPS_HIP_DIST = 3.4;      // metres behind her at the hip
 const TPS_AIM_DIST = 2.15;     // and pulled in on the sights
-const TPS_HIP_UP = 0.80;        // the seat above her eyes at the hip: her head
-const TPS_AIM_UP = 0.62;        // sits well below the crosshair (aiming too)
+const TPS_HIP_UP = 0.55;        // the seat above her eyes at the hip (level kept)
+const TPS_AIM_UP = 0.42;
 // Fortnite's framing: she never covers the middle of the screen. At rest the
 // camera already sits a little to her right; running and hip-firing slide it
 // further over, and the sights take it the rest of the way to the shoulder.
-const TPS_HIP_SIDE = 0.16;      // idle, hip-fire: a small shift off her
-const TPS_RUN_SIDE = 0.30;      // added while running: the target stays clear
-const TPS_AIM_SIDE = 0.60;      // aiming: over her right shoulder
+const TPS_HIP_SIDE = 0.40;      // idle, hip-fire: shifted right off her
+const TPS_RUN_SIDE = 0.22;      // added while running: as far over as the sights
+const TPS_AIM_SIDE = 0.62;      // aiming: over her right shoulder
 function updatePerspectiveCamera(dt) {
   const third = isThirdPerson() && !state.playerDead;
   if (!third) {
