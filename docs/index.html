@@ -3519,7 +3519,6 @@ function clearThrownWeapons() {
   state.throwAnimTimer = 0;
   state.throwReleased = false;
   state.throwArmShown = false;
-  state.throwDipApplied = 0;
   state.throwRollKick = 0;
   if (typeof spThrowArm !== 'undefined') {
     spThrowArm.root.visible = false;
@@ -14775,19 +14774,15 @@ function beginThrowArm(kind) {
   if (state.isReloading) cancelReload();
   if (state.usingKnife) state.slashTimer = 0;
   if (state.isADS) setADSState(false, false);
+  // the gun (or knife) is put away for the whole throw, so only the throwing
+  // hand and the weapon leaving it are on screen
+  weaponPivot.visible = false;
+  knifeGroup.visible = false;
   spRifleRightArm.root.visible = false;
   spKnifeRightArm.root.visible = false;
 }
 
 function endThrowArm() {
-  if (state.throwDipApplied) {
-    // put the gun back where the frame's pose left it before the dip
-    weaponPivot.position.y += state.throwDipApplied * 0.36;
-    weaponPivot.position.z -= state.throwDipApplied * 0.10;
-    state.throwDipApplied = 0;
-  }
-  knifeGroup.position.set(0, 0, 0);
-  knifeGroup.rotation.x = 0;
   state.throwAnimTimer = 0;
   state.throwReleased = false;
   state.throwArmShown = false;
@@ -14796,6 +14791,7 @@ function endThrowArm() {
   spThrowArm.root.rotation.copy(THROW_REST_ROT);
   if (throwHeldModel) throwHeldModel.visible = false;
   if (!state.playerDead && state.activeMode) {
+    weaponPivot.visible = true;
     spRifleRightArm.root.visible = true;
     spKnifeRightArm.root.visible = true;
     rifleGroup.visible = !state.usingKnife;
@@ -14851,8 +14847,8 @@ function throwLerpKey(aPos, aRot, bPos, bRot, t) {
 }
 
 // One frame of the throw hand and the held weapon. Called from updatePlayer
-// after the gun has been posed, so it can dip the gun out of the way and put
-// the throw arm in front for the wind-up, whip and follow-through.
+// after the gun has been posed, so it can hide the gun and put the throw arm
+// in front for the wind-up, whip and follow-through.
 function updateThrowArm(dt) {
   if (state.throwAnimTimer <= 0) {
     if (state.throwArmShown) endThrowArm();
@@ -14864,22 +14860,10 @@ function updateThrowArm(dt) {
   const p = Math.min(1, elapsed / dur);
   const smooth = (t) => t * t * (3 - 2 * t);
 
-  // the weapon in the other hand drops down out of the way while the arm works
-  if (state.throwDipApplied) {
-    weaponPivot.position.y += state.throwDipApplied * 0.36;
-    weaponPivot.position.z -= state.throwDipApplied * 0.10;
-    state.throwDipApplied = 0;
-  }
-  const dip = p < 0.52 ? smooth(Math.min(1, p / 0.24)) : 1 - smooth(Math.min(1, (p - 0.52) / 0.40));
-  weaponPivot.position.y -= dip * 0.36;
-  weaponPivot.position.z += dip * 0.10;
-  weaponPivot.rotation.x -= dip * 0.9;
-  knifeGroup.position.set(0, -dip * 0.36, dip * 0.10);
-  knifeGroup.rotation.x = -dip * 0.85;
-  // a knife in hand is put right away while the hand throws, so the blade
-  // does not hang in the air with its arm hidden
-  if (state.usingKnife) knifeGroup.visible = false;
-  state.throwDipApplied = dip;
+  // the gun or knife stays out of sight while the throw arm works (the frame's
+  // own pose keeps weaponPivot visible, so it is hidden again every frame)
+  weaponPivot.visible = false;
+  knifeGroup.visible = false;
 
   // rest -> cocked by the shoulder -> whip forward -> follow-through -> rest
   if (p < 0.34) {
@@ -15137,7 +15121,6 @@ const state = {
   throwKind: 'frag',
   throwReleased: false,
   throwArmShown: false,
-  throwDipApplied: 0,
   throwRollKick: 0,
   moveInput: new THREE.Vector2(0, 0),
   padMove: new THREE.Vector2(0, 0),
