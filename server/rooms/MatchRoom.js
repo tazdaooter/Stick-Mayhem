@@ -184,11 +184,15 @@ export class MatchRoom extends Room {
     const limits = MODE_LIMITS[mode];
     const duelLike = mode === "duel" || mode === "quick-draw";
     const teamSize = mode === "quick-draw" ? 1 : (mode === "duel" ? clamp(Math.floor(Number(opts.teamSize) || 1), 1, 3) : 0);
+    // A duel matches only players with the same camera choice: a first-person
+    // duelist and a third-person duelist never land in the same duel room.
+    const perspective = duelLike ? (opts.perspective === "third" ? "third" : "first") : "";
 
     this.mode = mode;
     this.map = map;
     this.teamSize = teamSize;
     this.duelLike = duelLike;
+    this.perspective = perspective;
     // A private / squad room is created by its host and only starts when the
     // host says so: it never gets matched into the public queue. A private
     // room is friends only (fillBots false = no bots at all); a squad room
@@ -208,7 +212,7 @@ export class MatchRoom extends Room {
     this.state.minHumans = this.minHumans;
     this.state.timeLeft = LOBBY_MAX_WAIT;
     this.state.queueDeadline = 0;
-    this.metadata = { mode, map, teamSize, phase: "lobby" };
+    this.metadata = { mode, map, teamSize, perspective, phase: "lobby" };
 
     this.hostId = "";
     this.queueStart = 0;
@@ -645,7 +649,7 @@ export class MatchRoom extends Room {
     this.readyClients.clear();
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
     this.lock();
-    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, phase: "loading" });
+    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, perspective: this.perspective, phase: "loading" });
     this.broadcast("match-start", {
       mode: this.mode,
       map: this.map,
@@ -700,7 +704,7 @@ export class MatchRoom extends Room {
     if (this.mode === "juggernaut") {
       this.setJuggernaut(firstHuman || firstAny || "");
     }
-    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, phase: "playing" });
+    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, perspective: this.perspective, phase: "playing" });
     this.broadcast("match-begin", { startAt: Date.now() });
   }
 
@@ -1236,7 +1240,7 @@ export class MatchRoom extends Room {
     this.state.winnerName = winner ? winner.name : "";
     this.state.winnerTeam = winner ? winner.team : 0;
     this.endedAt = Date.now();
-    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, phase: "ended" });
+    this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, perspective: this.perspective, phase: "ended" });
 
     const results = [];
     this.state.players.forEach((p, id) => {

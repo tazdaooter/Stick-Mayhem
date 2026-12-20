@@ -26370,7 +26370,11 @@ const SMNet = {
   updateMatchmakingUI() {
     const modeTitle = SM_MODE_TITLES[this.mode] || 'BATTLE ROYALE';
     const mapTitle = SM_MAP_TITLES[this.map] || 'THE PROJECTS';
-    if (smEl('mm-mode-line')) smEl('mm-mode-line').textContent = modeTitle + ' · ' + mapTitle;
+    // a duel queue says which camera you are waiting in: only players with the
+    // same choice are matched together
+    const perspLine = (this.mode === 'duel' || this.mode === 'quick-draw')
+      ? ' · ' + (state.perspective === 'third' ? 'THIRD PERSON' : 'FIRST PERSON') : '';
+    if (smEl('mm-mode-line')) smEl('mm-mode-line').textContent = modeTitle + ' · ' + mapTitle + perspLine;
     if (smEl('mm-title')) {
       smEl('mm-title').textContent = (this.phase === 'connecting') ? 'CONNECTING' : 'MATCHMAKING';
     }
@@ -26715,6 +26719,10 @@ const SMNet = {
         map: this.map,
         name: smPlayerName(),
         teamSize: this.mode === 'duel' ? (this.teamSize | 0) : 0,
+        // a duel (and quick draw) is matched only with the same camera choice:
+        // first-person duelists and third-person duelists get their own rooms
+        perspective: (this.mode === 'duel' || this.mode === 'quick-draw')
+          ? (state.perspective === 'third' ? 'third' : 'first') : '',
         // the login token (when signed in) and this device, so a ban holds
         auth: smAccountToken(),
         deviceId: smDeviceId(),

@@ -24,8 +24,10 @@ const publicDir = path.join(here, "..", "public");
 const server = defineServer({
   rooms: {
     // matchmaking is filtered by game mode and map, so Battle Royale and Free
-    // For All never land in the same room, and each map has its own rooms
-    stick_mayhem: defineRoom(MatchRoom).filterBy(["mode", "map", "teamSize"]),
+    // For All never land in the same room, and each map has its own rooms; a
+    // duel also filters by the camera choice, so a first-person duelist only
+    // ever meets another first-person duelist (and third person the same)
+    stick_mayhem: defineRoom(MatchRoom).filterBy(["mode", "map", "teamSize", "perspective"]),
   },
   express: (app) => {
     app.use((req, res, next) => {
