@@ -1268,6 +1268,19 @@
       </div>
     </div>
 
+    <div class="settings-category">
+      <div class="category-heading">THROWABLE</div>
+      <div class="mode-switch-row">
+        <span class="mode-switch-label">THROW SLOT</span>
+        <span id="slot-throwable-equipped" style="font-size: 11px; font-weight: bold;">FRAG GRENADE</span>
+      </div>
+      <div class="mode-toggle-group" style="flex-wrap: wrap;">
+        <button id="btn-throw-frag" class="mode-opt-btn active" type="button">FRAG</button>
+        <button id="btn-throw-knife" class="mode-opt-btn" type="button">THROWING KNIFE</button>
+        <button id="btn-throw-tomahawk" class="mode-opt-btn" type="button">TOMAHAWK</button>
+      </div>
+    </div>
+
     <button id="btn-loadout-confirm" class="menu-btn title-play-btn" type="button" style="width: 100%;">EQUIP &amp; CONTINUE</button>
     <button id="btn-loadout-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
   </div>
@@ -1807,7 +1820,7 @@
             <option value="btn-swap">SWAP BUTTON</option>
             <option value="btn-reload">RELOAD BUTTON</option>
             <option value="btn-grapple">HOOK BUTTON</option>
-            <option value="btn-throw">FRAG BUTTON</option>
+            <option value="btn-throw">THROW BUTTON</option>
             <option value="btn-pause">PAUSE BUTTON</option>
             <option value="btn-scoreboard">SCOREBOARD BUTTON</option>
             <option value="joy-zone">JOYSTICK</option>
@@ -3166,44 +3179,333 @@ function clearKillDustFX() {
   killDustFx.length = 0;
 }
 
-// ---- frag grenade ----------------------------------------------------------
-// Two frags per life. A thrown frag bounces off the floor and walls and bursts
-// after 2.2 s, hurting every bot nearby (more the closer they are).
+// ---- throw slot: frag, throwing knife or tomahawk --------------------------
+// The loadout's THROWABLE pick decides what the one throw button sends: two
+// bouncing frags with a 2.2 s fuse, a single one-shot throwing knife, or a
+// single one-shot tomahawk. Knife and tomahawk fly flat, spin end-over-end,
+// stick where they hit, and can be picked back up by walking over them.
+const THROWABLES = {
+  frag: {
+    id: 'frag', name: 'FRAG GRENADE', short: 'FRAG', max: 2,
+    speed: 17, lift: 4.2, gravity: 17, spin: 6, anim: 0.62
+  },
+  knife: {
+    id: 'knife', name: 'THROWING KNIFE', short: 'KNIFE', max: 1,
+    speed: 36, lift: 1.5, gravity: 8.5, spin: 24, anim: 0.46
+  },
+  tomahawk: {
+    id: 'tomahawk', name: 'TOMAHAWK', short: 'AXE', max: 1,
+    speed: 27, lift: 2.4, gravity: 11, spin: 15, anim: 0.74
+  }
+};
+function getThrowableKind() {
+  return THROWABLES[loadoutState.throwable] ? loadoutState.throwable : 'frag';
+}
+function getThrowableSpec() {
+  return THROWABLES[getThrowableKind()];
+}
+function getThrowableMax() {
+  return getThrowableSpec().max;
+}
+
 const activeGrenades = [];
+const activeThrown = [];
 const grenadeGeo = new THREE.SphereGeometry(0.055, 12, 10);
 const grenadeMat = new THREE.MeshLambertMaterial({ color: 0x33402c });
+const throwOriginTmp = new THREE.Vector3();
+const throwDirTmp = new THREE.Vector3();
+const throwUpTmp = new THREE.Vector3();
+const throwRightTmp = new THREE.Vector3();
+const throwBackTmp = new THREE.Vector3();
+const throwBasisMat = new THREE.Matrix4();
+const throwBasisQuat = new THREE.Quaternion();
+const throwSpinQuat = new THREE.Quaternion();
+const throwSpinAxis = new THREE.Vector3(1, 0, 0);
+const thrownPoint = new THREE.Vector3();
+const thrownDropTmp = new THREE.Vector3();
+
 function updateThrowButtonUI() {
   const b = document.getElementById('btn-throw');
   if (!b) return;
-  b.textContent = 'FRAG ' + (state.grenades | 0);
+  const spec = getThrowableSpec();
+  b.textContent = spec.short + ' ' + Math.max(0, state.grenades | 0);
   b.classList.toggle('empty', (state.grenades | 0) <= 0);
 }
+
+// ---- throw sounds ----------------------------------------------------------
+function playThrowWhooshSound(kind) {
+  const ctx = ensureAudio();
+  if (!ctx || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(kind === 'knife' ? 0.34 : 0.4, now);
+  master.connect(ctx.destination);
+  const dur = kind === 'knife' ? 0.16 : 0.24;
+  const hi = kind === 'knife' ? 3200 : 2300;
+  const lo = kind === 'knife' ? 900 : 520;
+  soundNoise(ctx, master, { t: now, type: 'bandpass', freq: hi, freqTo: lo, decay: dur, gain: 0.7, q: 1.6, attack: 0.02 });
+  if (kind === 'tomahawk') {
+    soundNoise(ctx, master, { t: now + 0.02, type: 'lowpass', freq: 430, freqTo: 200, decay: dur, gain: 0.36, q: 0.9, attack: 0.03 });
+  }
+}
+function playThrowImpactSound(surface, kind) {
+  const ctx = ensureAudio();
+  if (!ctx || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.5, now);
+  master.connect(ctx.destination);
+  if (surface === 'body') {
+    // the blade going in: a heavy, wet thud
+    soundNoise(ctx, master, { t: now, type: 'lowpass', freq: 900, freqTo: 180, decay: 0.1, gain: 0.85, q: 0.9, attack: 0.004 });
+    soundTone(ctx, master, { t: now, type: 'triangle', freq: 190, freqTo: 70, decay: 0.11, gain: 0.55 });
+  } else {
+    // biting into a wall or the floor: a bright clank with a short ring
+    const base = kind === 'knife' ? 2400 : 1500;
+    soundNoise(ctx, master, { t: now, type: 'bandpass', freq: base, decay: 0.04, gain: 0.55, q: 2.4 });
+    soundTone(ctx, master, { t: now, type: 'triangle', freq: base * 0.42, freqTo: base * 0.3, decay: 0.16, gain: 0.3 });
+    soundTone(ctx, master, { t: now, type: 'sine', freq: base * 0.9, freqTo: base * 0.7, decay: 0.2, gain: 0.1 });
+  }
+}
+function playThrowPickupSound() {
+  const ctx = ensureAudio();
+  if (!ctx || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.26, now);
+  master.connect(ctx.destination);
+  soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 1800, decay: 0.03, gain: 0.4, q: 1.8 });
+  soundTone(ctx, master, { t: now + 0.01, type: 'sine', freq: 620, freqTo: 880, decay: 0.08, gain: 0.14 });
+}
+
+// ---- throwing a weapon -----------------------------------------------------
+// The throw hands off to the first-person throw arm (see beginThrowArm): the
+// weapon leaves the hand at the release point of the swing, not the instant the
+// button goes down, so the animation and the projectile read as one motion.
 function throwGrenade() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
-  if (state.usingKnife) return;
+  if (state.throwAnimTimer > 0) return;
   if ((state.grenades | 0) <= 0) return;
+  const kind = getThrowableKind();
   state.grenades = (state.grenades | 0) - 1;
   updateThrowButtonUI();
-  scene.updateMatrixWorld(true);
-  const dir = new THREE.Vector3();
-  camera.getWorldDirection(dir).normalize();
-  const eye = new THREE.Vector3();
-  camera.getWorldPosition(eye);
-  const mesh = new THREE.Mesh(grenadeGeo, grenadeMat);
-  mesh.position.copy(eye).addScaledVector(dir, 0.65);
-  mesh.position.y -= 0.08;
+  beginThrowArm(kind);
+  playThrowWhooshSound(kind);
+}
+
+function spawnThrowProjectile(kind, origin, dir, visualOnly) {
+  const spec = THROWABLES[kind] || THROWABLES.frag;
+  // start just in front of the release hand, never inside it
+  throwOriginTmp.copy(origin).addScaledVector(dir, kind === 'frag' ? 0.3 : 0.25);
+  if (kind === 'frag') {
+    const mesh = new THREE.Mesh(grenadeGeo, grenadeMat);
+    mesh.position.copy(throwOriginTmp);
+    scene.add(mesh);
+    activeGrenades.push({
+      mesh,
+      vel: new THREE.Vector3(dir.x * spec.speed, dir.y * spec.speed + spec.lift, dir.z * spec.speed),
+      timer: 2.2,
+      visualOnly: !!visualOnly
+    });
+    return;
+  }
+  const mesh = kind === 'tomahawk' ? buildTomahawkModel() : buildThrowingKnifeModel();
+  mesh.position.copy(throwOriginTmp);
+  // lay the flight basis down first: the blade/head (-Z) points along the
+  // throw and the model's +Y stands upright, so the spin is a clean
+  // end-over-end turn in the vertical plane of the throw
+  throwUpTmp.set(0, 1, 0);
+  throwRightTmp.crossVectors(dir, throwUpTmp);
+  if (throwRightTmp.lengthSq() < 1e-6) throwRightTmp.set(1, 0, 0);
+  throwRightTmp.normalize();
+  throwUpTmp.crossVectors(throwRightTmp, dir).normalize();
+  throwBackTmp.copy(dir).negate();
+  throwBasisMat.makeBasis(throwRightTmp, throwUpTmp, throwBackTmp);
+  throwBasisQuat.setFromRotationMatrix(throwBasisMat);
+  mesh.quaternion.copy(throwBasisQuat);
   scene.add(mesh);
-  activeGrenades.push({
-    mesh,
-    vel: new THREE.Vector3(dir.x * 17, dir.y * 17 + 4.2, dir.z * 17),
-    timer: 2.2
+  activeThrown.push({
+    mesh, kind, spec,
+    visualOnly: !!visualOnly,
+    vel: new THREE.Vector3(dir.x * spec.speed, dir.y * spec.speed + spec.lift, dir.z * spec.speed),
+    baseQuat: throwBasisQuat.clone(),
+    spin: 0,
+    landed: false,
+    canPickup: !visualOnly,
+    stuckTarget: null,
+    age: 0
   });
-  const ctx = ensureAudio();
-  if (ctx && noiseBuffer) {
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.3, ctx.currentTime);
-    master.connect(ctx.destination);
-    soundNoise(ctx, master, { t: ctx.currentTime, type: 'bandpass', freq: 1500, freqTo: 700, decay: 0.09, gain: 0.5, q: 1.4, attack: 0.01 });
+}
+
+// A hit is a blade against the body capsule: a cylinder from the hips to the
+// top of the head, wider than a stick figure so a good aim always counts.
+function thrownHitsTarget(point, tgt) {
+  const dx = point.x - tgt.position.x;
+  const dz = point.z - tgt.position.z;
+  const lowY = tgt.position.y + 0.25;
+  const highY = tgt.position.y + 1.72;
+  const cy = Math.max(lowY, Math.min(highY, point.y));
+  const dy = point.y - cy;
+  return (dx * dx + dz * dz + dy * dy) <= 0.42 * 0.42;
+}
+
+function landThrownWeapon(p, surface) {
+  const mesh = p.mesh;
+  p.landed = true;
+  p.age = 0;
+  p.vel.set(0, 0, 0);
+  if (surface === 'floor') {
+    // lying flat on the floor, a random way round
+    throwSpinQuat.setFromEuler(new THREE.Euler(0, Math.random() * Math.PI * 2, Math.PI * 0.5));
+    mesh.quaternion.copy(throwSpinQuat);
+  }
+  playThrowImpactSound('world', p.kind);
+}
+
+function updateThrownWeapons(dt) {
+  for (let i = activeThrown.length - 1; i >= 0; i--) {
+    const p = activeThrown[i];
+    const mesh = p.mesh;
+    p.age += dt;
+
+    // stuck in somebody: it rides them until they fall, then drops where they were
+    if (p.stuckTarget) {
+      const tt = p.stuckTarget;
+      const td = tt.userData || {};
+      if (!tt.parent || !tt.visible || td.isDead || p.age > 8) {
+        tt.getWorldPosition(thrownDropTmp);
+        scene.add(mesh);
+        mesh.position.set(
+          thrownDropTmp.x,
+          getSupportHeightAtPoint(thrownDropTmp.x, thrownDropTmp.z, thrownDropTmp.y + 0.3) + 0.06,
+          thrownDropTmp.z
+        );
+        throwSpinQuat.setFromEuler(new THREE.Euler(0, Math.random() * Math.PI * 2, Math.PI * 0.5));
+        mesh.quaternion.copy(throwSpinQuat);
+        p.stuckTarget = null;
+        p.landed = true;
+        p.canPickup = !p.visualOnly;
+        p.age = 0;
+      }
+      continue;
+    }
+
+    if (p.landed) {
+      // walk over it to pick it back up
+      if (p.canPickup && p.age > 0.4 && !state.playerDead && !state.isPaused) {
+        const dxp = head.position.x - mesh.position.x;
+        const dzp = head.position.z - mesh.position.z;
+        const dyp = (head.position.y - 1.5) - mesh.position.y;
+        if (dxp * dxp + dzp * dzp < 2.25 && Math.abs(dyp) < 1.8 && (state.grenades | 0) < getThrowableMax()) {
+          state.grenades = Math.min(getThrowableMax(), (state.grenades | 0) + 1);
+          updateThrowButtonUI();
+          playThrowPickupSound();
+          scene.remove(mesh);
+          activeThrown.splice(i, 1);
+          continue;
+        }
+      }
+      if (p.age > 45) {
+        scene.remove(mesh);
+        activeThrown.splice(i, 1);
+      }
+      continue;
+    }
+
+    // flight
+    p.vel.y -= p.spec.gravity * dt;
+    p.spin += p.spec.spin * dt;
+    const pos = mesh.position;
+    const px = pos.x, py = pos.y, pz = pos.z;
+    const nx = px + p.vel.x * dt;
+    const ny = py + p.vel.y * dt;
+    const nz = pz + p.vel.z * dt;
+
+    // body hits: sweep the short step so a fast knife never tunnels through
+    let hitTgt = null;
+    let hitPoint = null;
+    if (!p.visualOnly) {
+      const steps = 4;
+      for (let s = 1; s <= steps && !hitTgt; s++) {
+        const f = s / steps;
+        thrownPoint.set(px + (nx - px) * f, py + (ny - py) * f, pz + (nz - pz) * f);
+        for (let k = 0; k < targets.length; k++) {
+          const tgt = targets[k];
+          const ud = tgt && tgt.userData;
+          if (!ud || !ud.isPvP || ud.isDead) continue;
+          if (typeof duelIsMate === 'function' && duelIsMate(tgt)) continue;
+          if ((ud.spawnProtectTimer || 0) > 0) continue;
+          if (thrownHitsTarget(thrownPoint, tgt)) {
+            hitTgt = tgt;
+            hitPoint = thrownPoint.clone();
+            break;
+          }
+        }
+      }
+    }
+
+    // the world: the floor and the walls stop it and it sticks in place
+    const floorY = getSupportHeightAtPoint(nx, nz, ny + 0.2);
+    let hitWorld = false;
+    let surface = 'wall';
+    let fx = nx, fy = ny, fz = nz;
+    if (ny <= floorY + 0.055) {
+      fy = floorY + 0.055;
+      hitWorld = true;
+      surface = 'floor';
+    } else {
+      const feet = ny - 0.12, top = ny + 0.12;
+      if (blocksPointAt(nx, pz, feet, top, 0.12)) { fx = px; hitWorld = true; }
+      else if (blocksPointAt(px, nz, feet, top, 0.12)) { fz = pz; hitWorld = true; }
+    }
+
+    if (hitTgt && hitPoint) {
+      // a clean hit: one shot, a headshot if the blade landed high
+      const zone = (hitPoint.y - hitTgt.position.y) > 1.45 ? 'head' : 'body';
+      damageTarget(hitTgt, 999, zone, hitPoint);
+      playThrowImpactSound('body', p.kind);
+      if (typeof padRumble === 'function') padRumble(0.55, 0.5, 75);
+      // it stays in them, riding the body until they fall
+      mesh.position.copy(hitPoint);
+      scene.updateMatrixWorld(true);
+      hitTgt.add(mesh);
+      hitTgt.worldToLocal(mesh.position);
+      p.stuckTarget = hitTgt;
+      p.age = 0;
+      p.vel.set(0, 0, 0);
+      continue;
+    }
+
+    pos.set(fx, fy, fz);
+    if (hitWorld) {
+      landThrownWeapon(p, surface);
+      continue;
+    }
+    // spinning through the air
+    mesh.quaternion.copy(p.baseQuat).multiply(throwSpinQuat.setFromAxisAngle(throwSpinAxis, -p.spin));
+
+    // fell off the map: gone
+    if (fy < -200 || Math.abs(fx) > 4000 || Math.abs(fz) > 4000) {
+      scene.remove(mesh);
+      activeThrown.splice(i, 1);
+    }
+  }
+}
+
+// Leaving a match (or restarting) takes every thrown weapon with it.
+function clearThrownWeapons() {
+  for (let i = 0; i < activeThrown.length; i++) {
+    const m = activeThrown[i].mesh;
+    if (m.parent) m.parent.remove(m);
+  }
+  activeThrown.length = 0;
+  state.throwAnimTimer = 0;
+  state.throwReleased = false;
+  state.throwArmShown = false;
+  state.throwDipApplied = 0;
+  if (typeof spThrowArm !== 'undefined') {
+    spThrowArm.root.visible = false;
+    if (throwHeldModel) throwHeldModel.visible = false;
   }
 }
 function explodeGrenade(g) {
@@ -3216,13 +3518,17 @@ function explodeGrenade(g) {
   const flash = new THREE.Sprite(flashMat);
   flash.position.copy(pos); flash.scale.setScalar(0.8); scene.add(flash);
   setTimeout(() => { scene.remove(flash); flashMat.dispose(); }, 240);
-  for (let i = 0; i < targets.length; i++) {
-    const t = targets[i];
-    if (!t.userData || !t.userData.isPvP || t.userData.isDead) continue;
-    const d = t.position.distanceTo(pos);
-    if (d > 5.2) continue;
-    const dmg = Math.round(28 + 172 * (1 - d / 5.2));
-    damageTarget(t, dmg, 'body', pos);
+  // a frag thrown by someone else is only seen here: the thrower's own client
+  // reports the damage, so the flash and boom play without hurting anyone twice
+  if (!g.visualOnly) {
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (!t.userData || !t.userData.isPvP || t.userData.isDead) continue;
+      const d = t.position.distanceTo(pos);
+      if (d > 5.2) continue;
+      const dmg = Math.round(28 + 172 * (1 - d / 5.2));
+      damageTarget(t, dmg, 'body', pos);
+    }
   }
   const ctx = ensureAudio();
   if (ctx && noiseBuffer) {
@@ -4016,6 +4322,83 @@ function buildKnifeModel(kind = 'knife') {
   return g;
 }
 
+// A balanced throwing knife: short wrapped handle, ring pommel and a slim
+// leaf blade. The blade points -Z and the grip sits around z = 0, so it flies
+// point first and spins end-over-end about its own X axis.
+function buildThrowingKnifeModel() {
+  const g = new THREE.Group();
+  g.name = 'throwing_knife_model';
+  const steel = 0xcfd7e0;
+  const edge = 0xf4f8fc;
+  const wrap = 0x24282e;
+  const gold = 0xc9a24a;
+  // wrapped handle with two brass bands and a ring at the pommel
+  makeProfilePart(g, [[0.075, 0.013], [0.075, -0.013], [-0.030, -0.015], [-0.030, 0.015]], 0.024, wrap);
+  makeOutlinedPart(g, 0.030, 0.017, 0.018, 0, 0, 0.050, gold);
+  makeOutlinedPart(g, 0.030, 0.017, 0.014, 0, 0, 0.014, gold);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.006, 8, 14), getStickMat(gold));
+  ring.position.set(0, 0, 0.092);
+  ring.add(new THREE.LineSegments(new THREE.EdgesGeometry(ring.geometry, 25), lineMat));
+  g.add(ring);
+  // slim leaf blade, thumb ramp on top and the cutting edge underneath
+  makeProfilePart(g, [
+    [-0.028, 0.014], [-0.150, 0.018], [-0.235, 0.008], [-0.292, -0.012],
+    [-0.225, -0.014], [-0.120, -0.020], [-0.028, -0.017]
+  ], 0.010, steel);
+  makeProfilePart(g, [
+    [-0.034, -0.012], [-0.120, -0.015], [-0.225, -0.010], [-0.286, -0.011],
+    [-0.220, -0.019], [-0.120, -0.024], [-0.034, -0.021]
+  ], 0.012, edge);
+  // dark fuller stripe down the middle of the blade
+  makeOutlinedPart(g, 0.014, 0.004, 0.150, 0, 0.011, -0.110, 0x6b7480);
+  return g;
+}
+
+// A tomahawk: leather-wrapped hatchet handle, steel bearded blade sweeping up
+// and forward, back spike and a brass collar. The head points -Z and the grip
+// sits around z = 0, so it flies head first and turns end-over-end.
+function buildTomahawkModel() {
+  const g = new THREE.Group();
+  g.name = 'tomahawk_model';
+  const wood = 0x3a2c24;
+  const wrap = 0x17191d;
+  const steel = 0xb6c0cb;
+  const edge = 0xe8eff6;
+  const gold = 0xc9a24a;
+  // dark wooden shaft, pommel cap at the back end
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.021, 0.42, 10), getStickMat(wood));
+  shaft.rotation.x = Math.PI * 0.5;
+  shaft.position.set(0, 0, 0.01);
+  shaft.add(new THREE.LineSegments(new THREE.EdgesGeometry(shaft.geometry, 25), lineMat));
+  g.add(shaft);
+  // leather grip wraps
+  for (let i = 0; i < 4; i++) {
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0215, 0.0215, 0.024, 10), getStickMat(wrap));
+    band.rotation.x = Math.PI * 0.5;
+    band.position.set(0, 0, 0.14 - i * 0.036);
+    band.add(new THREE.LineSegments(new THREE.EdgesGeometry(band.geometry, 25), lineMat));
+    g.add(band);
+  }
+  makeOutlinedPart(g, 0.040, 0.040, 0.018, 0, 0, 0.228, 0x8a929c);
+  // bearded blade: sweeps forward and up from the head of the shaft
+  makeProfilePart(g, [
+    [-0.150, 0.022], [-0.180, 0.016], [-0.285, -0.012], [-0.320, 0.050],
+    [-0.300, 0.140], [-0.242, 0.205], [-0.180, 0.170], [-0.150, 0.120]
+  ], 0.026, steel);
+  // bright cutting edge along the front arc of the blade
+  makeProfilePart(g, [
+    [-0.292, -0.004], [-0.327, 0.050], [-0.307, 0.142], [-0.285, 0.134],
+    [-0.304, 0.050], [-0.272, 0.006]
+  ], 0.030, edge);
+  // back spike on the other side of the head
+  makeProfilePart(g, [
+    [-0.150, -0.018], [-0.180, -0.024], [-0.150, -0.122], [-0.126, -0.060]
+  ], 0.022, steel);
+  // brass collar where the head sits on the shaft
+  makeOutlinedPart(g, 0.038, 0.044, 0.034, 0, 0.062, -0.164, gold);
+  return g;
+}
+
 // Harvester-style scythe: long dark segmented handle, black curved blade,
 // magenta/purple glowing edge and bands.
 function buildScytheModel(scale = 1.0) {
@@ -4377,6 +4760,7 @@ const loadoutState = {
   primary: 'm4',
   secondary: 'g17',
   melee: 'knife',
+  throwable: 'frag',
   activeSlot: 'primary'
 };
 
@@ -4385,7 +4769,8 @@ function saveLoadoutState() {
     localStorage.setItem(LOADOUT_STORAGE_KEY, JSON.stringify({
       primary: loadoutState.primary,
       secondary: loadoutState.secondary,
-      melee: loadoutState.melee
+      melee: loadoutState.melee,
+      throwable: loadoutState.throwable
     }));
   } catch (_) {}
 }
@@ -4397,6 +4782,7 @@ function loadSavedLoadoutState() {
       if (raw.primary && WEAPON_CATALOG[raw.primary] && WEAPON_CATALOG[raw.primary].slot === 'primary') loadoutState.primary = raw.primary;
       if (raw.secondary && WEAPON_CATALOG[raw.secondary] && WEAPON_CATALOG[raw.secondary].slot === 'secondary') loadoutState.secondary = raw.secondary;
       if (raw.melee && WEAPON_CATALOG[raw.melee] && WEAPON_CATALOG[raw.melee].slot === 'melee') loadoutState.melee = raw.melee;
+      if (raw.throwable && THROWABLES[raw.throwable]) loadoutState.throwable = raw.throwable;
     }
   } catch (_) {}
 }
@@ -14303,12 +14689,193 @@ spPillArm.palm.add(wristGrapplePill);
 
 syncArmToBodyShoulder(spPillArm);
 
+// ============================================================================
+// THROW HAND — a dedicated right hand for frags, throwing knives and tomahawks
+// ============================================================================
+// CoD-style overhand throw: the arm comes up from below, cocks the weapon by
+// the shoulder, whips it forward across the view and follows through down-left.
+// The weapon leaves the hand at the release point, mid-swing.
+const THROW_REST_POS = new THREE.Vector3(0.36, -0.56, -0.34);
+const THROW_REST_ROT = new THREE.Euler(0.35, 0.45, 0.40);
+const THROW_COCK_POS = new THREE.Vector3(0.27, -0.03, -0.20);
+const THROW_COCK_ROT = new THREE.Euler(-0.95, 0.30, 1.05);
+const THROW_RELEASE_POS = new THREE.Vector3(0.02, -0.16, -0.50);
+const THROW_RELEASE_ROT = new THREE.Euler(0.85, 0.10, -0.25);
+const THROW_FOLLOW_POS = new THREE.Vector3(-0.16, -0.42, -0.44);
+const THROW_FOLLOW_ROT = new THREE.Euler(1.35, 0.05, -0.55);
+const THROW_RELEASE_AT = 0.47;
+
+const throwArmGroup = new THREE.Group();
+camera.add(throwArmGroup);
+const spThrowArm = buildScottPilgrimArm(1, false);
+spThrowArm.root.position.copy(THROW_REST_POS);
+spThrowArm.root.rotation.copy(THROW_REST_ROT);
+spThrowArm.root.visible = false;
+throwArmGroup.add(spThrowArm.root);
+spThrowArm.palm.children.forEach((c) => { c.visible = c !== spThrowArm.handBall; });
+spThrowArm.palm.scale.setScalar(1.55);
+setHandGripPose(spThrowArm, 'grip');
+
+const throwHeldRig = new THREE.Group();
+throwHeldRig.position.set(0, 0.006, -0.062);
+spThrowArm.root.add(throwHeldRig);
+let throwHeldModel = null;
+
+function setThrowHeldModel(kind) {
+  if (throwHeldModel) {
+    throwHeldRig.remove(throwHeldModel);
+    throwHeldModel = null;
+  }
+  if (kind === 'knife') {
+    throwHeldModel = buildThrowingKnifeModel();
+    throwHeldModel.position.set(0, 0, 0.02);
+    throwHeldModel.rotation.set(0.15, 0.25, 0.10);
+  } else if (kind === 'tomahawk') {
+    throwHeldModel = buildTomahawkModel();
+    throwHeldModel.position.set(0, 0, -0.02);
+    throwHeldModel.rotation.set(0.10, 0.0, 0.35);
+  } else {
+    throwHeldModel = new THREE.Mesh(grenadeGeo, grenadeMat);
+    throwHeldModel.scale.setScalar(1.5);
+    throwHeldModel.position.set(0, 0.018, -0.012);
+  }
+  throwHeldRig.add(throwHeldModel);
+}
+
+function beginThrowArm(kind) {
+  state.throwKind = kind;
+  state.throwAnimTimer = throwAnimDuration(kind);
+  state.throwReleased = false;
+  state.throwArmShown = true;
+  setThrowHeldModel(kind);
+  if (throwHeldModel) throwHeldModel.visible = true;
+  spThrowArm.root.visible = true;
+  spThrowArm.root.position.copy(THROW_REST_POS);
+  spThrowArm.root.rotation.copy(THROW_REST_ROT);
+  setHandGripPose(spThrowArm, 'grip');
+  // the throwing hand takes over from the weapon hand while the arm works
+  if (state.isReloading) cancelReload();
+  if (state.usingKnife) state.slashTimer = 0;
+  if (state.isADS) setADSState(false, false);
+  spRifleRightArm.root.visible = false;
+  spKnifeRightArm.root.visible = false;
+}
+
+function endThrowArm() {
+  if (state.throwDipApplied) {
+    // put the gun back where the frame's pose left it before the dip
+    weaponPivot.position.y += state.throwDipApplied * 0.24;
+    weaponPivot.position.z -= state.throwDipApplied * 0.05;
+    state.throwDipApplied = 0;
+  }
+  knifeGroup.position.set(0, 0, 0);
+  knifeGroup.rotation.x = 0;
+  state.throwAnimTimer = 0;
+  state.throwReleased = false;
+  state.throwArmShown = false;
+  spThrowArm.root.visible = false;
+  spThrowArm.root.position.copy(THROW_REST_POS);
+  spThrowArm.root.rotation.copy(THROW_REST_ROT);
+  if (throwHeldModel) throwHeldModel.visible = false;
+  if (!state.playerDead && state.activeMode) {
+    spRifleRightArm.root.visible = true;
+    spKnifeRightArm.root.visible = true;
+    rifleGroup.visible = !state.usingKnife;
+    knifeGroup.visible = !!state.usingKnife;
+  }
+  syncArmToBodyShoulder(spThrowArm);
+}
+
+function throwAnimDuration(kind) {
+  return (THROWABLES[kind] || THROWABLES.frag).anim;
+}
+
+function releaseThrowableFromHand(kind) {
+  if (throwHeldModel) throwHeldModel.visible = false;
+  scene.updateMatrixWorld(true);
+  throwHeldRig.getWorldPosition(throwOriginTmp);
+  camera.getWorldDirection(throwDirTmp);
+  if (throwDirTmp.lengthSq() < 1e-6) throwDirTmp.set(0, 0, -1);
+  throwDirTmp.normalize();
+  spawnThrowProjectile(kind, throwOriginTmp, throwDirTmp, false);
+  if (typeof padRumble === 'function') padRumble(0.35, 0.45, 55);
+  if (typeof SMNet !== 'undefined' && SMNet.onLocalThrow) {
+    SMNet.onLocalThrow(kind, throwOriginTmp, throwDirTmp);
+  }
+}
+
+const throwPosTmp = new THREE.Vector3();
+const throwRotTmp = new THREE.Euler();
+function throwLerpKey(aPos, aRot, bPos, bRot, t) {
+  throwPosTmp.lerpVectors(aPos, bPos, t);
+  throwRotTmp.set(
+    THREE.MathUtils.lerp(aRot.x, bRot.x, t),
+    THREE.MathUtils.lerp(aRot.y, bRot.y, t),
+    THREE.MathUtils.lerp(aRot.z, bRot.z, t)
+  );
+}
+
+// One frame of the throw hand and the held weapon. Called from updatePlayer
+// after the gun has been posed, so it can dip the gun out of the way and put
+// the throw arm in front for the wind-up, whip and follow-through.
+function updateThrowArm(dt) {
+  if (state.throwAnimTimer <= 0) {
+    if (state.throwArmShown) endThrowArm();
+    return;
+  }
+  const kind = state.throwKind || 'frag';
+  const dur = throwAnimDuration(kind);
+  const elapsed = Math.max(0, dur - state.throwAnimTimer);
+  const p = Math.min(1, elapsed / dur);
+  const smooth = (t) => t * t * (3 - 2 * t);
+
+  // the weapon in the other hand dips down and away while the throw hand works
+  if (state.throwDipApplied) {
+    weaponPivot.position.y += state.throwDipApplied * 0.24;
+    weaponPivot.position.z -= state.throwDipApplied * 0.05;
+    state.throwDipApplied = 0;
+  }
+  const dip = p < 0.5 ? smooth(Math.min(1, p / 0.26)) : 1 - smooth(Math.min(1, (p - 0.5) / 0.42));
+  weaponPivot.position.y -= dip * 0.24;
+  weaponPivot.position.z += dip * 0.05;
+  weaponPivot.rotation.x -= dip * 0.55;
+  knifeGroup.position.set(0, -dip * 0.30, dip * 0.08);
+  knifeGroup.rotation.x = -dip * 0.55;
+  // a knife in hand is put right away while the hand throws, so the blade
+  // does not hang in the air with its arm hidden
+  if (state.usingKnife) knifeGroup.visible = false;
+  state.throwDipApplied = dip;
+
+  // rest -> cocked by the shoulder -> whip forward -> follow-through -> rest
+  if (p < 0.30) {
+    throwLerpKey(THROW_REST_POS, THROW_REST_ROT, THROW_COCK_POS, THROW_COCK_ROT, smooth(p / 0.30));
+  } else if (p < 0.52) {
+    throwLerpKey(THROW_COCK_POS, THROW_COCK_ROT, THROW_RELEASE_POS, THROW_RELEASE_ROT, smooth((p - 0.30) / 0.22));
+  } else if (p < 0.68) {
+    throwLerpKey(THROW_RELEASE_POS, THROW_RELEASE_ROT, THROW_FOLLOW_POS, THROW_FOLLOW_ROT, smooth((p - 0.52) / 0.16));
+  } else {
+    throwLerpKey(THROW_FOLLOW_POS, THROW_FOLLOW_ROT, THROW_REST_POS, THROW_REST_ROT, smooth(Math.min(1, (p - 0.68) / 0.32)));
+  }
+  spThrowArm.root.position.copy(throwPosTmp);
+  spThrowArm.root.rotation.set(throwRotTmp.x, throwRotTmp.y, throwRotTmp.z);
+
+  if (!state.throwReleased && p >= THROW_RELEASE_AT) {
+    state.throwReleased = true;
+    releaseThrowableFromHand(kind);
+  }
+
+  state.throwAnimTimer = Math.max(0, state.throwAnimTimer - dt);
+  if (state.throwAnimTimer <= 0) endThrowArm();
+  syncArmToBodyShoulder(spThrowArm);
+}
+
 function syncAllArmsToBodyRig() {
   syncArmToBodyShoulder(spRifleLeftArm);
   syncArmToBodyShoulder(spRifleRightArm);
   syncArmToBodyShoulder(spKnifeLeftArm);
   syncArmToBodyShoulder(spKnifeRightArm);
   syncArmToBodyShoulder(spPillArm);
+  syncArmToBodyShoulder(spThrowArm);
 }
 
 const grappleRopeMesh = new THREE.Mesh(grappleRopeGeo, grappleRopeMat);
@@ -14530,6 +15097,12 @@ const state = {
   grappleHangTimer: 0,
   grapplePoint: new THREE.Vector3(),
   grappleThrowAnim: 0,
+  // throw arm: the first-person swing for a frag, knife or tomahawk
+  throwAnimTimer: 0,
+  throwKind: 'frag',
+  throwReleased: false,
+  throwArmShown: false,
+  throwDipApplied: 0,
   moveInput: new THREE.Vector2(0, 0),
   padMove: new THREE.Vector2(0, 0),
   padSprint: false,
@@ -14735,6 +15308,14 @@ function hideFirstPersonViewModel() {
   knifeGroup.visible = false;
   muzzleFlashGroup.visible = false;
 
+  // a throw still in the air is dropped with the rest of the view model
+  if (state.throwArmShown) endThrowArm();
+  state.throwAnimTimer = 0;
+  state.throwReleased = false;
+  state.throwArmShown = false;
+  spThrowArm.root.visible = false;
+  if (typeof throwHeldModel !== 'undefined' && throwHeldModel) throwHeldModel.visible = false;
+
   spRifleLeftArm.root.visible = false;
   spRifleRightArm.root.visible = false;
   spKnifeLeftArm.root.visible = false;
@@ -14873,7 +15454,7 @@ function respawnPlayerInFFA() {
   state.hp = 300;
   cancelHealing();
   state.brHeals = 1;
-  state.grenades = 2;
+  state.grenades = getThrowableMax();
   updateThrowButtonUI();
   applyEquippedWeaponToRig(true);
   state.ammo = getMagCapacity(spec);
@@ -15379,7 +15960,7 @@ function showTitleScreen() {
   state.isCustomizingHUD = false;
   state.grappleCharges = GRAPPLE_MAX_CHARGES;
   state.grappleCooldown = 0;
-  state.grenades = 2;
+  state.grenades = getThrowableMax();
   updateThrowButtonUI();
   state.streak = 0;
   state.uavTimer = 0;
@@ -15396,9 +15977,11 @@ function showTitleScreen() {
     if (WEAPON_CATALOG[sl.primary]) loadoutState.primary = sl.primary;
     if (WEAPON_CATALOG[sl.secondary]) loadoutState.secondary = sl.secondary;
     if (WEAPON_CATALOG[sl.melee]) loadoutState.melee = sl.melee;
+    if (sl.throwable && THROWABLES[sl.throwable]) loadoutState.throwable = sl.throwable;
     if (sl.activeSlot) loadoutState.activeSlot = sl.activeSlot;
     refreshLoadoutMenuUI();
   }
+  clearThrownWeapons();
   state.nearLoot = null;
   cancelHudDrag();
   cancelHealing();
@@ -15831,7 +16414,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.playerRespawnTimer = 0;
   state.grappleCharges = GRAPPLE_MAX_CHARGES;
   state.grappleCooldown = 0;
-  state.grenades = 2;
+  clearThrownWeapons();
+  state.grenades = getThrowableMax();
   updateThrowButtonUI();
   state.streak = 0;
   state.uavTimer = 0;
@@ -15978,6 +16562,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
         primary: loadoutState.primary,
         secondary: loadoutState.secondary,
         melee: loadoutState.melee,
+        throwable: loadoutState.throwable,
         activeSlot: loadoutState.activeSlot
       };
     }
@@ -16233,6 +16818,13 @@ function refreshLoadoutMenuUI() {
     const mPick = document.getElementById(`btn-pick-${id}`);
     if (mPick) mPick.classList.toggle('active', loadoutState.melee === id);
   });
+  const tSpec = getThrowableSpec();
+  const tEq = document.getElementById('slot-throwable-equipped');
+  if (tEq) tEq.textContent = tSpec.name;
+  ['frag', 'knife', 'tomahawk'].forEach((id) => {
+    const tPick = document.getElementById(`btn-throw-${id}`);
+    if (tPick) tPick.classList.toggle('active', getThrowableKind() === id);
+  });
 }
 
 function openLoadoutMenu() {
@@ -16253,6 +16845,18 @@ function selectLoadoutSlotWeapon(slotName, weaponId) {
   refreshLoadoutMenuUI();
   // picking a gun opens its small attachment card (optic, muzzle, grip, mag)
   if (WEAPON_CATALOG[weaponId].slot !== 'melee') openAttachMenu(weaponId);
+}
+
+// The throw slot: frag, throwing knife or tomahawk on the one throw button.
+function selectLoadoutThrowable(id) {
+  if (!THROWABLES[id]) return;
+  loadoutState.throwable = id;
+  saveLoadoutState();
+  refreshLoadoutMenuUI();
+  // a pick mid-match reloads the throw slot at once with the new weapon
+  if (state.throwArmShown) endThrowArm();
+  state.grenades = getThrowableMax();
+  updateThrowButtonUI();
 }
 
 // Where the pistol's grip sits in the right hand: the ball hand's centre with
@@ -16986,12 +17590,12 @@ function dressViewModel(look) {
   const topTrim = L.shirt === 'hoodie' ? C.hoodieTrim : C.shirtTrim;
   const sleeveColor = longSleeve ? topColor : (L.shirt === 'tee' ? C.tee : skinBody);
   const jacketed = longSleeve && !magma;
-  [spRifleLeftArm, spRifleRightArm, spKnifeLeftArm, spKnifeRightArm].forEach((arm) => {
+  [spRifleLeftArm, spRifleRightArm, spKnifeLeftArm, spKnifeRightArm, spThrowArm].forEach((arm) => {
     paint(arm.sleeveLimb.group, pick(sleeveColor, MAGMA.rock));
     paint(arm.forearmLimb.group, pick(skinTrim, MAGMA.rockDark));
     paint(arm.cuffTrimMesh, pick(skinTrim, MAGMA.glow));
     paint(arm.handBall, pick(skinBody, MAGMA.rock));
-    if (arm === spKnifeLeftArm || arm === spKnifeRightArm) paint(arm.palm, pick(skinTrim, MAGMA.rockDark));
+    if (arm === spKnifeLeftArm || arm === spKnifeRightArm || arm === spThrowArm) paint(arm.palm, pick(skinTrim, MAGMA.rockDark));
 
     // sleeve details on the first-person arms: a shoulder seam ball on the
     // sleeve and a ribbed cuff at the sleeve end (built once per arm)
@@ -17313,6 +17917,9 @@ bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('batt
 });
 ['knife', 'karambit', 'tanto', 'butterfly', 'scythe'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('melee', id));
+});
+['frag', 'knife', 'tomahawk'].forEach((id) => {
+  bindAction(document.getElementById(`btn-throw-${id}`), () => selectLoadoutThrowable(id));
 });
 bindAction(document.getElementById('btn-loadout-confirm'), () => {
   closeAttachMenu();
@@ -19855,6 +20462,7 @@ function updatePlayer(dt) {
 
   updateHealing(dt);
   updatePillAnimation(dt);
+  updateThrowArm(dt);
   syncAllArmsToBodyRig();
   updateSlideLeg(dt);
 }
@@ -21147,6 +21755,7 @@ const SMNet = {
       room.onMessage('match-start', (msg) => { if (live()) this.onMatchStart(msg); });
       room.onMessage('match-begin', () => { if (live()) this.onMatchBegin(); });
       room.onMessage('shot', (msg) => { if (live()) this.onRemoteShot(msg); });
+      room.onMessage('throw', (msg) => { if (live()) this.onRemoteThrow(msg); });
       room.onMessage('elim', (msg) => { if (live()) this.onElim(msg); });
       room.onMessage('match-end', (msg) => { if (live()) this.onMatchEnd(msg); });
       room.onMessage('room-error', (msg) => {
@@ -21587,7 +22196,7 @@ const SMNet = {
     state.hp = p.hp || state.maxHp;
     cancelHealing();
     state.brHeals = 1;
-    state.grenades = 2;
+    state.grenades = getThrowableMax();
     updateThrowButtonUI();
     applyEquippedWeaponToRig(true);
     state.ammo = getMagCapacity(spec);
@@ -21630,6 +22239,27 @@ const SMNet = {
     smShotEnd.set(ox + dx * len, oy + dy * len, oz + dz * len);
     spawnBulletProjectile(smShotStart, smShotEnd);
     playM4ShotSound();
+  },
+
+  // a thrown frag, knife or tomahawk: everyone else sees it fly the same way
+  onLocalThrow(kind, from, dir) {
+    if (!this.online || this.phase !== 'playing' || !this.room) return;
+    if (state.activeMode === 'shooting-range') return;
+    if (!THROWABLES[kind]) return;
+    this.room.send('throw', [kind, from.x, from.y, from.z, dir.x, dir.y, dir.z]);
+  },
+
+  onRemoteThrow(msg) {
+    if (!this.online || this.phase !== 'playing') return;
+    if (!msg || typeof msg.k !== 'string' || !THROWABLES[msg.k]) return;
+    if (!Array.isArray(msg.o) || !Array.isArray(msg.d) || msg.o.length < 3 || msg.d.length < 3) return;
+    throwOriginTmp.set(Number(msg.o[0]) || 0, Number(msg.o[1]) || 0, Number(msg.o[2]) || 0);
+    throwDirTmp.set(Number(msg.d[0]) || 0, Number(msg.d[1]) || 0, Number(msg.d[2]) || -1);
+    if (throwDirTmp.lengthSq() < 1e-6) throwDirTmp.set(0, 0, -1);
+    throwDirTmp.normalize();
+    // only the throw: the thrower's own client reports any damage it does
+    spawnThrowProjectile(msg.k, throwOriginTmp, throwDirTmp, true);
+    playThrowWhooshSound(msg.k);
   },
 
   hitTarget(obj, dmg, zone) {
@@ -22437,7 +23067,7 @@ function streakResupply() {
   const spec = getEquippedWeaponSpec();
   state.ammo = getMagCapacity(spec);
   state.isReloading = false;
-  state.grenades = 2;
+  state.grenades = getThrowableMax();
   state.brHeals = Math.min(2, (state.brHeals || 0) + 1);
   updateThrowButtonUI();
   updateHUD();
@@ -23019,7 +23649,7 @@ const PAD_ACTIONS = [
   { id: 'slotPrimary', label: 'PRIMARY WEAPON' },
   { id: 'slotSecondary', label: 'SECONDARY WEAPON' },
   { id: 'slotMelee', label: 'MELEE WEAPON' },
-  { id: 'throw', label: 'THROW FRAG' },
+  { id: 'throw', label: 'THROW FRAG / KNIFE' },
   { id: 'loot', label: 'OPEN CASE / TAKE LOOT' },
   { id: 'heal', label: 'USE MEDKIT' },
   { id: 'sprint', label: 'TACTICAL SPRINT' },
@@ -23545,6 +24175,7 @@ function animate(now) {
   smScoreboardTick(dt);
   updateBullets(dt);
   updateGrenades(dt);
+  updateThrownWeapons(dt);
   updateKillstreaks(dt);
   updateTeammateTags();
   updateKillDustFX(dt);

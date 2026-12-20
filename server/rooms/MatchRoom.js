@@ -183,6 +183,8 @@ export class MatchRoom extends Room {
     this.onMessage("s", (client, data) => this.onPlayerState(client, data));
     this.onMessage("b", (client, data) => this.onBotStates(client, data));
     this.onMessage("fire", (client, data) => this.onFire(client, data));
+    // a thrown frag / knife / tomahawk: relayed so everyone sees it fly
+    this.onMessage("throw", (client, data) => this.onThrow(client, data));
     this.onMessage("hit", (client, data) => this.onHit(client, data));
     this.onMessage("bd", (client, data) => this.onBotDamage(client, data));
     this.onMessage("ready", (client) => this.onClientReady(client));
@@ -795,6 +797,24 @@ export class MatchRoom extends Room {
     }
     // relay the shot to everybody else for the tracer + sound
     this.broadcast("shot", { a: client.sessionId, o: nums.slice(0, 3), d: nums.slice(3, 6) }, { except: client });
+  }
+
+  onThrow(client, data) {
+    if (this.state.phase !== "playing") return;
+    if (!Array.isArray(data) || data.length < 7) return;
+    const player = this.state.players.get(client.sessionId);
+    if (!player || !player.alive) return;
+    const kind = String(data[0] || "");
+    if (kind !== "frag" && kind !== "knife" && kind !== "tomahawk") return;
+    const nums = [];
+    for (let i = 1; i < 7; i++) {
+      const v = Number(data[i]);
+      if (!Number.isFinite(v)) return;
+      nums.push(clamp(v, -4000, 4000));
+    }
+    // the throw is only a visual for everyone else: the thrower's own client
+    // reports any damage it does through the normal hit message
+    this.broadcast("throw", { a: client.sessionId, k: kind, o: nums.slice(0, 3), d: nums.slice(3, 6) }, { except: client });
   }
 
   onHit(client, data) {
