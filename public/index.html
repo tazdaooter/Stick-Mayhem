@@ -16754,6 +16754,7 @@ function isFfaFamilyMode(m) {
     m === 'juggernaut' || m === 'kill-confirmed';
 }
 function isDuelLikeMode(m) { return m === 'duel' || m === 'quick-draw'; }
+function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
 // the map a mode must play on (the newest modes always use their own map)
 function modePickMap(mode, map) {
   if (MODE_OWN_MAP[mode]) return MODE_OWN_MAP[mode];
