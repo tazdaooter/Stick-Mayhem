@@ -1241,6 +1241,8 @@
         <button id="btn-pick-svd" class="mode-opt-btn" type="button">SVD DRAGUNOV</button>
         <button id="btn-pick-spas" class="mode-opt-btn" type="button">SPAS-12</button>
         <button id="btn-pick-db" class="mode-opt-btn" type="button">DOUBLE BARREL</button>
+        <button id="btn-pick-vector" class="mode-opt-btn" type="button">VECTOR SMG</button>
+        <button id="btn-pick-aug" class="mode-opt-btn" type="button">AUG A3</button>
       </div>
     </div>
 
@@ -1255,6 +1257,7 @@
         <button id="btn-pick-heavy" class="mode-opt-btn" type="button">HEAVY PISTOL</button>
         <button id="btn-pick-machine" class="mode-opt-btn" type="button">MACHINE PISTOL</button>
         <button id="btn-pick-magnum" class="mode-opt-btn" type="button">.357 MAGNUM</button>
+        <button id="btn-pick-deagle" class="mode-opt-btn" type="button">DESERT EAGLE</button>
       </div>
     </div>
 
@@ -4087,6 +4090,124 @@ function gunScope(parent, x, y, z, tubeLen, tubeR, objR, eyeR, col) {
 
 // FN SCAR-H battle rifle: flat dark earth body, folding adjustable stock,
 // railed handguard, folding backup sights and a 20-round magazine.
+// VECTOR SMG: a .45 cal fast-firing submachine gun — boxy receiver, the
+// KRISS-style deep slanted magazine housing, folding stock, top rail and a
+// chunky square muzzle brake. Highest fire rate, lowest recoil and damage.
+function buildVectorModel(scale = 1.0) {
+  const rig = createWeaponRigShell('vector_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const black = 0x1d2024, dark = 0x121417, steel = 0x454b52;
+  // blocky upper receiver and the deep magazine housing
+  makeOutlinedPart(r, 0.07, 0.08, 0.26, 0, 0.02, -0.10, black);
+  makeOutlinedPart(r, 0.05, 0.05, 0.16, 0, -0.03, -0.08, dark);
+  makeOutlinedPart(r, 0.058, 0.14, 0.075, 0, -0.085, -0.03, dark, 0.18, 0, 0);
+  // ejection port and side charging handle
+  makeOutlinedPart(r, 0.012, 0.03, 0.07, 0.037, 0.036, -0.1, 0x0e1013);
+  makeOutlinedPart(r, 0.014, 0.026, 0.05, -0.04, 0.03, -0.16, steel);
+  // top rail with a low rear sight and front post
+  gunRail(r, 0, 0.066, -0.14, 0.3, dark);
+  makeOutlinedPart(r, 0.04, 0.014, 0.04, 0, 0.058, 0.0, dark);
+  makeOutlinedPart(r, 0.03, 0.016, 0.03, 0, 0.052, -0.46, dark);
+  makeOutlinedPart(r, 0.008, 0.026, 0.01, 0, 0.068, -0.46, steel);
+  // short handguard and the barrel with a chunky square muzzle brake
+  makeOutlinedPart(r, 0.056, 0.06, 0.16, 0, 0.024, -0.3, black);
+  [-0.03, 0.03].forEach((x) => makeOutlinedPart(r, 0.01, 0.03, 0.14, x, 0.024, -0.3, dark));
+  makeGunTube(r, 0.016, 0.14, 0, 0.024, -0.48, steel);
+  makeOutlinedPart(r, 0.05, 0.05, 0.07, 0, 0.024, -0.6, dark);
+  [-0.012, 0.012].forEach((y) => makeOutlinedPart(r, 0.03, 0.012, 0.02, 0, 0.024 + y, -0.635, 0x0e1013));
+  // folding stock: slim strut and a rubber butt
+  makeOutlinedPart(r, 0.026, 0.03, 0.24, 0, 0.035, 0.2, dark);
+  makeOutlinedPart(r, 0.044, 0.11, 0.028, 0, 0.015, 0.33, black);
+  // pistol grip and trigger
+  makeOutlinedPart(r, 0.042, 0.11, 0.05, 0, -0.09, 0.06, dark, -0.25, 0, 0);
+  addGunTrigger(r, 0.02, -0.07, dark);
+  // 25-round magazine, slanted forward out of the deep mag well
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.1, -0.03);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.044, 0.15, 0.085, 0, -0.075, 0, dark, 0.18, 0, 0);
+  makeOutlinedPart(magPivot, 0.048, 0.022, 0.09, 0, -0.155, 0.015, steel, 0.18, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.024, -0.655);
+  return rig;
+}
+// AUG A3: a bullpup assault rifle — short olive body with the magazine and
+// action behind the trigger, a long top optic rail, folding fore grip and a
+// short barrel with a slotted flash hider. Balanced and steady.
+function buildAugModel(scale = 1.0) {
+  const rig = createWeaponRigShell('aug_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const olive = 0x4c5a3c, oliveDark = 0x36422a, dark = 0x1a1d20, steel = 0x4a5057, black = 0x21252a;
+  // the bullpup body: stock, action and magazine sit behind the trigger
+  makeOutlinedPart(r, 0.062, 0.085, 0.34, 0, 0.015, 0.06, olive);
+  makeOutlinedPart(r, 0.056, 0.06, 0.2, 0, 0.03, -0.16, oliveDark);
+  // cheek rest along the top of the stock and the butt pad
+  makeOutlinedPart(r, 0.05, 0.02, 0.2, 0, 0.065, 0.12, dark);
+  makeOutlinedPart(r, 0.05, 0.13, 0.026, 0, 0.01, 0.24, black);
+  // ejection port (left side of the bullpup) and the forward cocking handle
+  makeOutlinedPart(r, 0.012, 0.035, 0.09, -0.034, 0.03, 0.06, 0x0e1013);
+  makeOutlinedPart(r, 0.03, 0.022, 0.03, -0.046, 0.048, -0.12, steel);
+  // the long top optic rail and a low rear sight
+  gunRail(r, 0, 0.072, -0.04, 0.34, dark);
+  makeOutlinedPart(r, 0.03, 0.02, 0.03, 0, 0.064, 0.1, dark);
+  // hidden handguard, short barrel and slotted flash hider
+  makeOutlinedPart(r, 0.056, 0.062, 0.14, 0, 0.026, -0.34, oliveDark);
+  makeGunTube(r, 0.015, 0.16, 0, 0.026, -0.42, steel);
+  makeOutlinedPart(r, 0.032, 0.032, 0.075, 0, 0.026, -0.52, dark);
+  [-0.012, 0.012].forEach((y) => makeOutlinedPart(r, 0.014, 0.012, 0.04, 0, 0.026 + y, -0.55, 0x0e1013));
+  // folded fore grip under the handguard, trigger guard and trigger
+  makeOutlinedPart(r, 0.032, 0.1, 0.036, 0, -0.075, -0.32, dark, 0.25, 0, 0);
+  makeOutlinedPart(r, 0.036, 0.012, 0.09, 0, -0.115, -0.2, dark);
+  addGunTrigger(r, 0.018, -0.06, dark);
+  // 30-round magazine, seated behind the grip
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.06, 0.12);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.046, 0.16, 0.08, 0, -0.08, 0, dark, -0.08, 0, 0);
+  makeOutlinedPart(magPivot, 0.05, 0.024, 0.086, 0, -0.168, 0, steel, -0.08, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.026, -0.575);
+  return rig;
+}
+// DESERT EAGLE: a huge silver semi-auto hand cannon — big squared slide
+// with rear serrations, an external hammer, a long heavy barrel with gas
+// ports, a big angled grip with a gold medallion and a tiny 7-round magazine.
+function buildDeagleModel(scale = 1.0) {
+  const rig = createWeaponRigShell('deagle_weapon_rig', scale);
+  const r = rig.userData.modelRoot;
+  const chrome = 0xb9c2cc, silver = 0xd8dee5, dark = 0x1a1d20, grip = 0x23262b, gold = 0xd0a44a;
+  // huge squared slide over the frame, with serrations at the rear
+  makeOutlinedPart(r, 0.058, 0.075, 0.3, 0, 0.045, -0.11, chrome);
+  makeOutlinedPart(r, 0.052, 0.05, 0.17, 0, -0.005, -0.11, dark);
+  for (let i = 0; i < 7; i++) makeOutlinedPart(r, 0.06, 0.06, 0.008, 0, 0.045, 0.0 + i * 0.016, silver);
+  // ejection port and the big external hammer
+  makeOutlinedPart(r, 0.012, 0.032, 0.09, 0.03, 0.05, -0.1, 0x0e1013);
+  makeOutlinedPart(r, 0.022, 0.03, 0.04, 0, 0.045, 0.06, dark);
+  // the long heavy barrel with gas ports and a big muzzle
+  makeGunTube(r, 0.02, 0.34, 0, 0.045, -0.4, chrome);
+  [-0.012, 0, 0.012].forEach((y) => makeOutlinedPart(r, 0.02, 0.008, 0.035, 0, 0.055 + y * 0.4, -0.32, 0x0e1013));
+  makeOutlinedPart(r, 0.05, 0.042, 0.05, 0, 0.045, -0.585, dark);
+  makeOutlinedPart(r, 0.03, 0.025, 0.02, 0, 0.045, -0.6, 0x0e1013);
+  // big angled grip with a checkered panel and a gold medallion
+  makeOutlinedPart(r, 0.056, 0.15, 0.065, 0, -0.085, 0.03, grip, -0.32, 0, 0);
+  makeOutlinedPart(r, 0.05, 0.02, 0.05, 0, -0.165, 0.05, dark, -0.32, 0, 0);
+  makeOutlinedPart(r, 0.028, 0.028, 0.01, 0, -0.09, 0.055, gold, -0.32, 0, 0);
+  // square trigger guard and trigger
+  makeOutlinedPart(r, 0.04, 0.012, 0.11, 0, -0.03, -0.15, dark);
+  addGunTrigger(r, 0.024, -0.02, dark);
+  // 7-round single stack magazine inside the grip
+  const magPivot = new THREE.Group();
+  magPivot.position.set(0, -0.12, 0.045);
+  r.add(magPivot);
+  makeOutlinedPart(magPivot, 0.038, 0.19, 0.055, 0, -0.09, 0, dark, -0.32, 0, 0);
+  makeOutlinedPart(magPivot, 0.044, 0.022, 0.06, 0, -0.186, 0.01, gold, -0.32, 0, 0);
+  rig.userData.magPivot = magPivot;
+  rig.userData.magBasePos = magPivot.position.clone();
+  rig.userData.muzzleLocal = new THREE.Vector3(0, 0.045, -0.615);
+  return rig;
+}
 function buildScarHModel(scale = 1.0) {
   const rig = createWeaponRigShell('scarh_weapon_rig', scale);
   const r = rig.userData.modelRoot;
@@ -4975,6 +5096,36 @@ const WEAPON_CATALOG = {
     leftHandZ: -0.17,
     build: () => buildMagnumModel(1.0)
   },
+  // VECTOR SMG: a .45 cal fast-firing SMG — the highest fire rate in the game
+  // with very low recoil and low damage per round, built for close sprays.
+  vector: {
+    id: 'vector', name: 'VECTOR SMG', slot: 'primary',
+    reloadTime: 2.1, magSize: 25, reserveAmmo: 100, fireInterval: 0.06,
+    recoilZHip: 0.03, recoilZAds: 0.018, recoilPitchHip: 0.006, recoilPitchAds: 0.0026,
+    damage: { head: 62, body: 38, legs: 28 },
+    leftHandZ: -0.30,
+    build: () => buildVectorModel(1.0)
+  },
+  // AUG A3: a bullpup assault rifle — short, balanced and steady, with a
+  // low recoil pattern and a marked optic rail.
+  aug: {
+    id: 'aug', name: 'AUG A3', slot: 'primary',
+    reloadTime: 2.2, magSize: 30, reserveAmmo: 90, fireInterval: 0.1,
+    recoilZHip: 0.048, recoilZAds: 0.03, recoilPitchHip: 0.011, recoilPitchAds: 0.0048,
+    damage: { head: 92, body: 56, legs: 40 },
+    leftHandZ: -0.27,
+    build: () => buildAugModel(1.0)
+  },
+  // DESERT EAGLE: a huge semi-auto hand cannon — slow, massive recoil and a
+  // heavy hit, but a tiny 7-round magazine and a long reload.
+  deagle: {
+    id: 'deagle', name: 'DESERT EAGLE', slot: 'secondary',
+    reloadTime: 2.3, magSize: 7, reserveAmmo: 28, fireInterval: 0.33,
+    recoilZHip: 0.12, recoilZAds: 0.075, recoilPitchHip: 0.045, recoilPitchAds: 0.018,
+    damage: { head: 230, body: 130, legs: 92 },
+    leftHandZ: -0.17,
+    build: () => buildDeagleModel(1.0)
+  },
   karambit: {
     id: 'karambit', name: 'KARAMBIT', slot: 'melee', fireInterval: 0.45,
     damage: { head: 150, body: 100, legs: 85 }, knifeBuild: () => buildKnifeModel('karambit')
@@ -5131,6 +5282,7 @@ function getWeaponSkinChoices(weaponId) {
 const WEAPON_SKIN_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
   'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db',
+  'vector', 'aug', 'deagle',
   'g17', 'heavy', 'machine', 'magnum',
   'knife', 'karambit', 'tanto', 'butterfly', 'scythe'
 ];
@@ -7397,10 +7549,13 @@ const GUN_HOLDS = {
   svd:     { fore: 0.29 },
   spas:    { fore: 0.31 },
   db:      { fore: 0.29 },
+  vector:  { fore: 0.23 },
+  aug:     { fore: 0.22 },
   g17:      { fore: 0.09, reach: 0.20 },
   heavy:    { fore: 0.09, reach: 0.20 },
   machine:  { fore: 0.09, reach: 0.20 },
-  magnum:   { fore: 0.09, reach: 0.20 }
+  magnum:   { fore: 0.09, reach: 0.20 },
+  deagle:   { fore: 0.10, reach: 0.20 }
 };
 
 function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
@@ -8725,7 +8880,7 @@ const groundLoot = [];
 const LOOT_WEAPON_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
   'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db',
-  'g17', 'heavy', 'machine', 'magnum'
+  'vector', 'aug', 'g17', 'heavy', 'machine', 'magnum', 'deagle'
 ];
 const LOOT_RARITIES = [
   { label: 'COMMON WEAPON', color: '#cbd5e1' },
@@ -19564,11 +19719,11 @@ function refreshLoadoutMenuUI() {
   document.getElementById('loadout-active-summary').textContent =
     `Equipped: ${pSpec.name} · ${sSpec.name} · ${mSpec.name}`;
 
-  ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
+  ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'vector', 'aug'].forEach((id) => {
     const pPick = document.getElementById(`btn-pick-${id}`);
     if (pPick) pPick.classList.toggle('active', loadoutState.primary === id);
   });
-  ['g17', 'heavy', 'machine', 'magnum'].forEach((id) => {
+  ['g17', 'heavy', 'machine', 'magnum', 'deagle'].forEach((id) => {
     const sPick = document.getElementById(`btn-pick-${id}`);
     if (sPick) sPick.classList.toggle('active', loadoutState.secondary === id);
   });
@@ -19627,7 +19782,8 @@ const PISTOL_GRIP_LOCAL = {
   g17: { y: -0.069, z: -0.042 },
   heavy: { y: -0.078, z: -0.034 },
   machine: { y: -0.061, z: -0.043 },
-  magnum: { y: -0.094, z: -0.044 }
+  magnum: { y: -0.094, z: -0.044 },
+  deagle: { y: -0.088, z: -0.04 }
 };
 
 function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
@@ -21618,10 +21774,10 @@ bindAction(document.getElementById('btn-map-vertical'), () => pickMatch('grapple
 bindAction(document.getElementById('btn-map-sakura'), () => pickMatch(state.activeMode || 'free-for-all', 'sakura'));
 bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('battle-royale', 'overhaul'));
 
-['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
+['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'vector', 'aug'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('primary', id));
 });
-['g17', 'heavy', 'machine', 'magnum'].forEach((id) => {
+['g17', 'heavy', 'machine', 'magnum', 'deagle'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('secondary', id));
 });
 ['knife', 'karambit', 'tanto', 'butterfly', 'scythe'].forEach((id) => {
@@ -27026,7 +27182,7 @@ function updateWeeklyUI() {
     g.prog + '/' + g.goal + (g.done ? ' ✓' : '') + '</span></div>'
   ).join('');
 }
-const GUN_OF_DAY_LIST = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum'];
+const GUN_OF_DAY_LIST = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'vector', 'aug', 'g17', 'heavy', 'machine', 'magnum', 'deagle'];
 function gunOfTheDayId() {
   const today = new Date().toISOString().slice(0, 10);
   let h = 0;
