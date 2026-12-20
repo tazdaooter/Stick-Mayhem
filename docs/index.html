@@ -17548,8 +17548,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   // the two special FFA modes play on FFA maps only: Gun Game on City Lights
   // or Overhaul, One in the Chamber on those or the Neon hall
   if (typeof mapKey !== 'string' || !mapKey) mapKey = (isGunGame || isOneChamber) ? 'overhaul' : 'shooting-range';
-  if (isGunGame && mapKey !== 'city-lights' && mapKey !== 'overhaul') mapKey = 'overhaul';
-  if (isOneChamber && mapKey !== 'city-lights' && mapKey !== 'overhaul' && mapKey !== 'neon') mapKey = 'overhaul';
+  if (isGunGame && mapKey !== 'city-lights' && mapKey !== 'overhaul' && mapKey !== 'sakura') mapKey = 'overhaul';
+  if (isOneChamber && mapKey !== 'city-lights' && mapKey !== 'overhaul' && mapKey !== 'neon' && mapKey !== 'sakura') mapKey = 'overhaul';
   const spec = getEquippedWeaponSpec();
   state.activeMode = modeKey;
   state.activeMap = mapKey;
