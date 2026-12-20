@@ -3187,15 +3187,18 @@ function clearKillDustFX() {
 const THROWABLES = {
   frag: {
     id: 'frag', name: 'FRAG GRENADE', short: 'FRAG', max: 2,
-    speed: 17, lift: 4.2, gravity: 17, spin: 6, anim: 0.62
+    speed: 17, lift: 4.2, gravity: 17, spin: 6, anim: 0.70,
+    kickPitch: 0.014, kickRoll: -0.04
   },
   knife: {
     id: 'knife', name: 'THROWING KNIFE', short: 'KNIFE', max: 1,
-    speed: 36, lift: 1.5, gravity: 8.5, spin: 24, anim: 0.46
+    speed: 36, lift: 1.5, gravity: 8.5, spin: 24, anim: 0.48,
+    kickPitch: 0.012, kickRoll: -0.045
   },
   tomahawk: {
     id: 'tomahawk', name: 'TOMAHAWK', short: 'AXE', max: 1,
-    speed: 27, lift: 2.4, gravity: 11, spin: 15, anim: 0.74
+    speed: 27, lift: 2.4, gravity: 11, spin: 15, anim: 0.82,
+    kickPitch: 0.02, kickRoll: -0.075
   }
 };
 function getThrowableKind() {
@@ -3235,6 +3238,17 @@ function updateThrowButtonUI() {
 }
 
 // ---- throw sounds ----------------------------------------------------------
+// the arm winding up: a soft cloth-and-air pull
+function playThrowWindupSound(kind) {
+  const ctx = ensureAudio();
+  if (!ctx || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.2, now);
+  master.connect(ctx.destination);
+  const dur = kind === 'frag' ? 0.2 : 0.26;
+  soundNoise(ctx, master, { t: now, type: 'bandpass', freq: 480, freqTo: 1150, decay: dur, gain: 0.5, q: 0.9, attack: 0.07 });
+}
 function playThrowWhooshSound(kind) {
   const ctx = ensureAudio();
   if (!ctx || !noiseBuffer) return;
@@ -3292,7 +3306,7 @@ function throwGrenade() {
   state.grenades = (state.grenades | 0) - 1;
   updateThrowButtonUI();
   beginThrowArm(kind);
-  playThrowWhooshSound(kind);
+  playThrowWindupSound(kind);
 }
 
 function spawnThrowProjectile(kind, origin, dir, visualOnly) {
@@ -3402,6 +3416,7 @@ function updateThrownWeapons(dt) {
           state.grenades = Math.min(getThrowableMax(), (state.grenades | 0) + 1);
           updateThrowButtonUI();
           playThrowPickupSound();
+          if (typeof padRumble === 'function') padRumble(0.22, 0.5, 35);
           scene.remove(mesh);
           activeThrown.splice(i, 1);
           continue;
@@ -3505,6 +3520,7 @@ function clearThrownWeapons() {
   state.throwReleased = false;
   state.throwArmShown = false;
   state.throwDipApplied = 0;
+  state.throwRollKick = 0;
   if (typeof spThrowArm !== 'undefined') {
     spThrowArm.root.visible = false;
     if (throwHeldModel) throwHeldModel.visible = false;
@@ -14766,8 +14782,8 @@ function beginThrowArm(kind) {
 function endThrowArm() {
   if (state.throwDipApplied) {
     // put the gun back where the frame's pose left it before the dip
-    weaponPivot.position.y += state.throwDipApplied * 0.24;
-    weaponPivot.position.z -= state.throwDipApplied * 0.05;
+    weaponPivot.position.y += state.throwDipApplied * 0.36;
+    weaponPivot.position.z -= state.throwDipApplied * 0.10;
     state.throwDipApplied = 0;
   }
   knifeGroup.position.set(0, 0, 0);
@@ -14812,7 +14828,12 @@ function releaseThrowableFromHand(kind) {
   if (throwDirTmp.lengthSq() < 1) throwDirTmp.set(0, -0.05, -1);
   throwDirTmp.normalize();
   spawnThrowProjectile(kind, throwOriginTmp, throwDirTmp, false);
-  if (typeof padRumble === 'function') padRumble(0.35, 0.45, 55);
+  // the release itself: the whip of air, a kick of the view and the rumble
+  playThrowWhooshSound(kind);
+  const spec = THROWABLES[kind] || THROWABLES.frag;
+  state.recoilPitch = Math.min(0.09, (state.recoilPitch || 0) + spec.kickPitch);
+  state.throwRollKick = spec.kickRoll;
+  if (typeof padRumble === 'function') padRumble(kind === 'frag' ? 0.35 : 0.55, 0.55, kind === 'frag' ? 55 : 75);
   if (typeof SMNet !== 'undefined' && SMNet.onLocalThrow) {
     SMNet.onLocalThrow(kind, throwOriginTmp, throwDirTmp);
   }
@@ -14843,32 +14864,32 @@ function updateThrowArm(dt) {
   const p = Math.min(1, elapsed / dur);
   const smooth = (t) => t * t * (3 - 2 * t);
 
-  // the weapon in the other hand dips down and away while the throw hand works
+  // the weapon in the other hand drops down out of the way while the arm works
   if (state.throwDipApplied) {
-    weaponPivot.position.y += state.throwDipApplied * 0.24;
-    weaponPivot.position.z -= state.throwDipApplied * 0.05;
+    weaponPivot.position.y += state.throwDipApplied * 0.36;
+    weaponPivot.position.z -= state.throwDipApplied * 0.10;
     state.throwDipApplied = 0;
   }
-  const dip = p < 0.5 ? smooth(Math.min(1, p / 0.26)) : 1 - smooth(Math.min(1, (p - 0.5) / 0.42));
-  weaponPivot.position.y -= dip * 0.24;
-  weaponPivot.position.z += dip * 0.05;
-  weaponPivot.rotation.x -= dip * 0.55;
-  knifeGroup.position.set(0, -dip * 0.30, dip * 0.08);
-  knifeGroup.rotation.x = -dip * 0.55;
+  const dip = p < 0.52 ? smooth(Math.min(1, p / 0.24)) : 1 - smooth(Math.min(1, (p - 0.52) / 0.40));
+  weaponPivot.position.y -= dip * 0.36;
+  weaponPivot.position.z += dip * 0.10;
+  weaponPivot.rotation.x -= dip * 0.9;
+  knifeGroup.position.set(0, -dip * 0.36, dip * 0.10);
+  knifeGroup.rotation.x = -dip * 0.85;
   // a knife in hand is put right away while the hand throws, so the blade
   // does not hang in the air with its arm hidden
   if (state.usingKnife) knifeGroup.visible = false;
   state.throwDipApplied = dip;
 
   // rest -> cocked by the shoulder -> whip forward -> follow-through -> rest
-  if (p < 0.30) {
-    throwLerpKey(THROW_REST_POS, THROW_REST_ROT, THROW_COCK_POS, THROW_COCK_ROT, smooth(p / 0.30));
+  if (p < 0.34) {
+    throwLerpKey(THROW_REST_POS, THROW_REST_ROT, THROW_COCK_POS, THROW_COCK_ROT, smooth(p / 0.34));
   } else if (p < 0.52) {
-    throwLerpKey(THROW_COCK_POS, THROW_COCK_ROT, THROW_RELEASE_POS, THROW_RELEASE_ROT, smooth((p - 0.30) / 0.22));
-  } else if (p < 0.68) {
-    throwLerpKey(THROW_RELEASE_POS, THROW_RELEASE_ROT, THROW_FOLLOW_POS, THROW_FOLLOW_ROT, smooth((p - 0.52) / 0.16));
+    throwLerpKey(THROW_COCK_POS, THROW_COCK_ROT, THROW_RELEASE_POS, THROW_RELEASE_ROT, smooth((p - 0.34) / 0.18));
+  } else if (p < 0.70) {
+    throwLerpKey(THROW_RELEASE_POS, THROW_RELEASE_ROT, THROW_FOLLOW_POS, THROW_FOLLOW_ROT, smooth((p - 0.52) / 0.18));
   } else {
-    throwLerpKey(THROW_FOLLOW_POS, THROW_FOLLOW_ROT, THROW_REST_POS, THROW_REST_ROT, smooth(Math.min(1, (p - 0.68) / 0.32)));
+    throwLerpKey(THROW_FOLLOW_POS, THROW_FOLLOW_ROT, THROW_REST_POS, THROW_REST_ROT, smooth(Math.min(1, (p - 0.70) / 0.30)));
   }
   spThrowArm.root.position.copy(throwPosTmp);
   spThrowArm.root.rotation.set(throwRotTmp.x, throwRotTmp.y, throwRotTmp.z);
@@ -15117,6 +15138,7 @@ const state = {
   throwReleased: false,
   throwArmShown: false,
   throwDipApplied: 0,
+  throwRollKick: 0,
   moveInput: new THREE.Vector2(0, 0),
   padMove: new THREE.Vector2(0, 0),
   padSprint: false,
@@ -18953,6 +18975,8 @@ function castExactAimRay(maxDist, spread = 0) {
 }
 
 function triggerAttack() {
+  // the throw is committed: nothing else fires until the arm is back
+  if (state.throwAnimTimer > 0) return;
   const spec = getEquippedWeaponSpec();
   if (state.usingKnife) {
     const isScythe = spec.id === 'scythe';
@@ -20235,7 +20259,8 @@ function updatePlayer(dt) {
   head.rotation.y = state.yaw;
   head.rotation.x = effectivePitch;
 
-  const targetRoll = state.isSliding ? state.slideRoll : (!state.grounded ? state.wallKickRoll : 0);
+  const targetRoll = (state.isSliding ? state.slideRoll : (!state.grounded ? state.wallKickRoll : 0)) + (state.throwRollKick || 0);
+  state.throwRollKick = THREE.MathUtils.lerp(state.throwRollKick || 0, 0, Math.min(1, 10.0 * dt));
   state.wallKickRoll = THREE.MathUtils.lerp(state.wallKickRoll, 0, Math.min(1, 9.0 * dt));
   camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, targetRoll, Math.min(1, 12 * dt));
 
