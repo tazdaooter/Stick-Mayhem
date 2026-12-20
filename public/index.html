@@ -1508,6 +1508,12 @@
       <button id="btn-duel-map-dojo" class="mode-opt-btn" type="button">DOJO</button>
       <button id="btn-duel-map-alley" class="mode-opt-btn" type="button">BACK ALLEY</button>
     </div>
+    <div class="category-heading">CAMERA</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-duel-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
+      <button id="btn-duel-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
+    </div>
+    <div class="category-desc" id="duel-persp-desc">Picked here, it is locked in for the whole duel.</div>
     <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">DONE</button>
   </div>
 </div>
@@ -18827,20 +18833,35 @@ function applyPerspectiveLayers() {
 }
 function syncPerspectiveUI() {
   const third = state.perspective === 'third';
-  // the setting lives in Settings only; P flips it in a match
-  const rows = [['btn-persp-first', !third], ['btn-persp-third', third]];
+  // Settings plus the duel setup (a duel locks the pick for its whole match)
+  const rows = [
+    ['btn-persp-first', !third], ['btn-persp-third', third],
+    ['btn-duel-persp-first', !third], ['btn-duel-persp-third', third]
+  ];
   rows.forEach((row) => {
     const el = document.getElementById(row[0]);
     if (el) el.classList.toggle('active', row[1]);
   });
   const desc = document.getElementById('persp-desc');
+  // a duel locks the camera for the match it is in
+  const locked = !!state.activeMode && isDuelLikeMode(state.activeMode);
   if (desc) {
-    desc.textContent = third
-      ? 'Third person: the camera sits behind her shoulder — every mode and match.'
-      : 'First person looks from her eyes. Third person puts the camera behind her shoulder — it works in every mode, every match.';
+    desc.textContent = locked
+      ? 'Camera locked for this duel — it cannot be switched until the match ends.'
+      : (third
+        ? 'Third person: the camera sits behind her shoulder — every mode and match.'
+        : 'First person looks from her eyes. Third person puts the camera behind her shoulder — press P in a match to flip it.');
+  }
+  const duelDesc = document.getElementById('duel-persp-desc');
+  if (duelDesc) {
+    duelDesc.textContent = locked
+      ? 'Camera locked for this duel.'
+      : 'Picked here, it is locked in for the whole duel.';
   }
 }
 function setPerspective(mode, save = true) {
+  // a duel locks the camera for its whole match: it is picked before the duel
+  if (state.activeMode && isDuelLikeMode(state.activeMode)) return;
   state.perspective = mode === 'third' ? 'third' : 'first';
   if (save) {
     try { localStorage.setItem(PERSPECTIVE_KEY, state.perspective); } catch (_) {}
@@ -20173,6 +20194,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
 
 function openSettingsFrom(source) {
   state.settingsReturnTo = source;
+  // the camera row says when a duel has locked it
+  try { syncPerspectiveUI(); } catch (_) {}
   if (source === 'title') {
     state.screen = 'settings';
     titleScreen.classList.remove('open');
@@ -22469,6 +22492,8 @@ bindAction(btnAdsModeToggle, () => setAdsMode('toggle', true));
 bindAction(btnAdsModeHold, () => setAdsMode('hold', true));
 bindAction(document.getElementById('btn-persp-first'), () => setPerspective('first', true));
 bindAction(document.getElementById('btn-persp-third'), () => setPerspective('third', true));
+bindAction(document.getElementById('btn-duel-persp-first'), () => setPerspective('first', true));
+bindAction(document.getElementById('btn-duel-persp-third'), () => setPerspective('third', true));
 bindAction(btnAdsFireOff, () => setAdsFire(false, true));
 bindAction(btnAdsFireOn, () => setAdsFire(true, true));
 bindAction(document.getElementById('btn-reset-sens'), () => {
