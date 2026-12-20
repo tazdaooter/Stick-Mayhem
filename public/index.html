@@ -4582,11 +4582,12 @@ function getCamoTexture(skinId) {
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) ? stepX * 0.5 : 0;
       for (let c = 0; c < cols; c++) {
-        const hx = ((c * stepX + offset + jit(c, r, 1) * 9) % S + S) % S;
-        const hy = ((r * stepY + stepY * 0.5 + jit(c, r, 2) * 7) % S + S) % S;
-        // sized so neighbours never touch, matching the reference print
-        const hs = 26.5 + (jit(c, r, 3) + 0.5) * 4;
-        const rot = jit(c, r, 4) * 0.24;
+        const hx = ((c * stepX + offset + jit(c, r, 1) * 5) % S + S) % S;
+        const hy = ((r * stepY + stepY * 0.5 + jit(c, r, 2) * 4) % S + S) % S;
+        // a touch smaller and more even than before, so the hearts sit in
+        // neat rows with clear gaps instead of crowding their neighbours
+        const hs = 22.5 + (jit(c, r, 3) + 0.5) * 3;
+        const rot = jit(c, r, 4) * 0.14;
         const deep = jit(c, r, 5) > 0;
         for (let ox = -S; ox <= S; ox += S) {
           for (let oy = -S; oy <= S; oy += S) {
