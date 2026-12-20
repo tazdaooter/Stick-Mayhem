@@ -19192,7 +19192,7 @@ function openMapSelectForMode(modeKey) {
       : (isGunGame ? 'GUN GAME — SELECT MAP'
         : (isOneChamber ? 'ONE IN THE CHAMBER — SELECT MAP'
           : (ownMap ? ((PICK_MODE_NAMES[modeKey] || 'MODE') + ' — MAP')
-            : (modeKey === 'tomahawk-tag' ? 'TOMAHAWK TAG — SELECT MAP' : 'RANGE — SELECT MAP'))));
+            : (modeKey === 'tomahawk-tag' ? 'TOMAHAWK TAG — SELECT MAP' : 'RANGE — SELECT MAP')))));
   const stdGroup = document.getElementById('map-select-standard');
   const brGroup = document.getElementById('map-select-br');
   if (stdGroup) stdGroup.style.display = isBR ? 'none' : 'flex';
