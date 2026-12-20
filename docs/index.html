@@ -16870,9 +16870,9 @@ function updateViewKnife(dt, isTacSprinting) {
       knifeTarget.x += wind * 0.14 - cut * 0.46;
       knifeTarget.y += wind * 0.28 - cut * 0.34;
       knifeTarget.z += wind * 0.10 - cut * 0.10;
-      rz = wind * -0.22 + cut * 0.34 - rec * 0.06;
-      ry = wind * -0.12 + cut * 0.28;
-      rx = wind * 0.2 - cut * 0.28;
+      rz = wind * -0.12 + cut * 0.2 - rec * 0.04;
+      ry = wind * -0.07 + cut * 0.16;
+      rx = wind * 0.1 - cut * 0.14;
       pendingBladeZ = wind * -0.5 + cut * 1.0;
       knifeRightHand.position.copy(knifeTarget);
       knifeRightHand.rotation.set(rx, ry, rz);
@@ -16886,9 +16886,9 @@ function updateViewKnife(dt, isTacSprinting) {
         knifeTarget.x -= cut * 0.10;
         knifeTarget.y += wind * 0.04 + cut * 0.02;
         knifeTarget.z += wind * 0.04 - cut * 0.34;
-        rz = -cut * 0.16;
-        ry = cut * 0.18;
-        rx = wind * 0.12 - cut * 0.16;
+        rz = -cut * 0.08;
+        ry = cut * 0.1;
+        rx = wind * 0.06 - cut * 0.08;
         pendingBladeX = wind * 0.2 - cut * 0.5;
       } else if (kind === 'karambit') {
         // KARAMBIT: a hooked rising slash — the hand starts low on the right
@@ -16896,9 +16896,9 @@ function updateViewKnife(dt, isTacSprinting) {
         knifeTarget.x += wind * 0.06 - cut * 0.38;
         knifeTarget.y += wind * -0.10 + cut * 0.26;
         knifeTarget.z += -cut * 0.12;
-        rz = wind * -0.18 + cut * 0.34;
-        ry = cut * 0.28;
-        rx = wind * 0.14 - cut * 0.18;
+        rz = wind * -0.1 + cut * 0.2;
+        ry = cut * 0.16;
+        rx = wind * 0.08 - cut * 0.1;
         pendingBladeZ = wind * -0.4 + cut * 1.1;
       } else if (kind === 'butterfly') {
         // BUTTERFLY: two quick cuts — a short back-hand to the left and then
@@ -16909,17 +16909,17 @@ function updateViewKnife(dt, isTacSprinting) {
         knifeTarget.x += dir * stroke * 0.26;
         knifeTarget.y += stroke * 0.10;
         knifeTarget.z += -stroke * 0.10;
-        rz = dir * stroke * 0.3;
-        ry = dir * stroke * 0.22;
+        rz = dir * stroke * 0.16;
+        ry = dir * stroke * 0.1;
         pendingBladeZ = dir * stroke * 0.9;
       } else {
         // KNIFE: a quick horizontal slash from right to left across the view
         knifeTarget.x += wind * 0.09 - cut * 0.40;
         knifeTarget.y += wind * 0.11 - cut * 0.04;
         knifeTarget.z += -cut * 0.10;
-        rz = wind * -0.2 + cut * 0.32;
-        ry = cut * 0.26;
-        rx = wind * 0.16 - cut * 0.2;
+        rz = wind * -0.12 + cut * 0.2;
+        ry = cut * 0.14;
+        rx = wind * 0.08 - cut * 0.1;
         pendingBladeZ = wind * -0.5 + cut * 1.0;
       }
       knifeRightHand.position.copy(knifeTarget);
@@ -17006,22 +17006,22 @@ function updateViewKnife(dt, isTacSprinting) {
       // lifting into the two-handed ready hold
       knifeSpinQuat2.setFromAxisAngle(KNIFE_SPIN_Z, -spin);
       knifeHeldRig.quaternion.multiply(knifeSpinQuat2);
-      fRx = open * 0.16;
-      fRy = Math.sin(spin) * 0.22;
+      fRx = open * 0.08;
+      fRy = Math.sin(spin) * 0.12;
       fLiftX = open * 0.10;
       fLiftY = open * 0.12 + Math.sin(spin) * 0.02;
       fLiftZ = open * 0.06;
     } else if (kind === 'karambit') {
       // KARAMBIT pull-out: the curved blade flicks up on a hooked turn
-      fRx = open * 0.26;
-      fRy = Math.sin(spin) * 0.16 - open * 0.24;
-      fRz = Math.sin(spin) * 0.24 + Math.sin(travel * Math.PI * 2.0) * open * 0.3;
+      fRx = open * 0.13;
+      fRy = Math.sin(spin) * 0.1 - open * 0.12;
+      fRz = Math.sin(spin) * 0.14 + Math.sin(travel * Math.PI * 2.0) * open * 0.18;
       fLiftX = -open * 0.03;
       fLiftY = -Math.cos(spin) * open * 0.02 + open * 0.06;
     } else if (kind === 'tanto') {
       // TANTO pull-out: a quick forward flip out to the ready
-      fRx = open * 0.34;
-      fRz = Math.sin(spin) * 0.2;
+      fRx = open * 0.16;
+      fRz = Math.sin(spin) * 0.12;
       fLiftZ = -open * 0.06;
       fLiftY = open * 0.05;
     } else {
@@ -17032,9 +17032,9 @@ function updateViewKnife(dt, isTacSprinting) {
       }
       // the wrist rolls and dips with the turn, and the hand traces a small
       // circle as the fingers walk the blade round
-      fRx = open * 0.3;
-      fRy = Math.sin(spin) * 0.12;
-      fRz = Math.sin(spin) * 0.2;
+      fRx = open * 0.16;
+      fRy = Math.sin(spin) * 0.06;
+      fRz = Math.sin(spin) * 0.1;
       const circ = open * 0.02;
       fLiftX = Math.sin(spin) * circ;
       fLiftY = -Math.cos(spin) * circ + open * 0.045;
@@ -17069,18 +17069,18 @@ function updateViewKnife(dt, isTacSprinting) {
       // vertical twirl round the barrel axis
       knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_Z, -turn * (kind === 'scythe' ? 1.0 : 1.6));
       knifeHeldRig.quaternion.multiply(knifeSpinQuat);
-      iRx = env * 0.24;
-      iRy = Math.sin(turn) * 0.22;
-      iRz = Math.sin(turn) * 0.18;
+      iRx = env * 0.12;
+      iRy = Math.sin(turn) * 0.12;
+      iRz = Math.sin(turn) * 0.1;
       iLiftX = env * 0.07;
       iLiftY = env * 0.13;
     } else if (variant === 2) {
       // the reverse flip, rolled out sideways
       knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_X, turn * flips);
       knifeHeldRig.quaternion.multiply(knifeSpinQuat);
-      iRx = env * 0.3;
-      iRy = Math.sin(turn) * 0.4;
-      iRz = Math.sin(turn) * 0.3;
+      iRx = env * 0.16;
+      iRy = Math.sin(turn) * 0.18;
+      iRz = Math.sin(turn) * 0.14;
       iLiftY = env * 0.06 + Math.sin(turn) * env * 0.04;
       iLiftZ = -env * 0.05;
     } else {
@@ -17091,9 +17091,9 @@ function updateViewKnife(dt, isTacSprinting) {
         handles[0].rotation.x = -env * 2.2;
         handles[1].rotation.x = env * 2.4;
       }
-      iRx = env * 0.34;
-      iRy = Math.sin(turn) * 0.16;
-      iRz = Math.sin(turn) * 0.24;
+      iRx = env * 0.16;
+      iRy = Math.sin(turn) * 0.08;
+      iRz = Math.sin(turn) * 0.14;
       iLiftX = Math.sin(turn) * env * 0.03;
       iLiftY = env * 0.08;
     }
