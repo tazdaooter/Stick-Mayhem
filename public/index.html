@@ -13588,7 +13588,7 @@ function buildThemeArena(key) {
     const lamp2 = new THREE.PointLight(new THREE.Color(0xffc46a).convertSRGBToLinear(), 0.8, 40, 2);
     lamp2.position.set(0, 5.5, 2.0);
     mapWorldGroup.add(lamp2);
-  } else {
+  } else if (key === 'courtyard') {
     // courtyard: arcades, fountain, hedges and benches under a bright sky
     solidB('stone', 41, 4.0, 0.8, 0, 2.0, -half - 0.4);
     solidB('stone', 41, 4.0, 0.8, 0, 2.0, half + 0.4);
