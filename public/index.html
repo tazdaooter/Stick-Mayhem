@@ -12410,7 +12410,7 @@ function artDrawMarble(g, rnd, S, fam, base, accent) {
   g.strokeRect(4.6, 4.6, S - 9.2, S - 9.2);
 }
 function artDrawClay(g, rnd, S, fam, base, accent) {
-  const clay = artMix(base, 0xffffff, 0.18);
+  const clay = artMix(base, 0xffffff, 0.36);
   g.fillStyle = artShade(clay, 0);
   g.fillRect(0, 0, S, S);
   // thumb presses: soft raised and pressed patches
@@ -12816,7 +12816,7 @@ function buildThemeArena(key) {
     bazaar: { sky: 0x2b1c3a, fogNear: 16, fogFar: 84, ambI: 0.72, ambC: 0xf2d6b4, sunI: 0.34, sunC: 0xffc48a },
     vault: { sky: 0x8e99ab, fogNear: 22, fogFar: 90, ambI: 0.86, ambC: 0xf2f6ff, sunI: 0.5, sunC: 0xffffff },
     dockyard: { sky: 0xd0763c, fogNear: 22, fogFar: 110, ambI: 0.78, ambC: 0xffdcb4, sunI: 0.55, sunC: 0xffb070 },
-    railyard: { sky: 0x0f1626, fogNear: 16, fogFar: 84, ambI: 0.64, ambC: 0xb4c6ff, sunI: 0.32, sunC: 0xa8baff },
+    railyard: { sky: 0x1a2436, fogNear: 18, fogFar: 92, ambI: 0.82, ambC: 0xc2d2ff, sunI: 0.42, sunC: 0xb4c6ff },
     station: { sky: 0x11161c, fogNear: 18, fogFar: 70, ambI: 0.62, ambC: 0xdfe8f0, sunI: 0.26, sunC: 0xeaf2ff },
     courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc },
     dojo: { sky: 0x2a1c16, fogNear: 15, fogFar: 74, ambI: 0.82, ambC: 0xffdcb2, sunI: 0.34, sunC: 0xffb272 },
@@ -22034,8 +22034,9 @@ function updateKeyLook(dt) {
   const kx = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
   const ky = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
   if (!kx && !ky) return;
-  const rate = (state.isADS ? 1.3 : 2.2) * dt;
-  applyLook(kx * rate, ky * rate);
+  const len = Math.hypot(kx, ky) || 1;
+  const rate = (state.isADS ? 1.0 : 1.8) * dt;
+  applyLook((kx / len) * rate, (ky / len) * rate);
 }
 let fireTouchHeld = false;
 let fireMouseHeld = false;
