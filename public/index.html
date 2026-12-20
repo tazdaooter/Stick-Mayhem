@@ -24672,17 +24672,25 @@ function updateGrapplePhysics(dt) {
 
   scene.updateMatrixWorld(true);
   const handAnchorWorld = new THREE.Vector3();
-  if (isThirdPerson() && !state.playerDead && playerCharacter && playerCharacter.userData &&
-      playerCharacter.userData.leftArm) {
-    // third person: the rope leaves the hand you can see, on her world body,
-    // instead of the hidden first-person arm (which would sit at the camera)
-    playerCharacter.userData.leftArm.jointPivot.getWorldPosition(handAnchorWorld);
-  } else if (state.usingKnife) {
-    handAnchorWorld.copy(knifeLeftHandMuzzleLocal);
-    knifeLeftHand.localToWorld(handAnchorWorld);
-  } else {
-    handAnchorWorld.copy(leftHandMuzzleLocal);
-    rifleLeftHand.localToWorld(handAnchorWorld);
+  // The line leaves the wrist watch, not the middle of the palm: third person
+  // takes the watch on her world body's arm, first person the watch she is
+  // wearing on the hand on screen.
+  let anchored = false;
+  if (isThirdPerson() && !state.playerDead) {
+    const arm = playerCharacter && playerCharacter.userData && playerCharacter.userData.leftArm;
+    if (arm && arm.jointPivot) {
+      let watch = null;
+      arm.jointPivot.traverse((o) => { if (!watch && o.name === 'outer_wrist_watch') watch = o; });
+      if (watch) {
+        watch.getWorldPosition(handAnchorWorld);
+        anchored = true;
+      }
+    }
+  }
+  if (!anchored) {
+    const watch = state.pillAnimTime > 0 ? wristGrapplePill
+      : (state.usingKnife ? wristGrappleKnife : wristGrappleRifle);
+    watch.getWorldPosition(handAnchorWorld);
   }
 
   const ropeVec = new THREE.Vector3().subVectors(state.grapplePoint, handAnchorWorld);
