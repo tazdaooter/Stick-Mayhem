@@ -6090,7 +6090,9 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       lens.rotation.y = Math.PI;
       r.add(lens);
       const coneGeo = new THREE.ConeGeometry(0.34, 6.5, 18, 1, true);
-      coneGeo.rotateX(-Math.PI / 2);
+      // tip at the lens, wide end 6.5 m out in front of the gun (the beam opens
+      // away from the torch instead of pointing back toward it)
+      coneGeo.rotateX(Math.PI / 2);
       coneGeo.translate(0, 0, -3.25);
       const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({
         color: 0xfff0c4, transparent: true, opacity: 0.07,
@@ -12031,11 +12033,13 @@ function buildSakuraMap() {
   solid(bWood, 1.4, 1.4, 1.4, -11.6, 2.3, -2.2);
   solid(bWood, 1.6, 1.6, 1.6, 6.0, 0.8, -8.0);
   solid(bWood, 1.4, 1.4, 1.4, 6.0, 2.3, -8.0);
-  solid(bBanner, 4.2, 1.5, 0.22, 0, 0.75, 12.4);
-  solid(bBanner, 4.2, 1.5, 0.22, 0, 0.75, -12.4);
-  for (const x of [-2.0, 0, 2.0]) {
-    clAddBox(bRedDark, 0.18, 1.6, 0.26, x, 0.8, 12.4, 2.0);
-    clAddBox(bRedDark, 0.18, 1.6, 0.26, x, 0.8, -12.4, 2.0);
+  // cloth screens hanging between red posts (you walk under them)
+  for (const sz of [12.4, -12.4]) {
+    [-2.1, 2.1].forEach((x) => solid(bRedDark, 0.2, 2.9, 0.2, x, 1.45, sz));
+    clAddBox(bBanner, 4.0, 1.25, 0.08, 0, 2.15, sz, 2.0);
+    addBoxCollider(4.0, 1.25, 0.12, 0, 2.15, sz);
+    clAddBox(bRedDark, 4.3, 0.16, 0.16, 0, 2.86, sz, 2.0);
+    clAddBox(bSun, 0.62, 0.62, 0.1, 0, 2.15, sz, 2.0);
   }
 
   // the dark timber wall round the courtyard, with the high invisible seal
