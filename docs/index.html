@@ -7958,20 +7958,33 @@ function clMat(name, opts = {}) {
   });
 }
 
-// A unit cube's attributes, reused to lay real-world UVs on every box.
+// A rounded unit cube: the arena boxes are no longer hard Minecraft blocks —
+// every edge is softened, so walls, containers, carts and benches read as made
+// things instead of raw cubes. Built once and reused for the whole map.
 const CL_UNIT = (() => {
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  const p = geo.attributes.position;
-  const n = geo.attributes.normal;
+  const seg = 2;
+  const r = 0.1;
+  const geo = new THREE.BoxGeometry(1, 1, 1, seg, seg, seg);
+  const pos = geo.attributes.position;
   const uv = geo.attributes.uv;
   const ix = geo.index;
-  const out = { p: [], n: [], uv: [], ix: [] };
-  for (let i = 0; i < p.count; i++) {
-    out.p.push(p.getX(i), p.getY(i), p.getZ(i));
-    out.n.push(n.getX(i), n.getY(i), n.getZ(i));
+  const lim = 0.5 - r;
+  const out = { p: [], n: [], uv: [], ix: [], perFace: (seg + 1) * (seg + 1) };
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const cx = Math.max(-lim, Math.min(lim, x));
+    const cy = Math.max(-lim, Math.min(lim, y));
+    const cz = Math.max(-lim, Math.min(lim, z));
+    let dx = x - cx, dy = y - cy, dz = z - cz;
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (len > 0.00001) { dx = dx / len * r; dy = dy / len * r; dz = dz / len * r; }
+    out.p.push(cx + dx, cy + dy, cz + dz);
     out.uv.push(uv.getX(i), uv.getY(i));
   }
   for (let i = 0; i < ix.count; i++) out.ix.push(ix.getX(i));
+  geo.computeVertexNormals();
+  const nor = geo.attributes.normal;
+  for (let i = 0; i < nor.count; i++) out.n.push(nor.getX(i), nor.getY(i), nor.getZ(i));
   geo.dispose();
   return out;
 })();
@@ -7980,16 +7993,17 @@ function clBatch() {
   return { pos: [], nor: [], uv: [], idx: [] };
 }
 
-// One box with real-world sized UVs pushed into a batch (one draw call for a
-// whole building).
+// One rounded box with real-world sized UVs pushed into a batch (one draw call
+// for a whole building).
 function clAddBox(batch, w, h, d, x, y, z, tile = 2.6) {
   const spans = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
   const base = batch.pos.length / 3;
+  const per = CL_UNIT.perFace;
   for (let f = 0; f < 6; f++) {
     const ru = spans[f][0] / tile;
     const rv = spans[f][1] / tile;
-    for (let v = 0; v < 4; v++) {
-      const i = f * 4 + v;
+    for (let v = 0; v < per; v++) {
+      const i = f * per + v;
       batch.pos.push(
         CL_UNIT.p[i * 3] * w + x,
         CL_UNIT.p[i * 3 + 1] * h + y,
@@ -8000,6 +8014,36 @@ function clAddBox(batch, w, h, d, x, y, z, tile = 2.6) {
     }
   }
   for (let i = 0; i < CL_UNIT.ix.length; i++) batch.idx.push(CL_UNIT.ix[i] + base);
+}
+
+// A cylinder pushed into the same batch, for columns, poles, barrels and
+// trunks: the arena builders use it instead of a square post.
+const CL_CYL = (() => {
+  const geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, false);
+  const pos = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  const ix = geo.index;
+  const out = { p: [], n: [], uv: [], ix: [] };
+  for (let i = 0; i < pos.count; i++) {
+    out.p.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+    out.n.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+    out.uv.push(uv.getX(i), uv.getY(i));
+  }
+  for (let i = 0; i < ix.count; i++) out.ix.push(ix.getX(i));
+  geo.dispose();
+  return out;
+})();
+function clAddCylinder(batch, w, h, d, x, y, z, tile = 2.6) {
+  const base = batch.pos.length / 3;
+  const ru = Math.max(w, d) * Math.PI / tile;
+  const rv = h / tile;
+  for (let i = 0; i < CL_CYL.p.length / 3; i++) {
+    batch.pos.push(CL_CYL.p[i * 3] * w + x, CL_CYL.p[i * 3 + 1] * h + y, CL_CYL.p[i * 3 + 2] * d + z);
+    batch.nor.push(CL_CYL.n[i * 3], CL_CYL.n[i * 3 + 1], CL_CYL.n[i * 3 + 2]);
+    batch.uv.push(CL_CYL.uv[i * 2] * ru, CL_CYL.uv[i * 2 + 1] * rv);
+  }
+  for (let i = 0; i < CL_CYL.ix.length; i++) batch.idx.push(CL_CYL.ix[i] + base);
 }
 
 function clBatchMesh(batch, mat, grapple = false) {
@@ -12528,56 +12572,85 @@ function artDrawComic(g, rnd, S, fam, base, accent) {
     g.strokeRect(S * 0.5 + 4, S * 0.5 + 4, S * 0.5 - 8, S * 0.5 - 8);
   }
 }
-// A printed paper map: a sheet with a printed grid, contour lines, hatched
-// built-up blocks, a dashed route with waypoint dots, a north arrow and a
-// fold crease along the sheet edge. Two tones: a white map sheet (Station) and
-// a cream aged one (Dojo). opts carries the four ink colours.
-function artDrawPaperMap(g, rnd, S, fam, base, accent, opts) {
-  const paper = artMix(base, opts.paper, 0.86);
-  g.fillStyle = artShade(paper, 0);
-  g.fillRect(0, 0, S, S);
-  // paper fibre
-  for (let i = 0; i < 520; i++) {
-    g.fillStyle = artRGBA(artShade(paper, -18), 0.42);
-    g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6);
+// A printed paper map painted over REAL paper: two CC0 photo scans from
+// ambientCG (Paper001 white, Paper006 kraft) sit in assets/textures and are
+// drawn under the map's ink. They load asynchronously, so a map built before
+// the photo arrives (or if the file is missing) falls back to a drawn sheet.
+const PAPER_PHOTOS = { mapwhite: null, mapcream: null };
+(function loadPaperPhotos() {
+  const defs = { mapwhite: 'assets/textures/paper_white.jpg', mapcream: 'assets/textures/paper_cream.jpg' };
+  Object.keys(defs).forEach((k) => {
+    const img = new Image();
+    img.onload = () => {
+      PAPER_PHOTOS[k] = img;
+      // paper tiles built before the photo arrived are thrown away so the
+      // next map build uses the real paper
+      Object.keys(artTexCache).forEach((key) => {
+        if (key.indexOf(k + ':') === 0) {
+          try { artTexCache[key].dispose(); } catch (_) {}
+          delete artTexCache[key];
+        }
+      });
+    };
+    img.src = defs[k];
+  });
+})();
+// A printed paper map: the real paper photograph underneath a printed grid,
+// contour lines, hatched built-up blocks, a dashed route with waypoint dots, a
+// north arrow and a fold crease along the sheet edge. Two papers: white
+// (Station) and kraft/cream (Dojo). opts carries the four ink colours.
+function artDrawPaperMap(g, rnd, S, fam, base, accent, opts, art) {
+  const k = S / 128;
+  const photo = art ? PAPER_PHOTOS[art] : null;
+  if (photo && photo.naturalWidth) {
+    // the real paper: cover the tile with the centre square of the scan
+    const iw = photo.naturalWidth, ih = photo.naturalHeight;
+    const side = Math.min(iw, ih);
+    g.drawImage(photo, (iw - side) / 2, (ih - side) / 2, side, side, 0, 0, S, S);
+  } else {
+    const paper = artMix(base, opts.paper, 0.86);
+    g.fillStyle = artShade(paper, 0);
+    g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 520; i++) {
+      g.fillStyle = artRGBA(artShade(paper, -18), 0.42);
+      g.fillRect(rnd() * S, rnd() * S, 1.6 * k, 1.6 * k);
+    }
   }
-  // the material's own hue, printed as a light wash so each surface still reads
-  g.fillStyle = artRGBA(artMix(paper, accent, 0.6), 0.16);
+  // the material's own hue as a very light printed wash, so the real paper
+  // stays the star while each surface still reads apart
+  g.save();
+  g.globalAlpha = 0.12;
+  g.fillStyle = artShade(artMix(opts.paper, accent, 0.6), 0);
   if (fam === 'glow') g.fillRect(S * 0.1, S * 0.1, S * 0.8, S * 0.8);
   else if (fam === 'wood') g.fillRect(0, 0, S, S * 0.34);
   else if (fam === 'cloth') g.fillRect(0, S * 0.7, S, S * 0.3);
-  // the printed grid of the map sheet
-  g.strokeStyle = opts.grid;
-  g.lineWidth = 1.4;
-  for (let k = 1; k < 4; k++) {
-    const p = (k / 4) * S;
-    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, S); g.stroke();
-    g.beginPath(); g.moveTo(0, p); g.lineTo(S, p); g.stroke();
-  }
-  // contour lines
+  g.restore();
+  // no printed grid and no heavy border: the sheet has to read as one flat
+  // printed map spread over the 3D shapes, not as tiles or blocks
+  // contour lines (thin ink, the way a topo map draws them)
   g.strokeStyle = opts.contour;
-  g.lineWidth = 1.5;
-  for (let c = 0; c < 3; c++) {
-    const y0 = S * (0.2 + c * 0.28) + (rnd() - 0.5) * S * 0.1;
+  g.lineWidth = 1.1 * k;
+  for (let c = 0; c < 4; c++) {
+    const y0 = S * (0.14 + c * 0.24) + (rnd() - 0.5) * S * 0.12;
     g.beginPath();
     g.moveTo(0, y0);
     for (let x = S / 5; x <= S + 0.1; x += S / 5) {
-      g.quadraticCurveTo(x - S / 10, y0 + (rnd() - 0.5) * S * 0.16, x, y0 + (rnd() - 0.5) * S * 0.08);
+      g.quadraticCurveTo(x - S / 10, y0 + (rnd() - 0.5) * S * 0.2, x, y0 + (rnd() - 0.5) * S * 0.1);
     }
     g.stroke();
   }
   // hatched built-up blocks
-  for (let b = 0; b < 2; b++) {
-    const bw = S * (0.2 + rnd() * 0.18), bh = S * (0.14 + rnd() * 0.12);
+  for (let b = 0; b < 3; b++) {
+    const bw = S * (0.12 + rnd() * 0.16), bh = S * (0.08 + rnd() * 0.1);
     const bx = rnd() * (S - bw), by = rnd() * (S - bh);
     g.strokeStyle = opts.ink;
-    g.lineWidth = 1.2;
+    g.lineWidth = 1 * k;
     g.strokeRect(bx, by, bw, bh);
     g.save();
     g.beginPath();
     g.rect(bx, by, bw, bh);
     g.clip();
-    for (let d = -bh; d < bw + bh; d += 7) {
+    for (let d = -bh; d < bw + bh; d += 6 * k) {
       g.beginPath();
       g.moveTo(bx + d, by);
       g.lineTo(bx + d - bh, by + bh);
@@ -12585,44 +12658,136 @@ function artDrawPaperMap(g, rnd, S, fam, base, accent, opts) {
     }
     g.restore();
   }
-  // the route: a dashed road with two waypoint dots
+  // roads: one dashed route with waypoint dots and a solid side road
   const ry = S * (0.35 + rnd() * 0.3);
   g.strokeStyle = opts.route;
-  g.lineWidth = 2.6;
-  if (g.setLineDash) g.setLineDash([9, 6]);
+  g.lineWidth = 2.2 * k;
+  if (g.setLineDash) g.setLineDash([9 * k, 6 * k]);
   g.beginPath();
   g.moveTo(0, ry);
   g.bezierCurveTo(S * 0.3, ry - S * 0.2, S * 0.7, ry + S * 0.2, S, ry);
   g.stroke();
   if (g.setLineDash) g.setLineDash([]);
+  const rx = S * (0.3 + rnd() * 0.4);
+  g.globalAlpha = 0.7;
+  g.lineWidth = 1.4 * k;
+  g.beginPath();
+  g.moveTo(rx, 0);
+  g.lineTo(rx + (rnd() - 0.5) * S * 0.12, S);
+  g.stroke();
+  g.globalAlpha = 1;
   g.fillStyle = opts.route;
-  g.beginPath(); g.arc(S * 0.25, ry - S * 0.02, 3.2, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.arc(S * 0.75, ry + S * 0.02, 3.2, 0, Math.PI * 2); g.fill();
-  // a north arrow and two survey crosses
+  g.beginPath(); g.arc(S * 0.25, ry - S * 0.02, 2.6 * k, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(S * 0.75, ry + S * 0.02, 2.6 * k, 0, Math.PI * 2); g.fill();
+  // survey crosses and a small north arrow
   g.strokeStyle = opts.ink;
-  g.lineWidth = 1.8;
+  g.lineWidth = 1.4 * k;
   const nx = S * 0.82, ny = S * 0.16;
-  g.beginPath(); g.moveTo(nx, ny + 12); g.lineTo(nx, ny - 12); g.stroke();
-  g.beginPath(); g.moveTo(nx - 6, ny - 4); g.lineTo(nx, ny - 13); g.lineTo(nx + 6, ny - 4); g.stroke();
-  for (let k = 0; k < 2; k++) {
-    const cx = S * (0.2 + k * 0.5), cy = S * (0.72 + rnd() * 0.16);
-    g.beginPath(); g.moveTo(cx - 4, cy - 4); g.lineTo(cx + 4, cy + 4); g.stroke();
-    g.beginPath(); g.moveTo(cx + 4, cy - 4); g.lineTo(cx - 4, cy + 4); g.stroke();
+  g.beginPath(); g.moveTo(nx, ny + 10 * k); g.lineTo(nx, ny - 10 * k); g.stroke();
+  g.beginPath(); g.moveTo(nx - 5 * k, ny - 3 * k); g.lineTo(nx, ny - 11 * k); g.lineTo(nx + 5 * k, ny - 3 * k); g.stroke();
+  for (let i = 0; i < 2; i++) {
+    const cx = S * (0.2 + i * 0.5), cy = S * (0.72 + rnd() * 0.16);
+    g.beginPath(); g.moveTo(cx - 3.5 * k, cy - 3.5 * k); g.lineTo(cx + 3.5 * k, cy + 3.5 * k); g.stroke();
+    g.beginPath(); g.moveTo(cx + 3.5 * k, cy - 3.5 * k); g.lineTo(cx - 3.5 * k, cy + 3.5 * k); g.stroke();
   }
-  // the fold crease along the sheet edge and the printed border
-  const crease = g.createLinearGradient(0, 0, 0, 10);
-  crease.addColorStop(0, 'rgba(60,50,36,0.22)');
-  crease.addColorStop(1, 'rgba(60,50,36,0)');
-  g.fillStyle = crease;
-  g.fillRect(0, 0, S, 10);
-  g.strokeStyle = opts.ink;
-  g.lineWidth = 2.2;
-  g.strokeRect(1.2, 1.2, S - 2.4, S - 2.4);
+}
+// Painted metal: brushed panel colour with rivet rows, chipped paint and a
+// soft sheen band — the Dockyard's containers and cranes.
+function artDrawPainted(g, rnd, S, fam, base, accent) {
+  g.fillStyle = artShade(base, 0);
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 70; i++) {
+    const y = rnd() * S;
+    g.strokeStyle = artRGBA(rnd() < 0.5 ? 0xffffff : 0x000000, 0.05 + rnd() * 0.06);
+    g.lineWidth = 1 + rnd() * 2;
+    g.beginPath(); g.moveTo(0, y); g.lineTo(S, y + (rnd() - 0.5) * 4); g.stroke();
+  }
+  const sheen = g.createLinearGradient(0, 0, S, S);
+  sheen.addColorStop(0.28, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.46, 'rgba(255,250,225,0.22)');
+  sheen.addColorStop(0.62, 'rgba(255,255,255,0)');
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, S, S);
+  // panel seams and rivets
+  g.strokeStyle = artRGBA(artShade(base, -46), 0.42);
+  g.lineWidth = 2;
+  for (let k = 1; k < 3; k++) {
+    const p = (k / 3) * S;
+    g.beginPath(); g.moveTo(0, p); g.lineTo(S, p); g.stroke();
+  }
+  for (let y = 12; y < S; y += 24) for (let x = 12; x < S; x += 24) {
+    g.fillStyle = artRGBA(artShade(base, 34), 0.55);
+    g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = artRGBA(0x000000, 0.18);
+    g.beginPath(); g.arc(x, y + 1.6, 1.6, 0, Math.PI * 2); g.fill();
+  }
+  // chipped paint showing dark metal and rust at the edges
+  for (let i = 0; i < 26; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 2 + rnd() * 7;
+    g.fillStyle = rnd() < 0.5 ? 'rgba(30,26,24,0.42)' : 'rgba(120,62,30,0.34)';
+    g.beginPath(); g.ellipse(x, y, r, r * (0.4 + rnd() * 0.6), rnd() * 3, 0, Math.PI * 2); g.fill();
+  }
+}
+// Sunlit stone: warm clouded slabs with soft joints and a hint of moss in
+// the corners — the Courtyard's quad and arcade.
+function artDrawStone(g, rnd, S, fam, base, accent) {
+  g.fillStyle = artShade(base, 0);
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 34; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 18 + rnd() * 42;
+    const tone = rnd() < 0.5 ? artMix(base, 0xffffff, 0.42) : artMix(base, accent, 0.45);
+    const ng = g.createRadialGradient(x, y, 0, x, y, r);
+    ng.addColorStop(0, artRGBA(tone, 0.3));
+    ng.addColorStop(1, artRGBA(tone, 0));
+    g.fillStyle = ng; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // slab joints and speckle
+  g.strokeStyle = artRGBA(artShade(base, -34), 0.32);
+  g.lineWidth = 1.6;
+  for (let k = 1; k < 3; k++) {
+    const p = (k / 3) * S;
+    g.beginPath(); g.moveTo(0, p); g.lineTo(S, p); g.stroke();
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, S); g.stroke();
+  }
+  for (let i = 0; i < 240; i++) {
+    g.fillStyle = artRGBA(artShade(base, rnd() < 0.5 ? 30 : -30), 0.24);
+    g.fillRect(rnd() * S, rnd() * S, 1.4, 1.4);
+  }
+  // moss in the corners
+  g.fillStyle = 'rgba(86,110,62,0.3)';
+  for (let i = 0; i < 10; i++) {
+    const x = rnd() < 0.5 ? rnd() * S * 0.16 : S - rnd() * S * 0.16;
+    const y = rnd() < 0.5 ? rnd() * S * 0.16 : S - rnd() * S * 0.16;
+    g.beginPath(); g.arc(x, y, 3 + rnd() * 6, 0, Math.PI * 2); g.fill();
+  }
+}
+// Wet asphalt: dark speckled road with low puddles catching light and a
+// sprayed edge — the Back Alley lane.
+function artDrawWet(g, rnd, S, fam, base, accent) {
+  g.fillStyle = artShade(base, 0);
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = artRGBA(artShade(base, rnd() < 0.5 ? 46 : -34), 0.4);
+    g.fillRect(rnd() * S, rnd() * S, 1.4, 1.4);
+  }
+  // puddles: flat pools with a pale rim
+  for (let i = 0; i < 7; i++) {
+    const x = rnd() * S, y = rnd() * S, rx = 14 + rnd() * 30, ry = 8 + rnd() * 16;
+    g.fillStyle = artRGBA(artMix(base, accent, 0.7), 0.34);
+    g.beginPath(); g.ellipse(x, y, rx, ry, rnd() * 3, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = artRGBA(artMix(base, 0xffffff, 0.6), 0.3);
+    g.lineWidth = 1.2;
+    g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+  }
+  // a faded lane line across the top
+  g.fillStyle = artRGBA(artMix(base, 0xffffff, 0.55), 0.2);
+  g.fillRect(0, S * 0.08, S, 5);
 }
 function artStyleTex(art, style, base, accent, rep = 3) {
   const key = art + ':' + style + ':' + (base >>> 0).toString(16) + ':' + (accent >>> 0).toString(16) + ':' + rep;
   if (artTexCache[key]) return artTexCache[key];
-  const S = 128;
+  // the paper maps are painted at 256 px so the paper photograph keeps its grain
+  const S = (art === 'mapwhite' || art === 'mapcream') ? 256 : 128;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
@@ -12633,12 +12798,15 @@ function artStyleTex(art, style, base, accent, rep = 3) {
   if (art === 'marble') artDrawMarble(g, rnd, S, fam, base, accent);
   else if (art === 'clay') artDrawClay(g, rnd, S, fam, base, accent);
   else if (art === 'comic') artDrawComic(g, rnd, S, fam, base, accent);
+  else if (art === 'painted') artDrawPainted(g, rnd, S, fam, base, accent);
+  else if (art === 'stonegfx') artDrawStone(g, rnd, S, fam, base, accent);
+  else if (art === 'wet') artDrawWet(g, rnd, S, fam, base, accent);
   else if (art === 'mapwhite' || art === 'mapcream') {
     // a printed paper map: the white sheet (Station) or a cream aged one (Dojo)
     const paperOpts = art === 'mapwhite'
       ? { paper: 0xf8f4ea, grid: 'rgba(70,100,150,0.32)', contour: 'rgba(40,52,74,0.36)', route: 'rgba(190,60,50,0.8)', ink: 'rgba(24,22,20,0.88)' }
       : { paper: 0xf2e4c4, grid: 'rgba(150,60,40,0.3)', contour: 'rgba(70,40,24,0.34)', route: 'rgba(176,40,32,0.8)', ink: 'rgba(30,20,14,0.88)' };
-    artDrawPaperMap(g, rnd, S, fam, base, accent, paperOpts);
+    artDrawPaperMap(g, rnd, S, fam, base, accent, paperOpts, art);
   } else {
     // ink on white paper (Station) and ink on a sticky note (Bazaar)
     const paper = art === 'sticky' ? artMix(base, 0xffe066, 0.82) : artMix(base, 0xffffff, 0.86);
@@ -12660,8 +12828,11 @@ function artMat(art, style, base, accent, rep = 3) {
   return new THREE.MeshLambertMaterial({ color: 0xffffff, map: artStyleTex(art, style, base, accent, rep) });
 }
 // which art style each arena uses instead of the pixel tile
+// the real paper photographs are CC0 from ambientCG (Paper001 / Paper006):
+// Created using Paper001 and Paper006 from ambientCG.com, CC0 1.0.
 const ARENA_TEXTURE_ART = {
-  vault: 'marble', station: 'mapwhite', bazaar: 'sticky', railyard: 'clay', dojo: 'mapcream'
+  vault: 'marble', station: 'mapwhite', bazaar: 'sticky', railyard: 'clay', dojo: 'mapcream',
+  dockyard: 'painted', courtyard: 'stonegfx', alley: 'wet'
 };
 
 function buildSakuraMap() {
@@ -12965,6 +13136,12 @@ function buildThemeArena(key) {
     for (let i = 0; i < tmp.uv.length; i++) b.uv.push(tmp.uv[i]);
     for (let i = 0; i < tmp.idx.length; i++) b.idx.push(tmp.idx[i] + base);
   };
+  // round pieces: columns, pillars, lanterns and poles are cylinders, not posts
+  const solidCyl = (name, w, h, d, x, y, z) => {
+    clAddCylinder(batch(name), w, h, d, x, y, z, 2.4);
+    addBoxCollider(w * 0.8, h, d * 0.8, x, y, z);
+  };
+  const decoCyl = (name, w, h, d, x, y, z) => clAddCylinder(batch(name), w, h, d, x, y, z, 2.4);
 
   if (key === 'bazaar') {
     // striped stall canopies on timber posts, rugs on the sand, hung lanterns
@@ -13103,7 +13280,7 @@ function buildThemeArena(key) {
     }
     decoB('yellow', 40, 0.06, 0.3, 0, 0.04, -8.9);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      solidB('steel', 0.9, 4.4, 0.9, sx * 7.5, 2.2, sz * 5.5);
+      solidCyl('steel', 0.9, 4.4, 0.9, sx * 7.5, 2.2, sz * 5.5);
       decoB('signGlow', 0.12, 0.5, 2.6, sx * 7.2, 3.6, sz * 5.5);
     }
     for (const sx of [-1, 1]) {
@@ -13129,9 +13306,9 @@ function buildThemeArena(key) {
     }
     // red lacquer pillars down the two sides of the hall
     for (const sx of [-1, 1]) for (const pz of [-9, -3, 3, 9]) {
-      solidB('pillar', 0.72, 4.2, 0.72, sx * 7.6, 2.1, pz);
-      decoB('gold', 0.92, 0.2, 0.92, sx * 7.6, 4.06, pz);
-      decoB('gold', 0.92, 0.2, 0.92, sx * 7.6, 0.14, pz);
+      solidCyl('pillar', 0.72, 4.2, 0.72, sx * 7.6, 2.1, pz);
+      decoCyl('gold', 0.92, 0.2, 0.92, sx * 7.6, 4.06, pz);
+      decoCyl('gold', 0.92, 0.2, 0.92, sx * 7.6, 0.14, pz);
     }
     // the straw fighting square, edged in lacquer
     decoB('tatami', 11.0, 0.06, 11.0, 0, 0.03, 0);
@@ -13152,7 +13329,7 @@ function buildThemeArena(key) {
     }
     // paper lanterns hung high over the square
     for (const lx of [-4.6, 4.6]) for (const lz of [-4.6, 4.6]) {
-      decoB('lantern', 0.44, 0.58, 0.44, lx, 4.5, lz);
+      decoCyl('lantern', 0.44, 0.58, 0.44, lx, 4.5, lz);
     }
     const lamp = new THREE.PointLight(new THREE.Color(0xffb060).convertSRGBToLinear(), 0.9, 34, 2);
     lamp.position.set(0, 4.2, 7.5);
