@@ -1412,6 +1412,13 @@
         </div>
         <div class="mode-card-sub">A 44 m container yard built like Shipment: stacked shipping containers, tight lanes, barriers, crates and a wire fence round the edge.</div>
       </button>
+      <button id="btn-map-neon" class="mode-card-btn" type="button" style="display: none;">
+        <div class="mode-card-top">
+          <span>NEON</span>
+          <span class="mode-card-tag">ONE SHOT</span>
+        </div>
+        <div class="mode-card-sub">The pitch-black hall traced in glowing neon: tight lanes, cover blocks and one bullet between you and the next kill.</div>
+      </button>
     </div>
     <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
       <button id="btn-map-projects" class="mode-card-btn" type="button">
@@ -4236,6 +4243,13 @@ function getEquippedWeaponSpec() {
   return WEAPON_CATALOG[key] || WEAPON_CATALOG.m4;
 }
 
+// One in the Chamber holds a single round: one bullet in the magazine, and a
+// reload before the next shot. Every other mode uses the gun's own magazine.
+function getMagCapacity(spec) {
+  if (state.oneChamber) return 1;
+  return (spec && spec.magSize) || MAG_SIZE;
+}
+
 // ============================================================================
 // WEAPON + WATCH SKINS — shared by FFA, BR case pickups, and death drops
 // ============================================================================
@@ -6489,6 +6503,17 @@ const FFA_SPAWN_POINTS = {
     [8, -20.0],
     [-8, 20.0],
     [8, 20.0]
+  ],
+  // Neon hall: the clear outer corners and lane ends, away from the cover blocks
+  'neon': [
+    [-20.2, -20.0],
+    [20.2, -20.0],
+    [-20.2, 20.0],
+    [20.2, 20.0],
+    [-20.2, 0.0],
+    [20.2, 0.0],
+    [0.0, -20.5],
+    [0.0, 20.5]
   ]
 };
 
@@ -8024,6 +8049,8 @@ function brGunSlotCount() {
 function equipNearbyLoot() {
   if (state.activeMode !== 'battle-royale' && state.activeMode !== 'free-for-all' &&
       state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
+  // Gun Game owns the gun in your hand: the ladder moves on kills only
+  if (state.gunGame) return;
   if (state.isPaused || state.isCustomizingHUD || state.playerDead || state.brEnded) return;
   const p = state.nearLoot;
   if (!p) return;
@@ -8059,7 +8086,7 @@ function equipNearbyLoot() {
   const ownSkin = getWeaponSkin(p.weaponId);
   const dropSkin = p.skinId || 'default';
   applyEquippedWeaponToRig(true, ownSkin !== 'default' ? ownSkin : dropSkin);
-  state.ammo = spec.magSize || 0;
+  state.ammo = getMagCapacity(spec);
 
   if (p.group.parent) p.group.parent.remove(p.group);
   const idx = groundLoot.indexOf(p);
@@ -10482,6 +10509,10 @@ function buildNeonMap(modeKey = 'duel') {
     { light: lampC, offset: 0.04 }
   ];
   neonCycle.active = true;
+  // One in the Chamber (and Free For All) on the Neon hall: target bots spawn
+  // round the clear outside lanes, just like the container yard (online the
+  // network brings the players and bots instead)
+  if (modeKey === 'free-for-all' && !smNetSuppressBots) spawnFreeForAllBots('neon');
 }
 
 // ============================================================================
@@ -14381,7 +14412,9 @@ function updateHUD() {
   } else if (state.isReloading) {
     document.getElementById('ammo-val').textContent = 'RELOADING';
   } else {
-    document.getElementById('ammo-val').textContent = `${state.ammo} / ${spec.reserveAmmo || 90}`;
+    // One in the Chamber shows its single round in the chamber (1 / 1)
+    const reserveShow = state.oneChamber ? 1 : (spec.reserveAmmo || 90);
+    document.getElementById('ammo-val').textContent = `${state.ammo} / ${reserveShow}`;
   }
   if (state.activeMode === 'battle-royale') {
     const alive = typeof countAliveBots === 'function' ? countAliveBots() : state.brAliveCount;
@@ -14404,7 +14437,7 @@ function updateHUD() {
 
 function startReload() {
   const spec = getEquippedWeaponSpec();
-  const cap = spec.magSize || MAG_SIZE;
+  const cap = getMagCapacity(spec);
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
   if (state.usingKnife || state.isReloading || state.ammo >= cap) return;
   state.isReloading = true;
@@ -14464,6 +14497,8 @@ function damagePlayer(dmg, killerName, killerIsBot) {
       state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
   // 5 seconds of spawn protection after a spawn or respawn
   if ((state.spawnProtectTimer || 0) > 0) return;
+  // One in the Chamber: a bullet kills in one hit, for the bots as well
+  if (state.oneChamber) dmg = Math.max(1, state.hp);
   // Online: the server owns health. Damage from a local input (e.g. storm while
   // offline only) is ignored here; online damage arrives through the room state.
   if (typeof SMNet !== 'undefined' && SMNet.online) return;
@@ -14563,7 +14598,7 @@ function respawnPlayerInFFA() {
   state.grenades = 2;
   updateThrowButtonUI();
   applyEquippedWeaponToRig(true);
-  state.ammo = spec.magSize || MAG_SIZE;
+  state.ammo = getMagCapacity(spec);
   state.velX = 0;
   state.velY = 0;
   state.velZ = 0;
@@ -15135,6 +15170,9 @@ function openMapSelectForMode(modeKey) {
   // Gun Game and One in the Chamber play on the FFA maps, never the solo range
   const rangeCard = document.getElementById('btn-map-shooting-range');
   if (rangeCard) rangeCard.style.display = (isGunGame || isOneChamber) ? 'none' : '';
+  // the Neon hall is a One in the Chamber map only
+  const neonCard = document.getElementById('btn-map-neon');
+  if (neonCard) neonCard.style.display = isOneChamber ? '' : 'none';
   gameModeScreen.classList.remove('open');
   mapSelectScreen.classList.add('open');
 }
@@ -15197,8 +15235,11 @@ function refreshPickUI() {
 function pickMatch(modeKey, mapKey) {
   const mode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
   let map = PICK_MAP_NAMES[mapKey] ? mapKey : 'shooting-range';
-  // Gun Game and One in the Chamber play on City Lights or Overhaul only
-  if ((mode === 'gun-game' || mode === 'one-chamber') && map !== 'city-lights' && map !== 'overhaul') {
+  // Gun Game plays on City Lights or Overhaul; One in the Chamber also Neon
+  if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') {
+    map = 'overhaul';
+  }
+  if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') {
     map = 'overhaul';
   }
   state.pickMode = mode;
@@ -15242,9 +15283,8 @@ function startPickedMatch() {
 function queuePickedMatch() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
   let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
-  if ((mode === 'gun-game' || mode === 'one-chamber') && map !== 'city-lights' && map !== 'overhaul') {
-    map = 'overhaul';
-  }
+  if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') map = 'overhaul';
+  if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
   hidePlayChoice();
   showTitleScreen();
   if (mode === 'duel') {
@@ -15260,9 +15300,8 @@ function queuePickedMatch() {
 function playOfflinePicked() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
   let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
-  if ((mode === 'gun-game' || mode === 'one-chamber') && map !== 'city-lights' && map !== 'overhaul') {
-    map = 'overhaul';
-  }
+  if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') map = 'overhaul';
+  if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
   hidePlayChoice();
   try {
     if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
@@ -15336,9 +15375,11 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber;
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel';
-  // the two special FFA modes play on City Lights or Overhaul only
+  // the two special FFA modes play on FFA maps only: Gun Game on City Lights
+  // or Overhaul, One in the Chamber on those or the Neon hall
   if (typeof mapKey !== 'string' || !mapKey) mapKey = (isGunGame || isOneChamber) ? 'overhaul' : 'shooting-range';
-  if ((isGunGame || isOneChamber) && mapKey !== 'city-lights' && mapKey !== 'overhaul') mapKey = 'overhaul';
+  if (isGunGame && mapKey !== 'city-lights' && mapKey !== 'overhaul') mapKey = 'overhaul';
+  if (isOneChamber && mapKey !== 'city-lights' && mapKey !== 'overhaul' && mapKey !== 'neon') mapKey = 'overhaul';
   const spec = getEquippedWeaponSpec();
   state.activeMode = modeKey;
   state.activeMap = mapKey;
@@ -15391,7 +15432,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   } else {
     state.brHasPrimary = true;
     state.brHasSecondary = true;
-    state.ammo = spec.magSize || MAG_SIZE;
+    state.ammo = getMagCapacity(spec);
   }
   state.isReloading = false;
   state.reloadTimer = 0;
@@ -15442,6 +15483,13 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     head.position.set(0, 1.65, 640);
     state.yaw = 0;
     state.pitch = 0;
+  } else if (mapKey === 'neon' && !isDuel) {
+    // NEON hall as a One in the Chamber arena: the dark hall traced in glowing
+    // neon, with cover blocks and target bots like the other quick modes
+    buildNeonMap('free-for-all');
+    head.position.set(0, 1.65, 20.5);
+    state.yaw = 0;
+    state.pitch = 0;
   } else if (isDuel) {
     // DUEL on the Shooting Range or Overhaul: no built-in bots, two teams
     // spawn at opposite ends; offline the enemy team (and your allies) are
@@ -15462,7 +15510,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     }
     state.brHasPrimary = true;
     state.brHasSecondary = true;
-    state.ammo = spec.magSize || MAG_SIZE;
+    state.ammo = getMagCapacity(spec);
     if (!duel.online) duelSpawnBots();
     const ds = duelSpawnAt(state.duelTeamSize, team, 0, mapKey);
     head.position.set(ds[0], ds[1] + 1.65, ds[2]);
@@ -15860,9 +15908,9 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
   }
 
   if (resetAmmo) {
-    state.ammo = spec.magSize || MAG_SIZE;
+    state.ammo = getMagCapacity(spec);
   } else {
-    state.ammo = Math.min(state.ammo, spec.magSize || MAG_SIZE);
+    state.ammo = Math.min(state.ammo, getMagCapacity(spec));
   }
 
   document.getElementById('weapon-label').textContent = spec.name;
@@ -15870,6 +15918,9 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
 }
 
 function cycleEquippedLoadoutSlot(forceSlot = null) {
+  // Gun Game and One in the Chamber hand out their own gun for the match:
+  // swapping (Q, the SWAP button, the weapon slots, the pad) does nothing
+  if (state.gunGame || state.oneChamber) return;
   const isBR = state.activeMode === 'battle-royale';
   const order = ['primary', 'secondary', 'melee'].filter((slot) => {
     if (!isBR) return true;
@@ -16812,6 +16863,7 @@ bindAction(document.getElementById('btn-map-shooting-range'), () => pickMatch(st
 bindAction(document.getElementById('btn-map-projects'), () => pickMatch('battle-royale', 'projects'));
 bindAction(document.getElementById('btn-map-harbor'), () => pickMatch('battle-royale', 'harbor'));
 bindAction(document.getElementById('btn-map-overhaul'), () => pickMatch(state.activeMode || 'free-for-all', 'overhaul'));
+bindAction(document.getElementById('btn-map-neon'), () => pickMatch(state.activeMode || 'one-chamber', 'neon'));
 bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('battle-royale', 'overhaul'));
 
 ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
@@ -17992,7 +18044,7 @@ function eliminateBot(obj, zone = 'body') {
       state.oneChamber = false;
       showBREndScreen(true, 'FIRST TO 15', 'ONE IN THE CHAMBER CHAMPION');
     } else {
-      state.ammo = getEquippedWeaponSpec().magSize || 6;
+      // the single round is spent: reload before the next shot
       updateHUD();
     }
   }
@@ -18047,7 +18099,10 @@ function applyShotHits(hits, zoneDamage) {
     // duel: no friendly fire, and 5 s of spawn protection on the target
     if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
     if ((obj.userData.spawnProtectTimer || 0) > 0) return;
-    const dmg = zoneDamage[zone] !== undefined ? zoneDamage[zone] : zoneDamage.body;
+    // One in the Chamber: the single round is always a one-shot kill
+    const dmg = state.oneChamber
+      ? Math.max(1, obj.userData.hp | 0)
+      : (zoneDamage[zone] !== undefined ? zoneDamage[zone] : zoneDamage.body);
     // online: the server validates the hit and owns the target's health
     if (typeof SMNet !== 'undefined' && SMNet.hitTarget(obj, dmg, zone)) return;
     obj.userData.hp -= dmg;
@@ -18171,6 +18226,8 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
   if (typeof isDuelMode === 'function' && isDuelMode() && attackerBot &&
       attackerBot.userData && attackerBot.userData.team === vd.team) return;
   if ((vd.spawnProtectTimer || 0) > 0) return;
+  // One in the Chamber: one bullet kills in one hit
+  if (state.oneChamber) dmg = Math.max(1, vd.hp | 0);
   // Online: bot health is owned by the server (reported by the bot host client).
   if (typeof SMNet !== 'undefined' && SMNet.botDamagedByBot(victimBot, dmg, attackerBot)) return;
   vd.hp -= dmg;
@@ -18830,7 +18887,7 @@ function updatePlayer(dt) {
   }
 
   const spec = getEquippedWeaponSpec();
-  const cap = spec.magSize || MAG_SIZE;
+  const cap = getMagCapacity(spec);
 
   state.spawnProtectTimer = Math.max(0, (state.spawnProtectTimer || 0) - dt);
 
@@ -20134,6 +20191,23 @@ function smSpawnFor(mapKey, slot, total) {
     }
     return [fixed[0][0], fixed[0][1]];
   }
+  // Neon hall: the outer lanes round the cover blocks (One in the Chamber and
+  // every other arena mode play here with the same clear spawn slots)
+  if (mapKey === 'neon') {
+    const fixed = FFA_SPAWN_POINTS['neon'];
+    if (s < fixed.length) {
+      const fx = fixed[s][0], fz = fixed[s][1];
+      if (isClear(fx, fz)) return [fx, fz];
+    }
+    for (let pass = 0; pass < 12; pass++) {
+      const ang = (s / n) * Math.PI * 2 + pass * 0.52;
+      const r = 20.5 - pass * 0.6;
+      const x = Math.max(-21, Math.min(21, Math.sin(ang) * r));
+      const z = Math.max(-21, Math.min(21, Math.cos(ang) * r));
+      if (isClear(x, z)) return [x, z];
+    }
+    return [0, 20.5];
+  }
   // Overhaul: the outer lanes of the 44 m container yard, kept clear of the
   // containers and the fence (used by FFA spawns and online rooms).
   if (mapKey === 'overhaul') {
@@ -20264,7 +20338,11 @@ const SMNet = {
       if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
       if (size) size.textContent = 'TINY';
     } else if (this.map === 'neon') {
-      if (desc) desc.textContent = 'Neon hall: a pitch-black room traced in glowing neon. Duel, first team to 10 kills.';
+      if (desc) {
+        desc.textContent = this.mode === 'one-chamber'
+          ? 'Neon hall: a pitch-black room traced in glowing neon. One in the Chamber, one bullet and first to 15 kills.'
+          : 'Neon hall: a pitch-black room traced in glowing neon. Duel, first team to 10 kills.';
+      }
       if (size) size.textContent = 'SMALL';
     } else if (this.map === 'city-lights') {
       if (desc) desc.textContent = 'City Lights: tight streets and rooftops. Free For All, first to 20 kills.';
@@ -20885,7 +20963,7 @@ const SMNet = {
     state.grenades = 2;
     updateThrowButtonUI();
     applyEquippedWeaponToRig(true);
-    state.ammo = spec.magSize || MAG_SIZE;
+    state.ammo = getMagCapacity(spec);
     state.velX = 0;
     state.velY = 0;
     state.velZ = 0;
@@ -20988,8 +21066,6 @@ const SMNet = {
       }
       // Gun Game online: each kill climbs the ladder to the next gun
       if (state.gunGame) advanceGunGame();
-      // One in the Chamber online: a kill loads the next round
-      else if (state.oneChamber) state.ammo = getEquippedWeaponSpec().magSize || 6;
       updateHUD();
       // fluorescent AK-47 (white) / MP5 (green): the victim pops into dust
       // where they stood — whoever they are, a person or a bot, never the one
@@ -21604,7 +21680,7 @@ function callAirstrike() {
 }
 function streakResupply() {
   const spec = getEquippedWeaponSpec();
-  state.ammo = spec.magSize || MAG_SIZE;
+  state.ammo = getMagCapacity(spec);
   state.isReloading = false;
   state.grenades = 2;
   state.brHeals = Math.min(2, (state.brHeals || 0) + 1);

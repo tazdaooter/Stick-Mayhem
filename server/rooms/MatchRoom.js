@@ -125,7 +125,10 @@ export class MatchRoom extends Room {
     else if (opts.mode === "one-chamber") mode = "one-chamber";
     let map = typeof opts.map === "string" ? opts.map : "projects";
     if (mode === "free-for-all") map = opts.map === "overhaul" ? "overhaul" : "city-lights";
-    if (mode === "gun-game" || mode === "one-chamber") map = opts.map === "city-lights" ? "city-lights" : "overhaul";
+    if (mode === "gun-game" || mode === "one-chamber") {
+      if (mode === "one-chamber" && opts.map === "neon") map = "neon";
+      else map = opts.map === "city-lights" ? "city-lights" : "overhaul";
+    }
     if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : "shooting-range");
     if (mode === "battle-royale" && map !== "harbor" && map !== "overhaul") map = "projects";
     const limits = MODE_LIMITS[mode];
