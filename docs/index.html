@@ -18256,7 +18256,9 @@ function applyCharacterSnapshot(character, snap, dt) {
 
 const playerCharacter = createCharacter(PLAYER_SKIN);
 if (!MIRROR_TEST) {
-  applyPerspectiveLayers();
+  // hidden from her own camera at load; loadPerspective() puts it on the layer
+  // the chosen perspective asks for
+  playerCharacter.traverse((o) => o.layers.set(HIDDEN_FROM_SELF_LAYER));
 }
 
 function updatePlayerCharacter(dt) {
