@@ -24672,7 +24672,12 @@ function updateGrapplePhysics(dt) {
 
   scene.updateMatrixWorld(true);
   const handAnchorWorld = new THREE.Vector3();
-  if (state.usingKnife) {
+  if (isThirdPerson() && !state.playerDead && playerCharacter && playerCharacter.userData &&
+      playerCharacter.userData.leftArm) {
+    // third person: the rope leaves the hand you can see, on her world body,
+    // instead of the hidden first-person arm (which would sit at the camera)
+    playerCharacter.userData.leftArm.jointPivot.getWorldPosition(handAnchorWorld);
+  } else if (state.usingKnife) {
     handAnchorWorld.copy(knifeLeftHandMuzzleLocal);
     knifeLeftHand.localToWorld(handAnchorWorld);
   } else {
@@ -24705,8 +24710,8 @@ const tpsOffset = new THREE.Vector3();
 const tpsInverse = new THREE.Quaternion();
 const TPS_HIP_DIST = 3.4;      // metres behind her at the hip
 const TPS_AIM_DIST = 2.15;     // and pulled in on the sights
-const TPS_HIP_UP = 0.55;       // the seat above her eyes at the hip
-const TPS_AIM_UP = 0.42;
+const TPS_HIP_UP = 0.80;        // the seat above her eyes at the hip: her head
+const TPS_AIM_UP = 0.62;        // sits well below the crosshair (aiming too)
 // Fortnite's framing: she never covers the middle of the screen. At rest the
 // camera already sits a little to her right; running and hip-firing slide it
 // further over, and the sights take it the rest of the way to the shoulder.
