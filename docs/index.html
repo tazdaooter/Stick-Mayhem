@@ -26744,15 +26744,28 @@ const SMNet = {
         const wKey = w + ':' + ws + ':' + wa;
         if (d.netWeapon !== wKey) {
           d.netWeapon = wKey;
-          if (w !== 'knife' && WEAPON_CATALOG[w] && typeof WEAPON_CATALOG[w].build === 'function') {
+          const gunSpec = WEAPON_CATALOG[w];
+          if (gunSpec && gunSpec.slot !== 'melee' && typeof gunSpec.build === 'function') {
             setCharacterWeapon(d, w, ws, wa || null);
             d.hasFirearm = true;
             if (d.knifeMesh) d.knifeMesh.visible = false;
             if (d.gunHolder) d.gunHolder.visible = true;
           } else {
+            // what sits in the hand instead of a gun: a melee blade, the
+            // tomahawk while it is held to be thrown, or empty hands (a
+            // Tomahawk Tag runner). Anything else falls back to the knife.
+            let held = w;
+            if (held !== 'hands' && held !== 'tomahawk' &&
+                !(WEAPON_CATALOG[held] && WEAPON_CATALOG[held].slot === 'melee')) {
+              held = 'knife';
+            }
             setCharacterWeapon(d, 'knife', ws);
             d.hasFirearm = false;
-            if (d.knifeMesh) d.knifeMesh.visible = true;
+            if (d.knifeMesh && d.knifeMesh.userData.weaponId !== held) {
+              if (d.knifeMesh.parent) d.knifeMesh.parent.remove(d.knifeMesh);
+              d.knifeMesh = attachCharacterKnife(d.leftArm, held);
+            }
+            if (d.knifeMesh) d.knifeMesh.visible = held !== 'hands';
             if (d.gunHolder) d.gunHolder.visible = false;
           }
         }
@@ -27107,6 +27120,20 @@ const SMNet = {
         juggernaut.visDirty = true;
       }
       updateHUD();
+    }
+    // the killer's kill effect pops where they fell: everyone in the room sees
+    // it, not only the victim and the killer (who already saw their own)
+    if (msg.fx && msg.k !== this.sessionId && msg.v !== this.sessionId &&
+        typeof spawnWhiteoutKillFX === 'function') {
+      let popVictim = (this.entities && this.entities.get) ? this.entities.get(msg.v) : null;
+      if (!popVictim) {
+        for (let i = 0; i < targets.length; i++) {
+          const t = targets[i];
+          if (t.userData && t.userData.netId === msg.v) { popVictim = t; break; }
+        }
+      }
+      const popPos = popVictim ? whiteoutKillPointForBot(popVictim) : null;
+      if (popPos) spawnWhiteoutKillFX(popPos, msg.fx);
     }
     // Kill Confirmed: every elimination drops a dog tag where they fell
     if (state.activeMode === 'kill-confirmed' && msg.v && msg.z !== 'left') {
