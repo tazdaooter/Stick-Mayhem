@@ -3539,13 +3539,18 @@ function playThrowPickupSound() {
 // button goes down, so the animation and the projectile read as one motion.
 function throwGrenade() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
-  if (state.throwAnimTimer > 0) return;
+  if (state.throwAnimTimer > 0 || state.throwHolding) return;
   if ((state.grenades | 0) <= 0) return;
   const kind = getThrowableKind();
   state.grenades = (state.grenades | 0) - 1;
   updateThrowButtonUI();
   beginThrowArm(kind);
   playThrowWindupSound(kind);
+}
+
+// The throw button let go: a held throw is launched, aimed where the view is now
+function releaseThrow() {
+  releaseThrowArm();
 }
 
 function spawnThrowProjectile(kind, origin, dir, visualOnly) {
@@ -3769,6 +3774,8 @@ function clearThrownWeapons() {
   state.throwAnimTimer = 0;
   state.throwReleased = false;
   state.throwArmShown = false;
+  state.throwHolding = false;
+  state.throwHoldTime = 0;
   state.throwRollKick = 0;
   if (typeof spThrowArm !== 'undefined') {
     spThrowArm.root.visible = false;
@@ -17106,6 +17113,7 @@ function knifeInspectDuration(kind) {
 function startInspect() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
   if (!state.usingKnife || state.isGrappling || state.throwAnimTimer > 0) return;
+  if (state.throwHolding) return;
   // nothing in her hands in Tomahawk Tag: there is no blade to turn over
   if (state.activeMode === 'tomahawk-tag' || state.unarmed) return;
   // a different version every press: 0 forward flip, 1 vertical twirl, 2 reverse
@@ -17385,15 +17393,19 @@ function updateViewUnarmed(dt, isTacSprinting) {
     // the right arm is half a step behind the left: never in time with it
     const phase = cycle + (i === 0 ? 0 : Math.PI);
     const swing = Math.sin(phase);
-    const lift = Math.max(0, Math.cos(phase));
-    const backSwing = Math.sin(phase + 0.35);
-    const px = base.x + side * amount * (swing * 0.10 - 0.04);
-    const py = base.y + amount * (lift * 0.11 - 0.02);
-    const pz = base.z + amount * (-lift * 0.09 + backSwing * 0.05);
+    const roll = Math.cos(phase);
+    // the arm swings forward and up, then drops back and down, along the arc a
+    // real arm travels: every part of the motion is the one sine, so the two
+    // arms are always exactly opposite — when one goes forward the other goes
+    // back, when one rises the other falls. They never travel the same way at
+    // the same moment.
+    const px = base.x + side * amount * swing * 0.05;
+    const py = base.y + amount * (swing * 0.07 + roll * 0.012);
+    const pz = base.z - amount * swing * 0.115;
     unarmedEuler.set(
-      -0.35 - amount * lift * 0.55,
-      side * amount * swing * 0.32,
-      side * (amount * swing * 0.28 - 0.15)
+      -0.32 - amount * swing * 0.45,
+      side * amount * swing * 0.24,
+      side * (amount * swing * 0.16 - 0.14)
     );
     unarmedQuat.setFromEuler(unarmedEuler);
     hand.position.x = THREE.MathUtils.lerp(hand.position.x, px, k);
@@ -17803,7 +17815,11 @@ function setThrowHeldModel(kind) {
 
 function beginThrowArm(kind) {
   state.throwKind = kind;
-  state.throwAnimTimer = throwAnimDuration(kind);
+  // the throw is held, not thrown: the arm comes up to the aim pose and waits
+  // there with the weapon in hand until the button is let go (releaseThrowArm)
+  state.throwHolding = true;
+  state.throwHoldTime = 0;
+  state.throwAnimTimer = 0;
   state.throwReleased = false;
   state.throwArmShown = true;
   setThrowHeldModel(kind);
@@ -17824,10 +17840,22 @@ function beginThrowArm(kind) {
   spKnifeRightArm.root.visible = false;
 }
 
+// The button let go: the held arm whips forward and the weapon leaves the hand
+// at the release point, aimed wherever the view was on when it was let go.
+function releaseThrowArm() {
+  if (!state.throwHolding) return;
+  state.throwHolding = false;
+  state.throwHoldTime = 0;
+  state.throwAnimTimer = throwAnimDuration(state.throwKind || 'frag') * 0.66;
+  state.throwReleased = false;
+}
+
 function endThrowArm() {
   state.throwAnimTimer = 0;
   state.throwReleased = false;
   state.throwArmShown = false;
+  state.throwHolding = false;
+  state.throwHoldTime = 0;
   spThrowArm.root.visible = false;
   spThrowArm.root.position.copy(THROW_REST_POS);
   spThrowArm.root.rotation.copy(THROW_REST_ROT);
@@ -17923,16 +17951,43 @@ function throwLerpKey(aPos, aRot, bPos, bRot, t) {
 // One frame of the throw hand and the held weapon. Called from updatePlayer
 // after the gun has been posed, so it can hide the gun and put the throw arm
 // in front for the wind-up, whip and follow-through.
+// The button is held first (Combat Master / Call of Duty style): the arm comes
+// up and holds the weapon cocked in the aim pose while the view is still free
+// to aim, and only the let go whips it forward and releases the weapon.
+const THROW_HOLD_TIME = 0.26; // wind-up to the aim pose while the button is held
 function updateThrowArm(dt) {
+  if (state.throwHolding) {
+    // held: rest -> cocked by the shoulder, then the arm waits in the aim pose
+    state.throwHoldTime = Math.min(THROW_HOLD_TIME, (state.throwHoldTime || 0) + dt);
+    const t = state.throwHoldTime / THROW_HOLD_TIME;
+    const smooth = (u) => u * u * (3 - 2 * u);
+    const settled = smooth(t);
+    throwLerpKey(THROW_REST_POS, THROW_REST_ROT, THROW_COCK_POS, THROW_COCK_ROT, settled);
+    // a small breathing sway at the top, so the held arm is alive and not frozen
+    const sway = Math.sin(state.throwHoldTime * 6.2) * 0.014 * settled;
+    spThrowArm.root.position.copy(throwPosTmp);
+    spThrowArm.root.rotation.set(
+      throwRotTmp.x + sway * 0.5,
+      throwRotTmp.y + sway,
+      throwRotTmp.z + sway * 0.8
+    );
+    weaponPivot.visible = false;
+    knifeGroup.visible = false;
+    syncArmToBodyShoulder(spThrowArm);
+    return;
+  }
   if (state.throwAnimTimer <= 0) {
     if (state.throwArmShown) endThrowArm();
     return;
   }
   const kind = state.throwKind || 'frag';
-  const dur = throwAnimDuration(kind);
+  const dur = throwAnimDuration(kind) * 0.66;
   const elapsed = Math.max(0, dur - state.throwAnimTimer);
-  const p = Math.min(1, elapsed / dur);
+  const whip = Math.min(1, elapsed / dur);
   const smooth = (t) => t * t * (3 - 2 * t);
+  // the whip picks up from the cocked aim pose (0.34 on the old timeline) and
+  // runs the release, the follow-through and back to rest
+  const p = 0.34 + 0.66 * whip;
 
   // the gun or knife stays out of sight while the throw arm works (the frame's
   // own pose keeps weaponPivot visible, so it is hidden again every frame)
@@ -18412,6 +18467,8 @@ function hideFirstPersonViewModel() {
   state.throwAnimTimer = 0;
   state.throwReleased = false;
   state.throwArmShown = false;
+  state.throwHolding = false;
+  state.throwHoldTime = 0;
   spThrowArm.root.visible = false;
   if (typeof throwHeldModel !== 'undefined' && throwHeldModel) throwHeldModel.visible = false;
 
@@ -23026,6 +23083,13 @@ if (btnThrow) {
     e.stopPropagation();
     throwGrenade();
   }, { passive: false });
+  // the finger lifts: the held throw is let go and the weapon is launched
+  const endThrowTouch = (e) => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    releaseThrow();
+  };
+  btnThrow.addEventListener('touchend', endThrowTouch, { passive: false });
+  btnThrow.addEventListener('touchcancel', endThrowTouch);
 }
 
 btnJump.addEventListener('touchstart', (e) => {
@@ -23212,6 +23276,8 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   const code = eventCode(e);
   keys[code] = false;
+  // X let go: a held throw is launched, aimed where the view is now
+  if (code === 'KeyX') releaseThrow();
   if (code === 'Enter' || code === 'NumpadEnter') {
     fireKeyHeld = false;
     if (!fireMouseHeld && !padHooks.firing && !fireTouchHeld) stopFiringInput();
@@ -23392,7 +23458,7 @@ function castExactAimRay(maxDist, spread = 0) {
 
 function triggerAttack() {
   // the throw is committed: nothing else fires until the arm is back
-  if (state.throwAnimTimer > 0) return;
+  if (state.throwAnimTimer > 0 || state.throwHolding) return;
   // Tomahawk Tag: her hands are empty, so the trigger has nothing to swing
   if (state.activeMode === 'tomahawk-tag') return;
   // Quick Draw: the weapon is ready, but it only fires on the DRAW! signal
@@ -29288,6 +29354,8 @@ function pollGamepad(dt) {
     if (padBoundEdge(gp, 'slotSecondary')) cycleEquippedLoadoutSlot('secondary');
     if (padBoundEdge(gp, 'slotMelee')) cycleEquippedLoadoutSlot('melee');
     if (padBoundEdge(gp, 'throw')) throwGrenade();
+    // the pad button let go: the held throw is launched
+    if (state.throwHolding && !padBoundDown(gp, 'throw')) releaseThrow();
     if (padBoundEdge(gp, 'loot')) {
       if (state.nearCase) openNearbyCase();
       else if (state.nearLoot) equipNearbyLoot();
