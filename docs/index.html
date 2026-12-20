@@ -24808,7 +24808,7 @@ function updatePerspectiveCamera(dt) {
   const d = state.perspDist;
   tpsDesired.set(
     px + sy * d + cy * wantSide,
-    seatY + (wantUp - TPS_HIP_UP),
+    seatY,
     pz + cy * d - sy * wantSide
   );
 
