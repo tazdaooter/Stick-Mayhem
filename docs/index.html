@@ -12205,8 +12205,8 @@ function buildThemeArena(key) {
     railyard: { sky: 0x0d1322, fogNear: 16, fogFar: 80, ambI: 0.5, ambC: 0xa9c0ff, sunI: 0.24, sunC: 0x9fb4ff },
     station: { sky: 0x11161c, fogNear: 18, fogFar: 70, ambI: 0.62, ambC: 0xdfe8f0, sunI: 0.26, sunC: 0xeaf2ff },
     courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc },
-    dojo: { sky: 0x2a1c16, fogNear: 15, fogFar: 74, ambI: 0.74, ambC: 0xffd9ac, sunI: 0.3, sunC: 0xffb272 },
-    alley: { sky: 0x0b1220, fogNear: 16, fogFar: 78, ambI: 0.58, ambC: 0x9ab2d8, sunI: 0.26, sunC: 0x8fa8d8 }
+    dojo: { sky: 0x2a1c16, fogNear: 15, fogFar: 74, ambI: 0.82, ambC: 0xffdcb2, sunI: 0.34, sunC: 0xffb272 },
+    alley: { sky: 0x0d1524, fogNear: 16, fogFar: 82, ambI: 0.72, ambC: 0xa8c0e4, sunI: 0.32, sunC: 0x9ab4e0 }
   };
   const L = looks[key] || looks.bazaar;
   scene.fog.near = L.fogNear;
@@ -12227,7 +12227,7 @@ function buildThemeArena(key) {
     station: ['stone', 0x8f97a3, 0x5c6470, 36],
     courtyard: ['stone', 0xd9cdb4, 0xa89a7c, 40],
     dojo: ['planks', 0xa47e4a, 0x6e5030, 34],
-    alley: ['stone', 0x4a4d56, 0x26282e, 36]
+    alley: ['stone', 0x565a64, 0x30333a, 36]
   };
   const gs = grounds[key] || grounds.bazaar;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(84, 84), sakuraMat(gs[0], gs[1], gs[2], gs[3]));
