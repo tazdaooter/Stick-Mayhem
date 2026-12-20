@@ -55,7 +55,7 @@ const RECONNECT_GRACE = 20;           // seconds a dropped player's seat is held
 const GUN_GAME_KILLS_TO_WIN = 9;
 const ONE_CHAMBER_KILLS_TO_WIN = 15;
 // the kill effects a player may wear: their server copy is shown to victims
-const KILL_FX_STYLES = ["white", "green", "red", "gold", "violet", "cyan"];
+const KILL_FX_STYLES = ["white", "green", "red", "gold", "violet", "cyan", "hearts"];
 // Duel: team deathmatch on the Shooting Range. First team to 10 kills wins.
 // A dead player respawns at their team spawn after 3 s with 5 s of protection.
 const DUEL_KILLS_TO_WIN = 10;

@@ -1738,7 +1738,7 @@
 
       <div class="settings-category">
         <div class="category-heading">KILL EFFECT</div>
-        <div class="category-desc">The glow and dust when you get a kill. AUTO follows the gun's skin (white AK, green MP5); pick one to wear it with any gun.</div>
+        <div class="category-desc">The glow and dust when you get a kill. Only the glow skins carry one — the white AK-47, the green MP5 and the Heartbreak shotgun. AUTO uses each skin's own effect; picking a colour changes it on those skins only, never on ordinary guns.</div>
         <div class="mode-toggle-group" style="flex-wrap: wrap;">
           <button id="btn-killfx-auto" class="mode-opt-btn active" type="button">AUTO</button>
           <button id="btn-killfx-white" class="mode-opt-btn" type="button">WHITE</button>
@@ -2847,6 +2847,37 @@ function getKillDustTexture() {
   return killDustDotTextures;
 }
 
+// The little heart each particle wears for the Heartbreak skin's kill effect:
+// drawn as a white heart with a soft edge, so the palette colours tint it.
+let killDustHeartTex = null;
+function getKillHeartTexture() {
+  if (!killDustHeartTex) {
+    const S = 64;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, S, S);
+    c.translate(S / 2, S / 2);
+    const s = S * 0.3;
+    c.beginPath();
+    c.moveTo(0, s * 0.92);
+    c.bezierCurveTo(-s * 1.35, s * 0.05, -s * 0.62, -s * 1.08, 0, -s * 0.35);
+    c.bezierCurveTo(s * 0.62, -s * 1.08, s * 1.35, s * 0.05, 0, s * 0.92);
+    c.closePath();
+    c.fillStyle = 'rgba(255,255,255,1)';
+    c.shadowColor = 'rgba(255,255,255,0.9)';
+    c.shadowBlur = 6;
+    c.fill();
+    c.shadowBlur = 0;
+    c.lineWidth = 2;
+    c.strokeStyle = 'rgba(255,255,255,0.9)';
+    c.stroke();
+    killDustHeartTex = new THREE.CanvasTexture(cv);
+    killDustHeartTex.needsUpdate = true;
+  }
+  return killDustHeartTex;
+}
+
 function getKillGlowTexture() {
   if (!killDustGlowTexture) {
     killDustGlowTexture = makeSoftDotTexture(128, [[0, 1], [0.18, 0.85], [0.45, 0.34], [0.75, 0.1], [1, 0]]);
@@ -2900,6 +2931,14 @@ const KILL_DUST_STYLES = {
     palette: [
       [0.28, 0.88, 1.0], [0.28, 0.88, 1.0], [0.65, 1.0, 0.95], [0.4, 0.65, 1.0]
     ]
+  },
+  // the Heartbreak shotgun's own effect: a cloud of tiny pink and white hearts
+  hearts: {
+    bloom: 0xff6a9a,
+    heart: true,
+    palette: [
+      [1.0, 0.42, 0.62], [1.0, 0.42, 0.62], [1.0, 0.72, 0.84], [1.0, 0.96, 0.98]
+    ]
   }
 };
 const KILL_EFFECT_KEY = 'sketch_fps_kill_effect_v1';
@@ -2927,14 +2966,25 @@ function setKillEffect(id) {
   if (b) b.addEventListener('click', () => setKillEffect(id));
 });
 
+// Only the skins that carry a kill effect have one (the white AK-47, the green
+// MP5 and the Heartbreak shotgun). The Settings colour changes the effect on
+// those skins only — an ordinary gun never grows a kill effect just because a
+// colour is picked in Settings.
+function getSkinKillDustStyle(weaponId, skinId) {
+  if (!weaponId) return null;
+  if (weaponId === 'ak47' && skinId === 'fluorescent') return 'white';
+  if (weaponId === 'mp5' && skinId === 'fluorescentGreen') return 'green';
+  if ((weaponId === 'shotgun' || weaponId === 'spas' || weaponId === 'db') && skinId === 'heartbreak') return 'hearts';
+  return null;
+}
 function getKillDustStyle() {
-  if (selectedKillEffect !== 'auto') return selectedKillEffect;
   if (!state || !state.heldWeaponId) return null;
   const weaponId = state.heldWeaponId;
   const skinId = state.heldSkinId || getWeaponSkin(weaponId);
-  if (weaponId === 'ak47' && skinId === 'fluorescent') return 'white';
-  if (weaponId === 'mp5' && skinId === 'fluorescentGreen') return 'green';
-  return null;
+  const skinStyle = getSkinKillDustStyle(weaponId, skinId);
+  if (!skinStyle) return null;
+  if (selectedKillEffect !== 'auto' && KILL_DUST_STYLES[selectedKillEffect]) return selectedKillEffect;
+  return skinStyle;
 }
 
 function isWhiteoutKillEquipped() {
@@ -3013,9 +3063,10 @@ function spawnWhiteoutKillFX(pos, style = 'white') {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const fxSize = fxStyle.heart ? 0.27 : KILL_DUST_SIZE;
   const mat = new THREE.PointsMaterial({
-    map: getKillDustTexture(),
-    size: KILL_DUST_SIZE,
+    map: fxStyle.heart ? getKillHeartTexture() : getKillDustTexture(),
+    size: fxSize,
     sizeAttenuation: true,
     transparent: true,
     opacity: 1,
@@ -3029,7 +3080,7 @@ function spawnWhiteoutKillFX(pos, style = 'white') {
   scene.add(points);
 
   killDustFx.push({
-    age: 0, count, floorY,
+    age: 0, count, floorY, baseSize: fxSize,
     bloom, bloomMat, points, geo, mat, vel, swirl, rest
   });
 }
@@ -3084,7 +3135,7 @@ function updateKillDustFX(dt) {
     if (fx.age > KILL_DUST_FADE_START) {
       const t = Math.min(1, (fx.age - KILL_DUST_FADE_START) / (KILL_DUST_LIFE - KILL_DUST_FADE_START));
       fx.mat.opacity = (1 - t) * (0.8 + 0.2 * Math.sin(fx.age * 32));
-      fx.mat.size = KILL_DUST_SIZE * (1 - 0.5 * t);
+      fx.mat.size = (fx.baseSize || KILL_DUST_SIZE) * (1 - 0.5 * t);
     } else {
       fx.mat.opacity = 0.86 + 0.14 * Math.sin(fx.age * 26);
     }
@@ -4404,14 +4455,25 @@ const WEAPON_SKINS = {
   spectrum: { id: 'spectrum', name: 'Spectrum', dark: 0xff4040, mid: 0xff4040, light: 0xffffff, accent: 0xffffff, white: true, camo: 'spectrum' },
   woodland: { id: 'woodland', name: 'Woodland Camo', dark: 0x44502e, mid: 0x44502e, light: 0xffffff, accent: 0xffffff, white: true, camo: 'woodland' },
   demon: { id: 'demon', name: 'Demon', dark: 0x1a0a0a, mid: 0x1a0a0a, light: 0xffffff, accent: 0xffffff, white: true, camo: 'demon' },
-  fade: { id: 'fade', name: 'Fade', dark: 0x33d6d6, mid: 0x33d6d6, light: 0xffffff, accent: 0xffffff, white: true, camo: 'fade' }
+  fade: { id: 'fade', name: 'Fade', dark: 0x33d6d6, mid: 0x33d6d6, light: 0xffffff, accent: 0xffffff, white: true, camo: 'fade' },
+  // HEARTBREAK — the shotgun's hand-drawn skin: white enamel covered in
+  // little pencil hearts, with a soft pink glow and its own heart kill effect
+  heartbreak: {
+    id: 'heartbreak', name: 'Heartbreak', dark: 0xfff7fa, mid: 0xfff7fa, light: 0xffffff, accent: 0xffffff,
+    white: true, camo: 'heartbreak',
+    glow: 0xff86b0, glowIntensity: 0.26,
+    haloOpacity: 0.34, haloOpacityHeld: 0.26, haloScale: 0.72, haloScaleHeld: 0.46
+  }
 };
 const CAMO_SKIN_CHOICES = ['crimson', 'gold', 'diamond', 'galaxy', 'spectrum', 'woodland', 'demon', 'fade'];
-// Which skins each gun's slot offers: the two fluorescents belong to their
-// own guns, and every gun takes every camo.
+// Which skins each gun's slot offers: the fluorescents belong to their own
+// guns, Heartbreak belongs to the shotguns, and every gun takes every camo.
 function getWeaponSkinChoices(weaponId) {
   if (weaponId === 'ak47') return [...WEAPON_SKIN_CHOICES, ...CAMO_SKIN_CHOICES, 'fluorescent'];
   if (weaponId === 'mp5') return [...WEAPON_SKIN_CHOICES, ...CAMO_SKIN_CHOICES, 'fluorescentGreen'];
+  if (weaponId === 'shotgun' || weaponId === 'spas' || weaponId === 'db') {
+    return [...WEAPON_SKIN_CHOICES, ...CAMO_SKIN_CHOICES, 'heartbreak'];
+  }
   return [...WEAPON_SKIN_CHOICES, ...CAMO_SKIN_CHOICES];
 }
 const WEAPON_SKIN_IDS = [
@@ -4454,7 +4516,8 @@ function loadWeaponSkins() {
 const camoTexCache = {};
 function getCamoTexture(skinId) {
   if (camoTexCache[skinId]) return camoTexCache[skinId];
-  const S = 128;
+  // Heartbreak is drawn at 512 px so its pencil line work stays crisp
+  const S = skinId === 'heartbreak' ? 512 : 128;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
@@ -4462,7 +4525,129 @@ function getCamoTexture(skinId) {
   for (let i = 0; i < skinId.length; i++) seed = (seed * 31 + skinId.charCodeAt(i)) >>> 0;
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const rgb = (r, gg, b) => 'rgb(' + (r | 0) + ',' + (gg | 0) + ',' + (b | 0) + ')';
-  if (skinId === 'crimson') {
+  if (skinId === 'heartbreak') {
+    // HAND-DRAWN HEARTBREAK SKIN — white enamel covered in little pencil
+    // hearts, drawn here stroke by stroke as vector paths: soft enamel
+    // shading, fine sketch hatching, then solid, pen-outlined and pale ghost
+    // hearts scattered everywhere, plus a few big hero hearts with sparkles.
+    const base = g.createLinearGradient(0, 0, S, S);
+    base.addColorStop(0, rgb(255, 252, 253));
+    base.addColorStop(0.45, rgb(247, 238, 242));
+    base.addColorStop(1, rgb(255, 248, 250));
+    g.fillStyle = base;
+    g.fillRect(0, 0, S, S);
+    // soft enamel blotches so the white has depth instead of a flat fill
+    for (let i = 0; i < 130; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 14 + rnd() * 48;
+      const ng = g.createRadialGradient(x, y, 0, x, y, r);
+      ng.addColorStop(0, rnd() > 0.5 ? 'rgba(230,210,220,0.16)' : 'rgba(255,255,255,0.24)');
+      ng.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = ng;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    // fine pencil hatching, light as a sketchbook margin
+    g.lineCap = 'round';
+    for (let i = 0; i < 160; i++) {
+      const x = rnd() * S, y = rnd() * S, len = 10 + rnd() * 26, ang = -0.75 + rnd() * 0.3;
+      g.strokeStyle = 'rgba(198,152,172,' + (0.05 + rnd() * 0.09).toFixed(3) + ')';
+      g.lineWidth = 0.7 + rnd() * 0.5;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      g.stroke();
+    }
+    const heartPath = (x, y, s, rot) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot);
+      g.beginPath();
+      g.moveTo(0, s * 0.92);
+      g.bezierCurveTo(-s * 1.35, s * 0.05, -s * 0.62, -s * 1.08, 0, -s * 0.35);
+      g.bezierCurveTo(s * 0.62, -s * 1.08, s * 1.35, s * 0.05, 0, s * 0.92);
+      g.closePath();
+    };
+    const drawHeart = (x, y, s, rot, style) => {
+      heartPath(x, y, s, rot);
+      if (style === 'solid') {
+        const gr = g.createRadialGradient(x - s * 0.3, y - s * 0.35, s * 0.1, x, y, s * 1.5);
+        gr.addColorStop(0, rgb(255, 152, 186));
+        gr.addColorStop(0.6, rgb(236, 92, 140));
+        gr.addColorStop(1, rgb(194, 50, 102));
+        g.fillStyle = gr;
+        g.fill();
+        g.lineWidth = Math.max(1.1, s * 0.09);
+        g.strokeStyle = 'rgba(104,20,54,0.85)';
+        g.stroke();
+        // pencil shine on the left lobe
+        g.strokeStyle = 'rgba(255,238,244,0.92)';
+        g.lineWidth = Math.max(0.9, s * 0.07);
+        g.beginPath();
+        g.moveTo(x - s * 0.5, y - s * 0.36);
+        g.quadraticCurveTo(x - s * 0.64, y - s * 0.76, x - s * 0.24, y - s * 0.8);
+        g.stroke();
+      } else if (style === 'pen') {
+        g.fillStyle = 'rgba(255,241,247,0.72)';
+        g.fill();
+        g.lineWidth = Math.max(1.2, s * 0.1);
+        g.strokeStyle = rgb(214, 76, 124);
+        g.stroke();
+        // a second pass slightly offset, like a sketched pencil outline
+        g.save();
+        g.translate(1.2, 1.5);
+        g.lineWidth = Math.max(0.6, s * 0.055);
+        g.strokeStyle = 'rgba(120,30,64,0.55)';
+        g.stroke();
+        g.restore();
+      } else {
+        g.fillStyle = 'rgba(255,196,216,0.5)';
+        g.fill();
+        g.lineWidth = Math.max(0.7, s * 0.06);
+        g.strokeStyle = 'rgba(214,120,150,0.5)';
+        g.stroke();
+      }
+      g.restore();
+    };
+    // scatter little hearts everywhere, no two overlapping
+    const placed = [];
+    let tries = 0;
+    while (placed.length < 82 && tries < 1800) {
+      tries++;
+      const s = 7 + rnd() * 15;
+      const x = rnd() * S, y = rnd() * S;
+      let ok = true;
+      for (const p of placed) {
+        const dx = p.x - x, dy = p.y - y;
+        if (dx * dx + dy * dy < (p.s + s + 6) * (p.s + s + 6)) { ok = false; break; }
+      }
+      if (!ok) continue;
+      placed.push({ x, y, s });
+      const roll = rnd();
+      drawHeart(x, y, s, (rnd() - 0.5) * 1.5, roll > 0.66 ? 'solid' : (roll > 0.26 ? 'pen' : 'ghost'));
+    }
+    // a few bigger hero hearts tucked between them, each with sparkles
+    for (const [hx, hy, hs, hr] of [[94, 102, 30, -0.22], [360, 80, 26, 0.2], [434, 358, 32, -0.16], [118, 408, 28, 0.18]]) {
+      drawHeart(hx, hy, hs, hr, 'solid');
+      g.save();
+      g.translate(hx, hy);
+      g.strokeStyle = 'rgba(255,244,248,0.88)';
+      g.lineWidth = 1.3;
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2 + 0.4;
+        g.beginPath();
+        g.moveTo(Math.cos(a) * hs * 1.5, Math.sin(a) * hs * 1.5);
+        g.lineTo(Math.cos(a) * hs * 1.9, Math.sin(a) * hs * 1.9);
+        g.stroke();
+      }
+      g.restore();
+    }
+    // tiny pencil dots filler
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = rnd() > 0.5 ? 'rgba(214,76,124,0.5)' : 'rgba(255,255,255,0.75)';
+      g.beginPath();
+      g.arc(rnd() * S, rnd() * S, 1 + rnd() * 1.4, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (skinId === 'crimson') {
     g.fillStyle = rgb(176, 26, 20); g.fillRect(0, 0, S, S);
     g.strokeStyle = rgb(28, 8, 8); g.lineWidth = 4;
     for (let i = 0; i < 26; i++) {
@@ -4542,7 +4727,8 @@ function getCamoTexture(skinId) {
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1.5, 1.5);
+  if (skinId === 'heartbreak') tex.repeat.set(2, 2);
+  else tex.repeat.set(1.5, 1.5);
   camoTexCache[skinId] = tex;
   return tex;
 }
