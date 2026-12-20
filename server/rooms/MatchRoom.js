@@ -89,7 +89,7 @@ const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 // The Projects district is a 380 m square: its opening ring holds the whole
 // square (corners too), then closes in (same shape as the client's storm).
 const STORM_RINGS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
-const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34 };
+const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24 };
 
 function stormRingsFor(mapKey) {
   return mapKey === "projects" ? STORM_RINGS_PROJECTS : STORM_RINGS;
@@ -146,18 +146,19 @@ export class MatchRoom extends Room {
     else if (opts.mode === "kill-confirmed") mode = "kill-confirmed";
     else if (opts.mode === "grapple-trial") mode = "grapple-trial";
     let map = typeof opts.map === "string" ? opts.map : "projects";
-    // City Lights is under maintenance: Free For All plays on the container
-    // yard (the map card is locked on the game page too)
-    if (mode === "free-for-all") map = "overhaul";
+    // Sakura (the shrine courtyard) plays in the arena modes; the other
+    // modes keep their own maps
+    if (mode === "free-for-all") map = opts.map === "sakura" ? "sakura" : "overhaul";
     if (mode === "gun-game" || mode === "one-chamber") {
       if (mode === "one-chamber" && opts.map === "neon") map = "neon";
+      else if (opts.map === "sakura") map = "sakura";
       else map = opts.map === "city-lights" ? "city-lights" : "overhaul";
     }
-    if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : "shooting-range");
-    // each of the new modes owns its own map
+    if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : (opts.map === "sakura" ? "sakura" : "shooting-range"));
+    // each of the new modes owns its own map (or Sakura)
     if (mode === "quick-draw") map = "dustline";
-    if (mode === "juggernaut") map = "foundry";
-    if (mode === "kill-confirmed") map = "skyline";
+    if (mode === "juggernaut") map = opts.map === "sakura" ? "sakura" : "foundry";
+    if (mode === "kill-confirmed") map = opts.map === "sakura" ? "sakura" : "skyline";
     if (mode === "grapple-trial") map = "vertical";
     if (mode === "battle-royale" && map !== "harbor" && map !== "overhaul") map = "projects";
     const limits = MODE_LIMITS[mode];

@@ -1206,6 +1206,10 @@
           <div class="sm-panel-title">WEAPON STATS</div>
           <div id="sm-weapon-stats" style="font-size:11px;color:#f0ebe3;"></div>
         </div>
+        <div class="sm-panel">
+          <div class="sm-panel-title">CALLING CARD</div>
+          <canvas id="sm-card-canvas" width="192" height="128" style="display:block;width:104px;height:70px;margin:0 auto;"></canvas>
+        </div>
       </div>
     </div>
   </div>
@@ -1321,6 +1325,16 @@
         <div class="category-heading">COLOR</div>
         <div class="category-desc" id="character-color-note">Tap a color to paint the character itself. Black is not allowed — grey and up only.</div>
         <div id="character-color-swatches" class="color-swatches"></div>
+      </div>
+      <div class="settings-category">
+        <div class="category-heading">CALLING CARD</div>
+        <div class="category-desc" id="card-hint">Get a kill to unlock your first calling card.</div>
+        <canvas id="card-preview" width="192" height="128" style="display:block;width:128px;height:86px;margin:4px auto;"></canvas>
+        <div class="mode-toggle-group" style="flex-wrap: wrap; align-items: center; justify-content: center;">
+          <span id="card-name" style="font-size:11px;font-weight:bold;">LOCKED</span>
+          <span id="card-count" style="font-size:11px;">0/0</span>
+          <button id="btn-card-cycle" class="mode-opt-btn" type="button">CYCLE CARD</button>
+        </div>
       </div>
       <div class="settings-category">
         <div class="category-heading">WEAPON SKINS</div>
@@ -1509,6 +1523,13 @@
         </div>
         <div class="mode-card-sub">The pitch-black hall traced in glowing neon: tight lanes, cover blocks and one bullet between you and the next kill.</div>
       </button>
+      <button id="btn-map-sakura" class="mode-card-btn" type="button" style="display: none;">
+        <div class="mode-card-top">
+          <span>SAKURA</span>
+          <span class="mode-card-tag">SHRINE DUSK</span>
+        </div>
+        <div class="mode-card-sub">A Japanese shrine courtyard at dusk: a vermilion torii gate, paper lanterns, cherry blossom trees, a dojo, a red arched bridge and a bamboo grove.</div>
+      </button>
       <button id="btn-map-dustline" class="mode-card-btn" type="button" style="display: none;">
         <div class="mode-card-top">
           <span>DUSTLINE</span>
@@ -1586,6 +1607,7 @@
   </div>
 
   <div id="kill-card">
+    <canvas id="kill-card-canvas" width="192" height="128" style="display:block;width:74px;height:50px;margin:0 auto 3px;"></canvas>
     <div id="kill-card-title">ELIMINATED BOT</div>
     <div id="kill-card-sub">FFA TAKEDOWN</div>
   </div>
@@ -3605,6 +3627,8 @@ function updateThrownWeapons(dt) {
       // a clean hit: one shot, a headshot if the blade landed high
       const zone = (hitPoint.y - hitTgt.position.y) > 1.45 ? 'head' : 'body';
       damageTarget(hitTgt, 999, zone, hitPoint);
+      // calling cards: a thrown knife or tomahawk kill counts toward its card
+      bumpCardStat(p.kind === 'tomahawk' ? 'tomahawk' : 'knife');
       playThrowImpactSound('body', p.kind);
       if (typeof padRumble === 'function') padRumble(0.55, 0.5, 75);
       // it stays in them, riding the body until they fall
@@ -7325,6 +7349,17 @@ const FFA_SPAWN_POINTS = {
     [-1.8, 16.5],
     [1.8, 16.5],
     [0, 15.0]
+  ],
+  // Sakura: the clear gravel lanes round the gate, pond and dojo
+  'sakura': [
+    [-19.0, -19.0],
+    [19.0, -19.0],
+    [-19.0, 19.0],
+    [19.0, 19.0],
+    [-19.0, 0.0],
+    [19.0, -17.5],
+    [0.0, 19.5],
+    [-10.5, 19.0]
   ]
 };
 
@@ -9156,6 +9191,14 @@ function countAliveBots() {
 function showBREndScreen(won, subOverride, titleOverride) {
   state.brEnded = true;
   state.playerDead = true;
+  // calling cards: winning one of the newer modes unlocks its card
+  if (won) {
+    const winMode = state.activeMode;
+    if (winMode === 'quick-draw') bumpCardStat('quickDraw');
+    else if (winMode === 'kill-confirmed') bumpCardStat('confirmed');
+    else if (winMode === 'juggernaut') bumpCardStat('juggernaut');
+    else if (winMode === 'grapple-trial') bumpCardStat('trial');
+  }
   state.isPaused = true;
   state.nearLoot = null;
   cancelHealing();
@@ -11812,6 +11855,228 @@ function buildVerticalMap() {
   clBatchMesh(bDeck, mDeck, true);
   clBatchMesh(bTrim, mTrim, true);
   clBatchMesh(bCity, mCity, false);
+}
+
+// ============================================================================
+// SAKURA — a Japanese shrine courtyard at dusk (artsy map for the arena modes)
+// ----------------------------------------------------------------------------
+// Vermilion torii gate at the centre, a paper-lantern lit stone path, cherry
+// blossom trees shedding pink over dark slate, a shoji dojo with a tiled hip
+// roof, a red arched bridge over a koi pond, a bamboo grove and nobori banners.
+// ============================================================================
+function buildSakuraMap() {
+  clearCurrentMap();
+  scene.fog.near = 16;
+  scene.fog.far = 82;
+  scene.fog.color.setHex(0x3a2440);
+  scene.background = new THREE.Color(0x2c1d38);
+  ambientLight.intensity = 0.66;
+  ambientLight.color.setHex(0xe6c8f2);
+  sun.intensity = 0.36;
+  sun.color.setHex(0xffc2d6);
+
+  const half = 22;
+  const mSlate = new THREE.MeshLambertMaterial({ color: 0x322c3e });
+  const mGravel = new THREE.MeshLambertMaterial({ color: 0x5b5268 });
+  const mWood = new THREE.MeshLambertMaterial({ color: 0x3a2a30 });
+  const mWoodDark = new THREE.MeshLambertMaterial({ color: 0x2a1e24 });
+  const mRed = new THREE.MeshLambertMaterial({ color: 0xd23c2a });
+  const mRedDark = new THREE.MeshLambertMaterial({ color: 0x8f2620 });
+  const mShoji = new THREE.MeshLambertMaterial({ color: 0xe8dfd0 });
+  const mRoof = new THREE.MeshLambertMaterial({ color: 0x2e3746 });
+  const mRoofLite = new THREE.MeshLambertMaterial({ color: 0x47546a });
+  const mStone = new THREE.MeshLambertMaterial({ color: 0x6a6476 });
+  const mBlossom = new THREE.MeshLambertMaterial({ color: 0xf2a6c8 });
+  const mBlossomLt = new THREE.MeshLambertMaterial({ color: 0xffc8de });
+  const mBamboo = new THREE.MeshLambertMaterial({ color: 0x6f9b4a });
+  const mPond = new THREE.MeshLambertMaterial({ color: 0x274e63 });
+  const mBanner = new THREE.MeshLambertMaterial({ color: 0xefe6da });
+  const mLantern = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc46a).convertSRGBToLinear(), toneMapped: false });
+  const mSun = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xd23c2a).convertSRGBToLinear(), toneMapped: false });
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mSlate);
+  ground.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(ground);
+  grappleableMeshes.push(ground);
+
+  const bSlate = clBatch(), bGravel = clBatch(), bWood = clBatch(), bWoodDark = clBatch();
+  const bRed = clBatch(), bRedDark = clBatch(), bShoji = clBatch(), bRoof = clBatch(), bRoofLite = clBatch();
+  const bStone = clBatch(), bBlossom = clBatch(), bBlossomLt = clBatch(), bBamboo = clBatch();
+  const bPond = clBatch(), bBanner = clBatch(), bLantern = clBatch(), bSun = clBatch();
+  const solid = (batch, w, h, d, x, y, z) => {
+    clAddBox(batch, w, h, d, x, y, z, 2.6);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+
+  // the raked gravel garden and the stone path leading up to the gate
+  clAddBox(bGravel, 30, 0.03, 18, 0, 0.02, 0, 3.4);
+  for (let i = 0; i < 9; i++) clAddBox(bGravel, 26 - i * 0.6, 0.02, 0.34, 0, 0.05, -7 + i * 1.8, 3.4);
+  clAddBox(bStone, 5.4, 0.08, 44, 0, 0.04, 0, 2.6);
+  // the koi pond on the east side with stone edging
+  clAddBox(bPond, 8.5, 0.05, 15, 12.5, 0.03, 0, 2.6);
+  clAddBox(bStone, 9.6, 0.22, 0.5, 12.5, 0.11, -7.7, 2.4);
+  clAddBox(bStone, 9.6, 0.22, 0.5, 12.5, 0.11, 7.7, 2.4);
+  clAddBox(bStone, 0.5, 0.22, 15.6, 8.0, 0.11, 0, 2.4);
+  clAddBox(bStone, 0.5, 0.22, 15.6, 17.0, 0.11, 0, 2.4);
+
+  // THE TORII GATE: two vermilion pillars and a curved lintel across the path
+  [-3.5, 3.5].forEach((x) => {
+    solid(bRed, 0.95, 5.4, 0.95, x, 2.7, 0);
+    clAddBox(bRedDark, 1.25, 0.5, 1.25, x, 0.25, 0, 2.2);
+    clAddBox(bRedDark, 1.12, 0.28, 1.12, x, 3.1, 0, 2.2);
+  });
+  solid(bRed, 10.4, 0.62, 1.05, 0, 5.55, 0);
+  clAddBox(bWoodDark, 10.9, 0.34, 1.2, 0, 5.95, 0, 2.4);
+  clAddBox(bRed, 11.4, 0.3, 0.9, 0, 6.24, 0, 2.4);
+  clAddBox(bRed, 1.0, 0.34, 0.9, -5.95, 6.34, 0, 2.2, 0, 0, 0.32);
+  clAddBox(bRed, 1.0, 0.34, 0.9, 5.95, 6.34, 0, 2.2, 0, 0, -0.32);
+  solid(bRedDark, 8.1, 0.42, 0.72, 0, 4.5, 0);
+  clAddBox(bShoji, 1.15, 1.5, 0.2, 0, 4.9, 0.42, 2.0);
+  clAddBox(bRed, 0.9, 0.34, 0.1, 0, 5.2, 0.52, 2.0);
+
+  // STONE LANTERNS (toro) down both sides of the path, each with a warm glow
+  const lanternAt = (lx, lz) => {
+    solid(bStone, 1.0, 0.35, 1.0, lx, 0.18, lz);
+    solid(bStone, 0.5, 1.4, 0.5, lx, 1.05, lz);
+    solid(bStone, 0.9, 0.26, 0.9, lx, 1.88, lz);
+    clAddBox(bLantern, 0.62, 0.62, 0.62, lx, 2.32, lz, 1.6);
+    clAddBox(bWoodDark, 0.08, 0.66, 0.68, lx, 2.32, lz, 1.6);
+    clAddBox(bWoodDark, 0.68, 0.66, 0.08, lx, 2.32, lz, 1.6);
+    solid(bStone, 1.15, 0.3, 1.15, lx, 2.78, lz);
+    clAddBox(bStone, 0.5, 0.34, 0.5, lx, 3.08, lz, 2.0);
+    clAddBox(bStone, 0.18, 0.3, 0.18, lx, 3.36, lz, 2.0);
+  };
+  lanternAt(-5.2, 8.4);
+  lanternAt(5.2, 8.4);
+  lanternAt(-5.2, -8.4);
+  lanternAt(5.2, -8.4);
+  lanternAt(-15.5, 15.5);
+  lanternAt(15.5, 15.5);
+
+  // THE DOJO: dark timber frame, shoji panels and a two-step tiled hip roof
+  const dz = -17.5;
+  solid(bWoodDark, 15, 3.8, 7, 0, 1.9, dz);
+  clAddBox(bShoji, 13.6, 2.7, 0.18, 0, 2.0, dz + 3.52, 1.6);
+  for (let i = -2; i <= 2; i++) {
+    clAddBox(bWoodDark, 0.22, 3.0, 0.26, i * 2.8, 2.0, dz + 3.56, 2.0);
+    clAddBox(bWoodDark, 13.9, 0.16, 0.24, 0, 1.35 + (i + 2) * 0.68, dz + 3.56, 2.0);
+  }
+  // the doorway in the middle of the dojo front
+  clAddBox(bWoodDark, 2.0, 2.6, 0.26, 0, 1.4, dz + 3.58, 2.0);
+  clAddBox(bRed, 2.4, 0.22, 0.3, 0, 2.78, dz + 3.6, 2.0);
+  // stepped roof with deep eaves
+  clAddBox(bRoof, 18.5, 0.45, 10.5, 0, 4.05, dz, 2.6);
+  clAddBox(bRoofLite, 19.4, 0.2, 11.2, 0, 3.86, dz, 2.6);
+  clAddBox(bRoof, 14.5, 0.5, 7.2, 0, 4.6, dz, 2.6);
+  clAddBox(bRoof, 10.0, 0.5, 4.6, 0, 5.15, dz, 2.6);
+  clAddBox(bRoofLite, 5.6, 0.4, 2.2, 0, 5.66, dz, 2.6);
+  clAddBox(bRedDark, 0.36, 0.85, 0.36, -9.2, 4.7, dz + 5.1, 2.0, 0, 0, -0.3);
+  clAddBox(bRedDark, 0.36, 0.85, 0.36, 9.2, 4.7, dz + 5.1, 2.0, 0, 0, 0.3);
+  // the shrine offering box and a pair of stone guardian blocks
+  solid(bWood, 2.2, 0.95, 1.1, 0, 0.48, dz + 6.4);
+  clAddBox(bWoodDark, 2.3, 0.1, 1.2, 0, 0.96, dz + 6.4, 2.2);
+  [-3.4, 3.4].forEach((x) => solid(bStone, 0.9, 1.1, 0.9, x, 0.55, dz + 6.2));
+
+  // THE RED ARCHED BRIDGE over the koi pond
+  for (let i = 0; i < 7; i++) {
+    const bz = -6 + i * 2;
+    const arch = Math.sin((i / 6) * Math.PI) * 1.15;
+    solid(bRed, 3.2, 0.24, 2.1, 12.5, 0.55 + arch, bz);
+    [-1, 1].forEach((sx) => {
+      clAddBox(bRedDark, 0.2, 0.95, 0.2, 12.5 + sx * 1.55, 1.1 + arch, bz, 2.2);
+      clAddBox(bRed, 0.16, 0.14, 2.0, 12.5 + sx * 1.55, 1.52 + arch, bz, 2.2);
+    });
+  }
+
+  // SAKURA TREES: dark trunks and layered pink canopies over the garden
+  const treeAt = (tx, tz, s) => {
+    solid(bWoodDark, 0.55 * s, 3.2 * s, 0.55 * s, tx, 1.6 * s, tz);
+    clAddBox(bWoodDark, 0.36 * s, 1.9 * s, 0.36 * s, tx + 0.7 * s, 2.8 * s, tz, 2.2, 0, 0, -0.5);
+    clAddBox(bWoodDark, 0.36 * s, 1.7 * s, 0.36 * s, tx - 0.7 * s, 2.7 * s, tz, 2.2, 0, 0, 0.55);
+    clAddBox(bBlossom, 3.4 * s, 1.5 * s, 3.2 * s, tx, 3.5 * s, tz, 2.4);
+    clAddBox(bBlossom, 2.5 * s, 1.2 * s, 2.5 * s, tx + 1.2 * s, 3.2 * s, tz + 0.6 * s, 2.4);
+    clAddBox(bBlossom, 2.5 * s, 1.2 * s, 2.5 * s, tx - 1.2 * s, 3.3 * s, tz - 0.5 * s, 2.4);
+    clAddBox(bBlossomLt, 2.0 * s, 1.0 * s, 2.0 * s, tx, 4.4 * s, tz, 2.4);
+    clAddBox(bBlossomLt, 1.2 * s, 0.8 * s, 1.2 * s, tx + 0.9 * s, 4.2 * s, tz + 0.7 * s, 2.4);
+  };
+  treeAt(-13.5, 11.5, 1.05);
+  treeAt(13.5, 11.5, 0.95);
+  treeAt(-14.2, -8.4, 0.9);
+  treeAt(8.6, -12.6, 0.85);
+  treeAt(-8.0, 16.6, 0.8);
+
+  // THE BAMBOO GROVE on the west edge
+  for (let i = 0; i < 12; i++) {
+    const bx = -17.4 + (i % 3) * 0.95;
+    const bz = -6.5 + Math.floor(i / 3) * 3.4;
+    const bh = 6.4 + (i % 4) * 0.8;
+    clAddBox(bBamboo, 0.2, bh, 0.2, bx, bh * 0.5, bz, 2.0);
+    if (i % 3 === 0) solid(bBamboo, 0.2, bh, 0.2, -12.4, bh * 0.5, -2.0 + i * 1.4);
+    clAddBox(bBamboo, 0.7, 0.1, 0.1, bx + 0.3, bh - 0.5, bz, 2.0, 0, 0, 0.5);
+  }
+
+  // NOBORI BANNERS: tall poles with white cloth and a red sun disc
+  [[-19.2, -6.0], [-19.2, 6.0], [19.4, -10.5], [19.4, 10.5]].forEach(([px, pz]) => {
+    solid(bWoodDark, 0.18, 4.6, 0.18, px, 2.3, pz);
+    clAddBox(bBanner, 0.96, 2.5, 0.08, px + (px > 0 ? -0.52 : 0.52), 3.1, pz, 2.0);
+    clAddBox(bSun, 0.42, 0.42, 0.1, px + (px > 0 ? -0.52 : 0.52), 3.5, pz, 2.0);
+  });
+
+  // low cover: stone lantern bases, rice crates and low timber screens
+  solid(bStone, 3.2, 1.15, 0.85, -6.5, 0.58, -4.6);
+  solid(bStone, 3.2, 1.15, 0.85, 6.5, 0.58, 4.6);
+  solid(bStone, 0.85, 1.15, 3.2, -8.6, 0.58, 15.2);
+  solid(bStone, 0.85, 1.15, 3.2, 8.6, 0.58, -15.2);
+  solid(bWood, 1.6, 1.6, 1.6, -11.4, 0.8, -2.2);
+  solid(bWood, 1.4, 1.4, 1.4, -11.6, 2.3, -2.2);
+  solid(bWood, 1.6, 1.6, 1.6, 6.0, 0.8, -8.0);
+  solid(bWood, 1.4, 1.4, 1.4, 6.0, 2.3, -8.0);
+  solid(bBanner, 4.2, 1.5, 0.22, 0, 0.75, 12.4);
+  solid(bBanner, 4.2, 1.5, 0.22, 0, 0.75, -12.4);
+  for (const x of [-2.0, 0, 2.0]) {
+    clAddBox(bRedDark, 0.18, 1.6, 0.26, x, 0.8, 12.4, 2.0);
+    clAddBox(bRedDark, 0.18, 1.6, 0.26, x, 0.8, -12.4, 2.0);
+  }
+
+  // the dark timber wall round the courtyard, with the high invisible seal
+  solid(bWood, 45.4, 3.4, 0.8, 0, 1.7, -half - 0.4);
+  solid(bWood, 45.4, 3.4, 0.8, 0, 1.7, half + 0.4);
+  solid(bWood, 0.8, 3.4, 45.4, -half - 0.4, 1.7, 0);
+  solid(bWood, 0.8, 3.4, 45.4, half + 0.4, 1.7, 0);
+  for (let rx = -20; rx <= 20; rx += 4) {
+    clAddBox(bRoof, 4.4, 0.34, 1.4, rx, 3.62, -half - 0.4, 2.2);
+    clAddBox(bRoof, 4.4, 0.34, 1.4, rx, 3.62, half + 0.4, 2.2);
+    clAddBox(bRoof, 1.4, 0.34, 4.4, -half - 0.4, 3.62, rx, 2.2);
+    clAddBox(bRoof, 1.4, 0.34, 4.4, half + 0.4, 3.62, rx, 2.2);
+  }
+  sealArenaBarrier(half, 44);
+
+  // warm lantern light on the gate and the path, and a rose wash over the trees
+  for (const [lx, ly, lz, col, inten, dist] of [
+    [0, 3.2, 3.5, 0xffc46a, 0.95, 26], [0, 3.2, -9.5, 0xffc46a, 0.8, 24], [-11.5, 4.5, 11.5, 0xff9ad0, 0.7, 28]
+  ]) {
+    const lamp = new THREE.PointLight(new THREE.Color(col).convertSRGBToLinear(), inten, dist, 2);
+    lamp.position.set(lx, ly, lz);
+    mapWorldGroup.add(lamp);
+  }
+
+  clBatchMesh(bSlate, mSlate, true);
+  clBatchMesh(bGravel, mGravel, true);
+  clBatchMesh(bWood, mWood, true);
+  clBatchMesh(bWoodDark, mWoodDark, true);
+  clBatchMesh(bRed, mRed, true);
+  clBatchMesh(bRedDark, mRedDark, true);
+  clBatchMesh(bShoji, mShoji, true);
+  clBatchMesh(bRoof, mRoof, true);
+  clBatchMesh(bRoofLite, mRoofLite, true);
+  clBatchMesh(bStone, mStone, true);
+  clBatchMesh(bBlossom, mBlossom, true);
+  clBatchMesh(bBlossomLt, mBlossomLt, true);
+  clBatchMesh(bBamboo, mBamboo, true);
+  clBatchMesh(bPond, mPond, false);
+  clBatchMesh(bBanner, mBanner, true);
+  clBatchMesh(bLantern, mLantern, false);
+  clBatchMesh(bSun, mSun, false);
 }
 
 // ============================================================================
@@ -16600,6 +16865,8 @@ function cutGrappleLine(playSound = true, withLaunchPop = true) {
 
 function startGrappleHold() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.isGrappling) return;
+  // Quick Draw: rooted to the mark until the signal
+  if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
   // Grapple Trial: unlimited hooks, so the charges never block a shot
   const trialGrapple = state.activeMode === 'grapple-trial';
   if (!trialGrapple && state.grappleCharges <= 0) return;
@@ -16798,6 +17065,9 @@ function openMapSelectForMode(modeKey) {
   // the Neon hall is a One in the Chamber map only
   const neonCard = document.getElementById('btn-map-neon');
   if (neonCard) neonCard.style.display = isOneChamber ? '' : 'none';
+  // Sakura plays in the arena modes only (never the solo range or the special maps)
+  const sakuraCard = document.getElementById('btn-map-sakura');
+  if (sakuraCard) sakuraCard.style.display = (ownMap || !isSakuraMode(modeKey)) ? 'none' : '';
   gameModeScreen.classList.remove('open');
   mapSelectScreen.classList.add('open');
 }
@@ -16818,8 +17088,13 @@ const PICK_MODE_NAMES = {
 const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
   'overhaul': 'OVERHAUL', 'projects': 'THE PROJECTS', 'harbor': 'HARBOR CITY', 'neon': 'NEON',
-  'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY', 'skyline': 'SKYLINE', 'vertical': 'VERTICAL'
+  'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY', 'skyline': 'SKYLINE', 'vertical': 'VERTICAL',
+  'sakura': 'SAKURA'
 };
+// Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
+// keep their marks on it, the free-for-all ones their lanes
+const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'juggernaut', 'kill-confirmed'];
+function isSakuraMode(mode) { return SAKURA_MODES.indexOf(mode) >= 0; }
 // Each of the newest modes plays on a map of its own, built for its rules.
 const MODE_OWN_MAP = {
   'quick-draw': 'dustline', 'juggernaut': 'foundry',
@@ -16844,6 +17119,7 @@ function isDuelLikeMode(m) { return m === 'duel' || m === 'quick-draw'; }
 function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
 // the map a mode must play on (the newest modes always use their own map)
 function modePickMap(mode, map) {
+  if (map === 'sakura' && isSakuraMode(mode)) return 'sakura';
   if (MODE_OWN_MAP[mode]) return MODE_OWN_MAP[mode];
   if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
   if (mode === 'gun-game' && map !== 'overhaul') map = 'overhaul';
@@ -16920,8 +17196,12 @@ function pickMatch(modeKey, mapKey) {
   if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') {
     map = 'overhaul';
   }
-  // the newer modes always play on their own map
-  if (MODE_OWN_MAP[mode]) map = MODE_OWN_MAP[mode];
+  // the newer modes play on their own map, or on Sakura where it is allowed
+  if (map === 'sakura' && isSakuraMode(mode)) {
+    // Sakura stays picked
+  } else if (MODE_OWN_MAP[mode]) {
+    map = MODE_OWN_MAP[mode];
+  }
   state.pickMode = mode;
   state.pickMap = map;
   savePick();
@@ -17184,8 +17464,9 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const isDuel = modeKey === 'duel' || isQuickDraw;
   // City Lights is in maintenance: any request for it plays Overhaul instead
   if (typeof mapKey === 'string' && CITY_LIGHTS_MAINTENANCE && mapKey === 'city-lights') mapKey = 'overhaul';
-  // the newest modes each own their map
-  if (MODE_OWN_MAP[modeKey]) mapKey = MODE_OWN_MAP[modeKey];
+  // the newest modes each own their map (Sakura is allowed in the arena modes)
+  if (MODE_OWN_MAP[modeKey] && mapKey !== 'sakura') mapKey = MODE_OWN_MAP[modeKey];
+  if (mapKey === 'sakura' && !isSakuraMode(modeKey)) mapKey = MODE_OWN_MAP[modeKey] || (isDuel ? 'shooting-range' : 'overhaul');
   // the two special FFA modes play on FFA maps only: Gun Game on City Lights
   // or Overhaul, One in the Chamber on those or the Neon hall
   if (typeof mapKey !== 'string' || !mapKey) mapKey = (isGunGame || isOneChamber) ? 'overhaul' : 'shooting-range';
@@ -17306,6 +17587,27 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     head.position.set(0, 1.65, 640);
     state.yaw = 0;
     state.pitch = 0;
+  } else if (mapKey === 'sakura') {
+    // SAKURA: the shrine courtyard at dusk (arena modes; duel marks across the gate)
+    if (isDuel) {
+      duel.online = !!(net && net.online);
+      state.duelTeamSize = state.activeMode === 'quick-draw' ? 1 : (duel.teamSize || 1);
+      state.duelTeam = (net && net.team !== undefined) ? (net.team | 0) : 0;
+      duel.team = state.duelTeam;
+      smNetSuppressBots = true;
+      try { buildSakuraMap(); } finally { smNetSuppressBots = false; }
+      if (!duel.online) duelSpawnBots();
+      const sk = duelSpawnAt(state.duelTeamSize, state.duelTeam, 0, 'sakura');
+      head.position.set(sk[0], sk[1] + 1.65, sk[2]);
+      state.yaw = state.duelTeam === 0 ? 0 : Math.PI;
+      state.pitch = 0;
+    } else {
+      buildSakuraMap();
+      if (!(net && net.online)) spawnFreeForAllBots('sakura');
+      head.position.set(0, 1.65, 19.5);
+      state.yaw = 0;
+      state.pitch = 0;
+    }
   } else if (mapKey === 'dustline') {
     // QUICK DRAW: a dusty high-noon street with two facing marks
     duel.online = !!(net && net.online);
@@ -17458,16 +17760,11 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     : (isKillConfirmed ? 'KILL CONFIRMED'
     : (isGrappleTrial ? 'GRAPPLE TRIAL'
     : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'))))))));
-  const mapTitle = mapKey === 'city-lights'
-    ? 'CITY LIGHTS'
-    : (mapKey === 'projects' ? 'THE PROJECTS'
-    : (mapKey === 'harbor' ? 'HARBOR CITY'
-    : (mapKey === 'overhaul' ? 'OVERHAUL'
-    : (mapKey === 'neon' ? 'NEON'
-    : (mapKey === 'dustline' ? 'DUSTLINE'
-    : (mapKey === 'foundry' ? 'FOUNDRY'
-    : (mapKey === 'skyline' ? 'SKYLINE'
-    : (mapKey === 'vertical' ? 'VERTICAL' : 'SHOOTING RANGE'))))))));
+  const mapTitleNames = {
+    'city-lights': 'CITY LIGHTS', projects: 'THE PROJECTS', harbor: 'HARBOR CITY', overhaul: 'OVERHAUL',
+    neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY', skyline: 'SKYLINE', vertical: 'VERTICAL'
+  };
+  const mapTitle = mapTitleNames[mapKey] || 'SHOOTING RANGE';
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
 
   document.body.classList.add('in-match');
@@ -19098,6 +19395,7 @@ function openSkinsMenu() {
   skinsScreen.classList.add('open');
   refreshWeaponSkinSlotsUI();
   applyEquippedLook();
+  if (typeof refreshCallingCardUI === 'function') refreshCallingCardUI();
   requestAnimationFrame(drawSkinPreview);
 }
 
@@ -19120,6 +19418,174 @@ bindAction(document.getElementById('btn-skin-magma'), () => {
 });
 bindAction(document.getElementById('btn-title-skins'), openSkinsMenu);
 bindAction(document.getElementById('btn-skins-back'), closeSkinsMenu);
+
+// ============================================================================
+// CALLING CARDS — challenge rewards drawn in code, shown on the title screen
+// and on the kill card. Unlocked by kills and by winning the newer modes.
+// ============================================================================
+const CARD_KEY = 'sketch_fps_calling_card_v1';
+const CARD_STAT_KEY = 'sketch_fps_card_stats_v1';
+const cardStats = { knife: 0, tomahawk: 0, trial: 0, quickDraw: 0, confirmed: 0, juggernaut: 0 };
+try {
+  const raw = JSON.parse(localStorage.getItem(CARD_STAT_KEY) || 'null');
+  if (raw && typeof raw === 'object') {
+    Object.keys(cardStats).forEach((k) => { cardStats[k] = Math.max(0, Math.floor(Number(raw[k]) || 0)); });
+  }
+} catch (_) {}
+function saveCardStats() { try { localStorage.setItem(CARD_STAT_KEY, JSON.stringify(cardStats)); } catch (_) {} }
+function bumpCardStat(name, n = 1) {
+  if (!(name in cardStats)) return;
+  cardStats[name] = (cardStats[name] | 0) + n;
+  saveCardStats();
+  refreshCallingCardUI();
+}
+const CALLING_CARDS = [
+  { id: 'firstblood', name: 'FIRST BLOOD', hint: 'Get one kill', unlocked: () => (progress.kills | 0) >= 1 },
+  { id: 'hundred', name: 'CENTURION', hint: 'Reach 100 kills', unlocked: () => (progress.kills | 0) >= 100 },
+  { id: 'tenwins', name: 'CHAMPION', hint: 'Win 10 matches', unlocked: () => (progress.wins | 0) >= 10 },
+  { id: 'knife', name: 'KNIFE ARTIST', hint: 'Get 10 knife kills', unlocked: () => (cardStats.knife | 0) >= 10 },
+  { id: 'tomahawk', name: 'AXE THROWER', hint: 'Get 5 tomahawk kills', unlocked: () => (cardStats.tomahawk | 0) >= 5 },
+  { id: 'quickdraw', name: 'QUICKEST DRAW', hint: 'Win Quick Draw', unlocked: () => (cardStats.quickDraw | 0) >= 1 },
+  { id: 'confirmed', name: 'TAG COLLECTOR', hint: 'Win Kill Confirmed', unlocked: () => (cardStats.confirmed | 0) >= 1 },
+  { id: 'juggernaut', name: 'HEAVY SUIT', hint: 'Win Juggernaut', unlocked: () => (cardStats.juggernaut | 0) >= 1 },
+  { id: 'trial', name: 'TRIAL RUNNER', hint: 'Finish Grapple Trial', unlocked: () => (cardStats.trial | 0) >= 1 }
+];
+let selectedCardId = '';
+try { selectedCardId = localStorage.getItem(CARD_KEY) || ''; } catch (_) {}
+function cardById(id) {
+  for (let i = 0; i < CALLING_CARDS.length; i++) if (CALLING_CARDS[i].id === id) return CALLING_CARDS[i];
+  return null;
+}
+function unlockedCards() {
+  return CALLING_CARDS.filter((c) => {
+    try { return !!c.unlocked(); } catch (_) { return false; }
+  });
+}
+function getSelectedCard() {
+  const cards = unlockedCards();
+  if (!cards.length) return CALLING_CARDS[0];
+  const sel = cardById(selectedCardId);
+  if (sel && cards.indexOf(sel) >= 0) return sel;
+  return cards[0];
+}
+function drawCallingCard(canvas, card) {
+  if (!canvas || !card) return;
+  const w = 192, h = 128;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, '#1b1e26');
+  g.addColorStop(0.55, '#2b303c');
+  g.addColorStop(1, '#14161c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  // diagonal sheen stripes, like a glossy card print
+  ctx.save();
+  ctx.globalAlpha = 0.08;
+  ctx.strokeStyle = '#f4e2b0';
+  ctx.lineWidth = 10;
+  for (let i = -h; i < w; i += 26) {
+    ctx.beginPath();
+    ctx.moveTo(i, h);
+    ctx.lineTo(i + h, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#c9a24a';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(2.5, 2.5, w - 5, h - 5);
+  ctx.strokeStyle = 'rgba(201,162,74,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(9, 9, w - 18, h - 18);
+  // the emblem of the card
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.46);
+  ctx.lineCap = 'round';
+  if (card.id === 'firstblood') {
+    ctx.strokeStyle = '#d63b3b'; ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.moveTo(-34, 16); ctx.lineTo(30, -22); ctx.stroke();
+    ctx.fillStyle = '#d63b3b'; ctx.beginPath(); ctx.arc(34, -24, 7, 0, Math.PI * 2); ctx.fill();
+  } else if (card.id === 'hundred') {
+    ctx.strokeStyle = '#c9a24a'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(0, 0, 26, Math.PI * 0.65, Math.PI * 2.35); ctx.stroke();
+    ctx.fillStyle = '#f0e2c0'; ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('100', 0, 2);
+  } else if (card.id === 'tenwins') {
+    ctx.fillStyle = '#c9a24a';
+    ctx.beginPath();
+    ctx.moveTo(-26, 12); ctx.lineTo(-30, -20); ctx.lineTo(-12, -4); ctx.lineTo(0, -26);
+    ctx.lineTo(12, -4); ctx.lineTo(30, -20); ctx.lineTo(26, 12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f6e9c4'; ctx.fillRect(-26, 14, 52, 6);
+  } else if (card.id === 'knife') {
+    ctx.fillStyle = '#dfe4ea';
+    ctx.beginPath(); ctx.moveTo(-30, 12); ctx.lineTo(26, -22); ctx.lineTo(36, -14); ctx.lineTo(-18, 20); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#3a3f48'; ctx.fillRect(-36, 12, 18, 9);
+  } else if (card.id === 'tomahawk') {
+    ctx.strokeStyle = '#8a5a34'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(-30, 26); ctx.lineTo(22, -22); ctx.stroke();
+    ctx.fillStyle = '#dfe4ea';
+    ctx.beginPath(); ctx.moveTo(14, -30); ctx.lineTo(38, -26); ctx.lineTo(34, -4); ctx.lineTo(18, -10); ctx.closePath(); ctx.fill();
+  } else if (card.id === 'quickdraw') {
+    ctx.fillStyle = '#f2b13a';
+    ctx.beginPath(); ctx.arc(-22, 0, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(22, 0, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#f2f2f2'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(-8, -14); ctx.lineTo(4, 0); ctx.lineTo(-6, 4); ctx.lineTo(10, 16); ctx.stroke();
+  } else if (card.id === 'confirmed') {
+    ctx.strokeStyle = '#f2d24a'; ctx.lineWidth = 5;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-16, -24, 36, 48, 10); else ctx.rect(-16, -24, 36, 48);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(-11, -16, 5, 0, Math.PI * 2); ctx.stroke();
+  } else if (card.id === 'juggernaut') {
+    ctx.fillStyle = '#d63b3b';
+    ctx.beginPath();
+    ctx.moveTo(0, -26); ctx.lineTo(26, -16); ctx.lineTo(22, 10); ctx.lineTo(0, 26);
+    ctx.lineTo(-22, 10); ctx.lineTo(-26, -16); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f6e9c4'; ctx.fillRect(-14, -6, 28, 7); ctx.fillRect(-4, -16, 8, 28);
+  } else {
+    ctx.strokeStyle = '#4fd6ff'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(-20, 22); ctx.lineTo(-20, -18); ctx.lineTo(0, -4); ctx.lineTo(0, 22); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(4, 12); ctx.lineTo(4, -26); ctx.lineTo(22, -14); ctx.lineTo(22, 12); ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle = 'rgba(244,226,180,0.5)';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('S T I C K   M A Y H E M', w * 0.5, 24);
+  ctx.fillStyle = '#f4e6c2';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(card.name, w * 0.5, h - 15);
+}
+function refreshCallingCardUI() {
+  const card = getSelectedCard();
+  const cards = unlockedCards();
+  for (const id of ['sm-card-canvas', 'kill-card-canvas', 'card-preview']) {
+    const cv = document.getElementById(id);
+    if (cv) drawCallingCard(cv, card);
+  }
+  const nameEl = document.getElementById('card-name');
+  const hintEl = document.getElementById('card-hint');
+  const countEl = document.getElementById('card-count');
+  if (nameEl) nameEl.textContent = cards.length ? card.name : 'LOCKED';
+  if (hintEl) hintEl.textContent = cards.length
+    ? (card.hint + ' · tap CYCLE CARD to pick a different one')
+    : 'Get a kill to unlock your first calling card.';
+  if (countEl) countEl.textContent = cards.length ? (cards.indexOf(card) + 1) + '/' + cards.length : '0/0';
+}
+bindAction(document.getElementById('btn-card-cycle'), () => {
+  const cards = unlockedCards();
+  if (!cards.length) return;
+  const cur = cards.indexOf(getSelectedCard());
+  const next = cards[(cur + 1) % cards.length];
+  selectedCardId = next.id;
+  try { localStorage.setItem(CARD_KEY, selectedCardId); } catch (_) {}
+  refreshCallingCardUI();
+});
+refreshCallingCardUI();
+
 applyEquippedLook();
 // Live 3D character in lobby
 setTimeout(() => { try { ensureLobbyPreview(); } catch (e) {} }, 120);
@@ -19152,6 +19618,7 @@ bindAction(document.getElementById('btn-map-dustline'), () => pickMatch('quick-d
 bindAction(document.getElementById('btn-map-foundry'), () => pickMatch('juggernaut', 'foundry'));
 bindAction(document.getElementById('btn-map-skyline'), () => pickMatch('kill-confirmed', 'skyline'));
 bindAction(document.getElementById('btn-map-vertical'), () => pickMatch('grapple-trial', 'vertical'));
+bindAction(document.getElementById('btn-map-sakura'), () => pickMatch(state.activeMode || 'free-for-all', 'sakura'));
 bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('battle-royale', 'overhaul'));
 
 ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
@@ -19688,6 +20155,8 @@ function applyLook(dx, dy) {
 
 
 function getCurrentInputVec() {
+  // Quick Draw: nobody moves until the DRAW! signal — the round is a standing draw
+  if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return new THREE.Vector2(0, 0);
   let inX = state.moveInput.x + state.padMove.x;
   let inY = state.moveInput.y + state.padMove.y;
   if (keys['KeyA']) inX -= 1;
@@ -20062,6 +20531,8 @@ function toggleADS() {
 }
 function doJump() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+  // Quick Draw: no jumping before the signal
+  if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
 
   if (!state.grounded && tryWallKickOnTap()) {
     return;
@@ -20329,6 +20800,8 @@ function fireShotgun(spec) {
 function eliminateBot(obj, zone = 'body') {
   const kcMode = state.activeMode === 'kill-confirmed';
   const jugMode = state.activeMode === 'juggernaut';
+  // calling cards: a melee kill counts toward the knife card
+  if (state.usingKnife) bumpCardStat('knife');
   // Kill Confirmed: the kill only counts once its dog tag is grabbed
   if (!kcMode) state.score++;
   padRumble(0.8, 0.6, 110);
@@ -20682,9 +21155,10 @@ function updateBotsArticulationAndAI(dt) {
       continue;
     }
 
-    // Quick Draw: the duelists stand on their marks (no roaming AI); the enemy
-    // bot's one shot is timed by the draw signal (see updateQuickDraw)
-    if (state.activeMode === 'quick-draw' && d.isPvP && (d.qdEnemy || (d.team | 0) === 1)) {
+    // Quick Draw: both duelists stand on their marks until the DRAW! signal,
+    // then the normal AI runs (they move, strafe and duck); their firing is
+    // timed by the draw (see updateQuickDraw) so nobody can shoot early
+    if (state.activeMode === 'quick-draw' && d.isPvP && (d.qdEnemy || (d.team | 0) === 1) && quickDraw.phase !== 'draw') {
       d.aiFireCooldown = 1;
       d.velX = 0;
       d.velZ = 0;
@@ -21080,7 +21554,7 @@ function updateBotsArticulationAndAI(dt) {
       d.grounded = false;
     }
 
-    if (aimPos && d.aiFireCooldown <= 0 && d.aiTargetType !== 'zone' && (d.aiReloadTimer || 0) <= 0) {
+    if (aimPos && d.aiFireCooldown <= 0 && d.aiTargetType !== 'zone' && (d.aiReloadTimer || 0) <= 0 && state.activeMode !== 'quick-draw') {
       const useKnife = !d.hasFirearm || horizDist <= 2.35;
       d.aiUsingKnife = useKnife;
       if (d.knifeMesh) d.knifeMesh.visible = useKnife;
@@ -21796,7 +22270,8 @@ const SM_MAP_TITLES = {
   dustline: 'DUSTLINE',
   foundry: 'FOUNDRY',
   skyline: 'SKYLINE',
-  vertical: 'VERTICAL'
+  vertical: 'VERTICAL',
+  sakura: 'SAKURA'
 };
 const SM_MAX_PLAYERS = {
   'battle-royale': 25, 'free-for-all': 7, 'gun-game': 7, 'one-chamber': 7,
@@ -22611,6 +23086,22 @@ function smSpawnFor(mapKey, slot, total) {
     const fixed = FFA_SPAWN_POINTS['vertical'];
     return fixed[s % fixed.length];
   }
+  // Sakura: the clear gravel lanes round the courtyard
+  if (mapKey === 'sakura') {
+    const fixed = FFA_SPAWN_POINTS['sakura'];
+    if (fixed && s < fixed.length) {
+      const fx = fixed[s][0], fz = fixed[s][1];
+      if (isClear(fx, fz)) return [fx, fz];
+    }
+    for (let pass = 0; pass < 12; pass++) {
+      const ang = (s / n) * Math.PI * 2 + pass * 0.52;
+      const r = 19.5 - pass * 1.2;
+      const x = Math.max(-20, Math.min(20, Math.sin(ang) * r));
+      const z = Math.max(-20, Math.min(20, Math.cos(ang) * r));
+      if (isClear(x, z)) return [x, z];
+    }
+    return [0, 19.5];
+  }
   // Overhaul: the outer lanes of the 44 m container yard, kept clear of the
   // containers and the fence (used by FFA spawns and online rooms).
   if (mapKey === 'overhaul') {
@@ -22630,9 +23121,9 @@ function smSpawnFor(mapKey, slot, total) {
   }
   // duel spawn slot on the Shooting Range or Overhaul: the first half of the
   // slots are team A's seats, the second half team B's
-  if (mapKey === 'shooting-range' || mapKey === 'overhaul' || mapKey === 'neon') {
+  if (mapKey === 'shooting-range' || mapKey === 'overhaul' || mapKey === 'neon' || mapKey === 'sakura') {
     const duelNow = isDuelLikeMode(SMNet.mode) || isDuelLikeMode(state.activeMode);
-    if (!duelNow) return [0, 14];
+    if (!duelNow) return mapKey === 'sakura' ? [0, 19.5] : [0, 14];
     const n = state.activeMode === 'quick-draw' || SMNet.mode === 'quick-draw'
       ? 1 : Math.max(1, Math.min(3, SMNet.teamSize || state.duelTeamSize || 1));
     const team = s < n ? 0 : 1;
@@ -22759,6 +23250,9 @@ const SMNet = {
     } else if (this.map === 'vertical') {
       if (desc) desc.textContent = 'Vertical: six checkpoints stacked up towers and cranes. Grapple Trial, first to the finish wins.';
       if (size) size.textContent = 'SMALL';
+    } else if (this.map === 'sakura') {
+      if (desc) desc.textContent = 'Sakura: a Japanese shrine courtyard at dusk — a torii gate, paper lanterns and cherry blossom. Arena modes, first to the kill target wins.';
+      if (size) size.textContent = 'SMALL';
     } else if (this.map === 'neon') {
       if (desc) {
         desc.textContent = this.mode === 'one-chamber'
@@ -22868,10 +23362,7 @@ const SMNet = {
   async createFriendRoom(modeKey, mapKey, teamSize, fillBots) {
     const mode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
     let map = PICK_MAP_NAMES[mapKey] ? mapKey : 'overhaul';
-    if (MODE_OWN_MAP[mode]) map = MODE_OWN_MAP[mode];
-    else if (mode === 'duel') map = (map === 'neon' || map === 'overhaul') ? map : 'shooting-range';
-    else if (mode === 'one-chamber') map = (map === 'neon') ? 'neon' : 'overhaul';
-    else map = 'overhaul';
+    map = modePickMap(mode, map);
     this.wantedMode = mode;
     this.wantedMap = map;
     this.mode = mode;
@@ -24865,6 +25356,7 @@ loadDailyChallenges();
 loadWeeklyChallenges();
 loadWeaponStats();
 loadNightLook();
+if (typeof refreshCallingCardUI === 'function') refreshCallingCardUI();
 
 // ============================================================================
 // DUEL — 1v1, 2v2, 3v3 team PvP on the Shooting Range
@@ -24899,6 +25391,11 @@ function duelSpawnAt(teamSize, team, slot, mapKey = null) {
   const s = Math.max(0, Math.min(n - 1, slot | 0));
   const x = (s - (n - 1) * 0.5) * 3.2;
   const key = mapKey || (state && state.activeMap) || 'shooting-range';
+  if (key === 'sakura') {
+    // Sakura: team 0 beside the gate on the +Z side, team 1 past it on -Z
+    const z = (team | 0) === 0 ? 13.0 : -6.5;
+    return [x * 0.9, 0, z];
+  }
   if (key === 'dustline') {
     // Quick Draw: team 0 at the +Z mark, team 1 at the -Z mark
     const z = (team | 0) === 0 ? 10 : -10;
@@ -25091,6 +25588,14 @@ function updateQuickDraw(dt) {
         enemy.position.set(sp[0], floorY, sp[2]);
         if (ud.ropeMesh) ud.ropeMesh.visible = false;
       }
+    } else {
+      // online: an enemy bot hosted here goes back on its own mark too
+      const en = quickDrawEnemyEntity();
+      if (en) {
+        const sp = duelSpawnAt(1, 1, 0, 'dustline');
+        const floorY = getSupportHeightAtPoint(sp[0], sp[2], 0.05);
+        en.position.set(sp[0], floorY, sp[2]);
+      }
     }
     quickDrawBeginWait();
     return;
@@ -25103,15 +25608,30 @@ function updateQuickDraw(dt) {
   if (quickDraw.phase === 'draw' && quickDraw.botArmed) {
     quickDraw.botFireIn -= dt;
     if (quickDraw.botFireIn <= 0) {
-      quickDraw.botArmed = false;
       const enemy = quickDrawEnemyEntity();
       if (enemy && !state.playerDead) {
-        // one lethal shot from the enemy: the round is lost
-        const muzzle = new THREE.Vector3(enemy.position.x, enemy.position.y + 1.45, enemy.position.z);
-        const end = new THREE.Vector3(head.position.x, head.position.y - 0.2, head.position.z);
-        spawnBulletProjectile(muzzle, end);
+        // a real draw: the bot can miss, and it fires again if it does; a
+        // moving player is harder to hit, so standing still is risky
+        const motion = Math.hypot(state.velX || 0, state.velZ || 0) + Math.abs(state.velY || 0) * 0.8;
+        const chance = Math.max(0.28, Math.min(0.8, 0.7 - motion * 0.03 - (quickDraw.round | 0) * 0.02));
+        const hit = Math.random() < chance;
+        const from = new THREE.Vector3(enemy.position.x, enemy.position.y + 1.45, enemy.position.z);
+        const to = new THREE.Vector3(head.position.x, head.position.y - 0.55, head.position.z);
+        if (!hit) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          to.x += side * (0.55 + Math.random() * 0.45);
+          to.y += 0.3 + Math.random() * 0.5;
+        }
+        spawnBulletProjectile(from, to);
         playM4ShotSound();
-        damagePlayerFromBot(enemy, 999);
+        if (hit) {
+          quickDraw.botArmed = false;
+          damagePlayerFromBot(enemy, 999);
+        } else {
+          quickDraw.botFireIn = 0.32 + Math.random() * 0.34;
+        }
+      } else {
+        quickDraw.botArmed = false;
       }
     }
   }
