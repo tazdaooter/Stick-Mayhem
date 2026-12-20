@@ -3214,6 +3214,8 @@ const grenadeGeo = new THREE.SphereGeometry(0.055, 12, 10);
 const grenadeMat = new THREE.MeshLambertMaterial({ color: 0x33402c });
 const throwOriginTmp = new THREE.Vector3();
 const throwDirTmp = new THREE.Vector3();
+const throwEyeTmp = new THREE.Vector3();
+const throwAimTmp = new THREE.Vector3();
 const throwUpTmp = new THREE.Vector3();
 const throwRightTmp = new THREE.Vector3();
 const throwBackTmp = new THREE.Vector3();
@@ -4379,7 +4381,7 @@ function buildTomahawkModel() {
     band.add(new THREE.LineSegments(new THREE.EdgesGeometry(band.geometry, 25), lineMat));
     g.add(band);
   }
-  makeOutlinedPart(g, 0.040, 0.040, 0.018, 0, 0, 0.228, 0x8a929c);
+  makeOutlinedPart(g, 0.032, 0.032, 0.016, 0, 0, 0.228, 0x6d747d);
   // bearded blade: sweeps forward and up from the head of the shaft
   makeProfilePart(g, [
     [-0.150, 0.022], [-0.180, 0.016], [-0.285, -0.012], [-0.320, 0.050],
@@ -14695,14 +14697,14 @@ syncArmToBodyShoulder(spPillArm);
 // CoD-style overhand throw: the arm comes up from below, cocks the weapon by
 // the shoulder, whips it forward across the view and follows through down-left.
 // The weapon leaves the hand at the release point, mid-swing.
-const THROW_REST_POS = new THREE.Vector3(0.36, -0.56, -0.34);
+const THROW_REST_POS = new THREE.Vector3(0.40, -0.60, -0.48);
 const THROW_REST_ROT = new THREE.Euler(0.35, 0.45, 0.40);
-const THROW_COCK_POS = new THREE.Vector3(0.27, -0.03, -0.20);
-const THROW_COCK_ROT = new THREE.Euler(-0.95, 0.30, 1.05);
-const THROW_RELEASE_POS = new THREE.Vector3(0.02, -0.16, -0.50);
-const THROW_RELEASE_ROT = new THREE.Euler(0.85, 0.10, -0.25);
-const THROW_FOLLOW_POS = new THREE.Vector3(-0.16, -0.42, -0.44);
-const THROW_FOLLOW_ROT = new THREE.Euler(1.35, 0.05, -0.55);
+const THROW_COCK_POS = new THREE.Vector3(0.44, 0.06, -0.50);
+const THROW_COCK_ROT = new THREE.Euler(-1.15, 0.55, 0.55);
+const THROW_RELEASE_POS = new THREE.Vector3(0.06, -0.20, -0.62);
+const THROW_RELEASE_ROT = new THREE.Euler(0.35, 0.05, -0.15);
+const THROW_FOLLOW_POS = new THREE.Vector3(-0.16, -0.46, -0.56);
+const THROW_FOLLOW_ROT = new THREE.Euler(1.0, 0.05, -0.45);
 const THROW_RELEASE_AT = 0.47;
 
 const throwArmGroup = new THREE.Group();
@@ -14796,6 +14798,18 @@ function releaseThrowableFromHand(kind) {
   throwHeldRig.getWorldPosition(throwOriginTmp);
   camera.getWorldDirection(throwDirTmp);
   if (throwDirTmp.lengthSq() < 1e-6) throwDirTmp.set(0, 0, -1);
+  throwDirTmp.normalize();
+  // aim at the crosshair: the weapon leaves the hand off to the right, so it
+  // converges on whatever the crosshair is on instead of flying beside it
+  camera.getWorldPosition(throwEyeTmp);
+  const aimHits = castExactAimRay(45);
+  if (aimHits && aimHits.length > 0) {
+    throwAimTmp.copy(aimHits[0].point);
+  } else {
+    throwAimTmp.copy(throwEyeTmp).addScaledVector(throwDirTmp, kind === 'tomahawk' ? 13 : 20);
+  }
+  throwDirTmp.copy(throwAimTmp).sub(throwOriginTmp);
+  if (throwDirTmp.lengthSq() < 1) throwDirTmp.set(0, -0.05, -1);
   throwDirTmp.normalize();
   spawnThrowProjectile(kind, throwOriginTmp, throwDirTmp, false);
   if (typeof padRumble === 'function') padRumble(0.35, 0.45, 55);
