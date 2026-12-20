@@ -391,6 +391,34 @@
   #mm-overlay .menu-btn { width: 100%; margin-top: 10px; }
   #mm-error { color: #b91c1c; font-size: 11px; line-height: 1.4; margin-top: 8px; display: none; }
 
+  /* Play with friends: the private / squad room lobby */
+  #private-overlay {
+    display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 312;
+    pointer-events: auto; touch-action: manipulation;
+    background: rgba(26, 26, 26, 0.86);
+    align-items: center; justify-content: center; padding: 14px;
+    font-family: inherit;
+  }
+  #private-overlay.open { display: flex; }
+  #private-overlay .menu-panel { width: 340px; }
+  #private-mode-line { font-size: 10px; letter-spacing: 1px; color: var(--fx-ink-dim); margin-top: 2px; }
+  #private-code-row {
+    margin-top: 10px; font-size: 11px; letter-spacing: 1px; color: var(--fx-ink-dim);
+    text-align: center;
+  }
+  #private-code {
+    display: block; font-size: 26px; font-weight: 900; letter-spacing: 4px;
+    color: var(--fx-gold-hi); margin-top: 4px; user-select: all; -webkit-user-select: all;
+    text-shadow: 0 0 16px rgba(242, 177, 58, 0.35);
+  }
+  #private-status { font-size: 11px; line-height: 1.4; color: var(--fx-ink); margin-top: 8px; text-align: center; }
+  #private-players { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--fx-ink); }
+  #private-players div { padding: 5px 8px; border: 1px solid rgba(245, 190, 80, 0.22); border-radius: 4px; background: rgba(0, 0, 0, 0.22); }
+  #private-note { font-size: 10px; line-height: 1.45; color: var(--fx-ink-dim); margin-top: 8px; text-align: center; }
+  #private-overlay .menu-btn { width: 100%; margin-top: 8px; }
+  #private-error { color: #fca5a5; font-size: 11px; line-height: 1.4; margin-top: 8px; display: none; text-align: center; }
+  #btn-private-start.inactive { opacity: 0.55; }
+
   /* Loading screen error / retry */
   #ml-error {
     display: none; margin-top: 8px; font-size: 11px; color: #fca5a5; line-height: 1.4;
@@ -487,14 +515,14 @@
   }
   #hud-custom-bar.open { display: flex; }
 
-  #title-screen, #game-mode-screen, #map-select-screen, #loadout-screen, #skins-screen, #duel-screen {
+  #title-screen, #game-mode-screen, #map-select-screen, #loadout-screen, #skins-screen, #duel-screen, #friends-screen {
     display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 210;
     pointer-events: auto; touch-action: manipulation;
     background: rgba(242, 239, 233, 0.72);
     align-items: center; justify-content: center; padding: 14px;
   }
   #loadout-screen { z-index: 235; background: rgba(242, 239, 233, 0.84); }
-  #title-screen.open, #game-mode-screen.open, #map-select-screen.open, #loadout-screen.open, #skins-screen.open, #duel-screen.open { display: flex; }
+  #title-screen.open, #game-mode-screen.open, #map-select-screen.open, #loadout-screen.open, #skins-screen.open, #duel-screen.open, #friends-screen.open { display: flex; }
 
   .title-panel {
     width: 370px; max-width: 94vw; max-height: 88vh; overflow-y: auto;
@@ -821,7 +849,7 @@
 
   /* dark backdrops instead of the plain beige sheet */
   #game-mode-screen, #map-select-screen, #loadout-screen,
-  #skins-screen, #duel-screen {
+  #skins-screen, #duel-screen, #friends-screen {
     background:
       radial-gradient(ellipse at 50% 0%, rgba(96, 78, 46, 0.42) 0%, rgba(16, 14, 12, 0.94) 58%, #090807 100%);
   }
@@ -1129,6 +1157,7 @@
           <span>PLAY NOW</span>
         </button>
         <button id="btn-title-modes" class="sm-card-btn secondary" type="button">CHANGE MODE</button>
+        <button id="btn-title-friends" class="sm-card-btn secondary" type="button">PLAY WITH FRIENDS</button>
         <div class="sm-battlepass">
           <div class="sm-bp-art"></div>
           <span id="sm-pick-label" class="sm-pick-label">FREE FOR ALL · SHOOTING RANGE</span>
@@ -1164,6 +1193,14 @@
         <div class="sm-panel">
           <div class="sm-panel-title">DAILY CHALLENGES</div>
           <div id="sm-daily-list" style="font-size:11px;color:#f0ebe3;"></div>
+        </div>
+        <div class="sm-panel">
+          <div class="sm-panel-title">WEEKLY CHALLENGES</div>
+          <div id="sm-weekly-list" style="font-size:11px;color:#f0ebe3;"></div>
+        </div>
+        <div class="sm-panel">
+          <div class="sm-panel-title">GUN OF THE DAY</div>
+          <div id="sm-gun-of-day" style="font-size:11px;color:#f0ebe3;"></div>
         </div>
         <div class="sm-panel">
           <div class="sm-panel-title">WEAPON STATS</div>
@@ -1547,8 +1584,63 @@
     <div id="br-end-title">ELIMINATED</div>
     <div id="br-end-killer" style="display: none;"></div>
     <div id="br-end-sub">XP screen coming soon.</div>
+    <button id="btn-br-spectate" class="menu-btn" type="button" style="width: 100%; margin-top: 12px; display: none;">SPECTATE</button>
     <button id="btn-br-lobby" class="menu-btn title-play-btn" type="button" style="width: 100%; margin-top: 12px;">RETURN TO LOBBY</button>
     <button id="btn-br-report" class="menu-btn" type="button" style="width: 100%;">REPORT A PLAYER</button>
+  </div>
+</div>
+<button id="btn-stop-spectate" class="menu-btn" type="button" style="display: none; position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 330; padding: 8px 16px;">STOP SPECTATING</button>
+
+<div id="friends-screen">
+  <div class="title-panel" style="display: flex; flex-direction: column; gap: 10px;">
+    <div class="menu-title">PLAY WITH FRIENDS</div>
+    <div class="category-heading">MODE</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-fr-mode-ffa" class="mode-opt-btn active" type="button">FREE FOR ALL</button>
+      <button id="btn-fr-mode-duel" class="mode-opt-btn" type="button">DUEL</button>
+      <button id="btn-fr-mode-gungame" class="mode-opt-btn" type="button">GUN GAME</button>
+      <button id="btn-fr-mode-onechamber" class="mode-opt-btn" type="button">ONE IN THE CHAMBER</button>
+    </div>
+    <div class="category-heading">MAP</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-fr-map-overhaul" class="mode-opt-btn active" type="button">OVERHAUL</button>
+      <button id="btn-fr-map-neon" class="mode-opt-btn" type="button">NEON</button>
+      <button id="btn-fr-map-range" class="mode-opt-btn" type="button">SHOOTING RANGE</button>
+    </div>
+    <div id="fr-team-block" style="display: none; flex-direction: column; gap: 8px;">
+      <div class="category-heading">TEAM SIZE</div>
+      <div class="mode-toggle-group" style="flex-wrap: wrap;">
+        <button id="btn-fr-team-1" class="mode-opt-btn active" type="button">1 V 1</button>
+        <button id="btn-fr-team-2" class="mode-opt-btn" type="button">2 V 2</button>
+        <button id="btn-fr-team-3" class="mode-opt-btn" type="button">3 V 3</button>
+      </div>
+    </div>
+    <div class="category-heading">EMPTY SEATS</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-fr-nobots" class="mode-opt-btn active" type="button">FRIENDS ONLY</button>
+      <button id="btn-fr-bots" class="mode-opt-btn" type="button">SQUAD · BOTS FILL</button>
+    </div>
+    <div class="category-desc" id="fr-desc">Private room, friends only — no bots. Create a room and share the code.</div>
+    <button id="btn-fr-create" class="menu-btn title-play-btn" type="button" style="width: 100%;">CREATE ROOM</button>
+    <input id="input-fr-code" class="account-input" type="text" maxlength="12" autocomplete="off"
+      autocapitalize="off" spellcheck="false" placeholder="ROOM CODE" />
+    <button id="btn-fr-join" class="menu-btn" type="button" style="width: 100%;">JOIN ROOM</button>
+    <div class="account-msg" id="fr-msg"></div>
+    <button id="btn-fr-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
+  </div>
+</div>
+
+<div id="private-overlay">
+  <div class="menu-panel">
+    <div class="menu-title" id="private-title">PRIVATE ROOM</div>
+    <div id="private-mode-line">FREE FOR ALL · OVERHAUL</div>
+    <div id="private-code-row">ROOM CODE<span id="private-code">—</span></div>
+    <div id="private-status">CREATING ROOM…</div>
+    <div id="private-players"></div>
+    <div id="private-note">Friends only — no bots. Share the code: they tap PLAY WITH FRIENDS and JOIN ROOM.</div>
+    <div id="private-error"></div>
+    <button id="btn-private-start" class="menu-btn title-play-btn" type="button" style="width: 100%;">START MATCH</button>
+    <button id="btn-private-leave" class="menu-btn" type="button" style="width: 100%;">LEAVE ROOM</button>
   </div>
 </div>
 
@@ -1655,6 +1747,15 @@
           <button id="btn-killfx-gold" class="mode-opt-btn" type="button">GOLD</button>
           <button id="btn-killfx-violet" class="mode-opt-btn" type="button">VIOLET</button>
           <button id="btn-killfx-cyan" class="mode-opt-btn" type="button">CYAN</button>
+        </div>
+      </div>
+
+      <div class="settings-category">
+        <div class="category-heading">ARENA LOOK</div>
+        <div class="category-desc">Night rain darkens Overhaul and the Shooting Range with cool moonlight and falling rain, and adds rain to the Neon hall. Same gameplay, just atmosphere.</div>
+        <div class="mode-toggle-group" style="flex-wrap: wrap;">
+          <button id="btn-look-day" class="mode-opt-btn active" type="button">DAY</button>
+          <button id="btn-look-night" class="mode-opt-btn" type="button">NIGHT RAIN</button>
         </div>
       </div>
 
@@ -1915,11 +2016,11 @@ function playSample(out, name, o = {}) {
 // the one you just fired: offset from the top of the file, length, and the
 // short fade at the end so the cut itself never clicks.
 const SHOT_CUTS = {
-  shotRifle: { offset: 0.02, duration: 0.34, fadeOut: 0.12, volume: 0.85 },
-  shotAkm: { offset: 0.10, duration: 0.26, fadeOut: 0.08, volume: 1.7 },
-  shotPistol: { offset: 0.0, duration: 0.32, fadeOut: 0.12, volume: 0.95 },
-  shotGeneric: { offset: 0.02, duration: 0.24, fadeOut: 0.06, volume: 1.5 },
-  shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2, volume: 1.6 }
+  shotRifle: { offset: 0.02, duration: 0.34, fadeOut: 0.12, volume: 0.75 },
+  shotAkm: { offset: 0.10, duration: 0.26, fadeOut: 0.08, volume: 1.5 },
+  shotPistol: { offset: 0.0, duration: 0.32, fadeOut: 0.12, volume: 0.84 },
+  shotGeneric: { offset: 0.02, duration: 0.24, fadeOut: 0.06, volume: 1.32 },
+  shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2, volume: 1.4 }
 };
 
 function playM4ShotSound() {
@@ -1928,7 +2029,7 @@ function playM4ShotSound() {
   const now = ctx.currentTime;
 
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.5, now);
+  master.gain.setValueAtTime(0.44, now);
   // The recorded gunshots peak over 1.0 (the pistol is 1.28) and fast guns
   // overlap two or three shots. A soft limiter on the way out keeps those
   // overlaps clean and full instead of clipping — or, cranked too hard,
@@ -2224,14 +2325,14 @@ function botSoundOut(bot, range = 55) {
   const ctx = ensureAudio();
   if (!ctx) return null;
   const out = ctx.createGain();
-  out.gain.value = 0.45;
+  out.gain.value = 0.4;
   out.connect(ctx.destination);
   if (!bot || !bot.position || typeof head === 'undefined' || !head) return out;
   const dx = bot.position.x - head.position.x;
   const dz = bot.position.z - head.position.z;
   const dist = Math.hypot(dx, dz);
   if (dist > range) return null;
-  out.gain.value = 0.45 / (1 + (dist / 10) * (dist / 10));
+  out.gain.value = 0.4 / (1 + (dist / 10) * (dist / 10));
   if (ctx.createStereoPanner && dist > 0.01) {
     const yaw = head.rotation ? head.rotation.y : 0;
     const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
@@ -8398,6 +8499,16 @@ function showBREndScreen(won, subOverride, titleOverride) {
   }
   const reportBtn = document.getElementById('btn-br-report');
   if (reportBtn) reportBtn.style.display = won ? 'none' : '';
+  // Battle Royale: after being eliminated you can watch the rest of the round
+  const specBtn = document.getElementById('btn-br-spectate');
+  if (specBtn) {
+    const canSpec = !won && state.activeMode === 'battle-royale' &&
+      targets.some((t) => t && t.visible && t.userData && !t.userData.isDead);
+    specBtn.style.display = canSpec ? '' : 'none';
+  }
+  state.spectating = false;
+  const stopSpecEl = document.getElementById('btn-stop-spectate');
+  if (stopSpecEl) stopSpecEl.style.display = 'none';
   overlay.classList.add('open');
 }
 
@@ -14334,6 +14445,12 @@ const state = {
   brEnded: false,
   // who got the local player in Battle Royale: { name, bot } or { storm }
   lastKiller: null,
+  // killcam: a short camera cut to who got you before the respawn
+  killcam: null,
+  // spectate: watch the rest of a Battle Royale round after being eliminated
+  spectating: false,
+  spectateIndex: 0,
+  spectateTimer: 0,
   // this match's own tally for the scoreboard (offline play)
   matchDeaths: 0,
   matchScore: 0,
@@ -14567,6 +14684,20 @@ function damagePlayer(dmg, killerName, killerIsBot) {
     if (state.activeMode === 'battle-royale') {
       showBREndScreen(false);
     } else {
+      // killcam: the camera cuts to who got you until you respawn
+      let kTarget = null;
+      if (killerName && Array.isArray(targets)) {
+        for (let i = 0; i < targets.length; i++) {
+          const t = targets[i];
+          if (t && t.userData && t.userData.name === killerName) { kTarget = t; break; }
+        }
+      }
+      state.killcam = {
+        name: killerName || 'THE STORM',
+        target: kTarget,
+        pos: new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z),
+        timer: 2.4
+      };
       // Free For All and Duel: a small card names the killer and shows until
       // the respawn, the same place the kill card pops up
       smShowDeathCard(state.lastKiller);
@@ -14601,6 +14732,7 @@ function respawnPlayerInFFA() {
   state.playerDead = false;
   state.playerRespawnTimer = 0;
   state.lastKiller = null;
+  state.killcam = null;
   smHideDeathCard();
   state.maxHp = 300;
   state.hp = 300;
@@ -15082,6 +15214,12 @@ function showTitleScreen() {
   state.playerDead = false;
   state.playerRespawnTimer = 0;
   state.lastKiller = null;
+  state.killcam = null;
+  state.spectating = false;
+  state.spectateIndex = 0;
+  state.spectateTimer = 0;
+  const stopSpec = document.getElementById('btn-stop-spectate');
+  if (stopSpec) stopSpec.style.display = 'none';
   smHideDeathCard();
   if (typeof smScoreboardClose === 'function') smScoreboardClose();
   state.nearCase = null;
@@ -15146,6 +15284,10 @@ function showTitleScreen() {
   gameModeScreen.classList.remove('open');
   mapSelectScreen.classList.remove('open');
   closeSkinsMenu();
+  const friendEl = document.getElementById('friends-screen');
+  if (friendEl) friendEl.classList.remove('open');
+  const privEl = document.getElementById('private-overlay');
+  if (privEl) privEl.classList.remove('open');
   titleScreen.classList.add('open');
   if (document.pointerLockElement === canvas && document.exitPointerLock) {
     try { document.exitPointerLock(); } catch (_) {}
@@ -15352,6 +15494,131 @@ bindAction(document.getElementById('btn-play-online'), queuePickedMatch);
 bindAction(document.getElementById('btn-play-offline'), playOfflinePicked);
 bindAction(document.getElementById('btn-play-choice-cancel'), hidePlayChoice);
 
+// ---- play with friends: private room (no bots) or squad (bots fill) ---------
+const friendPick = { mode: 'free-for-all', map: 'overhaul', teamSize: 1, fillBots: false };
+const FR_MODE_IDS = {
+  'btn-fr-mode-ffa': 'free-for-all',
+  'btn-fr-mode-duel': 'duel',
+  'btn-fr-mode-gungame': 'gun-game',
+  'btn-fr-mode-onechamber': 'one-chamber'
+};
+function friendMapsFor(mode) {
+  if (mode === 'duel') return ['shooting-range', 'overhaul', 'neon'];
+  if (mode === 'one-chamber') return ['overhaul', 'neon'];
+  return ['overhaul'];
+}
+function refreshFriendsUI() {
+  const maps = friendMapsFor(friendPick.mode);
+  if (!maps.includes(friendPick.map)) friendPick.map = maps[0];
+  Object.keys(FR_MODE_IDS).forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.classList.toggle('active', FR_MODE_IDS[id] === friendPick.mode);
+  });
+  const mapBtns = {
+    overhaul: document.getElementById('btn-fr-map-overhaul'),
+    neon: document.getElementById('btn-fr-map-neon'),
+    'shooting-range': document.getElementById('btn-fr-map-range')
+  };
+  Object.keys(mapBtns).forEach((m) => {
+    const b = mapBtns[m];
+    if (!b) return;
+    b.style.display = maps.includes(m) ? '' : 'none';
+    b.classList.toggle('active', m === friendPick.map);
+  });
+  const teamBlock = document.getElementById('fr-team-block');
+  if (teamBlock) teamBlock.style.display = friendPick.mode === 'duel' ? 'flex' : 'none';
+  [1, 2, 3].forEach((n) => {
+    const b = document.getElementById('btn-fr-team-' + n);
+    if (b) b.classList.toggle('active', friendPick.teamSize === n);
+  });
+  const nob = document.getElementById('btn-fr-nobots');
+  const bot = document.getElementById('btn-fr-bots');
+  if (nob) nob.classList.toggle('active', !friendPick.fillBots);
+  if (bot) bot.classList.toggle('active', friendPick.fillBots);
+  const desc = document.getElementById('fr-desc');
+  if (desc) {
+    const modeName = PICK_MODE_NAMES[friendPick.mode] || friendPick.mode;
+    const mapName = PICK_MAP_NAMES[friendPick.map] || friendPick.map;
+    desc.textContent = (friendPick.fillBots ? 'Squad' : 'Private') + ' ' + modeName + ' on ' + mapName +
+      (friendPick.mode === 'duel' ? (' · ' + friendPick.teamSize + ' v ' + friendPick.teamSize) : '') +
+      (friendPick.fillBots ? ' — friends plus bots filling the empty seats.' : ' — online with your friends only, no bots.');
+  }
+}
+function openFriendsScreen() {
+  state.screen = 'friends';
+  titleScreen.classList.remove('open');
+  loadoutScreen.classList.remove('open');
+  gameModeScreen.classList.remove('open');
+  mapSelectScreen.classList.remove('open');
+  const friendEl = document.getElementById('friends-screen');
+  if (friendEl) friendEl.classList.add('open');
+  const msg = document.getElementById('fr-msg');
+  if (msg) msg.textContent = '';
+  refreshFriendsUI();
+}
+function closeFriendsScreen() {
+  const friendEl = document.getElementById('friends-screen');
+  if (friendEl) friendEl.classList.remove('open');
+  state.screen = 'title';
+  titleScreen.classList.add('open');
+}
+Object.keys(FR_MODE_IDS).forEach((id) => {
+  const b = document.getElementById(id);
+  if (b) bindAction(b, () => { friendPick.mode = FR_MODE_IDS[id]; refreshFriendsUI(); });
+});
+bindAction(document.getElementById('btn-fr-map-overhaul'), () => { friendPick.map = 'overhaul'; refreshFriendsUI(); });
+bindAction(document.getElementById('btn-fr-map-neon'), () => { friendPick.map = 'neon'; refreshFriendsUI(); });
+bindAction(document.getElementById('btn-fr-map-range'), () => { friendPick.map = 'shooting-range'; refreshFriendsUI(); });
+[1, 2, 3].forEach((n) => {
+  const b = document.getElementById('btn-fr-team-' + n);
+  if (b) bindAction(b, () => { friendPick.teamSize = n; refreshFriendsUI(); });
+});
+bindAction(document.getElementById('btn-fr-nobots'), () => { friendPick.fillBots = false; refreshFriendsUI(); });
+bindAction(document.getElementById('btn-fr-bots'), () => { friendPick.fillBots = true; refreshFriendsUI(); });
+bindAction(document.getElementById('btn-fr-create'), () => {
+  const msg = document.getElementById('fr-msg');
+  if (msg) msg.textContent = 'CREATING ROOM…';
+  const friendEl = document.getElementById('friends-screen');
+  if (friendEl) friendEl.classList.remove('open');
+  SMNet.createFriendRoom(friendPick.mode, friendPick.map, friendPick.teamSize, friendPick.fillBots);
+});
+bindAction(document.getElementById('btn-fr-join'), () => {
+  const input = document.getElementById('input-fr-code');
+  const code = input ? input.value.trim() : '';
+  const msg = document.getElementById('fr-msg');
+  if (!code) { if (msg) msg.textContent = 'Type the room code your friend sent you.'; return; }
+  if (msg) msg.textContent = 'JOINING ROOM…';
+  const friendEl = document.getElementById('friends-screen');
+  if (friendEl) friendEl.classList.remove('open');
+  SMNet.joinFriendRoom(code);
+});
+bindAction(document.getElementById('btn-fr-back'), closeFriendsScreen);
+bindAction(document.getElementById('btn-private-start'), () => {
+  if (!SMNet.room || !SMNet.friendRoom || SMNet.phase !== 'lobby') return;
+  const st = SMNet.roomState;
+  const hostId = (st && st.hostId) || SMNet.hostId || '';
+  if (hostId !== SMNet.sessionId) return;
+  try { SMNet.room.send('start'); } catch (_) {}
+  const status = document.getElementById('private-status');
+  if (status) status.textContent = 'STARTING MATCH…';
+});
+bindAction(document.getElementById('btn-private-leave'), () => {
+  SMNet.leaveMatch();
+  showTitleScreen();
+});
+(function initFriendCodeInput() {
+  const input = document.getElementById('input-fr-code');
+  if (!input) return;
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const joinBtn = document.getElementById('btn-fr-join');
+      if (joinBtn) joinBtn.click();
+    }
+  });
+})();
+bindAction(document.getElementById('btn-title-friends'), openFriendsScreen);
+
 loadPick();
 refreshPickUI();
 
@@ -15479,6 +15746,12 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.gunGame = isGunGame;
   state.gunGameStep = 0;
   state.oneChamber = isOneChamber;
+  state.killcam = null;
+  state.spectating = false;
+  state.spectateIndex = 0;
+  state.spectateTimer = 0;
+  const stopSpec = document.getElementById('btn-stop-spectate');
+  if (stopSpec) stopSpec.style.display = 'none';
   killCardEl.classList.remove('show');
   killFlashEl.style.opacity = '0';
   btnCrouch.classList.remove('active');
@@ -15559,6 +15832,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     state.pitch = 0;
   }
 
+  // the night rain arena look (a local setting) on top of the map's own lights
+  applyArenaNightLook();
   // Gun Game starts on the first ladder gun; One in the Chamber is the .357
   // magnum with a single lethal shot, so the rig is set for the mode first.
   // The player's own loadout is kept aside and put back on leaving the match.
@@ -17701,6 +17976,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'Escape') {
+    if (state.spectating) { stopSpectate(); return; }
     if (smScoreboardIsOpen()) { smScoreboardClose(); return; }
     if (state.isCustomizingHUD) {
       exitCustomizeHUD();
@@ -18282,7 +18558,7 @@ function updateBotsArticulationAndAI(dt) {
   // In an online duel this client hosts the enemy bot, and its hits go to the
   // server even while the menu is open, so the bot used to finish the duel
   // while you browsed the loadout and send you back to the lobby.
-  if (state.isPaused || state.isCustomizingHUD) return;
+  if ((state.isPaused && !state.spectating) || state.isCustomizingHUD) return;
   const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel' ||
     state.activeMode === 'gun-game' || state.activeMode === 'one-chamber';
   const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
@@ -18317,6 +18593,16 @@ function updateBotsArticulationAndAI(dt) {
       d.aiIsADS = (d.netFlags & 16) !== 0;
       d.aiUsingKnife = (d.netFlags & 32) !== 0;
       if (d.knifeMesh) d.knifeMesh.visible = d.aiUsingKnife;
+      // other players / bots hosted elsewhere: hear their steps and reloads
+      if (d.grounded && speed > 1.7) {
+        d.stepTimer = (d.stepTimer || 0) - dt * (speed > 6 ? 1.5 : 1.0);
+        if (d.stepTimer <= 0) { d.stepTimer = 0.36; playBotFootstepSound(bot, speed > 6 ? 0.6 : 0.42); }
+      } else {
+        d.stepTimer = 0.12;
+      }
+      const reloadingNow = (d.netFlags & 64) !== 0;
+      if (reloadingNow && !d.prevReloading) playBotReloadSound(bot);
+      d.prevReloading = reloadingNow;
       d.hitFlashTimer = Math.max(0, (d.hitFlashTimer || 0) - dt);
       d.spawnProtectTimer = Math.max(0, (d.spawnProtectTimer || 0) - dt);
       animateBotArticulation(bot, dt);
@@ -18441,6 +18727,15 @@ function updateBotsArticulationAndAI(dt) {
     d.aiTacSprintTimer = Math.max(0, d.aiTacSprintTimer - dt);
     d.aiGrappleCooldown = Math.max(0, d.aiGrappleCooldown - dt);
     d.aiFireCooldown = Math.max(0, d.aiFireCooldown - dt);
+    d.aiReloadTimer = Math.max(0, (d.aiReloadTimer || 0) - dt);
+    // bot footsteps: you hear them coming, quieter with distance
+    const botSpeed = Math.hypot(d.velX || 0, d.velZ || 0);
+    if (d.grounded && botSpeed > 1.7) {
+      d.stepTimer = (d.stepTimer || 0) - dt * (botSpeed > 6 ? 1.5 : 1.0);
+      if (d.stepTimer <= 0) { d.stepTimer = 0.36; playBotFootstepSound(bot, botSpeed > 6 ? 0.6 : 0.42); }
+    } else {
+      d.stepTimer = 0.12;
+    }
     d.aiSlashAnim = Math.max(0, d.aiSlashAnim - dt);
     d.wallPushTimer = Math.max(0, d.wallPushTimer - dt);
     d.spawnProtectTimer = Math.max(0, (d.spawnProtectTimer || 0) - dt);
@@ -18754,7 +19049,7 @@ function updateBotsArticulationAndAI(dt) {
       d.grounded = false;
     }
 
-    if (aimPos && d.aiFireCooldown <= 0 && d.aiTargetType !== 'zone') {
+    if (aimPos && d.aiFireCooldown <= 0 && d.aiTargetType !== 'zone' && (d.aiReloadTimer || 0) <= 0) {
       const useKnife = !d.hasFirearm || horizDist <= 2.35;
       d.aiUsingKnife = useKnife;
       if (d.knifeMesh) d.knifeMesh.visible = useKnife;
@@ -18773,6 +19068,9 @@ function updateBotsArticulationAndAI(dt) {
       } else if (d.hasFirearm && hasLineOfSightBetween(botAimOrigin, aimPos)) {
         d.aiFireCooldown = 0.42 + Math.random() * 0.32;
         playBotShotSound(bot);
+        // bots run dry after a magazine: a reload beat with its own sound
+        d.aiAmmo = typeof d.aiAmmo === 'number' ? d.aiAmmo - 1 : 9;
+        if (d.aiAmmo <= 0) { d.aiAmmo = 10; d.aiReloadTimer = 1.5; playBotReloadSound(bot); }
         const spread = d.aiIsADS ? 0.135 : 0.255; // medium bot accuracy
         botAimDir.subVectors(aimPos, botAimOrigin).normalize();
         botAimDir.x += (Math.random() - 0.5) * spread;
@@ -18908,6 +19206,12 @@ function updatePlayer(dt) {
   if (!state.activeMode || state.isPaused || state.isCustomizingHUD) return;
 
   if (state.playerDead) {
+    // killcam: while it runs, the camera shows who got you (arena modes)
+    if (state.killcam && state.killcam.timer > 0) {
+      state.killcam.timer -= dt;
+      updateKillcamCamera();
+    }
+    if (state.activeMode === 'battle-royale') return;
     state.playerRespawnTimer -= dt;
     if (state.playerRespawnTimer <= 0) {
       respawnPlayerInFFA();
@@ -20310,6 +20614,12 @@ const SMNet = {
   team: 0,
   killsA: 0,
   killsB: 0,
+  // play with friends: a host-made room (friends only or squad with bots fill)
+  friendRoom: false,
+  friendFillBots: false,
+  friendCode: '',
+  joinCode: '',
+  privateCode: '',
 
   entities: new Map(),
   hostedBots: [],
@@ -20458,6 +20768,128 @@ const SMNet = {
     this.connect();
   },
 
+  // ---- play with friends: private room (no bots) or squad (bots fill) ------
+  openFriendLobby(statusText) {
+    this.friendRoom = true;
+    this.phase = 'connecting';
+    this.errorText = '';
+    this.statusText = statusText || 'CONNECTING…';
+    const mm = smEl('mm-overlay');
+    if (mm) mm.classList.remove('open');
+    const el = smEl('private-overlay');
+    if (el) el.classList.add('open');
+    this.updateFriendUI();
+  },
+
+  async createFriendRoom(modeKey, mapKey, teamSize, fillBots) {
+    const mode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
+    let map = PICK_MAP_NAMES[mapKey] ? mapKey : 'overhaul';
+    if (mode === 'duel') map = (map === 'neon' || map === 'overhaul') ? map : 'shooting-range';
+    else if (mode === 'one-chamber') map = (map === 'neon') ? 'neon' : 'overhaul';
+    else map = 'overhaul';
+    this.wantedMode = mode;
+    this.wantedMap = map;
+    this.mode = mode;
+    this.map = map;
+    this.teamSize = Math.max(1, Math.min(3, teamSize | 0)) || 1;
+    this.friendFillBots = !!fillBots;
+    this.friendCode = '';
+    this.joinCode = '';
+    this.privateCode = '';
+    this.humans = 0;
+    this.bots = 0;
+    this.timeLeft = 0;
+    this.gameStarted = false;
+    this.openFriendLobby('CREATING ROOM…');
+    const url = await smResolveServerUrl();
+    if (this.phase !== 'connecting' || !this.friendRoom) return;
+    if (!url) {
+      this.onConnectionError('No Stick Mayhem server answered. Check your connection and try again.');
+      return;
+    }
+    this.serverUrl = url;
+    this.connect('create');
+  },
+
+  async joinFriendRoom(rawCode) {
+    const code = String(rawCode == null ? '' : rawCode).trim();
+    if (!code) return;
+    this.joinCode = code;
+    this.friendCode = code;
+    this.friendFillBots = false;
+    this.gameStarted = false;
+    this.openFriendLobby('JOINING ROOM…');
+    const url = await smResolveServerUrl();
+    if (this.phase !== 'connecting' || !this.friendRoom) return;
+    if (!url) {
+      this.onConnectionError('No Stick Mayhem server answered. Check your connection and try again.');
+      return;
+    }
+    this.serverUrl = url;
+    this.connect('joinById');
+  },
+
+  updateFriendUI() {
+    if (!this.friendRoom) return;
+    const el = smEl('private-overlay');
+    if (!el || !el.classList.contains('open')) return;
+    const modeTitle = SM_MODE_TITLES[this.mode] || this.mode || '';
+    const mapTitle = SM_MAP_TITLES[this.map] || this.map || '';
+    const line = smEl('private-mode-line');
+    if (line) line.textContent = modeTitle + ' · ' + mapTitle;
+    const title = smEl('private-title');
+    if (title) title.textContent = this.friendFillBots ? 'SQUAD ROOM' : 'PRIVATE ROOM';
+    const st = this.roomState;
+    const hostId = (st && st.hostId) || this.hostId || '';
+    const isHost = !!hostId && hostId === this.sessionId;
+    const code = (this.room && this.room.roomId) || '—';
+    const codeEl = smEl('private-code');
+    if (codeEl) codeEl.textContent = code;
+    const status = smEl('private-status');
+    if (status) {
+      if (this.phase === 'connecting') status.textContent = this.statusText || 'CONNECTING…';
+      else if (this.phase === 'failed') status.textContent = 'CONNECTION FAILED';
+      else if (this.phase === 'lobby') status.textContent = isHost
+        ? 'You are the host. Start when your friends have joined.'
+        : 'Waiting for the host to start the match…';
+      else status.textContent = '';
+    }
+    const playersEl = smEl('private-players');
+    if (playersEl) {
+      let h = '';
+      if (st && st.players) {
+        st.players.forEach((p, id) => {
+          if (p.isBot) return;
+          h += '<div>' + smEscHtml(p.name || 'PLAYER') +
+            (id === this.sessionId ? ' · YOU' : '') +
+            (id === hostId ? ' · HOST' : '') + '</div>';
+        });
+      }
+      playersEl.innerHTML = h || '<div>No players yet…</div>';
+    }
+    const note = smEl('private-note');
+    if (note) {
+      note.textContent = this.friendFillBots
+        ? 'Squad room — empty seats are filled with bots when the host starts.'
+        : 'Friends only — no bots. Share the code: they tap PLAY WITH FRIENDS and JOIN ROOM.';
+    }
+    const errEl = smEl('private-error');
+    if (errEl) {
+      const showErr = this.phase === 'failed' && this.errorText;
+      errEl.style.display = showErr ? 'block' : 'none';
+      errEl.textContent = showErr ? this.errorText : '';
+    }
+    const startBtn = smEl('btn-private-start');
+    if (startBtn) {
+      const canShow = this.friendRoom && this.phase === 'lobby' && this.online;
+      startBtn.style.display = canShow ? '' : 'none';
+      startBtn.classList.toggle('inactive', !isHost);
+      startBtn.textContent = isHost ? 'START MATCH' : 'WAITING FOR HOST…';
+    }
+    const leaveBtn = smEl('btn-private-leave');
+    if (leaveBtn) leaveBtn.textContent = this.phase === 'failed' ? 'BACK' : 'LEAVE ROOM';
+  },
+
   smPickSdk(mod) {
     if (!mod) return null;
     const cands = [mod, mod.default];
@@ -20501,12 +20933,14 @@ const SMNet = {
     throw new Error('Could not load the Colyseus client library.' + (reason ? ' ' + reason : ''));
   },
 
-  async connect() {
+  async connect(joinMode = 'joinOrCreate') {
     if (this.connecting) return;
     this.connecting = true;
     this.errorText = '';
-    this.statusText = 'CONNECTING TO SERVER… (a sleeping free server can take up to a minute to wake)';
-    this.updateMatchmakingUI();
+    this.statusText = this.friendRoom
+      ? (joinMode === 'create' ? 'CREATING ROOM…' : 'JOINING ROOM…')
+      : 'CONNECTING TO SERVER… (a sleeping free server can take up to a minute to wake)';
+    if (this.friendRoom) this.updateFriendUI(); else this.updateMatchmakingUI();
     this.connectSeq = (this.connectSeq || 0) + 1;
     const seq = this.connectSeq;
     // free Render web services sleep after 15 minutes without traffic and take
@@ -20520,11 +20954,13 @@ const SMNet = {
     try {
       const sdk = await this.loadSdk();
       if (seq !== this.connectSeq) { clearTimeout(guard); return; }
-      this.statusText = 'JOINING MATCHMAKING ROOM…';
-      this.updateMatchmakingUI();
+      this.statusText = this.friendRoom
+        ? (joinMode === 'create' ? 'CREATING ROOM…' : 'JOINING ROOM…')
+        : 'JOINING MATCHMAKING ROOM…';
+      if (this.friendRoom) this.updateFriendUI(); else this.updateMatchmakingUI();
       const client = new sdk.Client(this.serverUrl);
       this.client = client;
-      const room = await client.joinOrCreate('stick_mayhem', {
+      const baseOpts = {
         mode: this.mode,
         map: this.map,
         name: smPlayerName(),
@@ -20532,7 +20968,19 @@ const SMNet = {
         // the login token (when signed in) and this device, so a ban holds
         auth: smAccountToken(),
         deviceId: smDeviceId(),
-      });
+      };
+      let room;
+      if (joinMode === 'create') {
+        // a host-made room: never matched into the public queue
+        room = await client.create('stick_mayhem', Object.assign({}, baseOpts, {
+          private: true,
+          fillBots: !!this.friendFillBots,
+        }));
+      } else if (joinMode === 'joinById') {
+        room = await client.joinById(this.joinCode, baseOpts);
+      } else {
+        room = await client.joinOrCreate('stick_mayhem', baseOpts);
+      }
       clearTimeout(guard);
       if (seq !== this.connectSeq) {
         try { room.leave(true); } catch (_) {}
@@ -20543,8 +20991,9 @@ const SMNet = {
       this.online = true;
       this.connecting = false;
       this.phase = 'lobby';
-      this.statusText = 'WAITING FOR PLAYERS…';
+      this.statusText = this.friendRoom ? '' : 'WAITING FOR PLAYERS…';
       if (room.state) this.roomState = room.state;
+      if (this.friendRoom) this.privateCode = room.roomId;
       // the handlers below belong to this room only: once the player leaves it
       // (RETURN TO LOBBY), a late message from it is ignored, so an old match
       // can never pop its result screen over the menu
@@ -20582,6 +21031,7 @@ const SMNet = {
       room.onLeave((code) => { if (live()) this.onRoomLeft(code); });
       this.updateLobbyFromState();
       this.updateMatchmakingUI();
+      if (this.friendRoom) this.updateFriendUI();
     } catch (err) {
       clearTimeout(guard);
       if (seq !== this.connectSeq) return;
@@ -20595,6 +21045,8 @@ const SMNet = {
         this.onConnectionError(raw.trim());
         this.statusText = 'BANNED';
         this.updateMatchmakingUI();
+      } else if (this.friendRoom && joinMode === 'joinById' && /not found|404|invalid|couldn'?t find/i.test(raw)) {
+        this.onConnectionError('No room with that code. Check the code and try again.');
       } else {
         this.onConnectionError(smErrorText(err));
       }
@@ -20607,6 +21059,7 @@ const SMNet = {
     this.statusText = 'CONNECTION FAILED';
     this.phase = 'failed';
     this.updateMatchmakingUI();
+    if (this.friendRoom) this.updateFriendUI();
     const overlay = smEl('map-loading-overlay');
     if (overlay && overlay.classList.contains('open')) this.loadingError(this.errorText);
   },
@@ -20634,6 +21087,8 @@ const SMNet = {
     this.gameStarted = false;
     const mm = smEl('mm-overlay');
     if (mm) mm.classList.remove('open');
+    const po = smEl('private-overlay');
+    if (po) po.classList.remove('open');
     this.showLoading();
     this.setLoadingStep(1, 'CONNECTING TO SERVER');
     this.setLoadingStep(2, 'JOINING MATCHMAKING ROOM');
@@ -20986,6 +21441,7 @@ const SMNet = {
     state.playerDead = false;
     state.playerRespawnTimer = 0;
     state.lastKiller = null;
+    state.killcam = null;
     smHideDeathCard();
     state.maxHp = p.maxHp || 300;
     state.hp = p.hp || state.maxHp;
@@ -21079,6 +21535,24 @@ const SMNet = {
       if (msg.fx && typeof spawnWhiteoutKillFX === 'function') {
         const fxPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
         spawnWhiteoutKillFX(fxPos, msg.fx);
+      }
+      // killcam: cut to the killer (a friend or a bot) until you respawn
+      if (state.activeMode !== 'battle-royale') {
+        let kTarget = null;
+        if (msg.k) {
+          kTarget = (this.entities && this.entities.get) ? (this.entities.get(msg.k) || null) : null;
+          if (!kTarget) {
+            for (let i = 0; i < targets.length; i++) {
+              if (targets[i].userData && targets[i].userData.netId === msg.k) { kTarget = targets[i]; break; }
+            }
+          }
+        }
+        state.killcam = {
+          name: msg.kn || 'THE STORM',
+          target: kTarget,
+          pos: new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z),
+          timer: 2.4
+        };
       }
       // your killstreak chain breaks when you go down
       state.streak = 0;
@@ -21199,6 +21673,15 @@ const SMNet = {
     this.phase = 'idle';
     const mm = smEl('mm-overlay');
     if (mm) mm.classList.remove('open');
+    const po = smEl('private-overlay');
+    if (po) po.classList.remove('open');
+    if (this.friendRoom && !wasLoadingOrPlaying && !ended) {
+      this.friendRoom = false;
+      this.friendFillBots = false;
+      this.joinCode = '';
+      this.errorText = '';
+      showTitleScreen();
+    }
     if (wasLoadingOrPlaying) {
       state.isPaused = true;
       const overlay = smEl('map-loading-overlay');
@@ -21240,8 +21723,14 @@ const SMNet = {
     this.gameStarted = false;
     this.phase = 'idle';
     this.errorText = '';
+    this.friendRoom = false;
+    this.friendFillBots = false;
+    this.joinCode = '';
+    this.privateCode = '';
     const mm = smEl('mm-overlay');
     if (mm) mm.classList.remove('open');
+    const po = smEl('private-overlay');
+    if (po) po.classList.remove('open');
     const overlay = smEl('map-loading-overlay');
     if (overlay) overlay.classList.remove('open');
     return finishing;
@@ -21283,7 +21772,8 @@ const SMNet = {
         this.lobbyUiAcc += dt;
         if (this.lobbyUiAcc >= 0.2) {
           this.lobbyUiAcc = 0;
-          this.updateMatchmakingUI();
+          if (this.friendRoom) this.updateFriendUI();
+          else this.updateMatchmakingUI();
         }
       }
     }
@@ -21486,6 +21976,8 @@ function updateProgressUI() {
     kdEl.textContent = kd.toFixed(2);
   }
   updateDailyUI();
+  updateWeeklyUI();
+  updateGunOfDayUI();
   updateWeaponStatsUI();
 }
 
@@ -21534,6 +22026,9 @@ function awardKillXP(zone) {
   let gain = XP_KILL;
   if (zone === 'head') gain += XP_HEADSHOT;
   if (state.usingKnife) gain += XP_MELEE_KILL;
+  // Gun of the Day: kills with today's gun earn 50% more XP
+  const killGun = state.usingKnife ? 'knife' : (state.heldWeaponId || getEquippedWeaponSpec().id);
+  if (killGun && killGun === gunOfTheDayId()) gain = Math.round(gain * 1.5);
   return awardXP(gain);
 }
 
@@ -21571,6 +22066,7 @@ function loadDailyChallenges() {
   updateDailyUI();
 }
 function bumpDaily(type, n = 1) {
+  bumpWeekly(type, n);
   let changed = false;
   for (const g of dailyChallenges.goals) {
     if (g.done || g.type !== type) continue;
@@ -21595,6 +22091,94 @@ function updateDailyUI() {
     (g.done ? 'color:#7bd88f;' : '') + '"><span>' + g.label + '</span><span>' +
     g.prog + '/' + g.goal + (g.done ? ' ✓' : '') + '</span></div>'
   ).join('');
+}
+
+// ---- weekly challenges and the gun of the day (kept on the phone) ----------
+const WEEKLY_KEY = 'sketch_fps_weekly_v1';
+let weeklyChallenges = { week: '', goals: [] };
+const WEEKLY_POOL = [
+  { type: 'kills', label: 'GET 100 KILLS', goal: 100, xp: 500 },
+  { type: 'headshot', label: 'GET 25 HEADSHOTS', goal: 25, xp: 550 },
+  { type: 'win', label: 'WIN 3 MATCHES', goal: 3, xp: 700 },
+  { type: 'match', label: 'FINISH 8 MATCHES', goal: 8, xp: 400 },
+  { type: 'case', label: 'OPEN 10 LOOT CASES', goal: 10, xp: 450 },
+  { type: 'shot', label: 'FIRE 400 SHOTS', goal: 400, xp: 400 }
+];
+function isoWeekKey() {
+  const d = new Date();
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = (t.getUTCDay() + 6) % 7;
+  t.setUTCDate(t.getUTCDate() - day + 3);
+  const first = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((t - first) / 86400000 - 3 + (first.getUTCDay() + 6) % 7) / 7);
+  return t.getUTCFullYear() + '-W' + week;
+}
+function loadWeeklyChallenges() {
+  const week = isoWeekKey();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(WEEKLY_KEY) || 'null'); } catch (_) {}
+  if (saved && saved.week === week && Array.isArray(saved.goals) && saved.goals.length) {
+    weeklyChallenges = saved;
+  } else {
+    let seed = 0;
+    for (let i = 0; i < week.length; i++) seed = (seed * 31 + week.charCodeAt(i)) >>> 0;
+    const pool = WEEKLY_POOL.slice();
+    const pick = [];
+    while (pick.length < 3 && pool.length) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pick.push(pool.splice(seed % pool.length, 1)[0]);
+    }
+    weeklyChallenges = { week, goals: pick.map((g) => ({ ...g, prog: 0, done: false })) };
+    try { localStorage.setItem(WEEKLY_KEY, JSON.stringify(weeklyChallenges)); } catch (_) {}
+  }
+  updateWeeklyUI();
+}
+function bumpWeekly(type, n = 1) {
+  if (!weeklyChallenges.goals || !weeklyChallenges.goals.length) return;
+  let changed = false;
+  for (const g of weeklyChallenges.goals) {
+    if (g.done || g.type !== type) continue;
+    g.prog = Math.min(g.goal, g.prog + n);
+    changed = true;
+    if (g.prog >= g.goal) {
+      g.done = true;
+      awardXP(g.xp);
+      showProgressToast('WEEKLY COMPLETE', g.label + ' · +' + g.xp + ' XP');
+    }
+  }
+  if (changed) {
+    try { localStorage.setItem(WEEKLY_KEY, JSON.stringify(weeklyChallenges)); } catch (_) {}
+    updateWeeklyUI();
+  }
+}
+function updateWeeklyUI() {
+  const box = document.getElementById('sm-weekly-list');
+  if (!box) return;
+  if (!weeklyChallenges.goals || !weeklyChallenges.goals.length) {
+    box.innerHTML = '<span style="color:#b8a888;">Loading…</span>';
+    return;
+  }
+  box.innerHTML = weeklyChallenges.goals.map((g) =>
+    '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;' +
+    (g.done ? 'color:#7bd88f;' : '') + '"><span>' + g.label + '</span><span>' +
+    g.prog + '/' + g.goal + (g.done ? ' ✓' : '') + '</span></div>'
+  ).join('');
+}
+const GUN_OF_DAY_LIST = ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'g17', 'heavy', 'machine', 'magnum'];
+function gunOfTheDayId() {
+  const today = new Date().toISOString().slice(0, 10);
+  let h = 0;
+  for (let i = 0; i < today.length; i++) h = (h * 31 + today.charCodeAt(i)) >>> 0;
+  return GUN_OF_DAY_LIST[h % GUN_OF_DAY_LIST.length];
+}
+function updateGunOfDayUI() {
+  const box = document.getElementById('sm-gun-of-day');
+  if (!box) return;
+  const id = gunOfTheDayId();
+  const spec = WEAPON_CATALOG[id];
+  const name = (spec && spec.name) || id.toUpperCase();
+  box.innerHTML = '<div style="font-size:13px;font-weight:900;color:#fbe7b6;">' + name + '</div>' +
+    '<div style="font-size:10px;color:#b8a888;margin-top:2px;">+50% XP for kills with this gun today</div>';
 }
 function loadWeaponStats() {
   try {
@@ -21804,17 +22388,245 @@ function playFootstepSound(vol = 0.45) {
   const ctx = ensureAudio();
   if (!ctx || !noiseBuffer) return;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(vol * 0.42, ctx.currentTime);
+  master.gain.setValueAtTime(vol * 0.52, ctx.currentTime);
   master.connect(ctx.destination);
   const now = ctx.currentTime;
   soundNoise(ctx, master, { t: now, type: 'lowpass', freq: 420, freqTo: 130, decay: 0.085, gain: 0.7, q: 0.6, attack: 0.005 });
   soundTone(ctx, master, { t: now, type: 'triangle', freq: 95, freqTo: 55, decay: 0.07, gain: 0.45 });
 }
 
+// Another player's (or a bot's) footstep, from where they are: the same soft
+// step as your own, quieter with distance and panned to their side.
+function playBotFootstepSound(bot, vol = 0.55) {
+  const ctx = ensureAudio();
+  const out = botSoundOut(bot, 30);
+  if (!ctx || !out || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(vol * 0.6, now);
+  g.connect(out);
+  soundNoise(ctx, g, { t: now, type: 'lowpass', freq: 420, freqTo: 130, decay: 0.095, gain: 0.75, q: 0.6, attack: 0.005 });
+  soundTone(ctx, g, { t: now, type: 'triangle', freq: 95, freqTo: 55, decay: 0.075, gain: 0.5 });
+}
+
+// A bot's reload: the magazine clicks out and seats home again, at its place.
+function playBotReloadSound(bot) {
+  const ctx = ensureAudio();
+  const out = botSoundOut(bot, 26);
+  if (!ctx || !out || !noiseBuffer) return;
+  const now = ctx.currentTime;
+  soundNoise(ctx, out, { t: now, type: 'bandpass', freq: 1900, freqTo: 900, decay: 0.07, gain: 0.4, q: 1.4, attack: 0.004 });
+  soundTone(ctx, out, { t: now + 0.03, type: 'square', freq: 180, freqTo: 110, decay: 0.05, gain: 0.25 });
+  soundNoise(ctx, out, { t: now + 0.62, type: 'bandpass', freq: 1300, freqTo: 600, decay: 0.09, gain: 0.5, q: 1.2, attack: 0.004 });
+  soundTone(ctx, out, { t: now + 0.63, type: 'triangle', freq: 130, freqTo: 70, decay: 0.08, gain: 0.45 });
+}
+
+// ---- arena look: night rain (a local setting, same gameplay) ----------------
+const NIGHT_KEY = 'sketch_fps_night_v1';
+let arenaNight = false;
+let rainEffect = null;
+const RAIN_COUNT = 220;
+const rainData = [];
+function loadNightLook() {
+  try { arenaNight = localStorage.getItem(NIGHT_KEY) === '1'; } catch (_) {}
+  syncNightUI();
+  applyArenaNightLook();
+}
+function syncNightUI() {
+  const d = document.getElementById('btn-look-day');
+  const n = document.getElementById('btn-look-night');
+  if (d) d.classList.toggle('active', !arenaNight);
+  if (n) n.classList.toggle('active', arenaNight);
+}
+function setNightLook(on) {
+  arenaNight = !!on;
+  try { localStorage.setItem(NIGHT_KEY, arenaNight ? '1' : '0'); } catch (_) {}
+  syncNightUI();
+  applyArenaNightLook();
+}
+function setLookBtnNight(on) {
+  // the two buttons are bound once the elements exist
+  return function () { setNightLook(on); };
+}
+if (typeof document !== 'undefined') {
+  const bd = document.getElementById('btn-look-day');
+  const bn = document.getElementById('btn-look-night');
+  if (bd) bd.addEventListener('click', () => setNightLook(false));
+  if (bn) bn.addEventListener('click', () => setNightLook(true));
+}
+// The arena maps (Overhaul, the Shooting Range and the Neon hall) can wear a
+// night look: darker sky and cooler light, plus falling rain around the camera.
+function applyArenaNightLook() {
+  if (typeof state === 'undefined' || !state || !state.activeMode) return;
+  const mapKey = state.activeMap;
+  if (mapKey !== 'overhaul' && mapKey !== 'shooting-range' && mapKey !== 'neon') return;
+  if (mapKey === 'neon') {
+    // the hall is already a dark room: the night setting adds rain only
+    return;
+  }
+  // put the map's day look back first (so toggling DAY restores it live)
+  ambientLight.intensity = 0.72;
+  sun.intensity = 0.42;
+  sun.color.setHex(0xfff5e8);
+  scene.background = new THREE.Color(0xb8b0a4);
+  scene.fog.color.setHex(0xb8b0a4);
+  if (mapKey === 'overhaul') { scene.fog.near = 18; scene.fog.far = 96; }
+  else { scene.fog.near = 22; scene.fog.far = 65; }
+  if (!arenaNight) return;
+  ambientLight.intensity = 0.3;
+  sun.intensity = 0.18;
+  sun.color.setHex(0xa7c0ff);
+  scene.background = new THREE.Color(0x0a0f1c);
+  scene.fog.color.setHex(0x0a0f1c);
+  scene.fog.near = 12;
+  scene.fog.far = 74;
+}
+function ensureRain() {
+  if (rainEffect) return rainEffect;
+  const positions = new Float32Array(RAIN_COUNT * 6);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.LineBasicMaterial({ color: 0xa9c4ff, transparent: true, opacity: 0.32, depthWrite: false });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.visible = false;
+  scene.add(lines);
+  for (let i = 0; i < RAIN_COUNT; i++) {
+    rainData.push({
+      x: (Math.random() - 0.5) * 30,
+      z: (Math.random() - 0.5) * 30,
+      y: Math.random() * 14,
+      speed: 16 + Math.random() * 8,
+      len: 0.55 + Math.random() * 0.5
+    });
+  }
+  rainEffect = lines;
+  return lines;
+}
+function updateRain(dt) {
+  const mapKey = state.activeMap;
+  const show = arenaNight && !!state.activeMode && !state.isPaused &&
+    (mapKey === 'overhaul' || mapKey === 'shooting-range' || mapKey === 'neon');
+  const lines = ensureRain();
+  lines.visible = show;
+  if (!show) return;
+  const arr = lines.geometry.attributes.position.array;
+  const cx = head.position.x, cy = head.position.y, cz = head.position.z;
+  for (let i = 0; i < RAIN_COUNT; i++) {
+    const r = rainData[i];
+    r.y -= r.speed * dt;
+    if (r.y < 0) {
+      r.y += 14;
+      r.x = (Math.random() - 0.5) * 30;
+      r.z = (Math.random() - 0.5) * 30;
+    }
+    const o = i * 6;
+    arr[o] = cx + r.x;
+    arr[o + 1] = cy - 1.2 + r.y;
+    arr[o + 2] = cz + r.z;
+    arr[o + 3] = cx + r.x + 0.05;
+    arr[o + 4] = cy - 1.2 + r.y - r.len;
+    arr[o + 5] = cz + r.z;
+  }
+  lines.geometry.attributes.position.needsUpdate = true;
+}
+
+// ---- killcam and Battle Royale spectate -------------------------------------
+// The killcam puts the camera behind whoever got you, looking back at where you
+// fell, for the couple of seconds before you respawn.
+function updateKillcamCamera() {
+  const kc = state.killcam;
+  if (!kc) return;
+  const t = kc.target;
+  if (!t || !t.visible || !t.position || (t.userData && t.userData.isDead)) return;
+  const dx = kc.pos.x - t.position.x;
+  const dz = kc.pos.z - t.position.z;
+  const flat = Math.hypot(dx, dz) || 0.001;
+  const ox = t.position.x - (dx / flat) * 2.2;
+  const oz = t.position.z - (dz / flat) * 2.2;
+  const oy = Math.max(1.5, t.position.y + 1.55);
+  const lookX = kc.pos.x - ox;
+  const lookY = kc.pos.y - oy;
+  const lookZ = kc.pos.z - oz;
+  const yaw = Math.atan2(-lookX, -lookZ);
+  const pitch = Math.atan2(lookY, Math.hypot(lookX, lookZ) || 0.001);
+  head.position.set(ox, oy, oz);
+  head.rotation.order = 'YXZ';
+  head.rotation.y = yaw;
+  head.rotation.x = pitch;
+  head.rotation.z = 0;
+}
+// Battle Royale spectate: follow an alive player or bot to the end of the round.
+function findSpectateAlive() {
+  const alive = [];
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (t && t.visible && t.userData && !t.userData.isDead) alive.push(t);
+  }
+  return alive;
+}
+function startSpectate() {
+  if (state.activeMode !== 'battle-royale') return;
+  const alive = findSpectateAlive();
+  if (!alive.length) return;
+  state.spectating = true;
+  state.spectateIndex = 0;
+  state.spectateTimer = 0;
+  const overlay = document.getElementById('br-end-overlay');
+  if (overlay) overlay.classList.remove('open');
+  document.body.classList.add('in-match');
+  const stop = document.getElementById('btn-stop-spectate');
+  if (stop) stop.style.display = '';
+}
+function stopSpectate() {
+  if (!state.spectating) return;
+  state.spectating = false;
+  const stop = document.getElementById('btn-stop-spectate');
+  if (stop) stop.style.display = 'none';
+  if (state.activeMode === 'battle-royale' && state.brEnded) {
+    const overlay = document.getElementById('br-end-overlay');
+    if (overlay) overlay.classList.add('open');
+  }
+}
+function updateSpectate(dt) {
+  if (!state.spectating) return;
+  const alive = findSpectateAlive();
+  if (!alive.length) { stopSpectate(); return; }
+  state.spectateTimer = (state.spectateTimer || 0) + dt;
+  if (state.spectateTimer > 4.5) {
+    state.spectateTimer = 0;
+    state.spectateIndex = ((state.spectateIndex | 0) + 1) % alive.length;
+  }
+  const t = alive[(state.spectateIndex | 0) % alive.length];
+  if (!t || !t.position) return;
+  const yawT = (t.rotation && typeof t.rotation.y === 'number') ? t.rotation.y : 0;
+  // stand behind the target and look at them, a little above their head
+  const bx = t.position.x - Math.sin(yawT) * 3.1;
+  const bz = t.position.z - Math.cos(yawT) * 3.1;
+  const by = t.position.y + 2.3;
+  const tx = t.position.x, ty = t.position.y + 1.15, tz = t.position.z;
+  const lx = tx - bx, ly = ty - by, lz = tz - bz;
+  const yaw = Math.atan2(-lx, -lz);
+  const pitch = Math.atan2(ly, Math.hypot(lx, lz) || 0.001);
+  head.position.set(bx, by, bz);
+  head.rotation.order = 'YXZ';
+  head.rotation.y = yaw;
+  head.rotation.x = pitch;
+  head.rotation.z = 0;
+}
+if (typeof document !== 'undefined') {
+  const specBtn = document.getElementById('btn-br-spectate');
+  if (specBtn) specBtn.addEventListener('click', () => startSpectate());
+  const stopSpecBtn = document.getElementById('btn-stop-spectate');
+  if (stopSpecBtn) stopSpecBtn.addEventListener('click', () => stopSpectate());
+}
+
 loadProgress();
 updateProgressUI();
 loadDailyChallenges();
+loadWeeklyChallenges();
 loadWeaponStats();
+loadNightLook();
 
 // ============================================================================
 // DUEL — 1v1, 2v2, 3v3 team PvP on the Shooting Range
@@ -22574,6 +23386,8 @@ function animate(now) {
 
   pollGamepad(dt);
   updatePlayer(dt);
+  updateRain(dt);
+  updateSpectate(dt);
   updateHeldLaserBeam();
   updateCityDoors(dt);
   // keep the harbor sky level in the world, so the clouds stay put as you turn

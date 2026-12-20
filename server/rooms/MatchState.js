@@ -47,6 +47,8 @@ export const MatchState = schema({
   map: t.string().default("projects"),
   // lobby -> loading -> playing -> ended
   phase: t.string().default("lobby"),
+  // the host of this room (a private / squad room's host starts the match)
+  hostId: t.string().default(""),
   humans: t.uint8().default(0),
   bots: t.uint8().default(0),
   maxPlayers: t.uint8().default(25),

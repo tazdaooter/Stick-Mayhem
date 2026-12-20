@@ -139,6 +139,13 @@ export class MatchRoom extends Room {
     this.mode = mode;
     this.map = map;
     this.teamSize = teamSize;
+    // A private / squad room is created by its host and only starts when the
+    // host says so: it never gets matched into the public queue. A private
+    // room is friends only (fillBots false = no bots at all); a squad room
+    // fills the empty seats with bots when the host starts.
+    this.isPrivate = !!opts.private;
+    this.fillBots = this.isPrivate ? (opts.fillBots !== false) : true;
+    this.state.hostId = "";
     this.minHumans = limits.minHumans;
     this.maxClients = mode === "duel" ? teamSize * 2 : limits.maxClients;
 
@@ -178,6 +185,8 @@ export class MatchRoom extends Room {
     this.onMessage("hit", (client, data) => this.onHit(client, data));
     this.onMessage("bd", (client, data) => this.onBotDamage(client, data));
     this.onMessage("ready", (client) => this.onClientReady(client));
+    // a private / squad room's host starts the match by hand
+    this.onMessage("start", (client) => this.onHostStart(client));
     this.onMessage("ping", (client) => { try { client.send("pong", Date.now()); } catch (_) {} });
     // the player pressed RETURN TO LOBBY (or left the match on purpose): a real
     // quit, so the room stops counting them at once
@@ -209,6 +218,7 @@ export class MatchRoom extends Room {
   reassignHost() {
     const next = this.firstHumanId();
     this.hostId = next;
+    this.state.hostId = next;
     if (!next) return;
     this.state.players.forEach((p) => {
       if (p.isBot) p.host = next;
@@ -297,6 +307,7 @@ export class MatchRoom extends Room {
     client.userData = { name: player.name, joinedAt: Date.now() };
     this.lastStateAt.set(client.sessionId, 0);
     if (!this.hostId) this.hostId = client.sessionId;
+    this.state.hostId = this.hostId;
     if (!this.queueStart) {
       this.queueStart = Date.now();
       this.state.queueDeadline = this.queueStart + LOBBY_MAX_WAIT * 1000;
@@ -454,6 +465,8 @@ export class MatchRoom extends Room {
     let wait = 0;
     for (const room of liveRooms) {
       if (room === this || !room || !room.state) continue;
+      // private / squad rooms never take public players, so they do not count
+      if (room.isPrivate) continue;
       const st = room.state;
       if (!st.players) continue;
       let humans = 0;
@@ -476,6 +489,12 @@ export class MatchRoom extends Room {
   // ---- lobby / matchmaking ------------------------------------------------
   tickLobby() {
     if (this.state.phase !== "lobby") return;
+    // a private / squad room waits for its host's START: no matchmaking clock
+    if (this.isPrivate) {
+      this.state.queueDeadline = 0;
+      this.state.timeLeft = 0;
+      return;
+    }
     if (!this.queueStart) return;
     const waited = (Date.now() - this.queueStart) / 1000;
     const humans = this.state.humans;
@@ -504,6 +523,14 @@ export class MatchRoom extends Room {
     if (full || early || expired) this.startMatch();
   }
 
+  // a private / squad room's host starts the match (friends only, or bots fill)
+  onHostStart(client) {
+    if (!this.isPrivate || this.state.phase !== "lobby") return;
+    if (!client || client.sessionId !== this.hostId) return;
+    this.lastJoinAt = 0;
+    this.startMatch();
+  }
+
   startMatch() {
     if (this.state.phase !== "lobby") return;
     const usedSlots = new Set();
@@ -512,26 +539,30 @@ export class MatchRoom extends Room {
     });
     if (!this.hostId || !this.state.players.get(this.hostId)) {
       this.hostId = this.firstHumanId();
+      this.state.hostId = this.hostId;
     }
-    // fill every empty seat with an AI bot, run by the bot host's client
-    for (let slot = 0; slot < this.maxClients; slot++) {
-      if (usedSlots.has(slot)) continue;
-      this.botCounter++;
-      const id = "bot-" + this.botCounter;
-      const letter = String.fromCharCode(65 + ((this.botCounter - 1) % 26));
-      const bot = new NetPlayer({
-        name: "BOT-" + letter + (this.botCounter > 26 ? this.botCounter : ""),
-        isBot: true,
-        host: this.hostId,
-        hp: 300,
-        maxHp: 300,
-        alive: true,
-        connected: true,
-        weapon: "knife",
-        spawnIndex: slot,
-        team: this.mode === "duel" ? Math.floor(slot / this.teamSize) : 0,
-      });
-      this.state.players.set(id, bot);
+    // fill every empty seat with an AI bot, run by the bot host's client.
+    // A private friends-only room (fillBots false) fills none at all.
+    if (!this.isPrivate || this.fillBots) {
+      for (let slot = 0; slot < this.maxClients; slot++) {
+        if (usedSlots.has(slot)) continue;
+        this.botCounter++;
+        const id = "bot-" + this.botCounter;
+        const letter = String.fromCharCode(65 + ((this.botCounter - 1) % 26));
+        const bot = new NetPlayer({
+          name: "BOT-" + letter + (this.botCounter > 26 ? this.botCounter : ""),
+          isBot: true,
+          host: this.hostId,
+          hp: 300,
+          maxHp: 300,
+          alive: true,
+          connected: true,
+          weapon: "knife",
+          spawnIndex: slot,
+          team: this.mode === "duel" ? Math.floor(slot / this.teamSize) : 0,
+        });
+        this.state.players.set(id, bot);
+      }
     }
     this.recount();
     this.state.phase = "loading";
