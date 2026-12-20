@@ -11413,18 +11413,18 @@ function buildFoundryMap() {
   scene.fog.far = 92;
   scene.fog.color.setHex(0x1c2025);
   scene.background = new THREE.Color(0x1c2025);
-  ambientLight.intensity = 0.5;
-  ambientLight.color.setHex(0xc3ccd8);
-  sun.intensity = 0.3;
+  ambientLight.intensity = 0.75;
+  ambientLight.color.setHex(0xd6deea);
+  sun.intensity = 0.46;
   sun.color.setHex(0xfff0dd);
 
   const half = 22;
-  const mFloor = new THREE.MeshLambertMaterial({ color: 0x2b2d31 });
-  const mSteel = new THREE.MeshLambertMaterial({ color: 0x4b5058 });
-  const mDark = new THREE.MeshLambertMaterial({ color: 0x24272c });
-  const mHull = new THREE.MeshLambertMaterial({ color: 0x3a3e45 });
-  const mRust = new THREE.MeshLambertMaterial({ color: 0x7a4a2a });
-  const mCrate = new THREE.MeshLambertMaterial({ color: 0x5c5840 });
+  const mFloor = new THREE.MeshLambertMaterial({ color: 0x363a41 });
+  const mSteel = new THREE.MeshLambertMaterial({ color: 0x596270 });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x2c3037 });
+  const mHull = new THREE.MeshLambertMaterial({ color: 0x48505c });
+  const mRust = new THREE.MeshLambertMaterial({ color: 0x8e5a34 });
+  const mCrate = new THREE.MeshLambertMaterial({ color: 0x746e52 });
   const mMolten = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1e).convertSRGBToLinear(), toneMapped: false });
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), mFloor);
@@ -11517,13 +11517,13 @@ function buildSkylineMap() {
   scene.fog.far = 90;
   scene.fog.color.setHex(0x0b1020);
   scene.background = new THREE.Color(0x0b1020);
-  ambientLight.intensity = 0.42;
-  ambientLight.color.setHex(0x9fb4ff);
-  sun.intensity = 0.24;
-  sun.color.setHex(0x9fb4ff);
+  ambientLight.intensity = 0.56;
+  ambientLight.color.setHex(0xacbfff);
+  sun.intensity = 0.32;
+  sun.color.setHex(0xacbfff);
 
   const half = 22;
-  const mRoof = new THREE.MeshLambertMaterial({ color: 0x2c3038 });
+  const mRoof = new THREE.MeshLambertMaterial({ color: 0x343a45 });
   const mDark = new THREE.MeshLambertMaterial({ color: 0x1d2026 });
   const mWall = new THREE.MeshLambertMaterial({ color: 0x3d434d });
   const mSteel = new THREE.MeshLambertMaterial({ color: 0x767d88 });
@@ -11636,23 +11636,24 @@ const grappleTrial = { next: 1, time: 0, running: false, respawnTimer: 0, rings:
 
 function buildVerticalMap() {
   clearCurrentMap();
-  scene.fog.near = 30;
-  scene.fog.far = 150;
-  scene.fog.color.setHex(0x22365c);
-  scene.background = new THREE.Color(0x22365c);
-  ambientLight.intensity = 0.68;
-  ambientLight.color.setHex(0xd4e2ff);
-  sun.intensity = 0.42;
-  sun.color.setHex(0xffe2bc);
+  scene.fog.near = 34;
+  scene.fog.far = 170;
+  scene.fog.color.setHex(0x2e4c80);
+  scene.background = new THREE.Color(0x2e4c80);
+  ambientLight.intensity = 0.88;
+  ambientLight.color.setHex(0xdfe9ff);
+  sun.intensity = 0.56;
+  sun.color.setHex(0xfff0d8);
 
-  const mBase = new THREE.MeshLambertMaterial({ color: 0x2a2f3a });
-  const mTower = new THREE.MeshLambertMaterial({ color: 0x3c4554 });
-  const mDark = new THREE.MeshLambertMaterial({ color: 0x222732 });
-  const mDeck = new THREE.MeshLambertMaterial({ color: 0x565f6e });
-  const mTrim = new THREE.MeshLambertMaterial({ color: 0x9a7a38 });
-  const mCity = new THREE.MeshLambertMaterial({ color: 0x1b2438 });
-  const mRing = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x39e6ff).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-  const mRingDone = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe066).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  const mBase = new THREE.MeshLambertMaterial({ color: 0x363d4b });
+  const mTower = new THREE.MeshLambertMaterial({ color: 0x54627a });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x30394c });
+  const mDeck = new THREE.MeshLambertMaterial({ color: 0x7a869c });
+  const mTrim = new THREE.MeshLambertMaterial({ color: 0xc49a44 });
+  const mCity = new THREE.MeshLambertMaterial({ color: 0x22304c });
+  const mRing = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x5cf2ff).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 1, side: THREE.DoubleSide });
+  const mRingDone = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe066).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+  const mBeam = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x5cf2ff).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
 
   const base = new THREE.Mesh(new THREE.PlaneGeometry(80, 110), mBase);
   base.rotation.x = -Math.PI / 2;
@@ -11672,12 +11673,12 @@ function buildVerticalMap() {
 
   // towers: one per checkpoint, climbing in height and stepping left and right
   const towers = [
-    [-8.0, 5.5, 10.0, 4.2, 8.4],
-    [0.0, 11.0, 3.0, 4.2, 8.4],
-    [8.0, 16.5, -3.0, 4.2, 8.4],
-    [0.0, 22.0, -10.0, 4.2, 8.4],
-    [-6.0, 26.5, -17.0, 4.2, 8.0],
-    [2.0, 30.5, -23.0, 5.0, 10.5]
+    [-6.0, 4.8, 9.0, 4.2, 8.4],
+    [0.0, 10.2, 2.0, 4.2, 8.4],
+    [6.5, 15.6, -5.0, 4.2, 8.4],
+    [0.0, 21.0, -11.0, 4.2, 8.4],
+    [-5.5, 25.6, -17.0, 4.2, 8.0],
+    [2.0, 29.8, -23.0, 5.0, 10.5]
   ];
   towers.forEach(([tx, th, tz, sw, dw], idx) => {
     // the shaft (solid and grapple-able) with a trim band near the top
@@ -11692,13 +11693,17 @@ function buildVerticalMap() {
       const side = ((idx + k) % 2) ? 1 : -1;
       solid(bDark, 1.5, 0.3, 1.5, tx + side * (sw * 0.5 + 0.75), ly, tz);
     }
-    // the checkpoint ring above the deck, and the point the trial checks
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.13, 8, 20), mRing);
+    // the checkpoint ring above the deck and a light beam under it, so the
+    // next ring reads from the ground all the way up the course
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.17, 8, 22), mRing);
     ring.rotation.x = Math.PI * 0.5;
-    ring.position.set(tx, th + 1.35, tz);
+    ring.position.set(tx, th + 1.45, tz);
     mapWorldGroup.add(ring);
     grappleTrial.rings.push(ring);
-    GRAPPLE_TRIAL_POINTS.push([tx, th + 1.85, tz]);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 5.0, 6), mBeam);
+    beam.position.set(tx, th + 3.9, tz);
+    mapWorldGroup.add(beam);
+    GRAPPLE_TRIAL_POINTS.push([tx, th + 1.9, tz]);
   });
 
   // the finish pad on the last deck: a golden ring and a frame
