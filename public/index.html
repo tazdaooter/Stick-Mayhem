@@ -21048,7 +21048,9 @@ const SMNet = {
         this.onConnectionError(raw.trim());
         this.statusText = 'BANNED';
         this.updateMatchmakingUI();
-      } else if (this.friendRoom && joinMode === 'joinById' && /not found|404|invalid|couldn'?t find/i.test(raw)) {
+      } else if (this.friendRoom && joinMode === 'joinById' &&
+          !/in progress|already playing|failed to fetch|load failed|network|timeout|timed out/i.test(raw)) {
+        // a wrong code: the room id does not exist on the server
         this.onConnectionError('No room with that code. Check the code and try again.');
       } else {
         this.onConnectionError(smErrorText(err));
