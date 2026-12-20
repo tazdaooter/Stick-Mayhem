@@ -906,6 +906,17 @@
   .mode-card-btn.selected {
     box-shadow: 0 0 0 2px var(--fx-gold), 0 8px 22px rgba(0, 0, 0, 0.5), 0 0 24px rgba(242, 177, 58, 0.32);
   }
+  /* a map parked under maintenance: still listed, not selectable */
+  .mode-card-btn.maintenance {
+    opacity: 0.58; cursor: default; pointer-events: none;
+    border-left-color: #8d8677; filter: grayscale(0.65);
+    box-shadow: none;
+  }
+  .mode-card-btn.maintenance::before { border-color: #8d8677; box-shadow: none; }
+  .mode-card-btn.maintenance .mode-card-tag {
+    color: #e5d9be; border-color: rgba(220, 200, 160, 0.45);
+    background: rgba(160, 150, 130, 0.16); box-shadow: none;
+  }
   .mode-card-top { gap: 10px; }
   .mode-card-top > span:first-child {
     font-size: 19px; font-weight: 900; font-style: italic;
@@ -1391,12 +1402,12 @@
   <div class="title-panel" style="display: flex; flex-direction: column; gap: 10px;">
     <div id="map-select-title" class="menu-title">SELECT MAP</div>
     <div id="map-select-standard" style="display: flex; flex-direction: column; gap: 10px;">
-      <button id="btn-map-city-lights" class="mode-card-btn" type="button">
+      <button id="btn-map-city-lights" class="mode-card-btn maintenance" type="button" disabled>
         <div class="mode-card-top">
           <span>CITY LIGHTS</span>
-          <span class="mode-card-tag">2.5X SIZE</span>
+          <span class="mode-card-tag">UNDER MAINTENANCE</span>
         </div>
-        <div class="mode-card-sub">Manhattan-inspired block with streets, cars, windows/doors, multi-floor interiors, sky trees &amp; grapple ledges.</div>
+        <div class="mode-card-sub">Locked while its large scan pack is being trimmed. Overhaul and the Shooting Range are open.</div>
       </button>
       <button id="btn-map-shooting-range" class="mode-card-btn" type="button">
         <div class="mode-card-top">
@@ -15192,6 +15203,10 @@ const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
   'overhaul': 'OVERHAUL', 'projects': 'THE PROJECTS', 'harbor': 'HARBOR CITY', 'neon': 'NEON'
 };
+// City Lights is parked under maintenance: its big scan pack (about 104 MB)
+// stays in the repo but nothing downloads it while the card is locked, and the
+// modes that used it fall back to Overhaul. Flip this to false to bring it back.
+const CITY_LIGHTS_MAINTENANCE = true;
 
 function duelPickMap() {
   return state.duelMap === 'overhaul' ? 'overhaul' : (state.duelMap === 'neon' ? 'neon' : 'shooting-range');
@@ -15208,7 +15223,15 @@ function loadPick() {
   try { parsed = JSON.parse(localStorage.getItem(PICK_STORAGE_KEY) || 'null'); } catch (_) {}
   if (parsed && typeof parsed === 'object') {
     if (parsed.mode && PICK_MODE_NAMES[parsed.mode]) state.pickMode = parsed.mode;
-    if (parsed.map && PICK_MAP_NAMES[parsed.map]) state.pickMap = parsed.map;
+    if (parsed.map && PICK_MAP_NAMES[parsed.map]) {
+      let m = parsed.map;
+      // a saved City Lights pick moves to Overhaul while it is in maintenance
+      if (CITY_LIGHTS_MAINTENANCE && m === 'city-lights' &&
+          state.pickMode !== 'battle-royale' && state.pickMode !== 'duel') {
+        m = 'overhaul';
+      }
+      state.pickMap = m;
+    }
   }
 }
 
@@ -15235,6 +15258,8 @@ function refreshPickUI() {
 function pickMatch(modeKey, mapKey) {
   const mode = PICK_MODE_NAMES[modeKey] ? modeKey : 'free-for-all';
   let map = PICK_MAP_NAMES[mapKey] ? mapKey : 'shooting-range';
+  // City Lights is in maintenance: it falls back to Overhaul
+  if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
   // Gun Game plays on City Lights or Overhaul; One in the Chamber also Neon
   if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') {
     map = 'overhaul';
@@ -15283,6 +15308,7 @@ function startPickedMatch() {
 function queuePickedMatch() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
   let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
   if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') map = 'overhaul';
   if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
   hidePlayChoice();
@@ -15300,6 +15326,7 @@ function queuePickedMatch() {
 function playOfflinePicked() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
   let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
   if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') map = 'overhaul';
   if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
   hidePlayChoice();
@@ -15375,6 +15402,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber;
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel';
+  // City Lights is in maintenance: any request for it plays Overhaul instead
+  if (typeof mapKey === 'string' && CITY_LIGHTS_MAINTENANCE && mapKey === 'city-lights') mapKey = 'overhaul';
   // the two special FFA modes play on FFA maps only: Gun Game on City Lights
   // or Overhaul, One in the Chamber on those or the Neon hall
   if (typeof mapKey !== 'string' || !mapKey) mapKey = (isGunGame || isOneChamber) ? 'overhaul' : 'shooting-range';
@@ -20389,6 +20418,8 @@ const SMNet = {
   },
 
   async queue(modeKey, mapKey) {
+    // City Lights is in maintenance: it falls back to Overhaul
+    if (CITY_LIGHTS_MAINTENANCE && mapKey === 'city-lights') mapKey = 'overhaul';
     // the solo Shooting Range never touches the server (a DUEL uses the range
     // as its map and does go online)
     if (modeKey === 'shooting-range' || (mapKey === 'shooting-range' && modeKey !== 'duel')) {

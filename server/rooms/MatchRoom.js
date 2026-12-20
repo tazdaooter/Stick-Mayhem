@@ -124,7 +124,9 @@ export class MatchRoom extends Room {
     else if (opts.mode === "gun-game") mode = "gun-game";
     else if (opts.mode === "one-chamber") mode = "one-chamber";
     let map = typeof opts.map === "string" ? opts.map : "projects";
-    if (mode === "free-for-all") map = opts.map === "overhaul" ? "overhaul" : "city-lights";
+    // City Lights is under maintenance: Free For All plays on the container
+    // yard (the map card is locked on the game page too)
+    if (mode === "free-for-all") map = "overhaul";
     if (mode === "gun-game" || mode === "one-chamber") {
       if (mode === "one-chamber" && opts.map === "neon") map = "neon";
       else map = opts.map === "city-lights" ? "city-lights" : "overhaul";
