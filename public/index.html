@@ -7721,8 +7721,19 @@ function updateGunHold(d, dt, isSliding, isTacSprinting, isADS) {
 }
 
 function attachCharacterKnife(arm, weaponId) {
+  // empty hands (a Tomahawk Tag runner): there is nothing in the hand to draw
+  if (weaponId === 'hands') {
+    const none = new THREE.Group();
+    none.userData.weaponId = 'hands';
+    none.visible = false;
+    arm.jointPivot.add(none);
+    return none;
+  }
   const spec = WEAPON_CATALOG[weaponId];
-  const model = spec && spec.knifeBuild ? spec.knifeBuild() : buildKnifeModel('knife');
+  // a thrown tomahawk stays in the hand it is thrown with, as others see it
+  const model = weaponId === 'tomahawk'
+    ? buildTomahawkModel()
+    : (spec && spec.knifeBuild ? spec.knifeBuild() : buildKnifeModel('knife'));
   model.position.set(0, -CHARACTER_SPEC.armLower, 0.01);
   model.rotation.y = Math.PI;
   model.userData.weaponId = weaponId;
@@ -18142,7 +18153,11 @@ function getPlayerSnapshot() {
     slash: state.slashTimer,
     lean: Math.sign(state.slideRoll) || 1,
     pitch: state.pitch,
-    weapon: getEquippedWeaponSpec().id,
+    // Tomahawk Tag: the axe is in her hand while it is held to be thrown,
+    // and her hands are empty otherwise, so the outside view matches
+    weapon: state.unarmed
+      ? ((state.throwHolding || state.throwAnimTimer > 0) ? 'tomahawk' : 'hands')
+      : (state.usingKnife ? 'knife' : getEquippedWeaponSpec().id),
     shots: state.shotCount || 0,
     look: { ...equippedLook }
   };
@@ -27386,7 +27401,7 @@ const SMNet = {
       this.room.send('s', [
         head.position.x, feetY, head.position.z,
         bodyYaw, this.flagsOfLocal(),
-        state.usingKnife ? 'knife' : getEquippedWeaponSpec().id,
+        state.usingKnife ? (state.unarmed ? ((state.throwHolding || state.throwAnimTimer > 0) ? 'tomahawk' : 'hands') : 'knife') : getEquippedWeaponSpec().id,
         // the look you wear and your held gun's skin: the room shares them so
         // every player draws your clothes, skin and colors the way you do
         encodeLookCode(equippedLook),
@@ -27412,7 +27427,9 @@ const SMNet = {
           rows.push([
             d.netId, group.position.x, group.position.y, group.position.z,
             group.rotation.y, this.flagsOfBot(d),
-            d.hasFirearm ? (d.weaponId || 'm4') : 'knife',
+            d.hasFirearm ? (d.weaponId || 'm4')
+              : (d.tagAxeMesh && d.tagAxeMesh.visible ? 'tomahawk'
+                : (state.activeMode === 'tomahawk-tag' ? 'hands' : 'knife')),
             // the bot's own skin, attachments and clothes: everyone in the
             // room draws it the same way (it is set when the bot spawns)
             d.skinId || 'default',
