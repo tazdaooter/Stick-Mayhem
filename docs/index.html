@@ -2093,6 +2093,27 @@ const SHOT_CUTS = {
   shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2, volume: 1.4 }
 };
 
+// A short room tail for the gunshots: real recordings played dry sound like a
+// bark on a phone speaker, so every shot also blooms into a soft dark room.
+let shotReverbBuf = null;
+function getShotReverb(ctx) {
+  if (shotReverbBuf && shotReverbBuf.sampleRate === ctx.sampleRate) return shotReverbBuf;
+  const len = Math.max(1, Math.floor(ctx.sampleRate * 0.6));
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const n = Math.random() * 2 - 1;
+      last = last * 0.62 + n * 0.38; // darken the tail: no brittle fizz in it
+      d[i] = last * Math.pow(1 - t, 3.4) * (ch ? 0.88 : 1);
+    }
+  }
+  shotReverbBuf = buf;
+  return buf;
+}
+
 function playM4ShotSound() {
   const ctx = ensureAudio();
   if (!ctx) return;
@@ -2104,17 +2125,63 @@ function playM4ShotSound() {
   // overlap two or three shots. A soft limiter on the way out keeps those
   // overlaps clean and full instead of clipping — or, cranked too hard,
   // crushing every shot down to a quiet click.
+  let outNode = ctx.destination;
   if (ctx.createDynamicsCompressor) {
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.setValueAtTime(-6, now);
-    limiter.knee.setValueAtTime(8, now);
-    limiter.ratio.setValueAtTime(8, now);
-    limiter.attack.setValueAtTime(0.002, now);
-    limiter.release.setValueAtTime(0.1, now);
+    limiter.threshold.setValueAtTime(-9, now);
+    limiter.knee.setValueAtTime(10, now);
+    limiter.ratio.setValueAtTime(6, now);
+    limiter.attack.setValueAtTime(0.004, now);
+    limiter.release.setValueAtTime(0.16, now);
     master.connect(limiter);
     limiter.connect(ctx.destination);
+    outNode = limiter;
   } else {
     master.connect(ctx.destination);
+  }
+
+  // the tone chain: soften the brittle top of the recording, warm the low-mids
+  // for body, then send a short room tail so the shot blooms instead of barking
+  const tone = ctx.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.setValueAtTime(6200, now);
+  tone.frequency.exponentialRampToValueAtTime(2300, now + 0.17);
+  tone.Q.setValueAtTime(0.7, now);
+  const body = ctx.createBiquadFilter();
+  body.type = 'lowshelf';
+  body.frequency.setValueAtTime(190, now);
+  body.gain.setValueAtTime(6, now);
+  const trim = ctx.createBiquadFilter();
+  trim.type = 'highpass';
+  trim.frequency.setValueAtTime(70, now);
+  tone.connect(body);
+  body.connect(trim);
+  trim.connect(master);
+
+  // a warm sub thump under the crack, for weight
+  const sub = ctx.createOscillator();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(125, now);
+  sub.frequency.exponentialRampToValueAtTime(44, now + 0.12);
+  const subGain = ctx.createGain();
+  subGain.gain.setValueAtTime(0.0001, now);
+  subGain.gain.linearRampToValueAtTime(0.32, now + 0.005);
+  subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+  sub.connect(subGain);
+  subGain.connect(master);
+  sub.start(now);
+  sub.stop(now + 0.17);
+
+  // the room tail on a send
+  let wetNode = null;
+  if (ctx.createConvolver) {
+    const conv = ctx.createConvolver();
+    conv.buffer = getShotReverb(ctx);
+    wetNode = ctx.createGain();
+    wetNode.gain.setValueAtTime(0.32, now);
+    master.connect(conv);
+    conv.connect(wetNode);
+    wetNode.connect(outNode);
   }
 
   // A recorded gunshot for what is in your hands: the shotgun blast for the
@@ -2128,7 +2195,7 @@ function playM4ShotSound() {
   if (gunId === 'shotgun' || gunId === 'spas' || gunId === 'db') pick = 'shotShotgun';
   else if (gunId === 'ak47' || gunId === 'akm') pick = 'shotAkm';
   else if (gunId === 'g17' || gunId === 'magnum') pick = 'shotPistol';
-  if (playSample(master, pick, { ...(SHOT_CUTS[pick] || { volume: 1.0 }) })) return;
+  if (playSample(tone, pick, { ...(SHOT_CUTS[pick] || { volume: 1.0 }) })) return;
   if (!noiseBuffer) return;
 
   const crackSrc = ctx.createBufferSource();
