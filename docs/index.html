@@ -1410,6 +1410,34 @@
       </div>
       <div class="mode-card-sub">One bullet in the chamber: a single .357 shot kills. First to 15 kills wins.</div>
     </button>
+    <button id="btn-mode-quick-draw" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>QUICK DRAW</span>
+        <span class="mode-card-tag">1V1</span>
+      </div>
+      <div class="mode-card-sub">A 1v1 reflex duel on the Dustline street: wait for DRAW!, then fire first. First to 5 rounds wins.</div>
+    </button>
+    <button id="btn-mode-juggernaut" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>JUGGERNAUT</span>
+        <span class="mode-card-tag">900 HP</span>
+      </div>
+      <div class="mode-card-sub">One player wears the 900 HP heavy suit. Kill them to take it. First to 15 kills wins.</div>
+    </button>
+    <button id="btn-mode-kill-confirmed" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>KILL CONFIRMED</span>
+        <span class="mode-card-tag">DOG TAGS</span>
+      </div>
+      <div class="mode-card-sub">Kills only count once you grab the dog tag. Confirm your tags before the enemy denies them. First to 15 confirmed kills wins.</div>
+    </button>
+    <button id="btn-mode-grapple-trial" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>GRAPPLE TRIAL</span>
+        <span class="mode-card-tag">RACE</span>
+      </div>
+      <div class="mode-card-sub">A vertical rooftop course: grapple and wall-kick through 6 checkpoints to the finish lift. First to finish wins.</div>
+    </button>
     <button id="btn-mode-duel" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>DUEL</span>
@@ -1479,6 +1507,34 @@
           <span class="mode-card-tag">ONE SHOT</span>
         </div>
         <div class="mode-card-sub">The pitch-black hall traced in glowing neon: tight lanes, cover blocks and one bullet between you and the next kill.</div>
+      </button>
+      <button id="btn-map-dustline" class="mode-card-btn" type="button" style="display: none;">
+        <div class="mode-card-top">
+          <span>DUSTLINE</span>
+          <span class="mode-card-tag">QUICK DRAW</span>
+        </div>
+        <div class="mode-card-sub">A sun-baked desert crossroads at high noon: two facing marks, a water tower and a dusty street made for one fast draw.</div>
+      </button>
+      <button id="btn-map-foundry" class="mode-card-btn" type="button" style="display: none;">
+        <div class="mode-card-top">
+          <span>FOUNDRY</span>
+          <span class="mode-card-tag">JUGGERNAUT</span>
+        </div>
+        <div class="mode-card-sub">A steel mill floor: furnaces, glowing molten channels and steel pillars, built for the 900 HP juggernaut.</div>
+      </button>
+      <button id="btn-map-skyline" class="mode-card-btn" type="button" style="display: none;">
+        <div class="mode-card-top">
+          <span>SKYLINE</span>
+          <span class="mode-card-tag">KILL CONFIRMED</span>
+        </div>
+        <div class="mode-card-sub">A rooftop night market of stalls and billboards: every kill drops a dog tag to grab or deny.</div>
+      </button>
+      <button id="btn-map-vertical" class="mode-card-btn" type="button" style="display: none;">
+        <div class="mode-card-top">
+          <span>VERTICAL</span>
+          <span class="mode-card-tag">GRAPPLE TRIAL</span>
+        </div>
+        <div class="mode-card-sub">A rooftop climbing course: six checkpoints stacked up towers and cranes, cleared with the grapple hook.</div>
       </button>
     </div>
     <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
@@ -7165,6 +7221,42 @@ const FFA_SPAWN_POINTS = {
     [20.2, 0.0],
     [0.0, -20.5],
     [0.0, 20.5]
+  ],
+  // Dustline: the two facing draw marks down the street
+  'dustline': [
+    [0, 10],
+    [0, -10],
+    [-9.5, 0],
+    [9.5, 0]
+  ],
+  // Foundry: the clear outer lanes of the steel mill floor
+  'foundry': [
+    [-19.5, -15.0],
+    [-19.5, 15.0],
+    [19.5, -15.0],
+    [19.5, 15.0],
+    [-19.5, 0.0],
+    [19.5, 0.0],
+    [0.0, -20.5],
+    [0.0, 20.5]
+  ],
+  // Skyline: the clear lanes between the stalls and the parapet
+  'skyline': [
+    [-19.5, -17.5],
+    [19.5, -17.5],
+    [-19.5, 17.5],
+    [19.5, 17.5],
+    [-19.5, 0.0],
+    [19.5, 0.0],
+    [0.0, -19.5],
+    [0.0, 19.5]
+  ],
+  // Vertical: the foot of the course by the start pad
+  'vertical': [
+    [0, 17.5],
+    [-1.8, 16.5],
+    [1.8, 16.5],
+    [0, 15.0]
   ]
 };
 
@@ -11174,6 +11266,479 @@ function buildNeonMap(modeKey = 'duel') {
   // round the clear outside lanes, just like the container yard (online the
   // network brings the players and bots instead)
   if (modeKey === 'free-for-all' && !smNetSuppressBots) spawnFreeForAllBots('neon');
+}
+
+// ============================================================================
+// NEW ARENA MAPS — one for each of the newest modes
+// ----------------------------------------------------------------------------
+// DUSTLINE (Quick Draw): a sun-baked high-noon crossroads, two facing marks
+// down a clear street between two storefronts.
+// FOUNDRY (Juggernaut): a steel mill floor of furnaces, glowing molten
+// channels, steel pillars and two grapple-able catwalks.
+// SKYLINE (Kill Confirmed): a rooftop night market of stalls, AC units and
+// glowing billboards.
+// VERTICAL (Grapple Trial): a stack of towers and ledges climbed with the
+// grapple hook through six checkpoints to the finish lift.
+// ============================================================================
+function sealArenaBarrier(half, height) {
+  // invisible colliders high over the visible walls: nothing carries the player
+  // over the arena wall and out into the empty world
+  const at = half + 0.7;
+  const len = half * 2 + 2.4;
+  addBoxCollider(len, height, 0.5, 0, height * 0.5 - 2, -at);
+  addBoxCollider(len, height, 0.5, 0, height * 0.5 - 2, at);
+  addBoxCollider(0.5, height, len, -at, height * 0.5 - 2, 0);
+  addBoxCollider(0.5, height, len, at, height * 0.5 - 2, 0);
+}
+
+function buildDustlineMap() {
+  clearCurrentMap();
+  scene.fog.near = 18;
+  scene.fog.far = 96;
+  scene.fog.color.setHex(0xd39a58);
+  scene.background = new THREE.Color(0xd39a58);
+  ambientLight.intensity = 0.85;
+  ambientLight.color.setHex(0xffe6c4);
+  sun.intensity = 0.62;
+  sun.color.setHex(0xffd7a0);
+
+  const half = 18;
+  const mSand = new THREE.MeshLambertMaterial({ color: 0xc9a26c });
+  const mWood = new THREE.MeshLambertMaterial({ color: 0x7a5637 });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x46311f });
+  const mRoof = new THREE.MeshLambertMaterial({ color: 0x8f3f2c });
+  const mPlaster = new THREE.MeshLambertMaterial({ color: 0xdfcba1 });
+  const mCloth = new THREE.MeshLambertMaterial({ color: 0xb8503c });
+  const mTank = new THREE.MeshLambertMaterial({ color: 0x54757f });
+  const mCactus = new THREE.MeshLambertMaterial({ color: 0x5f7d47 });
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), mSand);
+  ground.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(ground);
+  grappleableMeshes.push(ground);
+
+  const bWood = clBatch(), bDark = clBatch(), bRoof = clBatch(), bPlaster = clBatch();
+  const bCloth = clBatch(), bTank = clBatch(), bCactus = clBatch();
+  const solid = (batch, w, h, d, x, y, z) => {
+    clAddBox(batch, w, h, d, x, y, z, 2.6);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+
+  // the two draw marks: boardwalk planks either end of the street
+  clAddBox(bDark, 3.4, 0.1, 3.4, 0, 0.06, 10, 2.2);
+  clAddBox(bDark, 3.4, 0.1, 3.4, 0, 0.06, -10, 2.2);
+
+  // the facing storefronts flanking the street (solid), with porches
+  for (const sx of [-1, 1]) {
+    const bx = sx * 11.5;
+    solid(bWood, 7, 3.6, 15, bx, 1.8, 0);
+    solid(bRoof, 7.1, 0.6, 15.1, bx, 3.9, 0);
+    // the porch roof over the boardwalk, held by posts at the street edge
+    clAddBox(bRoof, 2.6, 0.26, 15.4, sx * 6.8, 3.2, 0, 2.6);
+    addBoxCollider(2.6, 0.26, 15.4, sx * 6.8, 3.2, 0);
+    for (let pz = -6; pz <= 6; pz += 3) solid(bDark, 0.3, 3.1, 0.3, sx * 5.7, 1.55, pz);
+    // windows and a doorway on the street face
+    for (let wz = -5.2; wz <= 5.2; wz += 3.4) clAddBox(bDark, 0.2, 1.2, 1.4, sx * 7.95, 1.9, wz, 2.6);
+    clAddBox(bDark, 0.2, 2.2, 1.2, sx * 7.95, 1.15, 0, 2.6);
+    // a cloth awning over the doorway
+    clAddBox(bCloth, 1.6, 0.16, 3.2, sx * 7.0, 2.55, 0, 2.6);
+  }
+
+  // crates, barrels and a cart: cover off to the sides of the clear centre lane
+  solid(bDark, 1.5, 1.5, 1.5, -4.6, 0.75, 5.6);
+  solid(bDark, 1.3, 1.3, 1.3, -4.4, 2.15, 5.6);
+  solid(bWood, 1.5, 1.5, 1.5, 4.6, 0.75, -5.6);
+  solid(bWood, 1.5, 1.5, 1.5, 4.6, 0.75, 5.2);
+  clAddBox(bDark, 0.75, 1.05, 0.75, -4.9, 0.52, -5.4, 1.6);
+  addBoxCollider(0.75, 1.05, 0.75, -4.9, 0.52, -5.4);
+  clAddBox(bDark, 0.75, 1.05, 0.75, -4.0, 0.52, -6.3, 1.6);
+  addBoxCollider(0.75, 1.05, 0.75, -4.0, 0.52, -6.3);
+  // a hay cart at the right of the street
+  solid(bWood, 2.8, 0.9, 1.4, 5.0, 0.9, 2.6);
+  clAddBox(bCloth, 2.4, 0.8, 1.2, 5.0, 1.7, 2.6, 2.0);
+  // low adobe walls behind each mark
+  solid(bPlaster, 9.0, 1.15, 0.8, 0, 0.58, 15.2);
+  solid(bPlaster, 9.0, 1.15, 0.8, 0, 0.58, -15.2);
+  // water trough beside the right storefront
+  solid(bTank, 1.2, 0.65, 2.6, 6.9, 0.33, 9.2);
+
+  // the water tower: four legs, a deck and the tank with a cone cap
+  for (const lx of [-14.2, -11.8]) for (const lz of [-15.2, -12.8]) solid(bDark, 0.34, 5.0, 0.34, lx, 2.5, lz);
+  solid(bDark, 5.2, 0.3, 5.2, -13.0, 5.15, -14.0);
+  const tankCyl = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.2, 3.2, 16), mTank);
+  tankCyl.position.set(-13.0, 6.9, -14.0);
+  mapWorldGroup.add(tankCyl);
+  grappleableMeshes.push(tankCyl);
+  const tankCap = new THREE.Mesh(new THREE.ConeGeometry(2.35, 1.1, 16), mRoof);
+  tankCap.position.set(-13.0, 9.05, -14.0);
+  mapWorldGroup.add(tankCap);
+
+  // cacti and signposts round the edges
+  const cactusAt = (cx, cz, s) => {
+    clAddBox(bCactus, 0.5 * s, 2.5 * s, 0.5 * s, cx, 1.25 * s, cz, 1.6);
+    addBoxCollider(0.5 * s, 2.5 * s, 0.5 * s, cx, 1.25 * s, cz);
+    clAddBox(bCactus, 0.86 * s, 0.34 * s, 0.34 * s, cx + 0.4 * s, 1.35 * s, cz, 1.6);
+    clAddBox(bCactus, 0.34 * s, 1.0 * s, 0.34 * s, cx + 0.72 * s, 1.82 * s, cz, 1.6);
+    clAddBox(bCactus, 0.86 * s, 0.34 * s, 0.34 * s, cx - 0.4 * s, 1.05 * s, cz, 1.6);
+    clAddBox(bCactus, 0.34 * s, 0.86 * s, 0.34 * s, cx - 0.72 * s, 1.4 * s, cz, 1.6);
+  };
+  cactusAt(-15.4, 8.6, 1.0);
+  cactusAt(15.2, -8.2, 0.9);
+  cactusAt(-13.2, 13.4, 0.85);
+  cactusAt(13.4, 13.2, 0.95);
+  for (const [px, pz] of [[6.2, 14.6], [-6.2, -14.6]]) {
+    solid(bDark, 0.22, 2.2, 0.22, px, 1.1, pz);
+    clAddBox(bRoof, 1.5, 0.8, 0.12, px, 2.0, pz, 2.0);
+  }
+
+  // the wooden fence round the yard (solid) plus the high invisible seal
+  solid(bWood, 37.4, 3.0, 0.7, 0, 1.5, -half - 0.35);
+  solid(bWood, 37.4, 3.0, 0.7, 0, 1.5, half + 0.35);
+  solid(bWood, 0.7, 3.0, 37.4, -half - 0.35, 1.5, 0);
+  solid(bWood, 0.7, 3.0, 37.4, half + 0.35, 1.5, 0);
+  sealArenaBarrier(half, 42);
+
+  clBatchMesh(bWood, mWood, true);
+  clBatchMesh(bDark, mDark, true);
+  clBatchMesh(bRoof, mRoof, true);
+  clBatchMesh(bPlaster, mPlaster, true);
+  clBatchMesh(bCloth, mCloth, true);
+  clBatchMesh(bTank, mTank, true);
+  clBatchMesh(bCactus, mCactus, true);
+}
+
+function buildFoundryMap() {
+  clearCurrentMap();
+  scene.fog.near = 18;
+  scene.fog.far = 92;
+  scene.fog.color.setHex(0x1c2025);
+  scene.background = new THREE.Color(0x1c2025);
+  ambientLight.intensity = 0.5;
+  ambientLight.color.setHex(0xc3ccd8);
+  sun.intensity = 0.3;
+  sun.color.setHex(0xfff0dd);
+
+  const half = 22;
+  const mFloor = new THREE.MeshLambertMaterial({ color: 0x2b2d31 });
+  const mSteel = new THREE.MeshLambertMaterial({ color: 0x4b5058 });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x24272c });
+  const mHull = new THREE.MeshLambertMaterial({ color: 0x3a3e45 });
+  const mRust = new THREE.MeshLambertMaterial({ color: 0x7a4a2a });
+  const mCrate = new THREE.MeshLambertMaterial({ color: 0x5c5840 });
+  const mMolten = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1e).convertSRGBToLinear(), toneMapped: false });
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), mFloor);
+  ground.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(ground);
+  grappleableMeshes.push(ground);
+
+  const bSteel = clBatch(), bDark = clBatch(), bHull = clBatch(), bRust = clBatch(), bCrate = clBatch(), bMolten = clBatch();
+  const solid = (batch, w, h, d, x, y, z) => {
+    clAddBox(batch, w, h, d, x, y, z, 2.6);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+
+  // the furnace housings with glowing mouths facing the floor
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const fx = sx * 13.5, fz = sz * 13.5;
+    solid(bDark, 7, 5.4, 7, fx, 2.7, fz);
+    solid(bSteel, 7.4, 0.5, 7.4, fx, 5.65, fz);
+    // the molten mouth on the inner face
+    clAddBox(bMolten, 3.2, 1.7, 0.24, fx - sx * 3.55, 1.7, fz, 1.8);
+    clAddBox(bRust, 3.8, 0.3, 0.36, fx - sx * 3.58, 2.8, fz, 2.2);
+    // a hot exhaust stack on the roof
+    solid(bSteel, 1.2, 3.0, 1.2, fx + sx * 1.6, 7.4, fz + sz * 1.6);
+  }
+
+  // molten runs along the outer lanes (a glowing channel, not a solid)
+  clAddBox(bMolten, 0.7, 0.05, 34, -19.4, 0.04, 0, 2.6);
+  clAddBox(bMolten, 0.7, 0.05, 34, 19.4, 0.04, 0, 2.6);
+
+  // four steel pillars holding the roof beams
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const px = sx * 8.6, pz = sz * 8.6;
+    solid(bSteel, 1.3, 8, 1.3, px, 4, pz);
+    clAddBox(bDark, 1.7, 0.4, 1.7, px, 0.2, pz, 2.6);
+  }
+  // two overhead catwalks (solid and grapple-able) along the middle of the hall
+  for (const cz of [-9.5, 9.5]) {
+    solid(bSteel, 16.5, 0.4, 2.4, 0, 6.4, cz);
+    // railings and hangers on the catwalk
+    clAddBox(bRust, 16.5, 0.9, 0.12, 0, 7.05, cz - 1.15, 2.2);
+    clAddBox(bRust, 16.5, 0.9, 0.12, 0, 7.05, cz + 1.15, 2.2);
+    for (const cx of [-6.5, 6.5]) clAddBox(bDark, 0.35, 4.2, 0.35, cx, 8.6, cz, 2.2);
+  }
+
+  // cover: low steel walls, ingot stacks and crates round the floor
+  solid(bSteel, 6.0, 1.35, 0.7, 0, 0.68, -18.6);
+  solid(bSteel, 6.0, 1.35, 0.7, 0, 0.68, 18.6);
+  solid(bHull, 0.7, 1.6, 5.2, -8.2, 0.8, 0);
+  solid(bHull, 0.7, 1.6, 5.2, 8.2, 0.8, 0);
+  solid(bCrate, 2.2, 2.2, 2.2, -13.2, 1.1, -4.6);
+  solid(bCrate, 2.2, 2.2, 2.2, 13.2, 1.1, 4.6);
+  solid(bCrate, 1.6, 1.6, 1.6, -12.6, 3.0, -4.6);
+  solid(bCrate, 1.6, 1.6, 1.6, 12.6, 3.0, 4.6);
+  solid(bRust, 3.0, 1.1, 1.5, -4.8, 0.55, 14.5);
+  solid(bRust, 3.0, 1.1, 1.5, 4.8, 0.55, -14.5);
+  solid(bCrate, 2.0, 2.0, 2.0, 0, 1.0, -4.2);
+  solid(bCrate, 2.0, 2.0, 2.0, 0, 1.0, 4.2);
+
+  // steel cladding walls all round, and the high invisible seal
+  solid(bHull, 45.4, 8.0, 0.8, 0, 4.0, -half - 0.4);
+  solid(bHull, 45.4, 8.0, 0.8, 0, 4.0, half + 0.4);
+  solid(bHull, 0.8, 8.0, 45.4, -half - 0.4, 4.0, 0);
+  solid(bHull, 0.8, 8.0, 45.4, half + 0.4, 4.0, 0);
+  for (let rx = -20; rx <= 20; rx += 5) {
+    clAddBox(bRust, 0.3, 7.4, 0.14, rx, 4.0, -half + 0.1, 2.2);
+    clAddBox(bRust, 0.3, 7.4, 0.14, rx, 4.0, half - 0.1, 2.2);
+    clAddBox(bRust, 0.14, 7.4, 0.3, -half + 0.1, 4.0, rx, 2.2);
+    clAddBox(bRust, 0.14, 7.4, 0.3, half - 0.1, 4.0, rx, 2.2);
+  }
+  sealArenaBarrier(half, 46);
+
+  // the glow of the molten metal on the floor and the walls
+  for (const lx of [-17, 17]) {
+    const lamp = new THREE.PointLight(new THREE.Color(0xff7a1e).convertSRGBToLinear(), 0.85, 30, 2);
+    lamp.position.set(lx, 2.6, 0);
+    mapWorldGroup.add(lamp);
+  }
+
+  clBatchMesh(bSteel, mSteel, true);
+  clBatchMesh(bDark, mDark, true);
+  clBatchMesh(bHull, mHull, true);
+  clBatchMesh(bRust, mRust, true);
+  clBatchMesh(bCrate, mCrate, true);
+  clBatchMesh(bMolten, mMolten, false);
+}
+
+function buildSkylineMap() {
+  clearCurrentMap();
+  scene.fog.near = 16;
+  scene.fog.far = 90;
+  scene.fog.color.setHex(0x0b1020);
+  scene.background = new THREE.Color(0x0b1020);
+  ambientLight.intensity = 0.42;
+  ambientLight.color.setHex(0x9fb4ff);
+  sun.intensity = 0.24;
+  sun.color.setHex(0x9fb4ff);
+
+  const half = 22;
+  const mRoof = new THREE.MeshLambertMaterial({ color: 0x2c3038 });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x1d2026 });
+  const mWall = new THREE.MeshLambertMaterial({ color: 0x3d434d });
+  const mSteel = new THREE.MeshLambertMaterial({ color: 0x767d88 });
+  const mRed = new THREE.MeshLambertMaterial({ color: 0xa63b3f });
+  const mTeal = new THREE.MeshLambertMaterial({ color: 0x2f7d82 });
+  const mGold = new THREE.MeshLambertMaterial({ color: 0xb08a3c });
+  const mPurple = new THREE.MeshLambertMaterial({ color: 0x6c4a9a });
+  const mPinkGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff4da0).convertSRGBToLinear(), toneMapped: false });
+  const mCyanGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3ad8ff).convertSRGBToLinear(), toneMapped: false });
+  const mGoldGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc24a).convertSRGBToLinear(), toneMapped: false });
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), mRoof);
+  ground.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(ground);
+  grappleableMeshes.push(ground);
+
+  const bWall = clBatch(), bDark = clBatch(), bSteel = clBatch();
+  const bRed = clBatch(), bTeal = clBatch(), bGold = clBatch(), bPurple = clBatch();
+  const bPink = clBatch(), bCyan = clBatch(), bGoldGlow = clBatch();
+  const solid = (batch, w, h, d, x, y, z) => {
+    clAddBox(batch, w, h, d, x, y, z, 2.6);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+
+  // roof tile seams so the floor reads as a rooftop instead of a flat sheet
+  for (let t = -18; t <= 18; t += 6) {
+    clAddBox(bDark, 42, 0.02, 0.16, 0, 0.02, t, 2.6);
+    clAddBox(bDark, 0.16, 0.02, 42, t, 0.02, 0, 2.6);
+  }
+
+  // the market stalls: cloth coloured houses with awnings and counters
+  const stallColors = [bRed, bTeal, bGold, bPurple];
+  const stalls = [
+    [-11.5, -6.5, 0], [11.5, -6.5, 1], [-11.5, 6.5, 2], [11.5, 6.5, 3],
+    [-12.5, 14.5, 1], [12.5, 14.5, 0], [-12.5, -14.5, 3], [12.5, -14.5, 2]
+  ];
+  stalls.forEach(([sx, sz, ci]) => {
+    const b = stallColors[ci % stallColors.length];
+    solid(b, 3.2, 2.3, 3.2, sx, 1.15, sz);
+    clAddBox(bDark, 3.8, 0.22, 3.8, sx, 2.42, sz, 2.4);
+    clAddBox(bSteel, 3.4, 0.16, 0.6, sx, 1.05, sz + (sz > 0 ? -1.7 : 1.7), 2.0);
+    clAddBox(bGoldGlow, 1.4, 0.2, 0.12, sx, 2.85, sz, 1.6);
+  });
+
+  // AC units with fan tops, and the low parapet walls of the roof
+  for (const [ax, az] of [[-7.5, -15], [7.5, 15], [-15.5, 0.5], [15.5, -0.5]]) {
+    solid(bSteel, 3.0, 1.9, 3.0, ax, 0.95, az);
+    clAddBox(bDark, 1.6, 0.14, 1.6, ax, 1.98, az, 2.0);
+  }
+  solid(bWall, 4.2, 1.2, 0.7, 0, 0.6, -10.5);
+  solid(bWall, 4.2, 1.2, 0.7, 0, 0.6, 10.5);
+  solid(bWall, 0.7, 1.2, 4.2, -5.5, 0.6, 0);
+  solid(bWall, 0.7, 1.2, 4.2, 5.5, 0.6, 0);
+  solid(bWall, 3.2, 1.2, 0.7, -16.5, 0.6, 10.5);
+  solid(bWall, 3.2, 1.2, 0.7, 16.5, 0.6, -10.5);
+
+  // a water tank on legs in the corner
+  for (const lx of [-16.2, -13.8]) solid(bDark, 0.3, 3.6, 0.3, lx, 1.8, -18.4);
+  solid(bDark, 3.4, 0.3, 3.4, -15.0, 3.75, -18.4);
+  const tankCyl = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 2.4, 14), mDark);
+  tankCyl.position.set(-15.0, 5.1, -18.4);
+  mapWorldGroup.add(tankCyl);
+  grappleableMeshes.push(tankCyl);
+
+  // parapet walls all round (solid), and the billboards standing on them
+  solid(bWall, 45.4, 2.2, 0.8, 0, 1.1, -half - 0.4);
+  solid(bWall, 45.4, 2.2, 0.8, 0, 1.1, half + 0.4);
+  solid(bWall, 0.8, 2.2, 45.4, -half - 0.4, 1.1, 0);
+  solid(bWall, 0.8, 2.2, 45.4, half + 0.4, 1.1, 0);
+  // three glowing billboards behind the parapet (visual only)
+  clAddBox(bDark, 12.5, 5.2, 0.4, 0, 7.2, -half - 1.0, 2.6);
+  clAddBox(bPink, 11.2, 4.2, 0.16, 0, 7.2, -half - 0.76, 1.8);
+  clAddBox(bDark, 0.4, 5.2, 12.5, -half - 1.0, 7.2, 0, 2.6);
+  clAddBox(bCyan, 0.16, 4.2, 11.2, -half - 0.76, 7.2, 0, 1.8);
+  clAddBox(bDark, 10.5, 4.4, 0.4, 12.5, 6.4, half + 1.0, 2.6);
+  clAddBox(bGoldGlow, 9.2, 3.4, 0.16, 12.5, 6.4, half + 0.76, 1.8);
+  // billboard frames at the floor
+  for (const [fx, fz] of [[-5.4, -21.6], [5.4, -21.6], [-21.6, -5.0], [-21.6, 5.0], [8.6, 21.6], [16.4, 21.6]]) {
+    solid(bSteel, 0.5, 4.8, 0.5, fx, 2.4, fz);
+  }
+  sealArenaBarrier(half, 46);
+
+  // the night glow: pink, cyan and gold lights on the market
+  const l1 = new THREE.PointLight(new THREE.Color(0xff4da0).convertSRGBToLinear(), 0.8, 34, 2);
+  l1.position.set(0, 7.5, -19.5);
+  mapWorldGroup.add(l1);
+  const l2 = new THREE.PointLight(new THREE.Color(0x3ad8ff).convertSRGBToLinear(), 0.7, 32, 2);
+  l2.position.set(-19.5, 7.5, 0);
+  mapWorldGroup.add(l2);
+  const l3 = new THREE.PointLight(new THREE.Color(0xffc24a).convertSRGBToLinear(), 0.7, 30, 2);
+  l3.position.set(13.5, 6.6, 19.5);
+  mapWorldGroup.add(l3);
+
+  clBatchMesh(bWall, mWall, true);
+  clBatchMesh(bDark, mDark, true);
+  clBatchMesh(bSteel, mSteel, true);
+  clBatchMesh(bRed, mRed, true);
+  clBatchMesh(bTeal, mTeal, true);
+  clBatchMesh(bGold, mGold, true);
+  clBatchMesh(bPurple, mPurple, true);
+  clBatchMesh(bPink, mPinkGlow, false);
+  clBatchMesh(bCyan, mCyanGlow, false);
+  clBatchMesh(bGoldGlow, mGoldGlow, false);
+}
+
+// The Grapple Trial course: start, then six checkpoints up the towers, the
+// last one the finish lift.
+const GRAPPLE_TRIAL_POINTS = [];
+const grappleTrial = { next: 1, time: 0, running: false, respawnTimer: 0, rings: [] };
+
+function buildVerticalMap() {
+  clearCurrentMap();
+  scene.fog.near = 30;
+  scene.fog.far = 150;
+  scene.fog.color.setHex(0x22365c);
+  scene.background = new THREE.Color(0x22365c);
+  ambientLight.intensity = 0.68;
+  ambientLight.color.setHex(0xd4e2ff);
+  sun.intensity = 0.42;
+  sun.color.setHex(0xffe2bc);
+
+  const mBase = new THREE.MeshLambertMaterial({ color: 0x2a2f3a });
+  const mTower = new THREE.MeshLambertMaterial({ color: 0x3c4554 });
+  const mDark = new THREE.MeshLambertMaterial({ color: 0x222732 });
+  const mDeck = new THREE.MeshLambertMaterial({ color: 0x565f6e });
+  const mTrim = new THREE.MeshLambertMaterial({ color: 0x9a7a38 });
+  const mCity = new THREE.MeshLambertMaterial({ color: 0x1b2438 });
+  const mRing = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x39e6ff).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+  const mRingDone = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe066).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(80, 110), mBase);
+  base.rotation.x = -Math.PI / 2;
+  base.position.set(0, 0, -6);
+  mapWorldGroup.add(base);
+  grappleableMeshes.push(base);
+
+  const bTower = clBatch(), bDark = clBatch(), bDeck = clBatch(), bTrim = clBatch(), bCity = clBatch();
+  const solid = (batch, w, h, d, x, y, z) => {
+    clAddBox(batch, w, h, d, x, y, z, 2.6);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+
+  GRAPPLE_TRIAL_POINTS.length = 0;
+  GRAPPLE_TRIAL_POINTS.push([0, 1.0, 16]);
+  grappleTrial.rings.length = 0;
+
+  // towers: one per checkpoint, climbing in height and stepping left and right
+  const towers = [
+    [-8.0, 5.5, 10.0, 4.2, 8.4],
+    [0.0, 11.0, 3.0, 4.2, 8.4],
+    [8.0, 16.5, -3.0, 4.2, 8.4],
+    [0.0, 22.0, -10.0, 4.2, 8.4],
+    [-6.0, 26.5, -17.0, 4.2, 8.0],
+    [2.0, 30.5, -23.0, 5.0, 10.5]
+  ];
+  towers.forEach(([tx, th, tz, sw, dw], idx) => {
+    // the shaft (solid and grapple-able) with a trim band near the top
+    solid(bTower, sw, th, sw, tx, th * 0.5, tz);
+    clAddBox(bTrim, sw + 0.3, 0.35, sw + 0.3, tx, th - 0.9, tz, 2.2);
+    // the deck you stand on (top face at th + 0.5)
+    solid(bDeck, dw, 0.5, dw, tx, th + 0.25, tz);
+    clAddBox(bDark, dw + 0.3, 0.18, dw + 0.3, tx, th + 0.06, tz, 2.4);
+    // two small stepping ledges on alternating sides, for a wall-kick climb
+    for (let k = 1; k <= 2; k++) {
+      const ly = (th / 3) * k;
+      const side = ((idx + k) % 2) ? 1 : -1;
+      solid(bDark, 1.5, 0.3, 1.5, tx + side * (sw * 0.5 + 0.75), ly, tz);
+    }
+    // the checkpoint ring above the deck, and the point the trial checks
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.13, 8, 20), mRing);
+    ring.rotation.x = Math.PI * 0.5;
+    ring.position.set(tx, th + 1.35, tz);
+    mapWorldGroup.add(ring);
+    grappleTrial.rings.push(ring);
+    GRAPPLE_TRIAL_POINTS.push([tx, th + 1.85, tz]);
+  });
+
+  // the finish pad on the last deck: a golden ring and a frame
+  const last = towers[towers.length - 1];
+  const pad = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.18, 8, 24), mRingDone);
+  pad.rotation.x = Math.PI * 0.5;
+  pad.position.set(last[0], last[1] + 0.6, last[2]);
+  mapWorldGroup.add(pad);
+  clAddBox(bTrim, 0.4, 3.2, 0.4, last[0] - 2.2, last[1] + 2.1, last[2] - 2.2, 2.2);
+  clAddBox(bTrim, 0.4, 3.2, 0.4, last[0] + 2.2, last[1] + 2.1, last[2] - 2.2, 2.2);
+  clAddBox(bTrim, 5.0, 0.4, 0.4, last[0], last[1] + 3.75, last[2] - 2.2, 2.2);
+
+  // the city far below the towers (visual only, well outside the course)
+  const skyline = [
+    [-36, 30, -40, 14, 12], [34, 38, -52, 16, 14], [-44, 24, 4, 12, 12], [46, 32, 10, 14, 14],
+    [-32, 22, 40, 14, 10], [32, 26, 44, 12, 10], [0, 44, -64, 20, 16], [-58, 20, -20, 12, 12], [60, 22, -22, 12, 12]
+  ];
+  skyline.forEach(([sx, sh, sz, sw, sd]) => {
+    clAddBox(bCity, sw, sh, sd, sx, sh * 0.5 - 24, sz, 8);
+  });
+
+  // the invisible seal high above the course: the grapple can never leave it
+  addBoxCollider(60, 110, 0.6, 0, 48, -34);
+  addBoxCollider(60, 110, 0.6, 0, 48, 28);
+  addBoxCollider(0.6, 110, 66, -30, 48, -3);
+  addBoxCollider(0.6, 110, 66, 30, 48, -3);
+
+  // bright lamps on the course so the towers read at any height
+  const lampA = new THREE.PointLight(new THREE.Color(0x6fe6ff).convertSRGBToLinear(), 0.8, 36, 2);
+  lampA.position.set(0, 18, 2);
+  mapWorldGroup.add(lampA);
+  const lampB = new THREE.PointLight(new THREE.Color(0xffe066).convertSRGBToLinear(), 0.8, 36, 2);
+  lampB.position.set(0, 32, -20);
+  mapWorldGroup.add(lampB);
+
+  clBatchMesh(bTower, mTower, true);
+  clBatchMesh(bDark, mDark, true);
+  clBatchMesh(bDeck, mDeck, true);
+  clBatchMesh(bTrim, mTrim, true);
+  clBatchMesh(bCity, mCity, false);
 }
 
 // ============================================================================
@@ -15307,16 +15872,20 @@ function updateHUD() {
   if (state.activeMode === 'battle-royale') {
     const alive = typeof countAliveBots === 'function' ? countAliveBots() : state.brAliveCount;
     document.getElementById('score-val').textContent = `${state.score}  ·  ALIVE ${alive + (state.playerDead ? 0 : 1)}`;
-  } else if (state.activeMode === 'duel') {
+  } else if (state.activeMode === 'duel' || state.activeMode === 'quick-draw') {
     const myTeam = duelMyTeam();
     const a = duelTeamKills(0);
     const b = duelTeamKills(1);
+    const need = state.activeMode === 'quick-draw' ? QUICK_DRAW_KILLS_TO_WIN : DUEL_KILLS_TO_WIN;
     document.getElementById('score-val').textContent =
-      `A ${a} — ${b} B  ·  YOU: TEAM ${myTeam === 0 ? 'A' : 'B'}  ·  FIRST TO ${DUEL_KILLS_TO_WIN}`;
+      `A ${a} — ${b} B  ·  YOU: TEAM ${myTeam === 0 ? 'A' : 'B'}  ·  FIRST TO ${need}`;
   } else {
     let hudScore = String(state.score);
     if (state.gunGame) hudScore = 'GUN GAME ' + ((state.gunGameStep | 0) + 1) + '/' + GUN_GAME_LADDER.length + ' · ' + state.score;
     else if (state.oneChamber) hudScore = 'ONE SHOT · ' + state.score + '/15';
+    else if (state.activeMode === 'juggernaut') hudScore = (state.isJuggernaut ? 'JUGGERNAUT · YOU' : 'JUGGERNAUT') + ' · ' + state.score + '/' + JUGGERNAUT_KILLS_TO_WIN;
+    else if (state.activeMode === 'kill-confirmed') hudScore = 'CONFIRMED ' + (state.kcConfirmed | 0) + '/' + KILL_CONFIRMED_KILLS_TO_WIN;
+    else if (state.activeMode === 'grapple-trial') hudScore = 'CP ' + Math.min(GRAPPLE_TRIAL_CPS, grappleTrialCheckpointIndex()) + '/' + GRAPPLE_TRIAL_CPS + ' · ' + grappleTrial.time.toFixed(1) + 's';
     document.getElementById('score-val').textContent = hudScore;
   }
   btnReload.classList.toggle('active', state.isReloading);
@@ -15389,12 +15958,11 @@ function hideFirstPersonViewModel() {
 
 function damagePlayer(dmg, killerName, killerIsBot) {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
-  if (state.activeMode !== 'free-for-all' && state.activeMode !== 'battle-royale' && state.activeMode !== 'duel' &&
-      state.activeMode !== 'gun-game' && state.activeMode !== 'one-chamber') return;
+  if (!isRespawnArenaMode(state.activeMode) && state.activeMode !== 'battle-royale') return;
   // 5 seconds of spawn protection after a spawn or respawn
   if ((state.spawnProtectTimer || 0) > 0) return;
-  // One in the Chamber: a bullet kills in one hit, for the bots as well
-  if (state.oneChamber) dmg = Math.max(1, state.hp);
+  // One in the Chamber and Quick Draw: a bullet kills in one hit, bots included
+  if (state.oneChamber || state.activeMode === 'quick-draw') dmg = Math.max(1, state.hp);
   // Online: the server owns health. Damage from a local input (e.g. storm while
   // offline only) is ignored here; online damage arrives through the room state.
   if (typeof SMNet !== 'undefined' && SMNet.online) return;
@@ -15469,13 +16037,37 @@ function damagePlayer(dmg, killerName, killerIsBot) {
       // Free For All and Duel: a small card names the killer and shows until
       // the respawn, the same place the kill card pops up
       smShowDeathCard(state.lastKiller);
+      // Quick Draw: the lost round ends and the next draw waits for the respawn
+      if (state.activeMode === 'quick-draw') quickDrawEndRound(false);
+      // Juggernaut: the bot that killed the suit takes it
+      if (state.activeMode === 'juggernaut' && state.isJuggernaut) {
+        state.isJuggernaut = false;
+        let killerBot = null;
+        if (killerName && Array.isArray(targets)) {
+          for (let i = 0; i < targets.length; i++) {
+            const t = targets[i];
+            if (t && t.userData && t.userData.name === killerName && t.userData.isPvP) { killerBot = t; break; }
+          }
+        }
+        if (killerBot) {
+          const kd = killerBot.userData;
+          kd.jug = true;
+          kd.maxHp = JUGGERNAUT_HP;
+          kd.hp = JUGGERNAUT_HP;
+          kd.kills = (kd.kills | 0) + 2;
+          kd.score = (kd.score | 0) + 200;
+          kd.spawnProtectTimer = 0;
+          juggernautRefreshVisuals('');
+        }
+      }
       // Free For All respawns after 2.2 s. In Duel the other team gets the kill
       // and you are back at your team spawn after 3 s with spawn protection.
-      if (state.activeMode === 'duel' && typeof isDuelMode === 'function' && isDuelMode()) {
+      if (typeof isDuelMode === 'function' && isDuelMode()) {
         duel.kills[1 - duelMyTeam()]++;
         checkDuelWin();
       }
-      state.playerRespawnTimer = (typeof isDuelMode === 'function' && isDuelMode()) ? DUEL_RESPAWN_TIME : 2.2;
+      state.playerRespawnTimer = state.activeMode === 'quick-draw' ? 2.6
+        : ((typeof isDuelMode === 'function' && isDuelMode()) ? DUEL_RESPAWN_TIME : 2.2);
     }
   }
 }
@@ -15502,8 +16094,8 @@ function respawnPlayerInFFA() {
   state.lastKiller = null;
   state.killcam = null;
   smHideDeathCard();
-  state.maxHp = 300;
-  state.hp = 300;
+  state.maxHp = state.activeMode === 'juggernaut' ? (state.isJuggernaut ? JUGGERNAUT_HP : 300) : 300;
+  state.hp = state.maxHp;
   cancelHealing();
   state.brHeals = 1;
   state.grenades = getThrowableMax();
@@ -15531,8 +16123,9 @@ function respawnPlayerInFFA() {
     // face the district from the sidewalk you respawn on
     state.yaw = Math.atan2(pick[0], pick[1]);
   }
-  // 5 seconds of spawn protection after every spawn and respawn
-  state.spawnProtectTimer = SPAWN_PROTECT_TIME;
+  // 5 seconds of spawn protection after every spawn and respawn (none in
+  // Quick Draw: the draw is the only thing that decides a round)
+  state.spawnProtectTimer = state.activeMode === 'quick-draw' ? 0 : SPAWN_PROTECT_TIME;
   head.position.set(pick[0], floorY + 1.65, pick[1]);
   updateHUD();
 }
@@ -16034,6 +16627,11 @@ function showTitleScreen() {
     refreshLoadoutMenuUI();
   }
   clearThrownWeapons();
+  kcClearTags();
+  quickDrawReset();
+  grappleTrialReset();
+  state.isJuggernaut = false;
+  state.kcConfirmed = 0;
   state.nearLoot = null;
   cancelHudDrag();
   cancelHealing();
@@ -16080,19 +16678,36 @@ function openMapSelectForMode(modeKey) {
   const isBR = modeKey === 'battle-royale';
   const isGunGame = modeKey === 'gun-game';
   const isOneChamber = modeKey === 'one-chamber';
+  const ownMap = MODE_OWN_MAP[modeKey] || null;
   mapSelectTitle.textContent = isBR
     ? 'BATTLE ROYALE — SELECT MAP'
     : (modeKey === 'free-for-all'
       ? 'FFA — SELECT MAP'
       : (isGunGame ? 'GUN GAME — SELECT MAP'
-        : (isOneChamber ? 'ONE IN THE CHAMBER — SELECT MAP' : 'RANGE — SELECT MAP')));
+        : (isOneChamber ? 'ONE IN THE CHAMBER — SELECT MAP'
+          : (ownMap ? ((PICK_MODE_NAMES[modeKey] || 'MODE') + ' — MAP')
+            : 'RANGE — SELECT MAP'))));
   const stdGroup = document.getElementById('map-select-standard');
   const brGroup = document.getElementById('map-select-br');
   if (stdGroup) stdGroup.style.display = isBR ? 'none' : 'flex';
   if (brGroup) brGroup.style.display = isBR ? 'flex' : 'none';
+  // a mode with a map of its own shows only that map card; the standard modes
+  // show the shared cards and never the newer maps
+  const ownCardIds = Object.values(MODE_MAP_CARDS);
+  const sharedCardIds = ['btn-map-city-lights', 'btn-map-shooting-range', 'btn-map-overhaul', 'btn-map-neon'];
+  ownCardIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const mine = ownMap && MODE_MAP_CARDS[ownMap] === id;
+    el.style.display = mine ? '' : 'none';
+  });
+  sharedCardIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = ownMap ? 'none' : '';
+  });
   // Gun Game and One in the Chamber play on the FFA maps, never the solo range
   const rangeCard = document.getElementById('btn-map-shooting-range');
-  if (rangeCard) rangeCard.style.display = (isGunGame || isOneChamber) ? 'none' : '';
+  if (rangeCard) rangeCard.style.display = (isGunGame || isOneChamber || ownMap) ? 'none' : '';
   // the Neon hall is a One in the Chamber map only
   const neonCard = document.getElementById('btn-map-neon');
   if (neonCard) neonCard.style.display = isOneChamber ? '' : 'none';
@@ -16109,12 +16724,46 @@ const PICK_STORAGE_KEY = 'sketch_fps_pick_v1';
 const PICK_MODE_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'free-for-all': 'FREE FOR ALL',
   'duel': 'DUEL', 'battle-royale': 'BATTLE ROYALE',
-  'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER'
+  'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
+  'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT',
+  'kill-confirmed': 'KILL CONFIRMED', 'grapple-trial': 'GRAPPLE TRIAL'
 };
 const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
-  'overhaul': 'OVERHAUL', 'projects': 'THE PROJECTS', 'harbor': 'HARBOR CITY', 'neon': 'NEON'
+  'overhaul': 'OVERHAUL', 'projects': 'THE PROJECTS', 'harbor': 'HARBOR CITY', 'neon': 'NEON',
+  'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY', 'skyline': 'SKYLINE', 'vertical': 'VERTICAL'
 };
+// Each of the newest modes plays on a map of its own, built for its rules.
+const MODE_OWN_MAP = {
+  'quick-draw': 'dustline', 'juggernaut': 'foundry',
+  'kill-confirmed': 'skyline', 'grapple-trial': 'vertical'
+};
+const MODE_MAP_CARDS = {
+  dustline: 'btn-map-dustline', foundry: 'btn-map-foundry',
+  skyline: 'btn-map-skyline', vertical: 'btn-map-vertical'
+};
+const QUICK_DRAW_KILLS_TO_WIN = 5;
+const JUGGERNAUT_KILLS_TO_WIN = 15;
+const JUGGERNAUT_HP = 900;
+const KILL_CONFIRMED_KILLS_TO_WIN = 15;
+const GRAPPLE_TRIAL_CPS = 6;
+
+// mode families: which modes share the respawning arena rules
+function isFfaFamilyMode(m) {
+  return m === 'free-for-all' || m === 'gun-game' || m === 'one-chamber' ||
+    m === 'juggernaut' || m === 'kill-confirmed';
+}
+function isDuelLikeMode(m) { return m === 'duel' || m === 'quick-draw'; }
+// the map a mode must play on (the newest modes always use their own map)
+function modePickMap(mode, map) {
+  if (MODE_OWN_MAP[mode]) return MODE_OWN_MAP[mode];
+  if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
+  if (mode === 'gun-game' && map !== 'overhaul') map = 'overhaul';
+  if (mode === 'one-chamber' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
+  if (mode === 'duel' && map !== 'overhaul' && map !== 'neon' && map !== 'shooting-range') map = 'shooting-range';
+  if (mode === 'shooting-range') map = 'shooting-range';
+  return map;
+}
 // City Lights is parked under maintenance: its big scan pack (about 104 MB)
 // stays in the repo but nothing downloads it while the card is locked, and the
 // modes that used it fall back to Overhaul. Flip this to false to bring it back.
@@ -16157,6 +16806,10 @@ function refreshPickUI() {
     ['free-for-all', 'btn-mode-free-for-all'],
     ['gun-game', 'btn-mode-gun-game'],
     ['one-chamber', 'btn-mode-one-chamber'],
+    ['quick-draw', 'btn-mode-quick-draw'],
+    ['juggernaut', 'btn-mode-juggernaut'],
+    ['kill-confirmed', 'btn-mode-kill-confirmed'],
+    ['grapple-trial', 'btn-mode-grapple-trial'],
     ['duel', 'btn-mode-duel'],
     ['battle-royale', 'btn-mode-battle-royale']
   ];
@@ -16179,6 +16832,8 @@ function pickMatch(modeKey, mapKey) {
   if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') {
     map = 'overhaul';
   }
+  // the newer modes always play on their own map
+  if (MODE_OWN_MAP[mode]) map = MODE_OWN_MAP[mode];
   state.pickMode = mode;
   state.pickMap = map;
   savePick();
@@ -16219,10 +16874,8 @@ function startPickedMatch() {
 // matchmaking card still offers PLAY OFFLINE while the queue waits.
 function queuePickedMatch() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
-  let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
-  if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
-  if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') map = 'overhaul';
-  if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
+  const rawMap = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  const map = modePickMap(mode, rawMap);
   hidePlayChoice();
   showTitleScreen();
   if (mode === 'duel') {
@@ -16237,10 +16890,8 @@ function queuePickedMatch() {
 // PLAY OFFLINE · VS BOTS: the picked mode and map at once, no server needed.
 function playOfflinePicked() {
   const mode = PICK_MODE_NAMES[state.pickMode] ? state.pickMode : 'free-for-all';
-  let map = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
-  if (CITY_LIGHTS_MAINTENANCE && map === 'city-lights') map = 'overhaul';
-  if (mode === 'gun-game' && map !== 'city-lights' && map !== 'overhaul') map = 'overhaul';
-  if (mode === 'one-chamber' && map !== 'city-lights' && map !== 'overhaul' && map !== 'neon') map = 'overhaul';
+  const rawMap = PICK_MAP_NAMES[state.pickMap] ? state.pickMap : 'shooting-range';
+  const map = modePickMap(mode, rawMap);
   hidePlayChoice();
   try {
     if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch();
@@ -16436,11 +17087,17 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   closeAttachMenu();
   const isGunGame = modeKey === 'gun-game';
   const isOneChamber = modeKey === 'one-chamber';
-  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber;
+  const isQuickDraw = modeKey === 'quick-draw';
+  const isJuggernaut = modeKey === 'juggernaut';
+  const isKillConfirmed = modeKey === 'kill-confirmed';
+  const isGrappleTrial = modeKey === 'grapple-trial';
+  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed;
   const isBR = modeKey === 'battle-royale';
-  const isDuel = modeKey === 'duel';
+  const isDuel = modeKey === 'duel' || isQuickDraw;
   // City Lights is in maintenance: any request for it plays Overhaul instead
   if (typeof mapKey === 'string' && CITY_LIGHTS_MAINTENANCE && mapKey === 'city-lights') mapKey = 'overhaul';
+  // the newest modes each own their map
+  if (MODE_OWN_MAP[modeKey]) mapKey = MODE_OWN_MAP[modeKey];
   // the two special FFA modes play on FFA maps only: Gun Game on City Lights
   // or Overhaul, One in the Chamber on those or the Neon hall
   if (typeof mapKey !== 'string' || !mapKey) mapKey = (isGunGame || isOneChamber) ? 'overhaul' : 'shooting-range';
@@ -16517,6 +17174,11 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.gunGame = isGunGame;
   state.gunGameStep = 0;
   state.oneChamber = isOneChamber;
+  // the newest modes: clean slate for the throw arm, tags, juggernaut and trial
+  state.isJuggernaut = false;
+  quickDrawReset();
+  kcReset();
+  grappleTrialReset();
   state.killcam = null;
   state.spectating = false;
   state.spectateIndex = 0;
@@ -16556,6 +17218,49 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     head.position.set(0, 1.65, 640);
     state.yaw = 0;
     state.pitch = 0;
+  } else if (mapKey === 'dustline') {
+    // QUICK DRAW: a dusty high-noon street with two facing marks
+    duel.online = !!(net && net.online);
+    state.duelTeamSize = 1;
+    state.duelTeam = (net && net.team !== undefined) ? (net.team | 0) : 0;
+    duel.team = state.duelTeam;
+    duel.teamSize = 1;
+    smNetSuppressBots = true;
+    try {
+      buildDustlineMap();
+    } finally {
+      smNetSuppressBots = false;
+    }
+    if (!(net && net.online)) quickDrawSpawnEnemy();
+    const qds = duelSpawnAt(1, state.duelTeam, 0, 'dustline');
+    head.position.set(qds[0], qds[1] + 1.65, qds[2]);
+    state.yaw = state.duelTeam === 0 ? 0 : Math.PI;
+    state.pitch = 0;
+  } else if (mapKey === 'foundry') {
+    // JUGGERNAUT: the steel mill floor; offline the player starts in the suit
+    buildFoundryMap();
+    if (!(net && net.online)) {
+      spawnFreeForAllBots('foundry');
+      juggernautWearLocally();
+    }
+    head.position.set(0, 1.65, 18);
+    state.yaw = 0;
+    state.pitch = 0;
+  } else if (mapKey === 'skyline') {
+    // KILL CONFIRMED: the rooftop night market; offline bots scatter with tags
+    buildSkylineMap();
+    if (!(net && net.online)) spawnFreeForAllBots('skyline');
+    head.position.set(0, 1.65, 19);
+    state.yaw = 0;
+    state.pitch = 0;
+  } else if (mapKey === 'vertical') {
+    // GRAPPLE TRIAL: the climbing course; no bots, only the checkpoints
+    buildVerticalMap();
+    head.position.set(0, 1.65, 17.5);
+    state.yaw = 0;
+    state.pitch = 0;
+    grappleTrialReset();
+    grappleTrial.running = true;
   } else if (mapKey === 'neon' && !isDuel) {
     // NEON hall as a One in the Chamber arena: the dark hall traced in glowing
     // neon, with cover blocks and target bots like the other quick modes
@@ -16646,7 +17351,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     duel.kills[0] = 0;
     duel.kills[1] = 0;
   }
-  state.spawnProtectTimer = SPAWN_PROTECT_TIME;
+  state.spawnProtectTimer = state.activeMode === 'quick-draw' ? 0 : SPAWN_PROTECT_TIME;
   const duelOverlay = document.getElementById('duel-screen');
   if (duelOverlay) duelOverlay.classList.remove('open');
   // the storm ring belongs to Battle Royale only (both maps share it)
@@ -16660,13 +17365,21 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const modeTitle = isBR ? 'BATTLE ROYALE'
     : (isGunGame ? 'GUN GAME'
     : (isOneChamber ? 'ONE IN THE CHAMBER'
-    : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'))));
+    : (isQuickDraw ? 'QUICK DRAW'
+    : (isJuggernaut ? 'JUGGERNAUT'
+    : (isKillConfirmed ? 'KILL CONFIRMED'
+    : (isGrappleTrial ? 'GRAPPLE TRIAL'
+    : (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'))))))));
   const mapTitle = mapKey === 'city-lights'
     ? 'CITY LIGHTS'
     : (mapKey === 'projects' ? 'THE PROJECTS'
     : (mapKey === 'harbor' ? 'HARBOR CITY'
     : (mapKey === 'overhaul' ? 'OVERHAUL'
-    : (mapKey === 'neon' ? 'NEON' : 'SHOOTING RANGE'))));
+    : (mapKey === 'neon' ? 'NEON'
+    : (mapKey === 'dustline' ? 'DUSTLINE'
+    : (mapKey === 'foundry' ? 'FOUNDRY'
+    : (mapKey === 'skyline' ? 'SKYLINE'
+    : (mapKey === 'vertical' ? 'VERTICAL' : 'SHOOTING RANGE'))))))));
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
 
   document.body.classList.add('in-match');
@@ -17951,6 +18664,10 @@ bindAction(document.getElementById('btn-mode-shooting-range'), () => openMapSele
 bindAction(document.getElementById('btn-mode-free-for-all'), () => openMapSelectForMode('free-for-all'));
 bindAction(document.getElementById('btn-mode-gun-game'), () => openMapSelectForMode('gun-game'));
 bindAction(document.getElementById('btn-mode-one-chamber'), () => openMapSelectForMode('one-chamber'));
+bindAction(document.getElementById('btn-mode-quick-draw'), () => openMapSelectForMode('quick-draw'));
+bindAction(document.getElementById('btn-mode-juggernaut'), () => openMapSelectForMode('juggernaut'));
+bindAction(document.getElementById('btn-mode-kill-confirmed'), () => openMapSelectForMode('kill-confirmed'));
+bindAction(document.getElementById('btn-mode-grapple-trial'), () => openMapSelectForMode('grapple-trial'));
 bindAction(document.getElementById('btn-mode-battle-royale'), () => openMapSelectForMode('battle-royale'));
 bindAction(document.getElementById('btn-maps-back'), openModeSelect);
 bindAction(document.getElementById('btn-map-city-lights'), () => pickMatch(state.activeMode || 'free-for-all', 'city-lights'));
@@ -17959,6 +18676,10 @@ bindAction(document.getElementById('btn-map-projects'), () => pickMatch('battle-
 bindAction(document.getElementById('btn-map-harbor'), () => pickMatch('battle-royale', 'harbor'));
 bindAction(document.getElementById('btn-map-overhaul'), () => pickMatch(state.activeMode || 'free-for-all', 'overhaul'));
 bindAction(document.getElementById('btn-map-neon'), () => pickMatch(state.activeMode || 'one-chamber', 'neon'));
+bindAction(document.getElementById('btn-map-dustline'), () => pickMatch('quick-draw', 'dustline'));
+bindAction(document.getElementById('btn-map-foundry'), () => pickMatch('juggernaut', 'foundry'));
+bindAction(document.getElementById('btn-map-skyline'), () => pickMatch('kill-confirmed', 'skyline'));
+bindAction(document.getElementById('btn-map-vertical'), () => pickMatch('grapple-trial', 'vertical'));
 bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('battle-royale', 'overhaul'));
 
 ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db'].forEach((id) => {
@@ -18993,6 +19714,8 @@ function castExactAimRay(maxDist, spread = 0) {
 function triggerAttack() {
   // the throw is committed: nothing else fires until the arm is back
   if (state.throwAnimTimer > 0) return;
+  // Quick Draw: the weapon is ready, but it only fires on the DRAW! signal
+  if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
   const spec = getEquippedWeaponSpec();
   if (state.usingKnife) {
     const isScythe = spec.id === 'scythe';
@@ -19065,7 +19788,7 @@ function damageTarget(obj, dmg, zone, point) {
   if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
   // 5 s of spawn protection after a spawn or respawn
   if ((obj.userData.spawnProtectTimer || 0) > 0) return;
-  if (state.oneChamber) dmg = Math.max(1, obj.userData.hp | 0);
+  if (state.oneChamber || state.activeMode === 'quick-draw') dmg = Math.max(1, obj.userData.hp | 0);
   spawnImpactMark(point);
   playHitDingSound(zone);
   flashWhiteHitmarker(zone);
@@ -19132,7 +19855,10 @@ function fireShotgun(spec) {
 }
 
 function eliminateBot(obj, zone = 'body') {
-  state.score++;
+  const kcMode = state.activeMode === 'kill-confirmed';
+  const jugMode = state.activeMode === 'juggernaut';
+  // Kill Confirmed: the kill only counts once its dog tag is grabbed
+  if (!kcMode) state.score++;
   padRumble(0.8, 0.6, 110);
   if (state.activeMode === 'free-for-all' && !state.gunGame && !state.oneChamber) {
     state.streak = (state.streak | 0) + 1;
@@ -19148,9 +19874,22 @@ function eliminateBot(obj, zone = 'body') {
       // the single round is spent: reload before the next shot
       updateHUD();
     }
+  } else if (jugMode) {
+    // slaying the juggernaut: the killer takes the suit and a bonus kill
+    if (obj && obj.userData && obj.userData.jug) {
+      obj.userData.jug = false;
+      state.score = (state.score | 0) + 1;
+      state.matchScore = Math.min(4294967295, (state.matchScore | 0) + 100);
+      juggernautWearLocally();
+      juggernautRefreshVisuals('');
+    }
+    if ((state.score | 0) >= JUGGERNAUT_KILLS_TO_WIN) {
+      showBREndScreen(true, state.score + ' kills as the heavy suit.', 'JUGGERNAUT CHAMPION');
+      updateHUD();
+    }
   }
   // the scoreboard's tally for offline play: 100 a kill, 150 a headshot
-  state.matchScore = Math.min(4294967295, (state.matchScore | 0) + (zone === 'head' ? 150 : 100));
+  if (!kcMode) state.matchScore = Math.min(4294967295, (state.matchScore | 0) + (zone === 'head' ? 150 : 100));
   if (obj && obj.userData) obj.userData.deaths = Math.min(65535, (obj.userData.deaths | 0) + 1);
   awardKillXP(zone);
   updateHUD();
@@ -19163,19 +19902,25 @@ function eliminateBot(obj, zone = 'body') {
   }
   if (obj.userData.isPvP) {
     dropWeaponFromBot(obj);
-    if (state.activeMode === 'duel') showDuelKillCard(obj.userData.name, zone);
-    else showFFAKillCard(obj.userData.name, zone);
+    if (isDuelMode()) showDuelKillCard(obj.userData.name, zone);
+    else if (!kcMode) showFFAKillCard(obj.userData.name, zone);
     obj.userData.isDead = true;
     obj.userData.respawnTimer = 3.0;
     obj.userData.aiIsGrappling = false;
     if (obj.userData.ropeMesh) obj.userData.ropeMesh.visible = false;
     obj.visible = false;
+    if (kcMode) {
+      // Kill Confirmed: the tag drops where they fell
+      kcSpawnTag('off-' + (kcTagSeq++), 'me', obj.position.x, obj.position.z, false, true);
+      updateHUD();
+    }
     if (state.activeMode === 'battle-royale') {
       checkBRWinCondition();
-    } else if (state.activeMode === 'duel') {
-      // the player's team gets the kill; first team to 10 kills wins
+    } else if (isDuelMode()) {
+      // the player's team gets the kill; first team to the duel target wins
       duel.kills[duelMyTeam()]++;
       checkDuelWin();
+      if (state.activeMode === 'quick-draw') quickDrawEndRound(true);
     }
   } else {
     obj.userData.hp = obj.userData.maxHp;
@@ -19200,8 +19945,8 @@ function applyShotHits(hits, zoneDamage) {
     // duel: no friendly fire, and 5 s of spawn protection on the target
     if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
     if ((obj.userData.spawnProtectTimer || 0) > 0) return;
-    // One in the Chamber: the single round is always a one-shot kill
-    const dmg = state.oneChamber
+    // One in the Chamber and Quick Draw: the single round is always a one-shot kill
+    const dmg = (state.oneChamber || state.activeMode === 'quick-draw')
       ? Math.max(1, obj.userData.hp | 0)
       : (zoneDamage[zone] !== undefined ? zoneDamage[zone] : zoneDamage.body);
     // online: the server validates the hit and owns the target's health
@@ -19327,8 +20072,8 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
   if (typeof isDuelMode === 'function' && isDuelMode() && attackerBot &&
       attackerBot.userData && attackerBot.userData.team === vd.team) return;
   if ((vd.spawnProtectTimer || 0) > 0) return;
-  // One in the Chamber: one bullet kills in one hit
-  if (state.oneChamber) dmg = Math.max(1, vd.hp | 0);
+  // One in the Chamber and Quick Draw: one bullet kills in one hit
+  if (state.oneChamber || state.activeMode === 'quick-draw') dmg = Math.max(1, vd.hp | 0);
   // Online: bot health is owned by the server (reported by the bot host client).
   if (typeof SMNet !== 'undefined' && SMNet.botDamagedByBot(victimBot, dmg, attackerBot)) return;
   vd.hp -= dmg;
@@ -19355,8 +20100,7 @@ function updateBotsArticulationAndAI(dt) {
   // server even while the menu is open, so the bot used to finish the duel
   // while you browsed the loadout and send you back to the lobby.
   if ((state.isPaused && !state.spectating) || state.isCustomizingHUD) return;
-  const isFFA = state.activeMode === 'free-for-all' || state.activeMode === 'battle-royale' || state.activeMode === 'duel' ||
-    state.activeMode === 'gun-game' || state.activeMode === 'one-chamber';
+  const isFFA = isFfaFamilyMode(state.activeMode) || state.activeMode === 'battle-royale' || isDuelLikeMode(state.activeMode);
   const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
 
   for (let i = 0; i < targets.length; i++) {
@@ -19411,7 +20155,7 @@ function updateBotsArticulationAndAI(dt) {
       // In Battle Royale dead bots stay eliminated (no respawn)
       if (state.activeMode === 'battle-royale') continue;
       if (d.respawnTimer <= 0) {
-        const duelNow = state.activeMode === 'duel' && typeof isDuelMode === 'function' && isDuelMode();
+        const duelNow = isDuelLikeMode(state.activeMode);
         let sp;
         if (duelNow) {
           // duel: back at your own team's spawn column
@@ -19462,6 +20206,25 @@ function updateBotsArticulationAndAI(dt) {
         d.velY = 0;
         d.grounded = true;
       }
+      animateBotArticulation(bot, dt);
+      continue;
+    }
+
+    // Quick Draw: the duelists stand on their marks (no roaming AI); the enemy
+    // bot's one shot is timed by the draw signal (see updateQuickDraw)
+    if (state.activeMode === 'quick-draw' && d.isPvP && (d.qdEnemy || (d.team | 0) === 1)) {
+      d.aiFireCooldown = 1;
+      d.velX = 0;
+      d.velZ = 0;
+      const qdFloor = getSupportHeightAtPoint(bot.position.x, bot.position.z, bot.position.y + 0.35);
+      if (bot.position.y < qdFloor) bot.position.y = qdFloor;
+      d.grounded = true;
+      d.aiSlideTimer = 0;
+      d.aiTacSprintTimer = 0;
+      d.aiIsADS = false;
+      if (d.knifeMesh) d.knifeMesh.visible = false;
+      d.hitFlashTimer = Math.max(0, (d.hitFlashTimer || 0) - dt);
+      d.spawnProtectTimer = Math.max(0, (d.spawnProtectTimer || 0) - dt);
       animateBotArticulation(bot, dt);
       continue;
     }
@@ -20544,6 +21307,10 @@ const SM_MODE_TITLES = {
   'duel': 'DUEL',
   'gun-game': 'GUN GAME',
   'one-chamber': 'ONE IN THE CHAMBER',
+  'quick-draw': 'QUICK DRAW',
+  'juggernaut': 'JUGGERNAUT',
+  'kill-confirmed': 'KILL CONFIRMED',
+  'grapple-trial': 'GRAPPLE TRIAL',
   'shooting-range': 'SHOOTING RANGE'
 };
 const SM_MAP_TITLES = {
@@ -20552,10 +21319,16 @@ const SM_MAP_TITLES = {
   'city-lights': 'CITY LIGHTS',
   'shooting-range': 'SHOOTING RANGE',
   overhaul: 'OVERHAUL',
-  neon: 'NEON'
+  neon: 'NEON',
+  dustline: 'DUSTLINE',
+  foundry: 'FOUNDRY',
+  skyline: 'SKYLINE',
+  vertical: 'VERTICAL'
 };
 const SM_MAX_PLAYERS = {
-  'battle-royale': 25, 'free-for-all': 7, 'gun-game': 7, 'one-chamber': 7, 'shooting-range': 1
+  'battle-royale': 25, 'free-for-all': 7, 'gun-game': 7, 'one-chamber': 7,
+  'juggernaut': 7, 'kill-confirmed': 7, 'grapple-trial': 6, 'quick-draw': 2,
+  'shooting-range': 1, 'duel': 6
 };
 const SM_TOTAL_LOAD_STEPS = 8;
 const smDirTmp = new THREE.Vector3();
@@ -21339,6 +22112,32 @@ function smSpawnFor(mapKey, slot, total) {
     }
     return [0, 20.5];
   }
+  // Dustline: the two draw marks (even slots team A at +10, odd team B at -10)
+  if (mapKey === 'dustline') {
+    return (s % 2) === 0 ? [0, 10] : [0, -10];
+  }
+  // Foundry and Skyline: the clear outer lanes of their arenas
+  if (mapKey === 'foundry' || mapKey === 'skyline') {
+    const fixed = FFA_SPAWN_POINTS[mapKey];
+    if (fixed && s < fixed.length) {
+      const fx = fixed[s][0], fz = fixed[s][1];
+      if (isClear(fx, fz)) return [fx, fz];
+    }
+    const lim = 20.5;
+    for (let pass = 0; pass < 12; pass++) {
+      const ang = (s / n) * Math.PI * 2 + pass * 0.52;
+      const r = 19.5 - pass * 1.2;
+      const x = Math.max(-lim, Math.min(lim, Math.sin(ang) * r));
+      const z = Math.max(-lim, Math.min(lim, Math.cos(ang) * r));
+      if (isClear(x, z)) return [x, z];
+    }
+    return [0, 20];
+  }
+  // Vertical: the foot of the course
+  if (mapKey === 'vertical') {
+    const fixed = FFA_SPAWN_POINTS['vertical'];
+    return fixed[s % fixed.length];
+  }
   // Overhaul: the outer lanes of the 44 m container yard, kept clear of the
   // containers and the fence (used by FFA spawns and online rooms).
   if (mapKey === 'overhaul') {
@@ -21359,9 +22158,10 @@ function smSpawnFor(mapKey, slot, total) {
   // duel spawn slot on the Shooting Range or Overhaul: the first half of the
   // slots are team A's seats, the second half team B's
   if (mapKey === 'shooting-range' || mapKey === 'overhaul' || mapKey === 'neon') {
-    const duelNow = SMNet.mode === 'duel' || state.activeMode === 'duel';
+    const duelNow = isDuelLikeMode(SMNet.mode) || isDuelLikeMode(state.activeMode);
     if (!duelNow) return [0, 14];
-    const n = Math.max(1, Math.min(3, SMNet.teamSize || state.duelTeamSize || 1));
+    const n = state.activeMode === 'quick-draw' || SMNet.mode === 'quick-draw'
+      ? 1 : Math.max(1, Math.min(3, SMNet.teamSize || state.duelTeamSize || 1));
     const team = s < n ? 0 : 1;
     const sp = duelSpawnAt(n, team, s % n, mapKey);
     return [sp[0], sp[2]];
@@ -21474,6 +22274,18 @@ const SMNet = {
     } else if (this.map === 'overhaul') {
       if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
       if (size) size.textContent = 'TINY';
+    } else if (this.map === 'dustline') {
+      if (desc) desc.textContent = 'Dustline: a sun-baked desert crossroads. Quick Draw, wait for DRAW! and fire first to 5 rounds.';
+      if (size) size.textContent = 'TINY';
+    } else if (this.map === 'foundry') {
+      if (desc) desc.textContent = 'Foundry: a steel mill floor of furnaces and molten channels. Juggernaut, one 900 HP suit, first to 15 kills.';
+      if (size) size.textContent = 'SMALL';
+    } else if (this.map === 'skyline') {
+      if (desc) desc.textContent = 'Skyline: a rooftop night market. Kill Confirmed, grab the dog tags before they are denied, first to 15 confirmed kills.';
+      if (size) size.textContent = 'SMALL';
+    } else if (this.map === 'vertical') {
+      if (desc) desc.textContent = 'Vertical: six checkpoints stacked up towers and cranes. Grapple Trial, first to the finish wins.';
+      if (size) size.textContent = 'SMALL';
     } else if (this.map === 'neon') {
       if (desc) {
         desc.textContent = this.mode === 'one-chamber'
@@ -21538,9 +22350,10 @@ const SMNet = {
     this.wantedMap = mapKey;
     this.mode = modeKey;
     this.map = mapKey;
-    const duelSize = modeKey === 'duel' ? Math.max(1, Math.min(3, this.teamSize | 0)) : 0;
-    if (modeKey === 'duel') this.teamSize = duelSize;
-    this.maxPlayers = modeKey === 'duel' ? duelSize * 2 : (SM_MAX_PLAYERS[modeKey] || 25);
+    const duelLike = modeKey === 'duel' || modeKey === 'quick-draw';
+    const duelSize = modeKey === 'quick-draw' ? 1 : (modeKey === 'duel' ? Math.max(1, Math.min(3, this.teamSize | 0)) : 0);
+    if (duelLike) this.teamSize = duelSize;
+    this.maxPlayers = duelLike ? duelSize * 2 : (SM_MAX_PLAYERS[modeKey] || 25);
     this.humans = 0;
     this.bots = 0;
     this.timeLeft = 120;
@@ -21811,6 +22624,10 @@ const SMNet = {
       room.onMessage('match-begin', () => { if (live()) this.onMatchBegin(); });
       room.onMessage('shot', (msg) => { if (live()) this.onRemoteShot(msg); });
       room.onMessage('throw', (msg) => { if (live()) this.onRemoteThrow(msg); });
+      room.onMessage('jug', (msg) => { if (live()) this.onJuggernaut(msg); });
+      room.onMessage('tag-taken', (msg) => { if (live()) this.onTagTaken(msg); });
+      room.onMessage('tag-gone', (msg) => { if (live()) this.onTagGone(msg); });
+      room.onMessage('cp', (msg) => { if (live()) this.onCheckpointMsg(msg); });
       room.onMessage('elim', (msg) => { if (live()) this.onElim(msg); });
       room.onMessage('match-end', (msg) => { if (live()) this.onMatchEnd(msg); });
       room.onMessage('room-error', (msg) => {
@@ -22037,7 +22854,7 @@ const SMNet = {
         // A bot hosted here in a Free For All goes in with a random gun
         // (a Battle Royale bot loots for its own gun instead). Its weapon is
         // reported up, so every client in the room sees the same gun.
-        if (isMine && (state.activeMode === 'free-for-all' || state.activeMode === 'gun-game' || state.activeMode === 'one-chamber')) {
+        if (isMine && isFfaFamilyMode(state.activeMode)) {
           // the bot's own rolled gun, skin and attachments (it was rolled
           // when the bot spawned), reported up so everyone sees the same
           const cust = nd.botCustom || rollBotCustomization();
@@ -22046,10 +22863,10 @@ const SMNet = {
           nd.hasFirearm = true;
           if (nd.knifeMesh) nd.knifeMesh.visible = false;
         }
-        // A duel bot hosted here spawns on its own team's spot with a gun and
-        // 5 s of spawn protection; its weapon and position are reported up.
-        if (isMine && state.activeMode === 'duel') {
-          const n = Math.max(1, Math.min(3, this.teamSize || state.duelTeamSize || 1));
+        // A duel or quick draw bot hosted here spawns on its own team's mark with a gun
+        // and 5 s of spawn protection; its weapon and position are reported up.
+        if (isMine && isDuelLikeMode(state.activeMode)) {
+          const n = state.activeMode === 'quick-draw' ? 1 : Math.max(1, Math.min(3, this.teamSize || state.duelTeamSize || 1));
           const sp = duelSpawnAt(n, nd.team, (p.spawnIndex | 0) % n);
           group.position.set(sp[0], sp[1], sp[2]);
           nd.netPos.set(sp[0], sp[1], sp[2]);
@@ -22058,7 +22875,7 @@ const SMNet = {
           setCharacterWeapon(nd, cust.gunId, cust.skinId, cust.attachCode);
           nd.hasFirearm = true;
           if (nd.knifeMesh) nd.knifeMesh.visible = false;
-          nd.spawnProtectTimer = SPAWN_PROTECT_TIME;
+          nd.spawnProtectTimer = state.activeMode === 'quick-draw' ? 0 : SPAWN_PROTECT_TIME;
         }
         group.visible = !!p.alive;
         if (isMine) {
@@ -22190,6 +23007,17 @@ const SMNet = {
   applyOwnState(p) {
     if (state.activeMode === 'shooting-range') return;
     if (!this.gameStarted) return;
+    // Juggernaut: the server moves the 900 HP suit between players
+    if (typeof p.maxHp === 'number' && p.maxHp > 0 && p.maxHp !== state.maxHp) {
+      const wasHeavy = state.maxHp > 300;
+      state.maxHp = p.maxHp;
+      const nowHeavy = state.maxHp > 300;
+      if (nowHeavy !== wasHeavy) updateHUD();
+    }
+    // Kill Confirmed: the server counts the confirmed tags
+    if (state.activeMode === 'kill-confirmed' && typeof p.kills === 'number') {
+      state.kcConfirmed = p.kills | 0;
+    }
     const newHp = typeof p.hp === 'number' ? p.hp : state.hp;
     if (newHp < state.hp) {
       state.hp = newHp;
@@ -22304,6 +23132,54 @@ const SMNet = {
     this.room.send('throw', [kind, from.x, from.y, from.z, dir.x, dir.y, dir.z]);
   },
 
+  // Juggernaut: the server hands the heavy suit to somebody
+  onJuggernaut(msg) {
+    if (!this.online || !msg) return;
+    juggernaut.visDirty = true;
+  },
+
+  // Grapple Trial: the local client reached a checkpoint
+  roomSendCp(i) {
+    if (!this.online || this.phase !== 'playing' || !this.room) return;
+    try { this.room.send('cp', { i: i | 0 }); } catch (_) {}
+  },
+  onCheckpointMsg(msg) {
+    if (!this.online || !msg) return;
+    // show the race: who reached which checkpoint, and a chime if it is ahead
+    const who = msg.a === this.sessionId ? 'YOU' : 'RIVAL';
+    if (who === 'RIVAL' && (msg.i | 0) > (grappleTrial.rivalCp | 0)) {
+      grappleTrial.rivalCp = msg.i | 0;
+      showProgressToast('RIVAL CHECKPOINT ' + (msg.i | 0) + '/' + GRAPPLE_TRIAL_CPS, 'FIRST TO THE FINISH WINS');
+    }
+  },
+
+  // Kill Confirmed: a dog tag was grabbed (confirmed by its killer, or denied)
+  onTagTaken(msg) {
+    if (!this.online || !msg) return;
+    const key = String(msg.v || '');
+    for (let i = kcTags.length - 1; i >= 0; i--) {
+      const tag = kcTags[i];
+      if (tag.key !== key) continue;
+      const byMe = msg.by === this.sessionId;
+      const mine = tag.killerId === this.sessionId;
+      if (byMe) {
+        showProgressToast(msg.ok ? 'CONFIRMED' : 'DENIED', msg.ok ? 'KILL CONFIRMED' : 'TAG WAS NOT YOURS');
+      } else if (mine) {
+        showProgressToast('DENIED', 'YOUR TAG WAS GRABBED');
+      }
+      playQuickDrawBeep(msg.ok && byMe ? 1180 : 380, 0.12, 0.3);
+      kcRemoveTag(tag);
+      break;
+    }
+  },
+  onTagGone(msg) {
+    if (!this.online || !msg) return;
+    const key = String(msg.v || '');
+    for (let i = kcTags.length - 1; i >= 0; i--) {
+      if (kcTags[i].key === key) { kcRemoveTag(kcTags[i]); break; }
+    }
+  },
+
   onRemoteThrow(msg) {
     if (!this.online || this.phase !== 'playing') return;
     if (!msg || typeof msg.k !== 'string' || !THROWABLES[msg.k]) return;
@@ -22384,10 +23260,29 @@ const SMNet = {
       state.uavTimer = 0;
       state.overdriveTimer = 0;
       clearUavMarkers();
+      if (state.activeMode === 'quick-draw') quickDrawEndRound(false);
+      if (state.activeMode === 'juggernaut' && state.isJuggernaut) {
+        state.isJuggernaut = false;
+        juggernaut.visDirty = true;
+      }
       updateHUD();
     }
+    // Kill Confirmed: every elimination drops a dog tag where they fell
+    if (state.activeMode === 'kill-confirmed' && msg.v && msg.z !== 'left') {
+      let victim = (this.entities && this.entities.get) ? this.entities.get(msg.v) : null;
+      if (!victim) {
+        for (let i = 0; i < targets.length; i++) {
+          const t = targets[i];
+          if (t.userData && t.userData.netId === msg.v) { victim = t; break; }
+        }
+      }
+      if (victim) {
+        kcSpawnTag(msg.v, msg.k || '', victim.position.x, victim.position.z, true, msg.k === this.sessionId);
+      }
+    }
+    if (state.activeMode === 'juggernaut') juggernaut.visDirty = true;
     if (msg.k === this.sessionId && msg.v !== this.sessionId) {
-      state.score = (state.score || 0) + 1;
+      if (state.activeMode !== 'kill-confirmed') state.score = (state.score || 0) + 1;
       awardKillXP(msg.z);
       // Free For All online: the same killstreak chain as offline
       if (state.activeMode === 'free-for-all') {
@@ -22416,13 +23311,20 @@ const SMNet = {
       const subEl = smEl('kill-card-sub');
       if (titleEl) titleEl.textContent = 'ELIMINATED ' + (msg.vn || 'PLAYER');
       if (subEl) {
-        if (state.activeMode === 'duel') {
-          subEl.textContent = (msg.z === 'head' ? 'HEADSHOT · ' : 'DUEL KILL · ') +
-            'A ' + this.killsA + ' — ' + this.killsB + ' B';
+        if (isDuelLikeMode(state.activeMode)) {
+          const need = state.activeMode === 'quick-draw' ? QUICK_DRAW_KILLS_TO_WIN : DUEL_KILLS_TO_WIN;
+          subEl.textContent = (msg.z === 'head' ? 'HEADSHOT · ' : (state.activeMode === 'quick-draw' ? 'ROUND · ' : 'DUEL KILL · ')) +
+            'A ' + this.killsA + ' — ' + this.killsB + ' B  ·  FIRST TO ' + need;
+        } else if (state.activeMode === 'kill-confirmed') {
+          subEl.textContent = 'GRAB THE TAG TO CONFIRM THE KILL';
+        } else if (state.activeMode === 'juggernaut') {
+          subEl.textContent = 'ONLINE KILL · JUGGERNAUT MODE';
         } else {
           subEl.textContent = 'ONLINE KILL · ' + (msg.vk || 'PLAYER');
         }
       }
+      if (state.activeMode === 'quick-draw') quickDrawEndRound(true);
+      if (state.activeMode === 'juggernaut') juggernaut.visDirty = true;
       const card = smEl('kill-card');
       if (card) {
         card.classList.add('show');
@@ -22436,13 +23338,26 @@ const SMNet = {
   onMatchEnd(msg) {
     this.phase = 'ended';
     this.gameStarted = false;
-    const isDuel = !!msg && msg.mode === 'duel';
+    const modeName = (msg && msg.mode) || this.mode || state.activeMode || '';
+    const isDuel = modeName === 'duel' || modeName === 'quick-draw';
     const won = !!msg && (isDuel
       ? (msg.winnerTeam | 0) === (this.team | 0)
       : msg.winnerId === this.sessionId);
     let sub = '';
     let title = '';
-    if (isDuel) {
+    if (modeName === 'quick-draw') {
+      const a = msg.killsA | 0;
+      const b = msg.killsB | 0;
+      const winnerTeam = (msg.winnerTeam | 0) === 1 ? 1 : 0;
+      if (won) {
+        sub = 'Team A ' + a + ' — ' + b + ' Team B. You outdrew them to ' + QUICK_DRAW_KILLS_TO_WIN + ' rounds.';
+        title = 'FASTEST DRAW';
+      } else {
+        title = 'OUTDREW YOU';
+        sub = 'Team A ' + a + ' — ' + b + ' Team B. Team ' + (winnerTeam === 0 ? 'A' : 'B') +
+          ' reached ' + QUICK_DRAW_KILLS_TO_WIN + ' rounds first.';
+      }
+    } else if (isDuel) {
       const a = msg.killsA | 0;
       const b = msg.killsB | 0;
       const winnerTeam = (msg.winnerTeam | 0) === 1 ? 1 : 0;
@@ -22477,6 +23392,30 @@ const SMNet = {
       } else {
         title = 'MATCH OVER';
         sub = (msg.winnerName || 'NOBODY') + ' won with ' + topKills + ' kills. Your kills: ' + (state.score || 0) + '.';
+      }
+    } else if (msg && msg.mode === 'juggernaut') {
+      if (won) {
+        title = 'JUGGERNAUT CHAMPION';
+        sub = 'Held the heavy suit to ' + JUGGERNAUT_KILLS_TO_WIN + ' kills.';
+      } else {
+        title = 'MATCH OVER';
+        sub = (msg.winnerName || 'NOBODY') + ' won in the heavy suit. Your kills: ' + (state.score || 0) + '.';
+      }
+    } else if (msg && msg.mode === 'kill-confirmed') {
+      if (won) {
+        title = 'KILL CONFIRMED CHAMPION';
+        sub = KILL_CONFIRMED_KILLS_TO_WIN + ' confirmed kills. Every tag grabbed.';
+      } else {
+        title = 'MATCH OVER';
+        sub = (msg.winnerName || 'NOBODY') + ' confirmed ' + KILL_CONFIRMED_KILLS_TO_WIN + ' tags first.';
+      }
+    } else if (msg && msg.mode === 'grapple-trial') {
+      if (won) {
+        title = 'TRIAL COMPLETE';
+        sub = 'First to the finish lift. ' + GRAPPLE_TRIAL_CPS + ' checkpoints cleared in ' + (msg.time || 0).toFixed(1) + 's.';
+      } else {
+        title = 'RACE LOST';
+        sub = (msg.winnerName || 'A RIVAL') + ' reached the finish lift first.';
       }
     } else if (msg) {
       sub = won
@@ -23465,7 +24404,7 @@ const DUEL_RESPAWN_TIME = 3.0;
 const SPAWN_PROTECT_TIME = 5.0;
 const duel = { teamSize: 1, team: 0, online: false, kills: [0, 0] };
 
-function isDuelMode() { return state.activeMode === 'duel'; }
+function isDuelMode() { return isDuelLikeMode(state.activeMode); }
 function duelMyTeam() { return (state.duelTeam | 0) === 1 ? 1 : 0; }
 function duelIsMate(obj) {
   if (!isDuelMode()) return false;
@@ -23486,6 +24425,16 @@ function duelSpawnAt(teamSize, team, slot, mapKey = null) {
   const s = Math.max(0, Math.min(n - 1, slot | 0));
   const x = (s - (n - 1) * 0.5) * 3.2;
   const key = mapKey || (state && state.activeMap) || 'shooting-range';
+  if (key === 'dustline') {
+    // Quick Draw: team 0 at the +Z mark, team 1 at the -Z mark
+    const z = (team | 0) === 0 ? 10 : -10;
+    return [x, 0, z];
+  }
+  if (key === 'vertical') {
+    const fixed = FFA_SPAWN_POINTS['vertical'];
+    const sp = fixed[s % fixed.length];
+    return [sp[0], 0, sp[1]];
+  }
   if (key === 'overhaul') {
     const z = (team | 0) === 0 ? 20.0 : -20.0;
     return [x, 0, z];
@@ -23517,12 +24466,13 @@ function duelSpawnBots() {
 }
 function showDuelKillCard(name, zone) {
   if (!isDuelMode()) return;
+  const need = state.activeMode === 'quick-draw' ? QUICK_DRAW_KILLS_TO_WIN : DUEL_KILLS_TO_WIN;
   const title = document.getElementById('kill-card-title');
   const sub = document.getElementById('kill-card-sub');
-  if (title) title.textContent = 'DROPPED ' + (name || 'BOT');
+  if (title) title.textContent = state.activeMode === 'quick-draw' ? ('OUTDREW ' + (name || 'BOT')) : ('DROPPED ' + (name || 'BOT'));
   if (sub) {
-    sub.textContent = (zone === 'head' ? 'HEADSHOT · ' : 'DUEL KILL · ') +
-      'A ' + duelTeamKills(0) + ' — ' + duelTeamKills(1) + ' B';
+    sub.textContent = (zone === 'head' ? 'HEADSHOT · ' : (state.activeMode === 'quick-draw' ? 'ROUND · ' : 'DUEL KILL · ')) +
+      'A ' + duelTeamKills(0) + ' — ' + duelTeamKills(1) + ' B  ·  FIRST TO ' + need;
   }
   const card = document.getElementById('kill-card');
   if (!card) return;
@@ -23532,20 +24482,421 @@ function showDuelKillCard(name, zone) {
 }
 function checkDuelWin() {
   if (!isDuelMode()) return;
-  // online the server calls the result (DUEL_KILLS_TO_WIN kills by a team)
+  // online the server calls the result (the duel target kills by a team)
   if (typeof SMNet !== 'undefined' && SMNet.online) return;
+  const need = state.activeMode === 'quick-draw' ? QUICK_DRAW_KILLS_TO_WIN : DUEL_KILLS_TO_WIN;
   const a = duel.kills[0] | 0;
   const b = duel.kills[1] | 0;
-  if (a < DUEL_KILLS_TO_WIN && b < DUEL_KILLS_TO_WIN) return;
+  if (a < need && b < need) return;
   const myTeam = duelMyTeam();
-  const winnerTeam = a >= DUEL_KILLS_TO_WIN ? 0 : 1;
+  const winnerTeam = a >= need ? 0 : 1;
   const won = winnerTeam === myTeam;
   const score = 'Team A ' + a + ' — ' + b + ' Team B.';
   showBREndScreen(
     won,
-    score + ' Team ' + (winnerTeam === 0 ? 'A' : 'B') + ' reached ' + DUEL_KILLS_TO_WIN + ' kills.',
-    won ? 'YOU WON' : 'TEAM LOST'
+    score + ' Team ' + (winnerTeam === 0 ? 'A' : 'B') + ' reached ' + need + ' ' + (state.activeMode === 'quick-draw' ? 'rounds' : 'kills') + '.',
+    won ? (state.activeMode === 'quick-draw' ? 'FASTEST DRAW' : 'YOU WON') : 'TEAM LOST'
   );
+}
+
+// ============================================================================
+// THE NEWEST MODES — Quick Draw, Juggernaut, Kill Confirmed and Grapple Trial
+// ============================================================================
+function playQuickDrawBeep(freq, dur, vol) {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(vol || 0.35, ctx.currentTime);
+  master.connect(ctx.destination);
+  soundTone(ctx, master, { t: ctx.currentTime, type: 'square', freq: freq || 880, freqTo: freq || 880, decay: dur || 0.12, gain: 0.5 });
+}
+
+// ---- QUICK DRAW ------------------------------------------------------------
+// Every round runs WAIT -> DRAW!. Firing is locked on WAIT; the signal comes
+// after the same deterministic delay on every client, derived from the round
+// number so a whole room hears it together. One hit wins the round. First to
+// 5 rounds takes the match.
+const quickDraw = {
+  phase: 'wait', round: 0, signalIn: 1.2, botFireIn: 0, botArmed: false, enemy: null, betweenTimer: 0
+};
+function quickDrawReset() {
+  quickDraw.phase = 'wait';
+  quickDraw.round = 0;
+  quickDraw.signalIn = 1.15;
+  quickDraw.botFireIn = 0;
+  quickDraw.botArmed = false;
+  quickDraw.enemy = null;
+  quickDraw.betweenTimer = 0;
+}
+function quickDrawRoundsPlayed() {
+  if (typeof SMNet !== 'undefined' && SMNet.online) return (SMNet.killsA | 0) + (SMNet.killsB | 0);
+  return (duel.kills[0] | 0) + (duel.kills[1] | 0);
+}
+function quickDrawSpawnEnemy() {
+  const sp = duelSpawnAt(1, 1, 0, 'dustline');
+  const floorY = getSupportHeightAtPoint(sp[0], sp[2], 0.05);
+  const bot = spawnTarget(sp[0], sp[2], 'pvp', {
+    isPvP: true, maxHp: 300, name: 'DUELIST'
+  });
+  bot.userData.team = 1;
+  bot.userData.qdEnemy = true;
+  bot.userData.spawnProtectTimer = 0;
+  bot.position.set(sp[0], floorY, sp[2]);
+  quickDraw.enemy = bot;
+}
+function quickDrawEnemyEntity() {
+  if (!Array.isArray(targets)) return null;
+  const online = typeof SMNet !== 'undefined' && SMNet.online;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    const ud = t && t.userData;
+    if (!ud || ud.isDead || !t.visible) continue;
+    if ((ud.team | 0) !== 1) continue;
+    if (!online || ud.isHostedBot || ud.qdEnemy) return t;
+  }
+  return null;
+}
+function quickDrawBeginWait() {
+  const round = quickDrawRoundsPlayed();
+  quickDraw.round = round;
+  quickDraw.phase = 'wait';
+  quickDraw.signalIn = 1.15 + ((round * 37) % 13) / 10;
+  quickDraw.botArmed = false;
+  quickDraw.botFireIn = 0;
+  showProgressToast('WAIT…', 'DON’T SHOOT UNTIL DRAW!');
+  playQuickDrawBeep(520, 0.1, 0.22);
+}
+function quickDrawSignal() {
+  quickDraw.phase = 'draw';
+  showProgressToast('DRAW!', 'FIRE NOW');
+  playQuickDrawBeep(1080, 0.14, 0.42);
+  if (typeof padRumble === 'function') padRumble(0.45, 0.7, 55);
+  // offline, or an enemy bot hosted on this client: it reacts after a beat
+  const enemy = quickDrawEnemyEntity();
+  if (enemy) {
+    quickDraw.botFireIn = 0.22 + Math.random() * 0.42;
+    quickDraw.botArmed = true;
+  }
+}
+function quickDrawEndRound(won) {
+  if (quickDraw.phase === 'between') return;
+  quickDraw.phase = 'between';
+  quickDraw.betweenTimer = 2.4;
+  quickDraw.botArmed = false;
+  if (won) {
+    showProgressToast('ROUND WON', 'FASTEST DRAW');
+    playQuickDrawBeep(1320, 0.16, 0.34);
+  } else {
+    showProgressToast('ROUND LOST', 'BEAT TO THE DRAW');
+    playQuickDrawBeep(260, 0.22, 0.3);
+  }
+}
+function updateQuickDraw(dt) {
+  if (state.activeMode !== 'quick-draw' || state.isPaused || state.isCustomizingHUD || state.brEnded) return;
+  if (quickDraw.phase === 'between') {
+    quickDraw.betweenTimer -= dt;
+    if (quickDraw.betweenTimer > 0) return;
+    if (state.playerDead) return;
+    const online = typeof SMNet !== 'undefined' && SMNet.online;
+    if (!online) {
+      // offline: the enemy is back on its mark for the next round
+      let enemy = quickDraw.enemy;
+      if (!enemy || !enemy.parent) {
+        quickDrawSpawnEnemy();
+        enemy = quickDraw.enemy;
+      }
+      if (enemy) {
+        const sp = duelSpawnAt(1, 1, 0, 'dustline');
+        const floorY = getSupportHeightAtPoint(sp[0], sp[2], 0.05);
+        const ud = enemy.userData;
+        ud.isDead = false;
+        ud.hp = ud.maxHp || 300;
+        ud.deathHandled = false;
+        ud.rope = false;
+        enemy.visible = true;
+        enemy.position.set(sp[0], floorY, sp[2]);
+        if (ud.ropeMesh) ud.ropeMesh.visible = false;
+      }
+    }
+    quickDrawBeginWait();
+    return;
+  }
+  if (quickDraw.phase === 'wait') {
+    quickDraw.signalIn -= dt;
+    if (quickDraw.signalIn <= 0) quickDrawSignal();
+    return;
+  }
+  if (quickDraw.phase === 'draw' && quickDraw.botArmed) {
+    quickDraw.botFireIn -= dt;
+    if (quickDraw.botFireIn <= 0) {
+      quickDraw.botArmed = false;
+      const enemy = quickDrawEnemyEntity();
+      if (enemy && !state.playerDead) {
+        // one lethal shot from the enemy: the round is lost
+        const muzzle = new THREE.Vector3(enemy.position.x, enemy.position.y + 1.45, enemy.position.z);
+        const end = new THREE.Vector3(head.position.x, head.position.y - 0.2, head.position.z);
+        spawnBulletProjectile(muzzle, end);
+        playM4ShotSound();
+        damagePlayerFromBot(enemy, 999);
+      }
+    }
+  }
+}
+
+// ---- JUGGERNAUT ------------------------------------------------------------
+const juggernaut = { lastJug: '', markGeo: null, markMat: null };
+function juggernautWearLocally() {
+  state.isJuggernaut = true;
+  state.maxHp = JUGGERNAUT_HP;
+  state.hp = JUGGERNAUT_HP;
+  showProgressToast('YOU ARE THE JUGGERNAUT', '900 HP · HOLD THE FLOOR');
+  updateHUD();
+}
+function juggernautRefreshVisuals(jugId) {
+  if (!Array.isArray(targets)) return;
+  if (!juggernaut.markGeo) {
+    juggernaut.markGeo = new THREE.TorusGeometry(0.36, 0.075, 6, 16);
+    juggernaut.markMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff3b30).convertSRGBToLinear(), toneMapped: false });
+  }
+  const online = typeof SMNet !== 'undefined' && SMNet.online;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    const ud = t && t.userData;
+    if (!ud || !ud.isPvP) continue;
+    const isJug = online ? (!!jugId && ud.netId === jugId) : !!ud.jug;
+    if (!!ud.visJug === isJug) continue;
+    ud.visJug = isJug;
+    if (isJug) {
+      t.scale.setScalar(1.28);
+      if (!ud.jugMark) {
+        ud.jugMark = new THREE.Mesh(juggernaut.markGeo, juggernaut.markMat);
+        ud.jugMark.position.set(0, 2.2, 0);
+        ud.jugMark.rotation.x = Math.PI * 0.5;
+        t.add(ud.jugMark);
+      }
+      ud.jugMark.visible = true;
+    } else {
+      t.scale.setScalar(1);
+      if (ud.jugMark) ud.jugMark.visible = false;
+    }
+  }
+}
+function updateJuggernaut(dt) {
+  if (state.activeMode !== 'juggernaut' || state.isPaused || state.isCustomizingHUD) return;
+  if (typeof SMNet !== 'undefined' && SMNet.online) {
+    const jug = SMNet.roomState ? (SMNet.roomState.jug || '') : '';
+    if (jug !== juggernaut.lastJug || juggernaut.visDirty) {
+      juggernaut.lastJug = jug;
+      juggernaut.visDirty = false;
+      const mine = !!jug && jug === SMNet.sessionId;
+      if (mine !== !!state.isJuggernaut) {
+        state.isJuggernaut = mine;
+        if (mine) showProgressToast('YOU ARE THE JUGGERNAUT', '900 HP · HOLD THE FLOOR');
+        updateHUD();
+      }
+      juggernautRefreshVisuals(jug);
+    }
+    return;
+  }
+  // offline: keep the enemy suits marked when a bot takes the heavy suit
+  let dirty = false;
+  for (let i = 0; i < targets.length; i++) {
+    const ud = targets[i] && targets[i].userData;
+    if (ud && ud.isPvP && !!ud.jug !== !!ud.visJug) { dirty = true; break; }
+  }
+  if (dirty) juggernautRefreshVisuals('');
+}
+
+// ---- KILL CONFIRMED --------------------------------------------------------
+const kcTags = [];
+let kcTagSeq = 1;
+const kcWorld = { tagGeo: null, tagMat: null, beamGeo: null, beamMat: null };
+function kcReset() {
+  kcClearTags();
+  state.kcConfirmed = 0;
+}
+function kcClearTags() {
+  for (let i = 0; i < kcTags.length; i++) {
+    const t = kcTags[i];
+    if (t.mesh && t.mesh.parent) t.mesh.parent.remove(t.mesh);
+    if (t.beam && t.beam.parent) t.beam.parent.remove(t.beam);
+  }
+  kcTags.length = 0;
+}
+function kcSpawnTag(key, killerId, x, z, online, mine) {
+  if (!key) return;
+  if (kcTags.some((t) => t.key === key)) return;
+  if (!kcWorld.tagGeo) {
+    kcWorld.tagGeo = new THREE.BoxGeometry(0.11, 0.02, 0.16);
+    kcWorld.tagMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd24a).convertSRGBToLinear(), toneMapped: false });
+    kcWorld.beamGeo = new THREE.CylinderGeometry(0.045, 0.045, 3.2, 6);
+    kcWorld.beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd24a).convertSRGBToLinear(), toneMapped: false, transparent: true, opacity: 0.5 });
+  }
+  const fy = getSupportHeightAtPoint(x, z, 0.8);
+  const mesh = new THREE.Mesh(kcWorld.tagGeo, kcWorld.tagMat);
+  mesh.position.set(x, fy + 0.5, z);
+  mesh.rotation.set(0.5, 0, 0.35);
+  scene.add(mesh);
+  const beam = new THREE.Mesh(kcWorld.beamGeo, kcWorld.beamMat);
+  beam.position.set(x, fy + 2.2, z);
+  scene.add(beam);
+  kcTags.push({ key, killerId: killerId || '', mesh, beam, age: 0, sent: false, online: !!online, mine: !!mine });
+}
+function kcRemoveTag(tag) {
+  const i = kcTags.indexOf(tag);
+  if (i >= 0) kcTags.splice(i, 1);
+  if (tag.mesh && tag.mesh.parent) tag.mesh.parent.remove(tag.mesh);
+  if (tag.beam && tag.beam.parent) tag.beam.parent.remove(tag.beam);
+}
+function updateKillConfirmed(dt) {
+  if (state.activeMode !== 'kill-confirmed') {
+    if (kcTags.length) kcClearTags();
+    return;
+  }
+  if (state.isPaused || state.isCustomizingHUD) return;
+  for (let i = kcTags.length - 1; i >= 0; i--) {
+    const tag = kcTags[i];
+    tag.age += dt;
+    tag.mesh.rotation.y += dt * 2.4;
+    tag.mesh.position.y = getSupportHeightAtPoint(tag.mesh.position.x, tag.mesh.position.z, tag.mesh.position.y + 0.2) + 0.5 + Math.sin(tag.age * 4) * 0.08;
+    tag.beam.material.opacity = 0.34 + 0.2 * Math.sin(tag.age * 5);
+    if (tag.age > 25) {
+      kcRemoveTag(tag);
+      continue;
+    }
+    if (state.playerDead) continue;
+    const dx = head.position.x - tag.mesh.position.x;
+    const dz = head.position.z - tag.mesh.position.z;
+    if (dx * dx + dz * dz > 1.9 * 1.9) continue;
+    if (tag.online) {
+      if (!tag.sent && typeof SMNet !== 'undefined' && SMNet.online && SMNet.room) {
+        tag.sent = true;
+        try { SMNet.room.send('tag', { v: tag.key }); } catch (_) {}
+      }
+    } else if (tag.mine) {
+      // offline: grab your own tag to confirm the kill
+      state.kcConfirmed = (state.kcConfirmed | 0) + 1;
+      state.score = (state.score | 0) + 1;
+      state.matchScore = Math.min(4294967295, (state.matchScore | 0) + 100);
+      showProgressToast('CONFIRMED', 'KILL CONFIRMED · ' + state.kcConfirmed + '/' + KILL_CONFIRMED_KILLS_TO_WIN);
+      playQuickDrawBeep(1180, 0.12, 0.34);
+      if (typeof padRumble === 'function') padRumble(0.4, 0.6, 45);
+      updateHUD();
+      kcRemoveTag(tag);
+      if (state.kcConfirmed >= KILL_CONFIRMED_KILLS_TO_WIN) {
+        showBREndScreen(true, state.kcConfirmed + ' confirmed kills. Every tag grabbed.', 'KILL CONFIRMED CHAMPION');
+      }
+      continue;
+    }
+    // offline: bots can walk over your tag and deny it
+    if (!tag.online && tag.mine && tag.age > 2.2) {
+      for (let k = 0; k < targets.length; k++) {
+        const t = targets[k];
+        const ud = t && t.userData;
+        if (!ud || !ud.isPvP || ud.isDead || !t.visible) continue;
+        const bx = t.position.x - tag.mesh.position.x;
+        const bz = t.position.z - tag.mesh.position.z;
+        if (bx * bx + bz * bz < 1.5 * 1.5) {
+          showProgressToast('DENIED', 'A BOT GRABBED YOUR TAG');
+          playQuickDrawBeep(360, 0.14, 0.26);
+          kcRemoveTag(tag);
+          break;
+        }
+      }
+    }
+  }
+}
+
+// ---- GRAPPLE TRIAL ---------------------------------------------------------
+// Start, then six checkpoints up the towers: the last one is the finish lift.
+// Reach them in order with the grapple hook. Offline it is a time trial;
+// online the first to the last checkpoint wins.
+function grappleTrialReset() {
+  grappleTrial.next = 1;
+  grappleTrial.time = 0;
+  grappleTrial.running = false;
+  grappleTrial.respawnTimer = 0;
+  grappleTrial.rings = grappleTrial.rings || [];
+}
+function grappleTrialCheckpointIndex() {
+  return Math.max(0, Math.min(GRAPPLE_TRIAL_CPS, (grappleTrial.next | 0) - 1));
+}
+function grappleTrialRespawnAtCheckpoint() {
+  const idx = Math.max(0, Math.min(GRAPPLE_TRIAL_POINTS.length - 1, grappleTrialCheckpointIndex()));
+  const cp = GRAPPLE_TRIAL_POINTS[idx] || [0, 1, 16];
+  const floorY = idx === 0 ? 0 : ((typeof getSupportHeightAtPoint === 'function')
+    ? Math.max(0, getSupportHeightAtPoint(cp[0], cp[2], cp[1])) : 0);
+  head.position.set(cp[0], floorY + 1.65, cp[2]);
+  state.velX = 0; state.velY = 0; state.velZ = 0;
+  state.grounded = true;
+  state.grappleCharges = GRAPPLE_MAX_CHARGES;
+}
+function updateGrappleTrial(dt) {
+  if (state.activeMode !== 'grapple-trial' || state.isPaused || state.isCustomizingHUD || state.brEnded) return;
+  if (!grappleTrial.running) return;
+  grappleTrial.time += dt;
+  // the rings glow brighter for the next one and dim once cleared
+  const cpIdx = grappleTrial.next;
+  for (let i = 0; i < grappleTrial.rings.length; i++) {
+    const ring = grappleTrial.rings[i];
+    if (!ring || !ring.material) continue;
+    const step = i + 1;
+    if (step === cpIdx) {
+      ring.material.opacity = 0.95;
+      ring.scale.setScalar(1.0 + Math.sin(grappleTrial.time * 5) * 0.08);
+    } else if (step < cpIdx) {
+      ring.material.opacity = 0.22;
+      ring.scale.setScalar(0.9);
+    } else {
+      ring.material.opacity = 0.55;
+      ring.scale.setScalar(1.0);
+    }
+  }
+  // the next checkpoint: walking through the ring counts
+  const next = GRAPPLE_TRIAL_POINTS[cpIdx];
+  if (next) {
+    const dx = head.position.x - next[0];
+    const dy = (head.position.y - 1.0) - (next[1] - 1.0);
+    const dz = head.position.z - next[2];
+    if (dx * dx + dz * dz < 2.4 * 2.4 && Math.abs(dy) < 2.4) {
+      grappleTrial.next = cpIdx + 1;
+      const online = typeof SMNet !== 'undefined' && SMNet.online;
+      if (online) {
+        if (typeof SMNet.roomSendCp === 'function') SMNet.roomSendCp(grappleTrial.next);
+      }
+      playQuickDrawBeep(1320, 0.14, 0.34);
+      if (typeof padRumble === 'function') padRumble(0.35, 0.7, 45);
+      if (grappleTrial.next > GRAPPLE_TRIAL_CPS) {
+        if (!online) {
+          grappleTrial.running = false;
+          showBREndScreen(true, 'All ' + GRAPPLE_TRIAL_CPS + ' checkpoints cleared in ' + grappleTrial.time.toFixed(1) + 's.', 'GRAPPLE TRIAL COMPLETE');
+        } else {
+          showProgressToast('FINISH!', grappleTrial.time.toFixed(1) + 's');
+        }
+      } else {
+        showProgressToast('CHECKPOINT ' + (grappleTrial.next - 1) + '/' + GRAPPLE_TRIAL_CPS, 'NEXT RING IS LIT BRIGHT');
+        updateHUD();
+      }
+    }
+  }
+  // fell off the course: back to the last checkpoint
+  if (head.position.y < -1.5) {
+    if (grappleTrial.respawnTimer <= 0) {
+      grappleTrial.respawnTimer = 0.5;
+      showProgressToast('MISSED THE DECK', 'BACK TO THE LAST CHECKPOINT');
+    }
+  }
+  if (grappleTrial.respawnTimer > 0) {
+    grappleTrial.respawnTimer -= dt;
+    if (grappleTrial.respawnTimer <= 0) grappleTrialRespawnAtCheckpoint();
+  }
+}
+
+function updateNewModes(dt) {
+  updateQuickDraw(dt);
+  updateJuggernaut(dt);
+  updateKillConfirmed(dt);
+  updateGrappleTrial(dt);
 }
 
 function openDuelMenu() {
@@ -24231,6 +25582,7 @@ function animate(now) {
   updateBullets(dt);
   updateGrenades(dt);
   updateThrownWeapons(dt);
+  updateNewModes(dt);
   updateKillstreaks(dt);
   updateTeammateTags();
   updateKillDustFX(dt);

@@ -22,6 +22,14 @@ const MODE_LIMITS = {
   "gun-game": { maxClients: 7, minHumans: 2 },
   // one in the chamber: one shot kills, first to 15 kills wins
   "one-chamber": { maxClients: 7, minHumans: 2 },
+  // quick draw: a 1v1 reflex duel, first to 5 rounds wins
+  "quick-draw": { maxClients: 2, minHumans: 1 },
+  // juggernaut: one player wears the heavy suit, first to 15 kills wins
+  "juggernaut": { maxClients: 7, minHumans: 2 },
+  // kill confirmed: tags are grabbed to score, first to 15 confirmed kills
+  "kill-confirmed": { maxClients: 7, minHumans: 2 },
+  // grapple trial: a rooftop checkpoint race (no bots, no clock)
+  "grapple-trial": { maxClients: 6, minHumans: 1 },
   // duel: maxClients = teamSize * 2, filled in onCreate
   "duel": { maxClients: 6, minHumans: 1 },
 };
@@ -54,6 +62,16 @@ const RECONNECT_GRACE = 20;           // seconds a dropped player's seat is held
 // One in the Chamber: every shot kills, first to 15 kills wins.
 const GUN_GAME_KILLS_TO_WIN = 9;
 const ONE_CHAMBER_KILLS_TO_WIN = 15;
+// Quick Draw: first to 5 rounds. Juggernaut: 900 HP, first to 15 kills.
+// Kill Confirmed: first to 15 confirmed kills. Grapple Trial: 6 checkpoints.
+const QUICK_DRAW_KILLS_TO_WIN = 5;
+const JUGGERNAUT_KILLS_TO_WIN = 15;
+const JUGGERNAUT_HP = 900;
+const KILL_CONFIRMED_KILLS_TO_WIN = 15;
+const KC_TAG_MS = 25000;
+const KC_TAG_RADIUS = 3.6;
+const GRAPPLE_TRIAL_CPS = 6;
+const GRAPPLE_TRIAL_TIME = 300;
 // the kill effects a player may wear: their server copy is shown to victims
 const KILL_FX_STYLES = ["white", "green", "red", "gold", "violet", "cyan", "hearts"];
 // Duel: team deathmatch on the Shooting Range. First team to 10 kills wins.
@@ -71,7 +89,7 @@ const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 // The Projects district is a 380 m square: its opening ring holds the whole
 // square (corners too), then closes in (same shape as the client's storm).
 const STORM_RINGS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
-const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22 };
+const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34 };
 
 function stormRingsFor(mapKey) {
   return mapKey === "projects" ? STORM_RINGS_PROJECTS : STORM_RINGS;
@@ -123,6 +141,10 @@ export class MatchRoom extends Room {
     else if (opts.mode === "duel") mode = "duel";
     else if (opts.mode === "gun-game") mode = "gun-game";
     else if (opts.mode === "one-chamber") mode = "one-chamber";
+    else if (opts.mode === "quick-draw") mode = "quick-draw";
+    else if (opts.mode === "juggernaut") mode = "juggernaut";
+    else if (opts.mode === "kill-confirmed") mode = "kill-confirmed";
+    else if (opts.mode === "grapple-trial") mode = "grapple-trial";
     let map = typeof opts.map === "string" ? opts.map : "projects";
     // City Lights is under maintenance: Free For All plays on the container
     // yard (the map card is locked on the game page too)
@@ -132,13 +154,20 @@ export class MatchRoom extends Room {
       else map = opts.map === "city-lights" ? "city-lights" : "overhaul";
     }
     if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : "shooting-range");
+    // each of the new modes owns its own map
+    if (mode === "quick-draw") map = "dustline";
+    if (mode === "juggernaut") map = "foundry";
+    if (mode === "kill-confirmed") map = "skyline";
+    if (mode === "grapple-trial") map = "vertical";
     if (mode === "battle-royale" && map !== "harbor" && map !== "overhaul") map = "projects";
     const limits = MODE_LIMITS[mode];
-    const teamSize = mode === "duel" ? clamp(Math.floor(Number(opts.teamSize) || 1), 1, 3) : 0;
+    const duelLike = mode === "duel" || mode === "quick-draw";
+    const teamSize = mode === "quick-draw" ? 1 : (mode === "duel" ? clamp(Math.floor(Number(opts.teamSize) || 1), 1, 3) : 0);
 
     this.mode = mode;
     this.map = map;
     this.teamSize = teamSize;
+    this.duelLike = duelLike;
     // A private / squad room is created by its host and only starts when the
     // host says so: it never gets matched into the public queue. A private
     // room is friends only (fillBots false = no bots at all); a squad room
@@ -148,7 +177,7 @@ export class MatchRoom extends Room {
     this.state.hostId = "";
     this.state.fillBots = this.fillBots;
     this.minHumans = limits.minHumans;
-    this.maxClients = mode === "duel" ? teamSize * 2 : limits.maxClients;
+    this.maxClients = duelLike ? teamSize * 2 : limits.maxClients;
 
     this.state.mode = mode;
     this.state.map = map;
@@ -174,6 +203,11 @@ export class MatchRoom extends Room {
     this.readyClients = new Set();
     this.botCounter = 0;
     this.endedAt = 0;
+    // Kill Confirmed tags (victim id -> { k, x, z }) and the trial checkpoint
+    // each player has reached (session id -> count)
+    this.kcTags = new Map();
+    this.trialCp = new Map();
+    this.trialAt = new Map();
 
     // 5 Hz lobby clock (countdown + start conditions)
     this.clock.setInterval(() => this.tickLobby(), 200);
@@ -187,6 +221,10 @@ export class MatchRoom extends Room {
     this.onMessage("throw", (client, data) => this.onThrow(client, data));
     this.onMessage("hit", (client, data) => this.onHit(client, data));
     this.onMessage("bd", (client, data) => this.onBotDamage(client, data));
+    // Kill Confirmed: a dog tag is grabbed by walking over it
+    this.onMessage("tag", (client, data) => this.onTag(client, data));
+    // Grapple Trial: a checkpoint is reached in order (the last one is the finish)
+    this.onMessage("cp", (client, data) => this.onCheckpoint(client, data));
     this.onMessage("ready", (client) => this.onClientReady(client));
     // a private / squad room's host starts the match by hand
     this.onMessage("start", (client) => this.onHostStart(client));
@@ -274,7 +312,7 @@ export class MatchRoom extends Room {
     this.state.players.forEach((p) => usedSlots.add(p.spawnIndex));
     let slot = 0;
     let team = 0;
-    if (this.mode === "duel") {
+    if (this.duelLike) {
       // join the team with fewer humans (a tie goes to team 0), in its next free seat
       let h0 = 0;
       let h1 = 0;
@@ -358,7 +396,7 @@ export class MatchRoom extends Room {
     // nobody left to play for: the match ends now (no room kept running on
     // the server for a player who already quit)
     if (this.state.humans <= 0) { this.endMatch(""); return; }
-    if (this.mode === "duel") {
+    if (this.duelLike) {
       let a = 0, b = 0;
       this.state.players.forEach((p) => {
         if (p.isBot) return;
@@ -435,6 +473,12 @@ export class MatchRoom extends Room {
     }
   }
 
+  // modes that play free-for-all style (everyone for themselves)
+  isFfaFamily() {
+    return this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber" ||
+      this.mode === "juggernaut" || this.mode === "kill-confirmed";
+  }
+
   // Roughly how many seconds this room's match has left, so another queue can
   // tell when the people in it will be free again. -1 while it is a lobby.
   matchLeft() {
@@ -444,8 +488,11 @@ export class MatchRoom extends Room {
     if (st.phase === "loading") return 10;
     if (st.phase === "ended") return 5;
     const t = st.matchTime || 0;
-    if (this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber") {
+    if (this.isFfaFamily()) {
       return Math.max(0, FFA_MATCH_TIME - t);
+    }
+    if (this.mode === "grapple-trial") {
+      return Math.max(0, GRAPPLE_TRIAL_TIME - t);
     }
     if (this.mode === "battle-royale") {
       // the storm closes one ring at a time: the last ring ends the match
@@ -517,7 +564,7 @@ export class MatchRoom extends Room {
     // Hold off a beat after the last join: the countdown ticks its last few
     // seconds down, then the map loads. The deadline still overrides the hold,
     // and a 1v1 duel starts right away once its player count is met.
-    const holdSecs = this.mode === "duel" ? 0 : LOBBY_HOLD_ON_JOIN;
+    const holdSecs = this.duelLike ? 0 : LOBBY_HOLD_ON_JOIN;
     const holdLeft = holdSecs - (Date.now() - (this.lastJoinAt || 0)) / 1000;
     if (holdLeft > 0 && !expired && (full || early)) {
       this.state.timeLeft = Math.max(1, Math.ceil(holdLeft));
@@ -545,8 +592,9 @@ export class MatchRoom extends Room {
       this.state.hostId = this.hostId;
     }
     // fill every empty seat with an AI bot, run by the bot host's client.
-    // A private friends-only room (fillBots false) fills none at all.
-    if (!this.isPrivate || this.fillBots) {
+    // A private friends-only room (fillBots false) fills none at all, and the
+    // grapple trial is a race of people: it never fills bots.
+    if ((!this.isPrivate || this.fillBots) && this.mode !== "grapple-trial") {
       for (let slot = 0; slot < this.maxClients; slot++) {
         if (usedSlots.has(slot)) continue;
         this.botCounter++;
@@ -562,7 +610,7 @@ export class MatchRoom extends Room {
           connected: true,
           weapon: "knife",
           spawnIndex: slot,
-          team: this.mode === "duel" ? Math.floor(slot / this.teamSize) : 0,
+          team: this.duelLike ? Math.floor(slot / this.teamSize) : 0,
         });
         this.state.players.set(id, bot);
       }
@@ -610,13 +658,26 @@ export class MatchRoom extends Room {
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
     this.state.killsA = 0;
     this.state.killsB = 0;
+    this.state.jug = "";
+    if (this.kcTags) this.kcTags.clear();
+    if (this.trialCp) this.trialCp.clear();
+    if (this.trialAt) this.trialAt.clear();
     if (this.healing) this.healing.clear();
     const spawnNow = Date.now();
-    this.state.players.forEach((p) => {
+    let firstHuman = "";
+    let firstAny = "";
+    this.state.players.forEach((p, id) => {
       p.alive = true;
+      p.maxHp = 300;
       p.hp = p.maxHp;
       p.spawnAt = spawnNow;
+      if (!firstAny) firstAny = id;
+      if (!p.isBot && !firstHuman) firstHuman = id;
     });
+    // Juggernaut: the first person in the room wears the heavy suit (900 HP)
+    if (this.mode === "juggernaut") {
+      this.setJuggernaut(firstHuman || firstAny || "");
+    }
     this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, phase: "playing" });
     this.broadcast("match-begin", { startAt: Date.now() });
   }
@@ -664,15 +725,26 @@ export class MatchRoom extends Room {
       return;
     }
 
-    // Free For All / Gun Game / One in the Chamber: the clock runs out.
-    // A duel ends on kills only (no clock), so browsing the loadout never
-    // cuts the match short.
-    if ((this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber") &&
-        this.state.matchTime >= FFA_MATCH_TIME) {
+    // Free For All / Gun Game / One in the Chamber / Juggernaut / Kill
+    // Confirmed: the clock runs out. A duel and a quick draw end on kills only
+    // (no clock), so browsing the loadout never cuts the match short.
+    if (this.isFfaFamily() && this.state.matchTime >= FFA_MATCH_TIME) {
       let bestId = "";
       let bestKills = -1;
       this.state.players.forEach((p, id) => {
         if (p.kills > bestKills) { bestKills = p.kills; bestId = id; }
+      });
+      this.endMatch(bestId);
+      return;
+    }
+    // Grapple Trial: out of time ends on whoever reached the most checkpoints
+    if (this.mode === "grapple-trial" && this.state.matchTime >= GRAPPLE_TRIAL_TIME) {
+      let bestId = "";
+      let bestCp = -1;
+      this.state.players.forEach((p, id) => {
+        if (p.isBot) return;
+        const c = this.trialCp ? (this.trialCp.get(id) | 0) : 0;
+        if (c > bestCp) { bestCp = c; bestId = id; }
       });
       this.endMatch(bestId);
     }
@@ -827,7 +899,7 @@ export class MatchRoom extends Room {
     const target = this.state.players.get(targetId);
     if (!target || !target.alive) return;
     // no friendly fire
-    if (this.mode === "duel" && target.team === attacker.team) return;
+    if (this.duelLike && target.team === attacker.team) return;
     const now = Date.now();
     // the cooldown is per attacker and target, so one burst (a frag's splash,
     // an airstrike) can hurt several targets in the same beat
@@ -857,7 +929,7 @@ export class MatchRoom extends Room {
     if (!attacker || !attacker.alive) return;
     if (target.isBot && target.host !== client.sessionId) return;
     if (attacker.isBot && attacker.host !== client.sessionId) return;
-    if (this.mode === "duel" && target.team === attacker.team) return;
+    if (this.duelLike && target.team === attacker.team) return;
     const now = Date.now();
     const hitKey = attackerId + "|" + targetId;
     if (now - (this.lastHitAt.get(hitKey) || 0) < HIT_COOLDOWN_MS) return;
@@ -877,14 +949,15 @@ export class MatchRoom extends Room {
     // duel: a player whose pause or loadout menu is open (the menu flag) cannot
     // be hit and the kill is not counted, so the duel never ends while they
     // are picking a loadout (a bot hosted elsewhere keeps shooting otherwise)
-    if (this.mode === "duel" && zone !== "storm" && (target.flags & 128)) return;
+    if (this.duelLike && zone !== "storm" && (target.flags & 128)) return;
     // 5 s of spawn protection after every spawn and respawn, in the modes that
-    // respawn in place (duel, gun game and one in the chamber)
-    if ((this.mode === "duel" || this.mode === "gun-game" || this.mode === "one-chamber") &&
+    // respawn in place (duel, quick draw, gun game, one in the chamber,
+    // juggernaut and kill confirmed)
+    if ((this.mode === "duel" || this.isFfaFamily()) &&
         zone !== "storm" && Date.now() < (target.spawnAt || 0) + SPAWN_PROTECT_MS) return;
-    // one in the chamber: every shot kills, the server sets the damage
+    // one in the chamber and quick draw: any hit kills, the server sets the damage
     let amount = clamp(Math.round(dmg), 1, MAX_HIT_DAMAGE);
-    if (this.mode === "one-chamber") amount = Math.max(1, target.hp);
+    if (this.mode === "one-chamber" || this.mode === "quick-draw") amount = Math.max(1, target.hp);
     target.hp = Math.max(0, target.hp - amount);
     if (target.hp > 0) return;
 
@@ -892,10 +965,19 @@ export class MatchRoom extends Room {
     target.hp = 0;
     if (this.healing) this.healing.delete(targetId);
     const killer = attackerId && attackerId !== targetId ? this.state.players.get(attackerId) : null;
+    const inKc = this.mode === "kill-confirmed";
+    const slayingJug = this.mode === "juggernaut" && this.state.jug === targetId;
     if (killer) {
-      killer.kills += 1;
-      // the scoreboard's points: 100 a kill, 150 when it was a headshot
-      killer.score = Math.min(4294967295, (killer.score | 0) + (zone === "head" ? 150 : 100));
+      if (!inKc) {
+        killer.kills += 1;
+        // the scoreboard's points: 100 a kill, 150 when it was a headshot
+        killer.score = Math.min(4294967295, (killer.score | 0) + (zone === "head" ? 150 : 100));
+        // slaying the juggernaut is worth a second kill
+        if (slayingJug) {
+          killer.kills += 1;
+          killer.score = Math.min(4294967295, (killer.score | 0) + 100);
+        }
+      }
     }
     target.deaths = Math.min(65535, (target.deaths | 0) + 1);
     // account stats: the server counts every kill (headshots too) and death
@@ -932,22 +1014,30 @@ export class MatchRoom extends Room {
       fx: killFx,
     });
 
-    if (this.mode === "duel") {
-      // team kill count: the first team to 10 kills wins
+    // Kill Confirmed: the kill does not count until the killer picks the dog
+    // tag up; everyone else can grab it to deny it
+    if (inKc) this.addKcTag(targetId, killer ? attackerId : "", target.x, target.z);
+    // Juggernaut: killing the juggernaut hands the heavy suit to the killer
+    if (slayingJug && killer) this.setJuggernaut(attackerId);
+
+    if (this.duelLike) {
+      // team kill count: the first team to the duel target wins
+      const targetKills = this.mode === "quick-draw" ? QUICK_DRAW_KILLS_TO_WIN : DUEL_KILLS_TO_WIN;
       if (killer) {
         if (killer.team === 1) this.state.killsB += 1;
         else this.state.killsA += 1;
       }
-      if (this.state.killsA >= DUEL_KILLS_TO_WIN) {
+      if (this.state.killsA >= targetKills) {
         this.endMatch(this.teamMateId(0));
         return;
       }
-      if (this.state.killsB >= DUEL_KILLS_TO_WIN) {
+      if (this.state.killsB >= targetKills) {
         this.endMatch(this.teamMateId(1));
         return;
       }
-      // back in after 3 s on the same team seat, with fresh spawn protection
+      // back in after a beat on the same team seat, with fresh spawn protection
       const victimId = targetId;
+      const respawnMs = this.mode === "quick-draw" ? 2600 : DUEL_RESPAWN_MS;
       this.clock.setTimeout(() => {
         if (this.state.phase !== "playing") return;
         const p = this.state.players.get(victimId);
@@ -955,7 +1045,7 @@ export class MatchRoom extends Room {
         p.alive = true;
         p.hp = p.maxHp;
         p.spawnAt = Date.now();
-      }, DUEL_RESPAWN_MS);
+      }, respawnMs);
       return;
     }
 
@@ -969,15 +1059,20 @@ export class MatchRoom extends Room {
       this.endMatch(attackerId);
       return;
     }
+    // Juggernaut: first to 15 kills wins
+    if (this.mode === "juggernaut" && killer && killer.kills >= JUGGERNAUT_KILLS_TO_WIN) {
+      this.endMatch(attackerId);
+      return;
+    }
 
     // Free For All: first to the kill target ends the match
     if (this.mode === "free-for-all" && killer && killer.kills >= FFA_KILLS_TO_WIN) {
       this.endMatch(attackerId);
       return;
     }
-    // Free For All, Gun Game and One in the Chamber: a dead player comes back
-    // in on a fresh spawn slot shortly
-    if (this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber") {
+    // Free For All family (and Kill Confirmed): a dead player comes back in on
+    // a fresh spawn slot shortly
+    if (this.isFfaFamily()) {
       const victimId = targetId;
       this.clock.setTimeout(() => {
         if (this.state.phase !== "playing") return;
@@ -990,6 +1085,89 @@ export class MatchRoom extends Room {
       }, 2200);
     }
     this.checkWinAfterElim();
+  }
+
+  // ---- mode helpers --------------------------------------------------------
+  // Juggernaut: one player wears the heavy suit (900 HP) until somebody kills them
+  setJuggernaut(id) {
+    if (!id) return;
+    const prev = this.state.jug;
+    this.state.players.forEach((p, pid) => {
+      if (pid === id) {
+        p.maxHp = JUGGERNAUT_HP;
+        p.hp = JUGGERNAUT_HP;
+        p.alive = true;
+        p.spawnAt = Date.now();
+      } else if (pid === prev) {
+        p.maxHp = 300;
+        p.hp = Math.min(p.hp, 300);
+      }
+    });
+    this.state.jug = id;
+    this.broadcast("jug", { id });
+  }
+
+  // Kill Confirmed: a dog tag drops where the victim fell
+  addKcTag(victimId, killerId, x, z) {
+    if (!this.kcTags) this.kcTags = new Map();
+    const key = String(victimId || "");
+    if (!key) return;
+    this.kcTags.set(key, { k: String(killerId || ""), x: Number(x) || 0, z: Number(z) || 0, at: Date.now() });
+    this.clock.setTimeout(() => {
+      if (this.state.phase !== "playing") return;
+      const tag = this.kcTags && this.kcTags.get(key);
+      if (!tag) return;
+      this.kcTags.delete(key);
+      this.broadcast("tag-gone", { v: key, why: "expired" });
+    }, KC_TAG_MS);
+  }
+
+  onTag(client, data) {
+    if (this.state.phase !== "playing" || this.mode !== "kill-confirmed") return;
+    if (!data || typeof data !== "object") return;
+    const sid = client.sessionId;
+    const player = this.state.players.get(sid);
+    if (!player || !player.alive) return;
+    const key = String(data.v || "");
+    if (!key) return;
+    const tag = this.kcTags && this.kcTags.get(key);
+    if (!tag) return;
+    const dist = Math.hypot(player.x - tag.x, player.z - tag.z);
+    if (dist > KC_TAG_RADIUS) return;
+    this.kcTags.delete(key);
+    const ok = !!tag.k && tag.k === sid;
+    const killer = tag.k ? this.state.players.get(tag.k) : null;
+    if (ok && killer) {
+      killer.kills += 1;
+      killer.score = Math.min(4294967295, (killer.score | 0) + 100);
+    }
+    this.broadcast("tag-taken", {
+      v: key, by: sid, ok, kn: killer ? killer.name : "",
+    });
+    if (ok && killer && killer.kills >= KILL_CONFIRMED_KILLS_TO_WIN) {
+      this.endMatch(sid);
+    }
+  }
+
+  // Grapple Trial: checkpoints are reached in order; the last one is the finish
+  onCheckpoint(client, data) {
+    if (this.state.phase !== "playing" || this.mode !== "grapple-trial") return;
+    const sid = client.sessionId;
+    const player = this.state.players.get(sid);
+    if (!player || !player.alive) return;
+    const i = data && typeof data === "object" ? Math.floor(Number(data.i)) : 0;
+    if (!Number.isFinite(i) || i < 1 || i > GRAPPLE_TRIAL_CPS) return;
+    const cur = this.trialCp ? (this.trialCp.get(sid) | 0) : 0;
+    if (i !== cur + 1) return;
+    const now = Date.now();
+    const last = this.trialAt ? (this.trialAt.get(sid) || 0) : 0;
+    if (now - last < 350) return;
+    if (!this.trialCp) this.trialCp = new Map();
+    if (!this.trialAt) this.trialAt = new Map();
+    this.trialCp.set(sid, i);
+    this.trialAt.set(sid, now);
+    this.broadcast("cp", { a: sid, i });
+    if (i >= GRAPPLE_TRIAL_CPS) this.endMatch(sid);
   }
 
   // a player on the given duel team, to name the winner (a living one first)
