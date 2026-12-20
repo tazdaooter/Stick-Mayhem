@@ -287,6 +287,11 @@
     transition: background 0.12s, color 0.12s, border-color 0.12s;
   }
   #btn-antibiotic.active { background: #059669; color: #fff; }
+  #btn-throw {
+    right: calc(174px + env(safe-area-inset-right, 0px)); bottom: calc(184px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px;
+    border-color: #ea580c; color: #ea580c; font-size: 10px;
+  }
+  #btn-throw.active { background: #ea580c; color: #fff; }
   #btn-antibiotic.empty {
     border-color: #6b7280; color: #4b5563; background: rgba(229, 226, 218, 0.72);
   }
@@ -1138,6 +1143,14 @@
           <div class="sm-stat"><span>WINS</span><span id="sm-stat-wins">0</span></div>
           <div class="sm-stat"><span>K/D</span><span id="sm-stat-kd">0.00</span></div>
         </div>
+        <div class="sm-panel">
+          <div class="sm-panel-title">DAILY CHALLENGES</div>
+          <div id="sm-daily-list" style="font-size:11px;color:#f0ebe3;"></div>
+        </div>
+        <div class="sm-panel">
+          <div class="sm-panel-title">WEAPON STATS</div>
+          <div id="sm-weapon-stats" style="font-size:11px;color:#f0ebe3;"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -1473,6 +1486,7 @@
   <div id="btn-swap" class="touch-btn hud-movable">SWAP</div>
   <div id="btn-reload" class="touch-btn hud-movable">RLD</div>
   <div id="btn-grapple" class="touch-btn hud-movable">HOOK 2</div>
+  <div id="btn-throw" class="touch-btn hud-movable">FRAG 2</div>
   <div id="btn-antibiotic" class="touch-btn hud-movable">ABX</div>
   <div id="btn-loot" class="touch-btn hud-movable">LOOT</div>
   <div id="loot-prompt" role="button" aria-label="Equip ground loot">
@@ -1522,6 +1536,8 @@
     <div id="play-choice-sub">FREE FOR ALL · SHOOTING RANGE</div>
     <button id="btn-play-online" class="menu-btn title-play-btn" type="button" style="width: 100%;">QUEUE WITH PLAYERS</button>
     <button id="btn-play-offline" class="menu-btn" type="button" style="width: 100%;">PLAY OFFLINE · VS BOTS</button>
+    <button id="btn-play-gungame" class="menu-btn" type="button" style="width: 100%;">GUN GAME · VS BOTS</button>
+    <button id="btn-play-onechamber" class="menu-btn" type="button" style="width: 100%;">ONE IN THE CHAMBER · VS BOTS</button>
     <button id="btn-play-choice-cancel" class="menu-btn" type="button" style="width: 100%;">CANCEL</button>
   </div>
 </div>
@@ -1591,6 +1607,20 @@
       </div>
 
       <div class="settings-category">
+        <div class="category-heading">KILL EFFECT</div>
+        <div class="category-desc">The glow and dust when you get a kill. AUTO follows the gun's skin (white AK, green MP5); pick one to wear it with any gun.</div>
+        <div class="mode-toggle-group" style="flex-wrap: wrap;">
+          <button id="btn-killfx-auto" class="mode-opt-btn active" type="button">AUTO</button>
+          <button id="btn-killfx-white" class="mode-opt-btn" type="button">WHITE</button>
+          <button id="btn-killfx-green" class="mode-opt-btn" type="button">GREEN</button>
+          <button id="btn-killfx-red" class="mode-opt-btn" type="button">RED</button>
+          <button id="btn-killfx-gold" class="mode-opt-btn" type="button">GOLD</button>
+          <button id="btn-killfx-violet" class="mode-opt-btn" type="button">VIOLET</button>
+          <button id="btn-killfx-cyan" class="mode-opt-btn" type="button">CYAN</button>
+        </div>
+      </div>
+
+      <div class="settings-category">
         <div class="category-heading">CAMERA SENSITIVITY</div>
         <div class="sens-row">
           <div class="sens-header"><span>CAMERA SENSITIVITY</span><span id="val-sens-regular">1.00</span></div>
@@ -1638,6 +1668,7 @@
             <option value="btn-swap">SWAP BUTTON</option>
             <option value="btn-reload">RELOAD BUTTON</option>
             <option value="btn-grapple">HOOK BUTTON</option>
+            <option value="btn-throw">FRAG BUTTON</option>
             <option value="btn-pause">PAUSE BUTTON</option>
             <option value="btn-scoreboard">SCOREBOARD BUTTON</option>
             <option value="joy-zone">JOYSTICK</option>
@@ -2706,10 +2737,59 @@ const KILL_DUST_STYLES = {
       [0.32, 0.95, 0.22],   // deep lime glint
       [0.08, 0.78, 0.48]    // deep mint glint
     ]
+  },
+  red: {
+    bloom: 0xff5a3c,
+    palette: [
+      [1.0, 0.22, 0.14], [1.0, 0.22, 0.14], [1.0, 0.55, 0.2], [1.0, 0.82, 0.55]
+    ]
+  },
+  gold: {
+    bloom: 0xffd75e,
+    palette: [
+      [1.0, 0.82, 0.32], [1.0, 0.82, 0.32], [1.0, 0.95, 0.68], [1.0, 0.7, 0.2]
+    ]
+  },
+  violet: {
+    bloom: 0xb06bff,
+    palette: [
+      [0.62, 0.38, 1.0], [0.62, 0.38, 1.0], [0.9, 0.55, 1.0], [0.45, 0.65, 1.0]
+    ]
+  },
+  cyan: {
+    bloom: 0x63e6ff,
+    palette: [
+      [0.28, 0.88, 1.0], [0.28, 0.88, 1.0], [0.65, 1.0, 0.95], [0.4, 0.65, 1.0]
+    ]
   }
 };
+const KILL_EFFECT_KEY = 'sketch_fps_kill_effect_v1';
+let selectedKillEffect = 'auto';
+function loadKillEffect() {
+  try {
+    const s = localStorage.getItem(KILL_EFFECT_KEY);
+    if (s === 'auto' || (s && KILL_DUST_STYLES[s])) selectedKillEffect = s;
+  } catch (_) {}
+  syncKillEffectUI();
+}
+function syncKillEffectUI() {
+  ['auto', 'white', 'green', 'red', 'gold', 'violet', 'cyan'].forEach((id) => {
+    const b = document.getElementById('btn-killfx-' + id);
+    if (b) b.classList.toggle('active', id === selectedKillEffect);
+  });
+}
+function setKillEffect(id) {
+  selectedKillEffect = (id === 'auto' || KILL_DUST_STYLES[id]) ? id : 'auto';
+  try { localStorage.setItem(KILL_EFFECT_KEY, selectedKillEffect); } catch (_) {}
+  syncKillEffectUI();
+}
+['auto', 'white', 'green', 'red', 'gold', 'violet', 'cyan'].forEach((id) => {
+  const b = document.getElementById('btn-killfx-' + id);
+  if (b) b.addEventListener('click', () => setKillEffect(id));
+});
 
 function getKillDustStyle() {
+  if (selectedKillEffect !== 'auto') return selectedKillEffect;
   if (!state || !state.heldWeaponId) return null;
   const weaponId = state.heldWeaponId;
   const skinId = state.heldSkinId || getWeaponSkin(weaponId);
@@ -2894,6 +2974,101 @@ function clearKillDustFX() {
     fx.mat.dispose();
   }
   killDustFx.length = 0;
+}
+
+// ---- frag grenade ----------------------------------------------------------
+// Two frags per life. A thrown frag bounces off the floor and walls and bursts
+// after 2.2 s, hurting every bot nearby (more the closer they are).
+const activeGrenades = [];
+const grenadeGeo = new THREE.SphereGeometry(0.055, 12, 10);
+const grenadeMat = new THREE.MeshLambertMaterial({ color: 0x33402c });
+function updateThrowButtonUI() {
+  const b = document.getElementById('btn-throw');
+  if (!b) return;
+  b.textContent = 'FRAG ' + (state.grenades | 0);
+  b.classList.toggle('empty', (state.grenades | 0) <= 0);
+}
+function throwGrenade() {
+  if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
+  if (state.usingKnife) return;
+  if ((state.grenades | 0) <= 0) return;
+  state.grenades = (state.grenades | 0) - 1;
+  updateThrowButtonUI();
+  scene.updateMatrixWorld(true);
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir).normalize();
+  const eye = new THREE.Vector3();
+  camera.getWorldPosition(eye);
+  const mesh = new THREE.Mesh(grenadeGeo, grenadeMat);
+  mesh.position.copy(eye).addScaledVector(dir, 0.65);
+  mesh.position.y -= 0.08;
+  scene.add(mesh);
+  activeGrenades.push({
+    mesh,
+    vel: new THREE.Vector3(dir.x * 17, dir.y * 17 + 4.2, dir.z * 17),
+    timer: 2.2
+  });
+  const ctx = ensureAudio();
+  if (ctx && noiseBuffer) {
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.3, ctx.currentTime);
+    master.connect(ctx.destination);
+    soundNoise(ctx, master, { t: ctx.currentTime, type: 'bandpass', freq: 1500, freqTo: 700, decay: 0.09, gain: 0.5, q: 1.4, attack: 0.01 });
+  }
+}
+function explodeGrenade(g) {
+  const pos = g.mesh.position.clone();
+  scene.remove(g.mesh);
+  const flashMat = new THREE.SpriteMaterial({
+    map: getKillGlowTexture(), color: new THREE.Color(0xffa640).convertSRGBToLinear(),
+    transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const flash = new THREE.Sprite(flashMat);
+  flash.position.copy(pos); flash.scale.setScalar(0.8); scene.add(flash);
+  setTimeout(() => { scene.remove(flash); flashMat.dispose(); }, 240);
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t.userData || !t.userData.isPvP || t.userData.isDead) continue;
+    const d = t.position.distanceTo(pos);
+    if (d > 5.2) continue;
+    const dmg = Math.round(28 + 172 * (1 - d / 5.2));
+    damageTarget(t, dmg, 'body', pos);
+  }
+  const ctx = ensureAudio();
+  if (ctx && noiseBuffer) {
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.55, ctx.currentTime);
+    master.connect(ctx.destination);
+    const now = ctx.currentTime;
+    soundNoise(ctx, master, { t: now, type: 'lowpass', freq: 1800, freqTo: 140, decay: 0.5, gain: 1.0, q: 0.8, attack: 0.004 });
+    soundTone(ctx, master, { t: now, type: 'triangle', freq: 130, freqTo: 38, decay: 0.4, gain: 0.85 });
+  }
+  if (typeof padRumble === 'function') padRumble(0.8, 0.6, 110);
+}
+function updateGrenades(dt) {
+  for (let i = activeGrenades.length - 1; i >= 0; i--) {
+    const g = activeGrenades[i];
+    g.timer -= dt;
+    g.vel.y -= 17 * dt;
+    const p = g.mesh.position;
+    let nx = p.x + g.vel.x * dt, ny = p.y + g.vel.y * dt, nz = p.z + g.vel.z * dt;
+    const floorY = getSupportHeightAtPoint(nx, nz, ny + 0.2);
+    if (ny - 0.055 <= floorY) {
+      ny = floorY + 0.055;
+      if (g.vel.y < 0) g.vel.y *= -0.42;
+      g.vel.x *= 0.72; g.vel.z *= 0.72;
+      if (Math.abs(g.vel.y) < 0.9) g.vel.y = 0;
+    }
+    const feet = ny - 0.08, top = ny + 0.1;
+    if (blocksPointAt(nx, p.z, feet, top, 0.1)) { g.vel.x *= -0.45; nx = p.x; }
+    if (blocksPointAt(p.x, nz, feet, top, 0.1)) { g.vel.z *= -0.45; nz = p.z; }
+    p.set(nx, ny, nz);
+    g.mesh.rotation.x += dt * 6; g.mesh.rotation.z += dt * 4;
+    if (g.timer <= 0) {
+      activeGrenades.splice(i, 1);
+      explodeGrenade(g);
+    }
+  }
 }
 
 const grappleRopeGeo = new THREE.CylinderGeometry(0.014, 0.014, 1, 6);
@@ -4072,13 +4247,26 @@ const WEAPON_SKINS = {
     glow: 0x00ff45, glowIntensity: 0.6,
     haloOpacity: 0.62, haloOpacityHeld: 0.5,
     haloScale: 0.82, haloScaleHeld: 0.52
-  }
+  },
+  // CAMO SKINS — patterned skins painted all over the gun from a small
+  // generated texture: red tiger, gold, diamond, galaxy, spectrum, woodland,
+  // demon and fade (styled after the CoD / Combat Master camos).
+  crimson: { id: 'crimson', name: 'Red Camo', dark: 0xb3201a, mid: 0xb3201a, light: 0xffffff, accent: 0xffffff, white: true, camo: 'crimson' },
+  gold: { id: 'gold', name: 'Gold', dark: 0xc79a2e, mid: 0xc79a2e, light: 0xffffff, accent: 0xffffff, white: true, camo: 'gold' },
+  diamond: { id: 'diamond', name: 'Diamond', dark: 0x8fd8ff, mid: 0x8fd8ff, light: 0xffffff, accent: 0xffffff, white: true, camo: 'diamond' },
+  galaxy: { id: 'galaxy', name: 'Galaxy', dark: 0x201040, mid: 0x201040, light: 0xffffff, accent: 0xffffff, white: true, camo: 'galaxy' },
+  spectrum: { id: 'spectrum', name: 'Spectrum', dark: 0xff4040, mid: 0xff4040, light: 0xffffff, accent: 0xffffff, white: true, camo: 'spectrum' },
+  woodland: { id: 'woodland', name: 'Woodland Camo', dark: 0x44502e, mid: 0x44502e, light: 0xffffff, accent: 0xffffff, white: true, camo: 'woodland' },
+  demon: { id: 'demon', name: 'Demon', dark: 0x1a0a0a, mid: 0x1a0a0a, light: 0xffffff, accent: 0xffffff, white: true, camo: 'demon' },
+  fade: { id: 'fade', name: 'Fade', dark: 0x33d6d6, mid: 0x33d6d6, light: 0xffffff, accent: 0xffffff, white: true, camo: 'fade' }
 };
-// Which skins each gun's slot offers: each fluorescent is its own gun's.
+const CAMO_SKIN_CHOICES = ['crimson', 'gold', 'diamond', 'galaxy', 'spectrum', 'woodland', 'demon', 'fade'];
+// Which skins each gun's slot offers: the two fluorescents belong to their
+// own guns, and every gun takes every camo.
 function getWeaponSkinChoices(weaponId) {
-  if (weaponId === 'ak47') return [...WEAPON_SKIN_CHOICES, 'fluorescent'];
-  if (weaponId === 'mp5') return [...WEAPON_SKIN_CHOICES, 'fluorescentGreen'];
-  return WEAPON_SKIN_CHOICES;
+  if (weaponId === 'ak47') return [...WEAPON_SKIN_CHOICES, ...CAMO_SKIN_CHOICES, 'fluorescent'];
+  if (weaponId === 'mp5') return [...WEAPON_SKIN_CHOICES, ...CAMO_SKIN_CHOICES, 'fluorescentGreen'];
+  return [...WEAPON_SKIN_CHOICES, ...CAMO_SKIN_CHOICES];
 }
 const WEAPON_SKIN_IDS = [
   'm4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper',
@@ -4114,12 +4302,112 @@ function loadWeaponSkins() {
   });
 }
 
+// One small generated camo texture per camo skin, worked out per pixel so it
+// needs no image file and stays crisp on a phone. Every gun that wears the
+// skin prints the same pattern all over its parts.
+const camoTexCache = {};
+function getCamoTexture(skinId) {
+  if (camoTexCache[skinId]) return camoTexCache[skinId];
+  const S = 128;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  let seed = 0;
+  for (let i = 0; i < skinId.length; i++) seed = (seed * 31 + skinId.charCodeAt(i)) >>> 0;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const rgb = (r, gg, b) => 'rgb(' + (r | 0) + ',' + (gg | 0) + ',' + (b | 0) + ')';
+  if (skinId === 'crimson') {
+    g.fillStyle = rgb(176, 26, 20); g.fillRect(0, 0, S, S);
+    g.strokeStyle = rgb(28, 8, 8); g.lineWidth = 4;
+    for (let i = 0; i < 26; i++) {
+      g.beginPath();
+      let x = rnd() * S, y = rnd() * S;
+      g.moveTo(x, y);
+      for (let k = 0; k < 5; k++) { x += (rnd() - 0.35) * 26; y += (rnd() - 0.5) * 12; g.lineTo(x, y); }
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(255,120,40,0.35)';
+    for (let i = 0; i < 200; i++) g.fillRect(rnd() * S, rnd() * S, 2, 2);
+  } else if (skinId === 'gold') {
+    const gr = g.createLinearGradient(0, 0, S, S);
+    gr.addColorStop(0, rgb(255, 226, 120)); gr.addColorStop(0.45, rgb(201, 154, 46)); gr.addColorStop(1, rgb(120, 82, 18));
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 380; i++) {
+      const v = 200 + rnd() * 55;
+      g.fillStyle = rgb(v, v * 0.82, v * 0.35);
+      g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+  } else if (skinId === 'diamond') {
+    g.fillStyle = rgb(30, 86, 140); g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 150; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 8 + rnd() * 20;
+      g.fillStyle = ['rgb(150,225,255)', 'rgb(210,245,255)', 'rgb(70,150,220)', 'rgb(250,255,255)'][(rnd() * 4) | 0];
+      g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill();
+    }
+  } else if (skinId === 'galaxy') {
+    const gr = g.createLinearGradient(0, 0, S, S);
+    gr.addColorStop(0, rgb(16, 8, 44)); gr.addColorStop(0.5, rgb(58, 20, 110)); gr.addColorStop(1, rgb(12, 20, 62));
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 16; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 12 + rnd() * 30;
+      const ng = g.createRadialGradient(x, y, 0, x, y, r);
+      ng.addColorStop(0, rnd() > 0.5 ? 'rgba(190,80,255,0.5)' : 'rgba(60,150,255,0.5)');
+      ng.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = ng; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 140; i++) {
+      const b = 200 + rnd() * 55;
+      g.fillStyle = rgb(b, b, 255);
+      g.fillRect(rnd() * S, rnd() * S, 1 + (rnd() > 0.9 ? 1 : 0), 1);
+    }
+  } else if (skinId === 'spectrum') {
+    for (let y = 0; y < S; y++) {
+      const h = (y / S) * 360;
+      g.fillStyle = 'hsl(' + h + ',95%,58%)';
+      g.fillRect(0, y, S, 1);
+    }
+  } else if (skinId === 'woodland') {
+    g.fillStyle = rgb(58, 76, 38); g.fillRect(0, 0, S, S);
+    const pal = ['rgb(38,52,26)', 'rgb(92,72,40)', 'rgb(112,98,60)', 'rgb(22,30,16)', 'rgb(70,90,44)'];
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = pal[(rnd() * pal.length) | 0];
+      const x = rnd() * S, y = rnd() * S, r = 6 + rnd() * 18;
+      g.beginPath(); g.ellipse(x, y, r, r * (0.4 + rnd() * 0.5), rnd() * 3, 0, Math.PI * 2); g.fill();
+    }
+  } else if (skinId === 'demon') {
+    g.fillStyle = rgb(16, 8, 8); g.fillRect(0, 0, S, S);
+    g.strokeStyle = rgb(255, 60, 20); g.lineWidth = 2.2; g.shadowColor = rgb(255, 40, 0); g.shadowBlur = 6;
+    for (let i = 0; i < 24; i++) {
+      g.beginPath(); let x = rnd() * S, y = rnd() * S; g.moveTo(x, y);
+      for (let k = 0; k < 6; k++) { x += (rnd() - 0.5) * 28; y += (rnd() - 0.5) * 28; g.lineTo(x, y); }
+      g.stroke();
+    }
+    g.shadowBlur = 0;
+  } else if (skinId === 'fade') {
+    const gr = g.createLinearGradient(0, 0, S, S);
+    gr.addColorStop(0, rgb(40, 210, 200)); gr.addColorStop(0.5, rgb(90, 140, 220)); gr.addColorStop(1, rgb(240, 80, 160));
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = 'rgba(255,255,255,' + (0.1 + rnd() * 0.35).toFixed(2) + ')';
+      g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+  } else {
+    g.fillStyle = rgb(120, 120, 120); g.fillRect(0, 0, S, S);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.5, 1.5);
+  camoTexCache[skinId] = tex;
+  return tex;
+}
+
 function applyWeaponSkinToModel(model, skinId) {
   if (!model || !skinId || skinId === 'default') return;
   const skin = WEAPON_SKINS[skinId];
   if (!skin || !skin.dark) return;
 
   const cache = new Map();
+  const camoTex = skin.camo ? getCamoTexture(skin.id) : null;
   model.traverse((o) => {
     if (!o.isMesh || !o.material || typeof o.material.clone !== 'function') return;
     if (o.material.isMeshBasicMaterial) return;
@@ -4137,6 +4425,11 @@ function applyWeaponSkinToModel(model, skinId) {
           mat.color.setHex(hex);
           mat.color.lerp(original, 0.14);
         }
+      }
+      if (camoTex) {
+        mat.map = camoTex;
+        mat.color.setHex(0xffffff);
+        mat.needsUpdate = true;
       }
       if (skin.glow && mat.emissive) {
         // fluorescent: the part lights itself in the skin's glow, well above the shade
@@ -4356,13 +4649,15 @@ const ATTACHMENTS = {
     { id: 'none', name: 'NONE' },
     { id: 'flash', name: 'FLASH HIDER' },
     { id: 'suppressor', name: 'SUPPRESSOR' },
-    { id: 'comp', name: 'COMPENSATOR' }
+    { id: 'comp', name: 'COMPENSATOR' },
+    { id: 'hider', name: 'FLASH HIDER' }
   ],
   underbarrel: [
     { id: 'none', name: 'NONE' },
     { id: 'foregrip', name: 'VERTICAL GRIP' },
     { id: 'angled', name: 'ANGLED GRIP' },
-    { id: 'laser', name: 'LASER' }
+    { id: 'laser', name: 'LASER' },
+    { id: 'flashlight', name: 'FLASHLIGHT' }
   ],
   magazine: [
     { id: 'none', name: 'NONE' },
@@ -4907,6 +5202,12 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
         [-0.021, 0.021].forEach((x) => add(0.008, 0.02, 0.02, x, my, mz - 0.025 - i * 0.03, 0x101214));
       }
       rig.userData.muzzleLocal = new THREE.Vector3(0, my, mz - 0.07);
+    } else if (sel.muzzle === 'hider') {
+      // a slotted flash hider that swallows the muzzle flash
+      makeGunTube(r, 0.019, 0.085, 0, my, mz - 0.04, DN);
+      for (let i = 0; i < 3; i++) add(0.004, 0.03, 0.012, 0.019, my, mz - 0.03 - i * 0.02, 0x0e1012);
+      rig.userData.muzzleLocal = new THREE.Vector3(0, my, mz - 0.085);
+      rig.userData.hideMuzzleFlash = true;
     }
   }
 
@@ -4946,6 +5247,35 @@ function applyWeaponAttachmentsToModel(rig, weaponId, attachCode = null) {
       r.add(beam);
       rig.userData.laserBeam = beam;
       rig.userData.laserEmitterLocal = new THREE.Vector3(0, uy - 0.015, uz - 0.04);
+    } else if (sel.underbarrel === 'flashlight') {
+      // a barrel torch: the warm cone of light and, in your hands, one real
+      // SpotLight (only one light is added so shaders keep compiling fast)
+      add(0.032, 0.032, 0.075, 0, uy - 0.015, uz, DN);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.011, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfff5d6 }));
+      lens.position.set(0, uy - 0.015, uz - 0.039);
+      lens.rotation.y = Math.PI;
+      r.add(lens);
+      const coneGeo = new THREE.ConeGeometry(0.34, 6.5, 18, 1, true);
+      coneGeo.rotateX(-Math.PI / 2);
+      coneGeo.translate(0, 0, -3.25);
+      const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({
+        color: 0xfff0c4, transparent: true, opacity: 0.07,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+      }));
+      cone.position.set(0, uy - 0.015, uz - 0.04);
+      cone.renderOrder = 4;
+      r.add(cone);
+      if (rig.userData.playerHeld) {
+        const spot = new THREE.SpotLight(0xfff0cc, 1.15, 26, 0.46, 0.55, 1.0);
+        spot.position.set(0, uy - 0.015, uz - 0.04);
+        const tgt = new THREE.Object3D();
+        tgt.position.set(0, uy - 0.015, uz - 4);
+        r.add(tgt);
+        spot.target = tgt;
+        r.add(spot);
+        rig.userData.lightCone = cone;
+      }
     }
   }
 
@@ -7530,6 +7860,7 @@ function openNearbyCase() {
     state.brHeals = (state.brHeals || 0) + 1;
   }
   awardXP(XP_CASE);
+  bumpDaily('case', 1);
   updateHUD();
   updateAntibioticUI();
   state.nearCase = null;
@@ -7982,6 +8313,10 @@ function showBREndScreen(won, subOverride, titleOverride) {
   }
   let subText = subOverride || (won ? 'Last one standing.' : 'Return to lobby to queue again.');
   if (gained > 0) subText += '  +' + gained + ' XP';
+  if (won) bumpDaily('win', 1);
+  bumpDaily('match', 1);
+  const mAcc = (state.matchShots | 0) > 0 ? Math.round(((state.matchHits | 0) / state.matchShots) * 100) + '%' : '—';
+  subText += '  ·  KILLS ' + (state.score | 0) + ' · HEADSHOTS ' + (state.matchHeadshots | 0) + ' · ACCURACY ' + mAcc;
   const overlay = document.getElementById('br-end-overlay');
   const title = document.getElementById('br-end-title');
   const sub = document.getElementById('br-end-sub');
@@ -13865,6 +14200,14 @@ const state = {
   kickedWalls: new Set(), wallKickRoll: 0,
   isGrappling: false,
   grappleCharges: GRAPPLE_MAX_CHARGES,
+  grenades: 2,
+  gunGame: false,
+  gunGameStep: 0,
+  oneChamber: false,
+  matchShots: 0,
+  matchHits: 0,
+  matchHeadshots: 0,
+  stepTimer: 0,
   grappleCooldown: 0,
   grappleHangTimer: 0,
   grapplePoint: new THREE.Vector3(),
@@ -14020,7 +14363,10 @@ function updateHUD() {
     document.getElementById('score-val').textContent =
       `A ${a} — ${b} B  ·  YOU: TEAM ${myTeam === 0 ? 'A' : 'B'}  ·  FIRST TO ${DUEL_KILLS_TO_WIN}`;
   } else {
-    document.getElementById('score-val').textContent = state.score;
+    let hudScore = String(state.score);
+    if (state.gunGame) hudScore = 'GUN GAME ' + ((state.gunGameStep | 0) + 1) + '/' + GUN_GAME_LADDER.length + ' · ' + state.score;
+    else if (state.oneChamber) hudScore = 'ONE SHOT · ' + state.score + '/15';
+    document.getElementById('score-val').textContent = hudScore;
   }
   btnReload.classList.toggle('active', state.isReloading);
   if (typeof updateAntibioticUI === 'function') updateAntibioticUI();
@@ -14665,6 +15011,8 @@ function showTitleScreen() {
   state.isCustomizingHUD = false;
   state.grappleCharges = GRAPPLE_MAX_CHARGES;
   state.grappleCooldown = 0;
+  state.grenades = 2;
+  updateThrowButtonUI();
   state.nearLoot = null;
   cancelHudDrag();
   cancelHealing();
@@ -14846,6 +15194,8 @@ function playOfflinePicked() {
 
 bindAction(document.getElementById('btn-play-online'), queuePickedMatch);
 bindAction(document.getElementById('btn-play-offline'), playOfflinePicked);
+bindAction(document.getElementById('btn-play-gungame'), startGunGameOffline);
+bindAction(document.getElementById('btn-play-onechamber'), startOneChamberOffline);
 bindAction(document.getElementById('btn-play-choice-cancel'), hidePlayChoice);
 
 loadPick();
@@ -14916,6 +15266,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.playerRespawnTimer = 0;
   state.grappleCharges = GRAPPLE_MAX_CHARGES;
   state.grappleCooldown = 0;
+  state.grenades = 2;
+  updateThrowButtonUI();
   state.maxHp = (isFFA || isBR || isDuel) ? 300 : 100;
   state.hp = state.maxHp;
   state.brHeals = (isFFA || isDuel) ? 1 : 0;
@@ -14954,6 +15306,12 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.isSliding = false;
   state.lastEyeH = undefined;
   state.score = 0;
+  state.matchShots = 0;
+  state.matchHits = 0;
+  state.matchHeadshots = 0;
+  state.gunGame = false;
+  state.gunGameStep = 0;
+  state.oneChamber = false;
   killCardEl.classList.remove('show');
   killFlashEl.style.opacity = '0';
   btnCrouch.classList.remove('active');
@@ -17097,6 +17455,15 @@ const releaseGrappleTouch = (e) => {
 };
 btnGrapple.addEventListener('touchend', releaseGrappleTouch, { passive: false });
 btnGrapple.addEventListener('touchcancel', releaseGrappleTouch);
+const btnThrow = document.getElementById('btn-throw');
+if (btnThrow) {
+  btnThrow.addEventListener('touchstart', (e) => {
+    if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+    e.preventDefault();
+    e.stopPropagation();
+    throwGrenade();
+  }, { passive: false });
+}
 
 btnJump.addEventListener('touchstart', (e) => {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
@@ -17177,6 +17544,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit2') cycleEquippedLoadoutSlot('secondary');
   if (e.code === 'Digit3') cycleEquippedLoadoutSlot('melee');
   if (e.code === 'KeyR' && !wasDown) startReload();
+  if (e.code === 'KeyX' && !wasDown) throwGrenade();
   // loot and heal on the keyboard too, so the whole game can be played with the
   // keyboard and mouse when the on-screen touch controls are hidden (computer)
   if (e.code === 'KeyF' && !wasDown) {
@@ -17371,6 +17739,10 @@ function triggerAttack() {
   if (typeof SMNet !== 'undefined') SMNet.onLocalAttack();
   playM4ShotSound();
   state.shotCount = (state.shotCount || 0) + 1;
+  state.matchShots = (state.matchShots | 0) + 1;
+  registerWeaponShot();
+  bumpDaily('shot', 1);
+  padRumble(0.22, 0.35, 50);
   state.ammo = Math.max(0, state.ammo - 1);
   updateHUD();
   state.recoilZ = state.isADS ? (spec.recoilZAds || 0.032) : (spec.recoilZHip || 0.055);
@@ -17383,7 +17755,7 @@ function triggerAttack() {
   muzzleFlashGroup.rotation.z = Math.random() * Math.PI * 2;
   const flashScale = 0.85 + Math.random() * 0.45;
   muzzleFlashGroup.scale.set(flashScale, flashScale, flashScale);
-  muzzleFlashGroup.visible = true;
+  muzzleFlashGroup.visible = !(activeWeaponModelRig && activeWeaponModelRig.userData && activeWeaponModelRig.userData.hideMuzzleFlash);
 
   if (spec.pellets) {
     state.pumpTimer = 0.55;
@@ -17420,6 +17792,7 @@ function damageTarget(obj, dmg, zone, point) {
   if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
   // 5 s of spawn protection after a spawn or respawn
   if ((obj.userData.spawnProtectTimer || 0) > 0) return;
+  if (state.oneChamber) dmg = Math.max(1, obj.userData.hp | 0);
   spawnImpactMark(point);
   playHitDingSound(zone);
   flashWhiteHitmarker(zone);
@@ -17487,6 +17860,18 @@ function fireShotgun(spec) {
 
 function eliminateBot(obj, zone = 'body') {
   state.score++;
+  padRumble(0.8, 0.6, 110);
+  if (state.gunGame) {
+    advanceGunGame();
+  } else if (state.oneChamber) {
+    if ((state.score | 0) >= 15) {
+      state.oneChamber = false;
+      showBREndScreen(true, 'FIRST TO 15', 'ONE IN THE CHAMBER CHAMPION');
+    } else {
+      state.ammo = getEquippedWeaponSpec().magSize || 6;
+      updateHUD();
+    }
+  }
   // the scoreboard's tally for offline play: 100 a kill, 150 a headshot
   state.matchScore = Math.min(4294967295, (state.matchScore | 0) + (zone === 'head' ? 150 : 100));
   if (obj && obj.userData) obj.userData.deaths = Math.min(65535, (obj.userData.deaths | 0) + 1);
@@ -17523,6 +17908,9 @@ function eliminateBot(obj, zone = 'body') {
 
 function applyShotHits(hits, zoneDamage) {
   if (hits.length > 0) {
+    for (let i = 0; i < hits.length; i++) {
+      if (getHitBot(hits[i])) { registerWeaponHit(); if (!state.isCustomizingHUD) state.matchHits = (state.matchHits | 0) + 1; break; }
+    }
     const hitMesh = hits[0].object;
     if (!hitMesh.userData.hittable) return;
     const obj = hitMesh.userData.botGroup;
@@ -18548,6 +18936,13 @@ function updatePlayer(dt) {
   state.wasTacSprinting = isTacSprinting;
 
   const currentSpeed = Math.hypot(state.velX, state.velZ);
+  if (state.grounded && currentSpeed > 1.6 && !state.isSliding) {
+    state.stepTimer = (state.stepTimer || 0) - dt * (isTacSprinting ? 1.9 : (isRegularSprinting ? 1.5 : (state.isCrouching ? 0.75 : 1.1)));
+    if (state.stepTimer <= 0) {
+      state.stepTimer = 0.34;
+      playFootstepSound(state.isCrouching ? 0.28 : (isTacSprinting ? 0.8 : (isRegularSprinting ? 0.62 : 0.42)));
+    }
+  }
   if (state.grounded && currentSpeed > 0.5 && !state.isSliding) {
     const bobRate = state.isADS ? 7.5 : (isTacSprinting ? 15.0 : (isRegularSprinting ? 12.2 : 9.5));
     state.bobTimer += dt * bobRate;
@@ -20813,6 +21208,8 @@ function updateProgressUI() {
     const kd = progress.deaths > 0 ? progress.kills / progress.deaths : progress.kills;
     kdEl.textContent = kd.toFixed(2);
   }
+  updateDailyUI();
+  updateWeaponStatsUI();
 }
 
 function showProgressToast(title, sub) {
@@ -20854,14 +21251,189 @@ function awardKillXP(zone) {
   // the Shooting Range earns no XP and does not count towards the stats
   if (state.activeMode === 'shooting-range') return 0;
   progress.kills++;
+  registerWeaponKill(zone);
+  bumpDaily('kills', 1);
+  if (zone === 'head') { bumpDaily('headshot', 1); state.matchHeadshots = (state.matchHeadshots | 0) + 1; }
   let gain = XP_KILL;
   if (zone === 'head') gain += XP_HEADSHOT;
   if (state.usingKnife) gain += XP_MELEE_KILL;
   return awardXP(gain);
 }
 
+// ---- daily challenges and per-gun stats (kept on the phone) -----------------
+const DAILY_KEY = 'sketch_fps_daily_v1';
+const WEAPON_STATS_KEY = 'sketch_fps_weapon_stats_v1';
+let dailyChallenges = { date: '', goals: [] };
+let weaponStats = {};
+const DAILY_POOL = [
+  { type: 'kills', label: 'GET 10 KILLS', goal: 10, xp: 150 },
+  { type: 'headshot', label: 'GET 5 HEADSHOTS', goal: 5, xp: 160 },
+  { type: 'win', label: 'WIN A MATCH', goal: 1, xp: 200 },
+  { type: 'match', label: 'FINISH 2 MATCHES', goal: 2, xp: 100 },
+  { type: 'case', label: 'OPEN 3 LOOT CASES', goal: 3, xp: 120 },
+  { type: 'shot', label: 'FIRE 80 SHOTS', goal: 80, xp: 100 }
+];
+function loadDailyChallenges() {
+  const today = new Date().toISOString().slice(0, 10);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(DAILY_KEY) || 'null'); } catch (_) {}
+  if (saved && saved.date === today && Array.isArray(saved.goals) && saved.goals.length) {
+    dailyChallenges = saved;
+  } else {
+    let seed = 0;
+    for (let i = 0; i < today.length; i++) seed = (seed * 31 + today.charCodeAt(i)) >>> 0;
+    const pool = DAILY_POOL.slice();
+    const pick = [];
+    while (pick.length < 3 && pool.length) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pick.push(pool.splice(seed % pool.length, 1)[0]);
+    }
+    dailyChallenges = { date: today, goals: pick.map((g) => ({ ...g, prog: 0, done: false })) };
+    try { localStorage.setItem(DAILY_KEY, JSON.stringify(dailyChallenges)); } catch (_) {}
+  }
+  updateDailyUI();
+}
+function bumpDaily(type, n = 1) {
+  let changed = false;
+  for (const g of dailyChallenges.goals) {
+    if (g.done || g.type !== type) continue;
+    g.prog = Math.min(g.goal, g.prog + n);
+    changed = true;
+    if (g.prog >= g.goal) {
+      g.done = true;
+      awardXP(g.xp);
+      showProgressToast('CHALLENGE COMPLETE', g.label + ' · +' + g.xp + ' XP');
+    }
+  }
+  if (changed) {
+    try { localStorage.setItem(DAILY_KEY, JSON.stringify(dailyChallenges)); } catch (_) {}
+    updateDailyUI();
+  }
+}
+function updateDailyUI() {
+  const box = document.getElementById('sm-daily-list');
+  if (!box) return;
+  box.innerHTML = dailyChallenges.goals.map((g) =>
+    '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;' +
+    (g.done ? 'color:#7bd88f;' : '') + '"><span>' + g.label + '</span><span>' +
+    g.prog + '/' + g.goal + (g.done ? ' ✓' : '') + '</span></div>'
+  ).join('');
+}
+function loadWeaponStats() {
+  try {
+    const p = JSON.parse(localStorage.getItem(WEAPON_STATS_KEY) || '{}');
+    if (p && typeof p === 'object') weaponStats = p;
+  } catch (_) {}
+  updateWeaponStatsUI();
+}
+let weaponStatsSaveTimer = null;
+function saveWeaponStats() {
+  if (weaponStatsSaveTimer) return;
+  weaponStatsSaveTimer = setTimeout(() => {
+    weaponStatsSaveTimer = null;
+    try { localStorage.setItem(WEAPON_STATS_KEY, JSON.stringify(weaponStats)); } catch (_) {}
+  }, 600);
+}
+function weaponStatEntry() {
+  const id = state.usingKnife ? 'knife' : (state.heldWeaponId || 'm4');
+  if (!weaponStats[id]) weaponStats[id] = { shots: 0, hits: 0, kills: 0, heads: 0 };
+  return weaponStats[id];
+}
+function registerWeaponShot() { weaponStatEntry().shots++; saveWeaponStats(); }
+function registerWeaponHit() { weaponStatEntry().hits++; saveWeaponStats(); }
+function registerWeaponKill(zone) {
+  const e = weaponStatEntry();
+  e.kills++;
+  if (zone === 'head') e.heads++;
+  saveWeaponStats();
+  updateWeaponStatsUI();
+}
+function updateWeaponStatsUI() {
+  const box = document.getElementById('sm-weapon-stats');
+  if (!box) return;
+  const rows = Object.keys(weaponStats)
+    .filter((id) => weaponStats[id].kills > 0)
+    .sort((a, b) => weaponStats[b].kills - weaponStats[a].kills)
+    .slice(0, 6);
+  if (!rows.length) { box.innerHTML = '<span style="color:#b8a888;">No kills yet.</span>'; return; }
+  box.innerHTML = rows.map((id) => {
+    const e = weaponStats[id];
+    const acc = e.shots > 0 ? Math.round((e.hits / e.shots) * 100) + '%' : '—';
+    const name = (WEAPON_CATALOG[id] && WEAPON_CATALOG[id].name) || id.toUpperCase();
+    return '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;"><span>' + name +
+      '</span><span>' + e.kills + ' K · ' + e.heads + ' HS · ' + acc + '</span></div>';
+  }).join('');
+}
+
+// ---- special offline modes: Gun Game and One in the Chamber ------------------
+const GUN_GAME_LADDER = ['g17', 'mp5', 'm4', 'ak47', 'scarh', 'p90', 'shotgun', 'sniper', 'knife'];
+function applyGunGameWeapon() {
+  const id = GUN_GAME_LADDER[Math.max(0, Math.min(GUN_GAME_LADDER.length - 1, state.gunGameStep | 0))];
+  if (id === 'knife') {
+    loadoutState.activeSlot = 'melee';
+  } else {
+    const slot = WEAPON_CATALOG[id].slot;
+    if (slot === 'primary') loadoutState.primary = id;
+    else loadoutState.secondary = id;
+    loadoutState.activeSlot = slot;
+  }
+  applyEquippedWeaponToRig(true);
+  updateHUD();
+  showProgressToast('GUN GAME', 'STEP ' + ((state.gunGameStep | 0) + 1) + '/' + GUN_GAME_LADDER.length + ' · ' + WEAPON_CATALOG[id].name);
+}
+function advanceGunGame() {
+  if ((state.gunGameStep | 0) >= GUN_GAME_LADDER.length - 1) {
+    state.gunGame = false;
+    showBREndScreen(true, 'ALL 9 WEAPONS CLEARED', 'GUN GAME CHAMPION');
+    return;
+  }
+  state.gunGameStep = (state.gunGameStep | 0) + 1;
+  applyGunGameWeapon();
+}
+async function startGunGameOffline() {
+  hidePlayChoice();
+  try { if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch(); } catch (_) {}
+  await enterMatchLocal('free-for-all', 'overhaul');
+  state.gunGame = true;
+  state.gunGameStep = 0;
+  applyGunGameWeapon();
+}
+async function startOneChamberOffline() {
+  hidePlayChoice();
+  try { if (typeof SMNet !== 'undefined' && SMNet.leaveMatch) SMNet.leaveMatch(); } catch (_) {}
+  await enterMatchLocal('free-for-all', 'overhaul');
+  state.oneChamber = true;
+  loadoutState.secondary = 'magnum';
+  loadoutState.activeSlot = 'secondary';
+  applyEquippedWeaponToRig(true);
+  state.ammo = getEquippedWeaponSpec().magSize || 6;
+  updateHUD();
+  showProgressToast('ONE IN THE CHAMBER', 'ONE SHOT KILLS · FIRST TO 15');
+}
+function padRumble(strong, weak, ms) {
+  const gp = getActiveGamepad();
+  if (!gp || !gp.vibrationActuator || !gp.vibrationActuator.playEffect) return;
+  try {
+    gp.vibrationActuator.playEffect('dual-rumble', {
+      startDelay: 0, duration: ms, weakMagnitude: weak, strongMagnitude: strong
+    });
+  } catch (_) {}
+}
+function playFootstepSound(vol = 0.45) {
+  const ctx = ensureAudio();
+  if (!ctx || !noiseBuffer) return;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(vol * 0.42, ctx.currentTime);
+  master.connect(ctx.destination);
+  const now = ctx.currentTime;
+  soundNoise(ctx, master, { t: now, type: 'lowpass', freq: 420, freqTo: 130, decay: 0.085, gain: 0.7, q: 0.6, attack: 0.005 });
+  soundTone(ctx, master, { t: now, type: 'triangle', freq: 95, freqTo: 55, decay: 0.07, gain: 0.45 });
+}
+
 loadProgress();
 updateProgressUI();
+loadDailyChallenges();
+loadWeaponStats();
 
 // ============================================================================
 // DUEL — 1v1, 2v2, 3v3 team PvP on the Shooting Range
@@ -21114,6 +21686,7 @@ const PAD_ACTIONS = [
   { id: 'slotPrimary', label: 'PRIMARY WEAPON' },
   { id: 'slotSecondary', label: 'SECONDARY WEAPON' },
   { id: 'slotMelee', label: 'MELEE WEAPON' },
+  { id: 'throw', label: 'THROW FRAG' },
   { id: 'loot', label: 'OPEN CASE / TAKE LOOT' },
   { id: 'heal', label: 'USE MEDKIT' },
   { id: 'sprint', label: 'TACTICAL SPRINT' },
@@ -21123,6 +21696,7 @@ const PAD_ACTIONS = [
 const DEFAULT_PAD_BINDINGS = {
   fire: 7, ads: 6, jump: 0, crouch: 1, reload: 2, swap: 3, grapple: 5,
   slotPrimary: 12, slotSecondary: 13, slotMelee: 14,
+  throw: 4,
   loot: 15, heal: 11,
   sprint: 10, score: 8, pause: 9
 };
@@ -21495,6 +22069,7 @@ function pollGamepad(dt) {
     if (padBoundEdge(gp, 'slotPrimary')) cycleEquippedLoadoutSlot('primary');
     if (padBoundEdge(gp, 'slotSecondary')) cycleEquippedLoadoutSlot('secondary');
     if (padBoundEdge(gp, 'slotMelee')) cycleEquippedLoadoutSlot('melee');
+    if (padBoundEdge(gp, 'throw')) throwGrenade();
     if (padBoundEdge(gp, 'loot')) {
       if (state.nearCase) openNearbyCase();
       else if (state.nearLoot) equipNearbyLoot();
@@ -21518,6 +22093,7 @@ function pollGamepad(dt) {
   }
 }
 
+loadKillEffect();
 loadGamepadBindings();
 buildGamepadUI();
 (function initGamepadUI() {
@@ -21590,6 +22166,7 @@ function animate(now) {
   SMNet.frame(dt);
   smScoreboardTick(dt);
   updateBullets(dt);
+  updateGrenades(dt);
   updateKillDustFX(dt);
   if (state.activeMode === 'battle-royale' && !state.brEnded) {
     updateCaseProximity();
