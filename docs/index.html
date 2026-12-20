@@ -4574,10 +4574,12 @@ function getCamoTexture(skinId) {
     for (let cy = 44; cy < S + 30; cy += stepY, row++) {
       const offset = (row % 2) ? stepX * 0.5 : 0;
       for (let cx = -stepX + offset; cx < S + stepX; cx += stepX) {
-        const hx = cx + (rnd() - 0.5) * 10;
-        const hy = cy + (rnd() - 0.5) * 8;
-        const hs = 29 + rnd() * 6;
-        const rot = (rnd() - 0.5) * 0.3;
+        const hx = cx + (rnd() - 0.5) * 8;
+        const hy = cy + (rnd() - 0.5) * 6;
+        // sized so two neighbours never touch: the spacing matches the
+        // reference heart pattern, evenly gapped like the print
+        const hs = 26.5 + rnd() * 4;
+        const rot = (rnd() - 0.5) * 0.24;
         const deep = rnd() > 0.5;
         for (let ox = -S; ox <= S; ox += S) {
           for (let oy = -S; oy <= S; oy += S) {
