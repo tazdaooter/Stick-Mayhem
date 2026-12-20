@@ -1508,6 +1508,11 @@
       <button id="btn-duel-map-dojo" class="mode-opt-btn" type="button">DOJO</button>
       <button id="btn-duel-map-alley" class="mode-opt-btn" type="button">BACK ALLEY</button>
     </div>
+    <div class="category-heading">CAMERA</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-duel-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
+      <button id="btn-duel-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
+    </div>
     <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">DONE</button>
   </div>
 </div>
@@ -1734,6 +1739,11 @@
       <button id="btn-fr-nobots" class="mode-opt-btn active" type="button">FRIENDS ONLY</button>
       <button id="btn-fr-bots" class="mode-opt-btn" type="button">SQUAD · BOTS FILL</button>
     </div>
+    <div class="category-heading">CAMERA</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-fr-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
+      <button id="btn-fr-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
+    </div>
     <div class="category-desc" id="fr-desc">Private room, friends only — no bots. Create a room and share the code.</div>
     <button id="btn-fr-create" class="menu-btn title-play-btn" type="button" style="width: 100%;">CREATE ROOM</button>
     <input id="input-fr-code" class="account-input" type="text" maxlength="12" autocomplete="off"
@@ -1838,6 +1848,14 @@
           </div>
         </div>
         <div class="category-desc" id="ads-fire-desc">Standard firing: FIRE shoots without auto-aiming.</div>
+        <div class="mode-switch-row">
+          <span class="mode-switch-label">CAMERA</span>
+          <div class="mode-toggle-group">
+            <button id="btn-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
+            <button id="btn-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
+          </div>
+        </div>
+        <div class="category-desc" id="persp-desc">First person looks from her eyes. Third person puts the camera behind her shoulder — it works in every mode, every match.</div>
       </div>
 
       <div class="settings-category">
@@ -7348,6 +7366,28 @@ function animateBotArticulation(botGroup, dt) {
   d.rightArm.rootPivot.rotation.z = THREE.MathUtils.lerp(d.rightArm.rootPivot.rotation.z, rShZ, lerpK);
   d.rightArm.jointPivot.rotation.x = THREE.MathUtils.lerp(d.rightArm.jointPivot.rotation.x, rElbX, lerpK);
 
+  // Her own actions read on the body: the reload drops the gun in front of her
+  // and the left hand works the magazine, and the throw winds the right arm up
+  // over the shoulder and whips it forward. Bots and other players have neither
+  // (their values are 0), so nothing changes for them.
+  if (d.aiReload > 0.001) {
+    const dip = Math.sin(Math.min(1, d.aiReload) * Math.PI);
+    d.rightArm.rootPivot.rotation.x -= dip * 0.32;
+    d.leftArm.rootPivot.rotation.x += dip * 0.5;
+    d.leftArm.jointPivot.rotation.x += dip * 0.95;
+    d.leftArm.rootPivot.rotation.z += dip * 0.3;
+  }
+  if (d.aiThrow > 0.001) {
+    const tp = Math.min(1, d.aiThrow);
+    const wind = tp < 0.55 ? tp / 0.55 : Math.max(0, 1 - (tp - 0.55) / 0.3);
+    const cut = tp < 0.55 ? 0 : Math.min(1, (tp - 0.55) / 0.35);
+    d.rightArm.rootPivot.rotation.x += -0.85 * wind + 0.3 * cut;
+    d.rightArm.rootPivot.rotation.y += -0.5 * wind + 0.6 * cut;
+    d.rightArm.rootPivot.rotation.z += 0.32 * wind - 0.15 * cut;
+    d.rightArm.jointPivot.rotation.x += 1.1 * wind - 0.8 * cut;
+    if (d.torsoMesh) d.torsoMesh.rotation.y += 0.2 * wind - 0.45 * cut;
+  }
+
   updateGunHold(d, dt, isSliding, isTacSprinting, isADS);
 }
 
@@ -7702,6 +7742,10 @@ function updateGunHold(d, dt, isSliding, isTacSprinting, isADS) {
   h.userData.yaw = THREE.MathUtils.lerp(h.userData.yaw || 0, yaw, k);
   h.userData.roll = THREE.MathUtils.lerp(h.userData.roll || 0, roll, k);
   h.rotation.set(h.userData.pitch - d.fireKick * 0.12, h.userData.yaw, h.userData.roll);
+  // reloading: the gun tips down while the magazine is worked
+  if (d.aiReload > 0.001) {
+    h.rotation.x += Math.sin(Math.min(1, d.aiReload) * Math.PI) * 0.55;
+  }
 
   d.leftShoulderJoint.rotation.set(0, 0, 0);
   d.rightShoulderJoint.rotation.set(0, 0, 0);
@@ -18159,6 +18203,14 @@ function getPlayerSnapshot() {
       ? ((state.throwHolding || state.throwAnimTimer > 0) ? 'tomahawk' : 'hands')
       : (state.usingKnife ? 'knife' : getEquippedWeaponSpec().id),
     shots: state.shotCount || 0,
+    // the body's own action poses, so a reload or a throw reads from outside
+    reload: state.isReloading
+      ? Math.max(0, Math.min(1, 1 - state.reloadTimer / Math.max(0.01, state.reloadDuration || 1))) : 0,
+    throwPose: state.throwHolding ? 0.45
+      : (state.throwAnimTimer > 0
+        ? Math.min(1, 0.55 + 0.45 * (1 - state.throwAnimTimer /
+          Math.max(0.01, throwAnimDuration(state.throwKind || 'frag') * 0.66)))
+        : 0),
     look: { ...equippedLook }
   };
 }
@@ -18174,12 +18226,12 @@ function applyCharacterSnapshot(character, snap, dt) {
   if (snap.knife && d.knifeMesh.userData.weaponId !== snap.weapon) {
     d.knifeMesh.parent.remove(d.knifeMesh);
     d.knifeMesh = attachCharacterKnife(d.leftArm, snap.weapon);
-    const knifeLayer = character === playerCharacter && !MIRROR_TEST ? HIDDEN_FROM_SELF_LAYER : 0;
+    const knifeLayer = character === playerCharacter && !MIRROR_TEST ? selfBodyLayer() : 0;
     d.knifeMesh.traverse((o) => o.layers.set(knifeLayer));
   }
   if (!snap.knife && d.weaponId !== snap.weapon) {
     setCharacterWeapon(d, snap.weapon);
-    const layer = character === playerCharacter && !MIRROR_TEST ? HIDDEN_FROM_SELF_LAYER : 0;
+    const layer = character === playerCharacter && !MIRROR_TEST ? selfBodyLayer() : 0;
     d.gunMesh.traverse((o) => o.layers.set(layer));
   }
   if (d.lastShots !== undefined && snap.shots !== d.lastShots) d.fireKick = 1;
@@ -18196,13 +18248,15 @@ function applyCharacterSnapshot(character, snap, dt) {
   d.aiUsingKnife = snap.knife;
   d.aiSlashAnim = Math.max(0, Math.min(0.2, snap.slash));
   d.aiStrafeDir = snap.lean;
+  d.aiReload = snap.reload || 0;
+  d.aiThrow = snap.throwPose || 0;
   d.knifeMesh.visible = snap.knife;
   animateBotArticulation(character, dt); // the exact animation bots use
 }
 
 const playerCharacter = createCharacter(PLAYER_SKIN);
 if (!MIRROR_TEST) {
-  playerCharacter.traverse((o) => o.layers.set(HIDDEN_FROM_SELF_LAYER));
+  applyPerspectiveLayers();
 }
 
 function updatePlayerCharacter(dt) {
@@ -18761,6 +18815,61 @@ function loadAdsMode() {
   syncAdsModeUI();
 }
 
+// ---- perspective: first person or third person --------------------------------
+// A view setting, not a game rule: it is remembered on the phone and applies to
+// every match (regular, offline, duel, private room and the public queue).
+const PERSPECTIVE_KEY = 'sketch_fps_perspective_v1';
+function isThirdPerson() {
+  return state.perspective === 'third' && !!state.activeMode;
+}
+// Your own world body sits on layer 1 in first person (so your own camera never
+// draws it) and on layer 0 in third person (so it does).
+function selfBodyLayer() {
+  return isThirdPerson() ? 0 : HIDDEN_FROM_SELF_LAYER;
+}
+function applyPerspectiveLayers() {
+  if (!playerCharacter) return;
+  const layer = selfBodyLayer();
+  playerCharacter.traverse((o) => { if (o.layers) o.layers.set(layer); });
+}
+function syncPerspectiveUI() {
+  const third = state.perspective === 'third';
+  const rows = [
+    ['btn-persp-first', !third], ['btn-persp-third', third],
+    ['btn-duel-persp-first', !third], ['btn-duel-persp-third', third],
+    ['btn-fr-persp-first', !third], ['btn-fr-persp-third', third]
+  ];
+  rows.forEach((row) => {
+    const el = document.getElementById(row[0]);
+    if (el) el.classList.toggle('active', row[1]);
+  });
+  const desc = document.getElementById('persp-desc');
+  if (desc) {
+    desc.textContent = third
+      ? 'Third person: the camera sits behind her shoulder — every mode and match.'
+      : 'First person looks from her eyes. Third person puts the camera behind her shoulder — it works in every mode, every match.';
+  }
+}
+function setPerspective(mode, save = true) {
+  state.perspective = mode === 'third' ? 'third' : 'first';
+  if (save) {
+    try { localStorage.setItem(PERSPECTIVE_KEY, state.perspective); } catch (_) {}
+  }
+  syncPerspectiveUI();
+  applyPerspectiveLayers();
+  // the camera goes back to her eyes at once; third person sets it every frame
+  camera.position.set(0, 0, 0);
+  state.perspDist = undefined;
+  state.perspAimBlend = 0;
+}
+function loadPerspective() {
+  let saved = null;
+  try { saved = localStorage.getItem(PERSPECTIVE_KEY); } catch (_) {}
+  if (saved === 'third' || saved === 'first') state.perspective = saved;
+  syncPerspectiveUI();
+  applyPerspectiveLayers();
+}
+
 function syncAdsFireUI() {
   const on = !!state.adsWithFire;
   btnAdsFireOff.classList.toggle('active', !on);
@@ -18876,6 +18985,7 @@ if (sliderDrawDistance) {
 }
 try { loadDrawDistance(); } catch (_) {}
 loadAdsMode();
+loadPerspective();
 loadAdsFire();
 
 // ---- crosshair and hit marker colours ----------------------------------------
@@ -19807,6 +19917,12 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.isCrouching = false;
   state.isSliding = false;
   state.lastEyeH = undefined;
+  // the view seat starts clean for the match: first person at her eyes, third
+  // person behind her shoulder, her own body on the layer her camera draws
+  camera.position.set(0, 0, 0);
+  state.perspDist = undefined;
+  state.perspAimBlend = 0;
+  applyPerspectiveLayers();
   state.score = 0;
   state.matchShots = 0;
   state.matchHits = 0;
@@ -21769,7 +21885,7 @@ function dressCharacter(character, look) {
 
   // New pieces must use the same layer as the body, so your own camera never draws them.
   const hidden = character === playerCharacter && !MIRROR_TEST;
-  d.extras.forEach((m) => m.layers.set(hidden ? HIDDEN_FROM_SELF_LAYER : 0));
+  d.extras.forEach((m) => m.layers.set(hidden ? selfBodyLayer() : 0));
 }
 
 // Colors your own first-person arms, hands and slide leg to match.
@@ -22359,6 +22475,12 @@ bindAction(document.getElementById('btn-open-settings'), () => openSettingsFrom(
 bindAction(document.getElementById('btn-exit-title'), showTitleScreen);
 bindAction(btnAdsModeToggle, () => setAdsMode('toggle', true));
 bindAction(btnAdsModeHold, () => setAdsMode('hold', true));
+['btn-persp-first', 'btn-duel-persp-first', 'btn-fr-persp-first'].forEach((id) => {
+  bindAction(document.getElementById(id), () => setPerspective('first', true));
+});
+['btn-persp-third', 'btn-duel-persp-third', 'btn-fr-persp-third'].forEach((id) => {
+  bindAction(document.getElementById(id), () => setPerspective('third', true));
+});
 bindAction(btnAdsFireOff, () => setAdsFire(false, true));
 bindAction(btnAdsFireOn, () => setAdsFire(true, true));
 bindAction(document.getElementById('btn-reset-sens'), () => {
@@ -24565,6 +24687,112 @@ function updateGrapplePhysics(dt) {
   grappleHookGroup.lookAt(handAnchorWorld);
 }
 
+// ----------------------------------------------------------------------------
+// THIRD PERSON CAMERA
+// ----------------------------------------------------------------------------
+// The framing the good third-person shooters share (Fortnite, Apex): at rest the
+// camera sits dead centre behind her, a little above her head, low in the frame;
+// aiming shifts it over the right shoulder and pulls it in. The arm shortens when
+// a wall is behind her so the camera never goes through it.
+const tpsDesired = new THREE.Vector3();
+const tpsPoint = new THREE.Vector3();
+const tpsOffset = new THREE.Vector3();
+const tpsInverse = new THREE.Quaternion();
+const TPS_HIP_DIST = 3.4;      // metres behind her at the hip
+const TPS_AIM_DIST = 2.15;     // and pulled in on the sights
+const TPS_HIP_UP = 0.55;       // the seat above her eyes at the hip
+const TPS_AIM_UP = 0.42;
+const TPS_AIM_SIDE = 0.55;      // the shoulder shift while aiming
+function updatePerspectiveCamera(dt) {
+  const third = isThirdPerson() && !state.playerDead;
+  if (!third) {
+    // first person: the camera looks from her eyes
+    if (camera.position.lengthSq() > 1e-6) {
+      camera.position.lerp(tpsPoint.set(0, 0, 0), Math.min(1, 16 * dt));
+    } else {
+      camera.position.set(0, 0, 0);
+    }
+    state.perspAimBlend = 0;
+    state.perspDist = undefined;
+    return;
+  }
+  const aimTarget = state.isADS ? 1 : 0;
+  state.perspAimBlend = THREE.MathUtils.lerp(state.perspAimBlend || 0, aimTarget, Math.min(1, 12 * dt));
+  const aim = state.perspAimBlend;
+  const wantDist = THREE.MathUtils.lerp(TPS_HIP_DIST, TPS_AIM_DIST, aim);
+  const wantSide = TPS_AIM_SIDE * aim;
+  const wantUp = THREE.MathUtils.lerp(TPS_HIP_UP, TPS_AIM_UP, aim);
+
+  const px = head.position.x;
+  const py = head.position.y;
+  const pz = head.position.z;
+  const sy = Math.sin(state.yaw);
+  const cy = Math.cos(state.yaw);
+
+  // where the seat would be with nothing in the way (flattened to the yaw, so
+  // looking up or down never swings the camera into the floor)
+  tpsDesired.set(
+    px + sy * wantDist + cy * wantSide,
+    py + wantUp,
+    pz + cy * wantDist - sy * wantSide
+  );
+
+  // the arm: step back from her head to the seat and stop at the first wall
+  let dist = wantDist;
+  const steps = 8;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    tpsPoint.lerpVectors(head.position, tpsDesired, t);
+    const feet = tpsPoint.y - 0.9;
+    if (blocksPointAt(tpsPoint.x, tpsPoint.z, feet, tpsPoint.y + 0.25, 0.26)) {
+      dist = Math.max(0.35, wantDist * ((i - 1) / steps));
+      break;
+    }
+  }
+  // the floor under the seat: the camera stays above it
+  const seatFloor = getSupportHeightAtPoint(tpsDesired.x, tpsDesired.z, tpsDesired.y);
+  const seatY = Math.max(py + wantUp, seatFloor + 0.35);
+
+  // ease the arm in fast when a wall shows up, and back out gently when clear
+  const rate = dist < (state.perspDist === undefined ? dist : state.perspDist) ? 26 : 9;
+  state.perspDist = state.perspDist === undefined ? dist
+    : THREE.MathUtils.lerp(state.perspDist, dist, Math.min(1, rate * dt));
+  const d = state.perspDist;
+  tpsDesired.set(
+    px + sy * d + cy * wantSide,
+    seatY + (wantUp - TPS_HIP_UP),
+    pz + cy * d - sy * wantSide
+  );
+
+  // the camera is a child of her head: put the seat in the world, then express
+  // it in the head's own space so the head's aim direction is left untouched
+  tpsOffset.copy(tpsDesired).sub(head.position);
+  tpsInverse.copy(head.quaternion).invert();
+  tpsOffset.applyQuaternion(tpsInverse);
+  camera.position.copy(tpsOffset);
+}
+
+// Third person: her own first-person arms, hands and slide leg stay out of the
+// picture — the world body on layer 0 is what the camera sees.
+function applyPerspectiveViewModel() {
+  if (!isThirdPerson() || state.playerDead) return;
+  weaponPivot.visible = false;
+  knifeGroup.visible = false;
+  pillHandGroup.visible = false;
+  throwArmGroup.visible = false;
+  scytheTrail.visible = false;
+  spRifleLeftArm.root.visible = false;
+  spRifleRightArm.root.visible = false;
+  spKnifeLeftArm.root.visible = false;
+  spKnifeRightArm.root.visible = false;
+  spThrowArm.root.visible = false;
+  spPillArm.root.visible = false;
+  slideBoot.visible = false;
+  slideKnee.visible = false;
+  slideThigh.group.visible = false;
+  slideShin.group.visible = false;
+}
+
 function updatePlayer(dt) {
   if (!state.activeMode || state.isPaused || state.isCustomizingHUD) return;
 
@@ -24840,7 +25068,9 @@ function updatePlayer(dt) {
     state.bobTimer += dt * 1.5;
   }
 
-  const targetFov = state.isSliding ? 84 : (state.isADS ? (spec.adsFov || (spec.scoped ? 24 : 56)) : (isTacSprinting ? 87 : (isRegularSprinting ? 82 : 78)));
+  // third person keeps a readable, open view when aiming: no sniper black-out
+  const baseFov = state.isSliding ? 84 : (state.isADS ? (spec.adsFov || (spec.scoped ? 24 : 56)) : (isTacSprinting ? 87 : (isRegularSprinting ? 82 : 78)));
+  const targetFov = isThirdPerson() ? Math.max(60, baseFov) : baseFov;
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, 14 * dt));
   camera.updateProjectionMatrix();
 
@@ -24858,6 +25088,9 @@ function updatePlayer(dt) {
   state.throwRollKick = THREE.MathUtils.lerp(state.throwRollKick || 0, 0, Math.min(1, 10.0 * dt));
   state.wallKickRoll = THREE.MathUtils.lerp(state.wallKickRoll, 0, Math.min(1, 9.0 * dt));
   camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, targetRoll, Math.min(1, 12 * dt));
+
+  // the view seat: her eyes in first person, behind her shoulder in third
+  updatePerspectiveCamera(dt);
 
   document.getElementById('crosshair').style.opacity = state.isADS ? '0' : '1';
   document.getElementById('ads-dot').style.opacity = state.isADS ? '1' : '0';
@@ -25075,7 +25308,7 @@ function updatePlayer(dt) {
   );
   wristGrappleRifle.scale.setScalar(1 - watchAdsBlend * 0.14);
 
-  const scoped = !!spec.scoped && state.isADS && !state.isReloading && !state.usingKnife;
+  const scoped = !!spec.scoped && state.isADS && !state.isReloading && !state.usingKnife && !isThirdPerson();
   document.getElementById('scope').style.display = scoped ? 'block' : 'none';
   weaponPivot.visible = !scoped;
   if (scoped) {
@@ -25099,6 +25332,8 @@ function updatePlayer(dt) {
   updateThrowArm(dt);
   syncAllArmsToBodyRig();
   updateSlideLeg(dt);
+  // third person: her first-person arms and slide leg stay out of the picture
+  applyPerspectiveViewModel();
 }
 
 // ============================================================================
