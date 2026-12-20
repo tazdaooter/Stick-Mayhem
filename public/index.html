@@ -24670,6 +24670,25 @@ function updateGrapplePhysics(dt) {
     return;
   }
 
+  updateGrappleLineVisual();
+}
+
+// The rope and the hook, placed from the watch she is wearing this frame. It
+// runs after her body has been animated, so the line leaves the watch where it
+// really is instead of a frame behind her arm.
+let grappleWatchCache = null;
+function grappleBodyWatch() {
+  if (grappleWatchCache && grappleWatchCache.parent) return grappleWatchCache;
+  const arm = playerCharacter && playerCharacter.userData && playerCharacter.userData.leftArm;
+  if (!arm || !arm.jointPivot) return null;
+  grappleWatchCache = null;
+  arm.jointPivot.traverse((o) => {
+    if (!grappleWatchCache && o.name === 'outer_wrist_watch') grappleWatchCache = o;
+  });
+  return grappleWatchCache;
+}
+function updateGrappleLineVisual() {
+  if (!state.isGrappling) return;
   scene.updateMatrixWorld(true);
   const handAnchorWorld = new THREE.Vector3();
   // The line leaves the wrist watch, not the middle of the palm: third person
@@ -24677,14 +24696,10 @@ function updateGrapplePhysics(dt) {
   // wearing on the hand on screen.
   let anchored = false;
   if (isThirdPerson() && !state.playerDead) {
-    const arm = playerCharacter && playerCharacter.userData && playerCharacter.userData.leftArm;
-    if (arm && arm.jointPivot) {
-      let watch = null;
-      arm.jointPivot.traverse((o) => { if (!watch && o.name === 'outer_wrist_watch') watch = o; });
-      if (watch) {
-        watch.getWorldPosition(handAnchorWorld);
-        anchored = true;
-      }
+    const watch = grappleBodyWatch();
+    if (watch) {
+      watch.getWorldPosition(handAnchorWorld);
+      anchored = true;
     }
   }
   if (!anchored) {
@@ -29814,6 +29829,9 @@ function animate(now) {
   if (state.activeMap === 'overhaul') drawOverhaulMinimap();
   updateNeonCycle(dt);
   updatePlayerCharacter(dt);
+  // the grapple line is placed again once her body is posed this frame, so the
+  // rope leaves the watch she is actually wearing (not a frame behind it)
+  updateGrappleLineVisual();
   updateBotsArticulationAndAI(dt);
   SMNet.frame(dt);
   smScoreboardTick(dt);
