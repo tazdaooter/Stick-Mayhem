@@ -17647,7 +17647,7 @@ const state = {
   reloadMagOutSoundPlayed: false,
   reloadMagInSoundPlayed: false,
   wristWatchAdsBlend: 0,
-  recoilZ: 0, recoilPitch: 0, slashTimer: 0, inspectTimer: 0, inspectVariant: 0, muzzleFlashTimer: 0,
+  recoilZ: 0, recoilPitch: 0, slashTimer: 0, inspectTimer: 0, inspectVariant: 0, pendingMelee: null, muzzleFlashTimer: 0,
   bobTimer: 0, swayX: 0, swayY: 0,
   ammo: MAG_SIZE, score: 0, fireCooldown: 0,
   // Battle Royale
@@ -19644,6 +19644,8 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
   const isMelee = spec.slot === 'melee';
   const skinId = skinOverride || getWeaponSkin(spec.id);
   state.usingKnife = isMelee;
+  // a weapon change cancels a blow still in mid-swing
+  state.pendingMelee = null;
   if (!isMelee) { state.inspectTimer = 0; state.slashTimer = 0; }
   state.heldWeaponId = spec.id;
   state.heldSkinId = skinId;
@@ -22762,10 +22764,16 @@ function triggerAttack() {
   const spec = getEquippedWeaponSpec();
   if (state.usingKnife) {
     const isScythe = spec.id === 'scythe';
-    state.slashTimer = isScythe ? SCYTHE_SLASH_TIME : KNIFE_SLASH_TIME;
+    const dur = isScythe ? SCYTHE_SLASH_TIME : KNIFE_SLASH_TIME;
+    state.slashTimer = dur;
     state.inspectTimer = 0;
-    const hits = castExactAimRay(isScythe ? 3.6 : 2.8);
-    applyShotHits(hits, spec.damage || { head: 150, body: 100, legs: 85 });
+    // animation event: the blow lands on the strike frame of the swing, not the
+    // instant the button went down (knife ~40%, scythe ~58% of the arc)
+    state.pendingMelee = {
+      t: dur * (isScythe ? 0.58 : 0.4),
+      range: isScythe ? 3.6 : 2.8,
+      damage: spec.damage || { head: 150, body: 100, legs: 85 }
+    };
     return;
   }
   // Nothing fires while reloading or with an empty magazine (holding fire
@@ -23837,6 +23845,18 @@ function updatePlayer(dt) {
   const cap = getMagCapacity(spec);
 
   state.spawnProtectTimer = Math.max(0, (state.spawnProtectTimer || 0) - dt);
+
+  // melee strike frame: the queued blow lands mid-swing, at the blade's arc
+  if (state.pendingMelee) {
+    state.pendingMelee.t -= dt;
+    if (state.pendingMelee.t <= 0) {
+      const pm = state.pendingMelee;
+      state.pendingMelee = null;
+      const hits = castExactAimRay(pm.range);
+      applyShotHits(hits, pm.damage);
+      updateHUD();
+    }
+  }
 
   if (state.isReloading) {
     state.reloadTimer -= dt;
