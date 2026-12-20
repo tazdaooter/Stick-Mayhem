@@ -16608,6 +16608,8 @@ function knifeInspectDuration(kind) {
 function startInspect() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
   if (!state.usingKnife || state.isGrappling || state.throwAnimTimer > 0) return;
+  // a different version every press: 0 forward flip, 1 vertical twirl, 2 reverse
+  state.inspectVariant = Math.floor(Math.random() * 3);
   state.inspectTimer = knifeInspectDuration(knifeFlourishKind);
 }
 
@@ -17030,36 +17032,37 @@ function updateViewKnife(dt, isTacSprinting) {
   }
 
   // INSPECT — a longer show-off turn of the blade in the hand, on its own.
+  // Every press picks a random version: a forward flip, a vertical twirl round
+  // the barrel, or the reverse flip rolled out sideways, at a random speed.
   if (state.inspectTimer > 0) {
     state.inspectTimer -= dt;
     const idur = knifeInspectDuration(kind);
     const ip = 1 - Math.max(0, state.inspectTimer / idur);
     const env = Math.sin(ip * Math.PI);
     const turn = ip * Math.PI * 2.0;
+    const variant = state.inspectVariant | 0;
+    const flips = kind === 'butterfly' ? 3.0 : (kind === 'scythe' ? 1.0 : 2.0);
     let iRx = 0, iRy = 0, iRz = 0, iLiftX = 0, iLiftY = 0, iLiftZ = 0;
-    if (kind === 'scythe') {
-      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_Z, -turn);
+    if (variant === 1) {
+      // vertical twirl round the barrel axis
+      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_Z, -turn * (kind === 'scythe' ? 1.0 : 1.6));
       knifeHeldRig.quaternion.multiply(knifeSpinQuat);
-      iRx = env * 0.2;
-      iRy = Math.sin(turn) * 0.24;
-      iLiftX = env * 0.12;
-      iLiftY = env * 0.14;
-      iLiftZ = env * 0.08;
-    } else if (kind === 'karambit') {
-      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_Z, -turn * 2.0);
+      iRx = env * 0.24;
+      iRy = Math.sin(turn) * 0.22;
+      iRz = Math.sin(turn) * 0.18;
+      iLiftX = env * 0.07;
+      iLiftY = env * 0.13;
+    } else if (variant === 2) {
+      // the reverse flip, rolled out sideways
+      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_X, turn * flips);
       knifeHeldRig.quaternion.multiply(knifeSpinQuat);
       iRx = env * 0.3;
-      iRy = Math.sin(turn) * 0.18 - env * 0.2;
-      iRz = Math.sin(turn * 2.0) * 0.24;
-      iLiftY = env * 0.06;
-    } else if (kind === 'tanto') {
-      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_X, -turn * 2.0);
-      knifeHeldRig.quaternion.multiply(knifeSpinQuat);
-      iRx = env * 0.36;
+      iRy = Math.sin(turn) * 0.4;
+      iRz = Math.sin(turn) * 0.3;
+      iLiftY = env * 0.06 + Math.sin(turn) * env * 0.04;
       iLiftZ = -env * 0.05;
-      iLiftY = env * 0.07;
     } else {
-      const flips = kind === 'butterfly' ? 3.0 : 2.0;
+      // forward flips with the weapon shown off upright
       knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_X, -turn * flips);
       knifeHeldRig.quaternion.multiply(knifeSpinQuat);
       if (kind === 'butterfly' && handles) {
@@ -17622,7 +17625,7 @@ const state = {
   reloadMagOutSoundPlayed: false,
   reloadMagInSoundPlayed: false,
   wristWatchAdsBlend: 0,
-  recoilZ: 0, recoilPitch: 0, slashTimer: 0, inspectTimer: 0, muzzleFlashTimer: 0,
+  recoilZ: 0, recoilPitch: 0, slashTimer: 0, inspectTimer: 0, inspectVariant: 0, muzzleFlashTimer: 0,
   bobTimer: 0, swayX: 0, swayY: 0,
   ammo: MAG_SIZE, score: 0, fireCooldown: 0,
   // Battle Royale
