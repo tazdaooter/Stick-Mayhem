@@ -273,6 +273,7 @@
   #btn-jump { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(110px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   #btn-crouch { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(44px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   #btn-swap { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(164px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
+  #btn-inspect { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(222px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; font-size: 8px; }
   #btn-reload {
     right: calc(102px + env(safe-area-inset-right, 0px)); bottom: calc(168px + env(safe-area-inset-bottom, 0px)); width: 50px; height: 50px;
     border-color: #047857; color: #047857; font-size: 11px;
@@ -1663,6 +1664,7 @@
   <div id="btn-jump" class="touch-btn hud-movable">JUMP</div>
   <div id="btn-crouch" class="touch-btn hud-movable">DUCK</div>
   <div id="btn-swap" class="touch-btn hud-movable">SWAP</div>
+  <div id="btn-inspect" class="touch-btn hud-movable">INSPECT</div>
   <div id="btn-reload" class="touch-btn hud-movable">RLD</div>
   <div id="btn-grapple" class="touch-btn hud-movable">HOOK 2</div>
   <div id="btn-throw" class="touch-btn hud-movable">FRAG 2</div>
@@ -16596,6 +16598,18 @@ function knifeFlourishDuration(kind) {
   const base = (kind === 'scythe') ? 0.95 : ((kind === 'karambit' || kind === 'butterfly') ? 0.92 : 0.72);
   return base * MELEE_ANIM_SLOW * MELEE_FLOURISH_SLOW;
 }
+// The INSPECT button: a longer, show-off turn of the blade in the hand —
+// two full turns for the knives, three flips for the balisong, a heavy spin
+// with the trail for the scythe (Combat Master inspect style).
+function knifeInspectDuration(kind) {
+  const base = (kind === 'scythe') ? 1.5 : (kind === 'butterfly' ? 1.35 : (kind === 'karambit' ? 1.1 : 1.0));
+  return base * MELEE_ANIM_SLOW;
+}
+function startInspect() {
+  if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+  if (!state.usingKnife || state.isGrappling || state.throwAnimTimer > 0) return;
+  state.inspectTimer = knifeInspectDuration(knifeFlourishKind);
+}
 
 const knifeLeftHand = new THREE.Group();
 const spKnifeLeftArm = buildScottPilgrimArm(-1, true);
@@ -17015,8 +17029,59 @@ function updateViewKnife(dt, isTacSprinting) {
     knifeRightHand.position.z += fLiftZ;
   }
 
+  // INSPECT — a longer show-off turn of the blade in the hand, on its own.
+  if (state.inspectTimer > 0) {
+    state.inspectTimer -= dt;
+    const idur = knifeInspectDuration(kind);
+    const ip = 1 - Math.max(0, state.inspectTimer / idur);
+    const env = Math.sin(ip * Math.PI);
+    const turn = ip * Math.PI * 2.0;
+    let iRx = 0, iRy = 0, iRz = 0, iLiftX = 0, iLiftY = 0, iLiftZ = 0;
+    if (kind === 'scythe') {
+      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_Z, -turn);
+      knifeHeldRig.quaternion.multiply(knifeSpinQuat);
+      iRx = env * 0.2;
+      iRy = Math.sin(turn) * 0.24;
+      iLiftX = env * 0.12;
+      iLiftY = env * 0.14;
+      iLiftZ = env * 0.08;
+    } else if (kind === 'karambit') {
+      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_Z, -turn * 2.0);
+      knifeHeldRig.quaternion.multiply(knifeSpinQuat);
+      iRx = env * 0.3;
+      iRy = Math.sin(turn) * 0.18 - env * 0.2;
+      iRz = Math.sin(turn * 2.0) * 0.24;
+      iLiftY = env * 0.06;
+    } else if (kind === 'tanto') {
+      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_X, -turn * 2.0);
+      knifeHeldRig.quaternion.multiply(knifeSpinQuat);
+      iRx = env * 0.36;
+      iLiftZ = -env * 0.05;
+      iLiftY = env * 0.07;
+    } else {
+      const flips = kind === 'butterfly' ? 3.0 : 2.0;
+      knifeSpinQuat.setFromAxisAngle(KNIFE_SPIN_X, -turn * flips);
+      knifeHeldRig.quaternion.multiply(knifeSpinQuat);
+      if (kind === 'butterfly' && handles) {
+        handles[0].rotation.x = -env * 2.2;
+        handles[1].rotation.x = env * 2.4;
+      }
+      iRx = env * 0.34;
+      iRy = Math.sin(turn) * 0.16;
+      iRz = Math.sin(turn) * 0.24;
+      iLiftX = Math.sin(turn) * env * 0.03;
+      iLiftY = env * 0.08;
+    }
+    knifeFlourishEuler.set(iRx, iRy, iRz);
+    knifeFlourishQuat.setFromEuler(knifeFlourishEuler);
+    knifeRightHand.quaternion.premultiply(knifeFlourishQuat);
+    knifeRightHand.position.x += iLiftX;
+    knifeRightHand.position.y += iLiftY;
+    knifeRightHand.position.z += iLiftZ;
+  }
+
   // Scythe cleave trail — one broad sweep that follows the blade arc, and
-  // the same trail round the pull-out twirl.
+  // the same trail round the pull-out twirl and the inspect spin.
   if (kind === 'scythe' && state.slashTimer > 0) {
     const sp = 1 - Math.max(0, state.slashTimer / SCYTHE_SLASH_TIME);
     scytheTrail.visible = true;
@@ -17027,6 +17092,11 @@ function updateViewKnife(dt, isTacSprinting) {
     scytheTrail.visible = true;
     scytheTrail.material.opacity = 0.28 * Math.sin(fp * Math.PI);
     scytheTrail.rotation.z = fp * Math.PI * 2;
+  } else if (kind === 'scythe' && state.inspectTimer > 0) {
+    const ip = 1 - Math.max(0, state.inspectTimer / knifeInspectDuration('scythe'));
+    scytheTrail.visible = true;
+    scytheTrail.material.opacity = 0.32 * Math.sin(ip * Math.PI);
+    scytheTrail.rotation.z = ip * Math.PI * 4;
   } else {
     scytheTrail.visible = false;
   }
@@ -17145,7 +17215,7 @@ function beginThrowArm(kind) {
   setHandGripPose(spThrowArm, 'grip');
   // the throwing hand takes over from the weapon hand while the arm works
   if (state.isReloading) cancelReload();
-  if (state.usingKnife) state.slashTimer = 0;
+  if (state.usingKnife) { state.slashTimer = 0; state.inspectTimer = 0; }
   if (state.isADS) setADSState(false, false);
   // the gun (or knife) is put away for the whole throw, so only the throwing
   // hand and the weapon leaving it are on screen
@@ -17552,7 +17622,7 @@ const state = {
   reloadMagOutSoundPlayed: false,
   reloadMagInSoundPlayed: false,
   wristWatchAdsBlend: 0,
-  recoilZ: 0, recoilPitch: 0, slashTimer: 0, muzzleFlashTimer: 0,
+  recoilZ: 0, recoilPitch: 0, slashTimer: 0, inspectTimer: 0, muzzleFlashTimer: 0,
   bobTimer: 0, swayX: 0, swayY: 0,
   ammo: MAG_SIZE, score: 0, fireCooldown: 0,
   // Battle Royale
@@ -19549,6 +19619,7 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
   const isMelee = spec.slot === 'melee';
   const skinId = skinOverride || getWeaponSkin(spec.id);
   state.usingKnife = isMelee;
+  if (!isMelee) { state.inspectTimer = 0; state.slashTimer = 0; }
   state.heldWeaponId = spec.id;
   state.heldSkinId = skinId;
   weaponPivot.visible = true;
@@ -22318,6 +22389,11 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
   e.stopPropagation();
   swapWeapon();
 }, { passive: false });
+document.getElementById('btn-inspect').addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  startInspect();
+}, { passive: false });
 
 const keys = {};
 // ---- TV BROWSERS AND REMOTES ------------------------------------------------
@@ -22462,6 +22538,8 @@ window.addEventListener('keydown', (e) => {
   if (code === 'Digit3') cycleEquippedLoadoutSlot('melee');
   if (code === 'KeyR' && !wasDown) startReload();
   if (code === 'KeyX' && !wasDown) throwGrenade();
+  // the INSPECT button on the keyboard too
+  if ((code === 'KeyV' || code === 'KeyI') && !wasDown) startInspect();
   // loot and heal on the keyboard too, so the whole game can be played with the
   // keyboard and mouse when the on-screen touch controls are hidden (computer)
   if (code === 'KeyF' && !wasDown) {
@@ -22660,6 +22738,7 @@ function triggerAttack() {
   if (state.usingKnife) {
     const isScythe = spec.id === 'scythe';
     state.slashTimer = isScythe ? SCYTHE_SLASH_TIME : KNIFE_SLASH_TIME;
+    state.inspectTimer = 0;
     const hits = castExactAimRay(isScythe ? 3.6 : 2.8);
     applyShotHits(hits, spec.damage || { head: 150, body: 100, legs: 85 });
     return;
