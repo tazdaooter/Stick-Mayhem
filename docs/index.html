@@ -3472,8 +3472,11 @@ function updateThrowButtonUI() {
   const b = document.getElementById('btn-throw');
   if (!b) return;
   const spec = getThrowableSpec();
-  b.textContent = spec.short + ' ' + Math.max(0, state.grenades | 0);
-  b.classList.toggle('empty', (state.grenades | 0) <= 0);
+  // TOMAHAWK TAG: the axe never runs out for the player who is it, so the
+  // button reads AXE ∞ and it is never marked empty
+  const infinite = state.activeMode === 'tomahawk-tag';
+  b.textContent = spec.short + ' ' + (infinite ? '∞' : Math.max(0, state.grenades | 0));
+  b.classList.toggle('empty', !infinite && (state.grenades | 0) <= 0);
 }
 
 // ---- throw sounds ----------------------------------------------------------
@@ -3540,9 +3543,12 @@ function playThrowPickupSound() {
 function throwGrenade() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
   if (state.throwAnimTimer > 0 || state.throwHolding) return;
-  if ((state.grenades | 0) <= 0) return;
+  // TOMAHAWK TAG: the player who is it has infinite axes — the throw never
+  // spends the last one, so only that mode skips the count
+  const infinite = state.activeMode === 'tomahawk-tag';
+  if (!infinite && (state.grenades | 0) <= 0) return;
   const kind = getThrowableKind();
-  state.grenades = (state.grenades | 0) - 1;
+  if (!infinite) state.grenades = (state.grenades | 0) - 1;
   updateThrowButtonUI();
   beginThrowArm(kind);
   playThrowWindupSound(kind);
