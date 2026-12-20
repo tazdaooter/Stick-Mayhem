@@ -28,6 +28,8 @@ const MODE_LIMITS = {
   "juggernaut": { maxClients: 7, minHumans: 2 },
   // kill confirmed: tags are grabbed to score, first to 15 confirmed kills
   "kill-confirmed": { maxClients: 7, minHumans: 2 },
+  // tomahawk tag: no guns in hand, one axe to throw, first to 15 tags wins
+  "tomahawk-tag": { maxClients: 7, minHumans: 2 },
   // grapple trial: a rooftop checkpoint race (no bots, no clock)
   "grapple-trial": { maxClients: 6, minHumans: 1 },
   // gun roulette: a new random gun every 8 seconds, first to 15 kills wins
@@ -75,6 +77,7 @@ const QUICK_DRAW_KILLS_TO_WIN = 5;
 const JUGGERNAUT_KILLS_TO_WIN = 15;
 const JUGGERNAUT_HP = 900;
 const KILL_CONFIRMED_KILLS_TO_WIN = 15;
+const TOMAHAWK_TAG_KILLS_TO_WIN = 15;
 const KC_TAG_MS = 25000;
 const KC_TAG_RADIUS = 3.6;
 const GRAPPLE_TRIAL_CPS = 6;
@@ -154,13 +157,14 @@ export class MatchRoom extends Room {
     else if (opts.mode === "kill-confirmed") mode = "kill-confirmed";
     else if (opts.mode === "grapple-trial") mode = "grapple-trial";
     else if (opts.mode === "gun-roulette") mode = "gun-roulette";
+    else if (opts.mode === "tomahawk-tag") mode = "tomahawk-tag";
     let map = typeof opts.map === "string" ? opts.map : "projects";
     // Sakura and the six themed arenas play in the arena modes; every other
     // mode keeps its own maps
     const wantsArena = typeof opts.map === "string" && ARENA_POOL_MAPS.indexOf(opts.map) >= 0;
     const arenaMode = mode === "free-for-all" || mode === "gun-game" || mode === "one-chamber" ||
       mode === "duel" || mode === "quick-draw" || mode === "juggernaut" ||
-      mode === "kill-confirmed" || mode === "gun-roulette";
+      mode === "kill-confirmed" || mode === "gun-roulette" || mode === "tomahawk-tag";
     if (wantsArena && arenaMode) map = opts.map;
     else {
       if (mode === "free-for-all") map = "overhaul";
@@ -493,7 +497,8 @@ export class MatchRoom extends Room {
   // modes that play free-for-all style (everyone for themselves)
   isFfaFamily() {
     return this.mode === "free-for-all" || this.mode === "gun-game" || this.mode === "one-chamber" ||
-      this.mode === "juggernaut" || this.mode === "kill-confirmed" || this.mode === "gun-roulette";
+      this.mode === "juggernaut" || this.mode === "kill-confirmed" || this.mode === "gun-roulette" ||
+      this.mode === "tomahawk-tag";
   }
 
   // Roughly how many seconds this room's match has left, so another queue can
@@ -1085,6 +1090,12 @@ export class MatchRoom extends Room {
 
     // Gun Roulette: first to 15 kills wins
     if (this.mode === "gun-roulette" && killer && killer.kills >= GUN_ROULETTE_KILLS_TO_WIN) {
+      this.endMatch(attackerId);
+      return;
+    }
+
+    // Tomahawk Tag: first to 15 tags wins
+    if (this.mode === "tomahawk-tag" && killer && killer.kills >= TOMAHAWK_TAG_KILLS_TO_WIN) {
       this.endMatch(attackerId);
       return;
     }

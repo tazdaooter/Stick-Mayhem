@@ -1450,6 +1450,13 @@
       </div>
       <div class="mode-card-sub">Kills only count once you grab the dog tag. Confirm your tags before the enemy denies them. First to 15 confirmed kills wins.</div>
     </button>
+    <button id="btn-mode-tomahawk-tag" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>TOMAHAWK TAG</span>
+        <span class="mode-card-tag">ONE AXE</span>
+      </div>
+      <div class="mode-card-sub">No guns in anyone's hands: one axe to throw. Tag a runner and they come back with an axe of their own and join the hunt. First to 15 tags wins.</div>
+    </button>
     <button id="btn-mode-grapple-trial" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>GRAPPLE TRIAL</span>
@@ -3430,6 +3437,9 @@ const THROWABLES = {
   }
 };
 function getThrowableKind() {
+  // Tomahawk Tag hands every player the axe: the throw slot is the one weapon
+  // in the mode, whatever the loadout picked.
+  if (state.activeMode === 'tomahawk-tag') return 'tomahawk';
   return THROWABLES[loadoutState.throwable] ? loadoutState.throwable : 'frag';
 }
 function getThrowableSpec() {
@@ -3713,6 +3723,15 @@ function updateThrownWeapons(dt) {
       bumpCardStat(p.kind === 'tomahawk' ? 'tomahawk' : 'knife');
       playThrowImpactSound('body', p.kind);
       if (typeof padRumble === 'function') padRumble(0.55, 0.5, 75);
+      // TOMAHAWK TAG: the axe tags a runner and comes straight back to the
+      // hand that threw it, so the hunt never stops for a lost axe.
+      if (state.activeMode === 'tomahawk-tag' && p.kind === 'tomahawk') {
+        scene.remove(mesh);
+        activeThrown.splice(i, 1);
+        state.grenades = Math.min(getThrowableMax(), (state.grenades | 0) + 1);
+        updateThrowButtonUI();
+        continue;
+      }
       // it stays in them, riding the body until they fall
       mesh.position.copy(hitPoint);
       scene.updateMatrixWorld(true);
@@ -7853,14 +7872,66 @@ function spawnFreeForAllBots(mapKey) {
     ? smProjectOpenSpawns
     : (FFA_SPAWN_POINTS[mapKey] || FFA_SPAWN_POINTS['city-lights']);
   const botNames = ['TARGET-1', 'TARGET-2', 'TARGET-3', 'TARGET-4'];
+  const tagMode = state.activeMode === 'tomahawk-tag';
   botNames.forEach((name, idx) => {
     const [sx, sz] = spawns[idx % spawns.length];
-    spawnTarget(sx, sz, 'pvp', {
+    // TOMAHAWK TAG: the bots open as runners with empty hands
+    const bot = spawnTarget(sx, sz, 'pvp', {
       isPvP: true,
       maxHp: 300,
-      name
+      name,
+      startWithMelee: tagMode
     });
+    if (tagMode) makeTagSurvivor(bot);
   });
+}
+
+// ============================================================================
+// TOMAHAWK TAG
+// ----------------------------------------------------------------------------
+// No guns: everyone runs with empty hands and one axe to throw. A runner the
+// axe tags goes down and comes back with an axe of their own, a hunter who tags
+// the rest of the field. First to 15 tags wins.
+// ============================================================================
+function makeTagSurvivor(botGroup) {
+  const d = botGroup && botGroup.userData;
+  if (!d || !d.isPvP) return;
+  d.tagHunter = false;
+  d.hasFirearm = false;
+  d.aiUsingKnife = false;
+  d.weaponId = 'hands';
+  if (d.knifeMesh) d.knifeMesh.visible = false;
+  if (d.tagAxeMesh) d.tagAxeMesh.visible = false;
+  if (d.gunHolder) d.gunHolder.visible = false;
+  if (d.gunMesh) d.gunMesh.visible = false;
+  if (d.gunFlash) d.gunFlash.visible = false;
+}
+
+function makeTagHunter(botGroup) {
+  const d = botGroup && botGroup.userData;
+  if (!d || !d.isPvP) return false;
+  if (d.tagHunter) return false;
+  d.tagHunter = true;
+  d.hasFirearm = false;
+  d.aiUsingKnife = true;
+  d.weaponId = 'tomahawk';
+  if (d.gunHolder) d.gunHolder.visible = false;
+  if (d.gunMesh) d.gunMesh.visible = false;
+  if (d.gunFlash) d.gunFlash.visible = false;
+  if (d.knifeMesh) d.knifeMesh.visible = false;
+  if (!d.tagAxeMesh && d.leftArm) {
+    // the axe rides in the hunter's forward hand, where a bot knife sits
+    const axe = buildTomahawkModel();
+    axe.position.set(0, -CHARACTER_SPEC.armLower, 0.01);
+    axe.rotation.y = Math.PI;
+    axe.scale.setScalar(1.05);
+    axe.visible = true;
+    d.leftArm.jointPivot.add(axe);
+    d.tagAxeMesh = axe;
+  } else if (d.tagAxeMesh) {
+    d.tagAxeMesh.visible = true;
+  }
+  return true;
 }
 
 function buildShootingRangeMap(isFreeForAll = false) {
@@ -17035,6 +17106,8 @@ function knifeInspectDuration(kind) {
 function startInspect() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
   if (!state.usingKnife || state.isGrappling || state.throwAnimTimer > 0) return;
+  // nothing in her hands in Tomahawk Tag: there is no blade to turn over
+  if (state.activeMode === 'tomahawk-tag' || state.unarmed) return;
   // a different version every press: 0 forward flip, 1 vertical twirl, 2 reverse
   state.inspectVariant = Math.floor(Math.random() * 3);
   state.inspectTimer = knifeInspectDuration(knifeFlourishKind);
@@ -17258,7 +17331,81 @@ function placeLeftHandOnKnifeGrip(blend) {
   return true;
 }
 
+// ----------------------------------------------------------------------------
+// EMPTY HANDS — Tomahawk Tag
+// ----------------------------------------------------------------------------
+// Nothing is held in her hands in the mode, so the two first-person arms show
+// on their own: no gun under them and no blade in them. They rest low at her
+// sides, and they swing when she runs.
+const UNARMED_LEFT = new THREE.Vector3(-0.35, -0.31, -0.47);
+const UNARMED_RIGHT = new THREE.Vector3(0.33, -0.31, -0.47);
+
+function setViewUnarmed() {
+  if (knifeModel) knifeHeldRig.remove(knifeModel);
+  knifeModel = null;
+  knifeFlourishKind = 'unarmed';
+  knifeTwoHanded = false;
+  knifeFlourish = 0;
+  knifeHeldRestQuat.identity();
+  knifeHeldRestPos.set(0, 0, 0);
+  knifeHeldRig.position.set(0, 0, 0);
+  knifeHeldRig.quaternion.identity();
+  setHandGripPose(spKnifeLeftArm, 'open');
+  setHandGripPose(spKnifeRightArm, 'open');
+  knifeLeftHand.position.copy(UNARMED_LEFT);
+  knifeRightHand.position.copy(UNARMED_RIGHT);
+  knifeLeftHand.rotation.set(-0.35, 0, -0.15);
+  knifeRightHand.rotation.set(-0.35, 0, 0.15);
+}
+
+// The empty run. Each arm swings the way the tactical-sprint left hand pumps —
+// which is how a person's arm really swings when they run: the elbow drives
+// the hand forward and up, and lets it drop back behind her, a full pendulum
+// off the shoulder rather than a shiver at the wrist. The right arm runs the
+// same swing half a step behind the left, so one hand is always coming forward
+// while the other goes back and the two never swing the same way at once.
+const unarmedEuler = new THREE.Euler();
+const unarmedQuat = new THREE.Quaternion();
+function updateViewUnarmed(dt, isTacSprinting) {
+  setHandGripPose(spKnifeLeftArm, 'open');
+  setHandGripPose(spKnifeRightArm, 'open');
+  const speed = Math.hypot(state.velX, state.velZ);
+  const moving = state.grounded && speed > 0.5 && !state.isSliding;
+  // a walk barely swings the arms, a run swings them fully, and the tactical
+  // sprint carries them a little past that
+  const amount = moving
+    ? THREE.MathUtils.clamp((speed - 1.6) / 6.4, 0, 1) * (isTacSprinting ? 1.12 : 1)
+    : 0;
+  const k = Math.min(1, 18 * dt);
+  const cycle = state.bobTimer;
+  for (let i = 0; i < 2; i++) {
+    const hand = i === 0 ? knifeLeftHand : knifeRightHand;
+    const base = i === 0 ? UNARMED_LEFT : UNARMED_RIGHT;
+    const side = i === 0 ? 1 : -1;
+    // the right arm is half a step behind the left: never in time with it
+    const phase = cycle + (i === 0 ? 0 : Math.PI);
+    const swing = Math.sin(phase);
+    const lift = Math.max(0, Math.cos(phase));
+    const backSwing = Math.sin(phase + 0.35);
+    const px = base.x + side * amount * (swing * 0.10 - 0.04);
+    const py = base.y + amount * (lift * 0.11 - 0.02);
+    const pz = base.z + amount * (-lift * 0.09 + backSwing * 0.05);
+    unarmedEuler.set(
+      -0.35 - amount * lift * 0.55,
+      side * amount * swing * 0.32,
+      side * (amount * swing * 0.28 - 0.15)
+    );
+    unarmedQuat.setFromEuler(unarmedEuler);
+    hand.position.x = THREE.MathUtils.lerp(hand.position.x, px, k);
+    hand.position.y = THREE.MathUtils.lerp(hand.position.y, py, k);
+    hand.position.z = THREE.MathUtils.lerp(hand.position.z, pz, k);
+    hand.quaternion.slerp(unarmedQuat, k);
+  }
+}
+
 function updateViewKnife(dt, isTacSprinting) {
+  // Tomahawk Tag: her hands are empty, so the empty hands run the view
+  if (!knifeModel) { updateViewUnarmed(dt, isTacSprinting); return; }
   setHandGripPose(spKnifeRightArm, 'grip');
   if (!state.isGrappling && state.grappleThrowAnim <= 0) setHandGripPose(spKnifeLeftArm, 'open');
   const moving = state.grounded && Math.hypot(state.velX, state.velZ) > 0.5 && !state.isSliding;
@@ -18190,7 +18337,7 @@ function updateHUD() {
     hpFillEl.classList.toggle('healing', !!state.isHealing);
   }
   if (state.usingKnife) {
-    document.getElementById('ammo-val').textContent = 'MELEE';
+    document.getElementById('ammo-val').textContent = state.unarmed ? 'HANDS' : 'MELEE';
   } else if (state.isReloading) {
     document.getElementById('ammo-val').textContent = 'RELOADING';
   } else {
@@ -18216,6 +18363,7 @@ function updateHUD() {
     else if (state.activeMode === 'kill-confirmed') hudScore = 'CONFIRMED ' + (state.kcConfirmed | 0) + '/' + KILL_CONFIRMED_KILLS_TO_WIN;
     else if (state.activeMode === 'grapple-trial') hudScore = 'CP ' + Math.min(GRAPPLE_TRIAL_CPS, grappleTrialCheckpointIndex()) + '/' + GRAPPLE_TRIAL_CPS + ' · ' + grappleTrial.time.toFixed(1) + 's';
     else if (state.activeMode === 'gun-roulette') hudScore = 'ROULETTE · ' + state.score + '/' + GUN_ROULETTE_KILLS_TO_WIN + ' · NEXT ' + Math.max(0, Math.ceil(gunRoulette.timer)) + 's';
+    else if (state.activeMode === 'tomahawk-tag') hudScore = 'TAGS ' + (state.score | 0) + '/' + TOMAHAWK_TAG_TO_WIN + ' · HUNT ' + (state.tagHuntScore | 0);
     document.getElementById('score-val').textContent = hudScore;
   }
   btnReload.classList.toggle('active', state.isReloading);
@@ -18369,6 +18517,13 @@ function damagePlayer(dmg, killerName, killerIsBot) {
       smShowDeathCard(state.lastKiller);
       // Quick Draw: the lost round ends and the next draw waits for the respawn
       if (state.activeMode === 'quick-draw') quickDrawEndRound(false);
+      // Tomahawk Tag: the hunter's axe tagged you — the hunt takes the point
+      if (state.activeMode === 'tomahawk-tag') {
+        state.tagHuntScore = (state.tagHuntScore | 0) + 1;
+        if (state.tagHuntScore >= TOMAHAWK_TAG_TO_WIN) {
+          showBREndScreen(false, 'The hunt tagged you ' + state.tagHuntScore + ' times.', 'TOMAHAWK TAG');
+        }
+      }
       // Juggernaut: the bot that killed the suit takes it
       if (state.activeMode === 'juggernaut' && state.isJuggernaut) {
         state.isJuggernaut = false;
@@ -19037,7 +19192,7 @@ function openMapSelectForMode(modeKey) {
       : (isGunGame ? 'GUN GAME — SELECT MAP'
         : (isOneChamber ? 'ONE IN THE CHAMBER — SELECT MAP'
           : (ownMap ? ((PICK_MODE_NAMES[modeKey] || 'MODE') + ' — MAP')
-            : 'RANGE — SELECT MAP'))));
+            : (modeKey === 'tomahawk-tag' ? 'TOMAHAWK TAG — SELECT MAP' : 'RANGE — SELECT MAP'))));
   const stdGroup = document.getElementById('map-select-standard');
   const brGroup = document.getElementById('map-select-br');
   if (stdGroup) stdGroup.style.display = isBR ? 'none' : 'flex';
@@ -19084,7 +19239,8 @@ const PICK_MODE_NAMES = {
   'duel': 'DUEL', 'battle-royale': 'BATTLE ROYALE',
   'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
   'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT',
-  'kill-confirmed': 'KILL CONFIRMED', 'grapple-trial': 'GRAPPLE TRIAL'
+  'kill-confirmed': 'KILL CONFIRMED', 'grapple-trial': 'GRAPPLE TRIAL',
+  'tomahawk-tag': 'TOMAHAWK TAG'
 };
 const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
@@ -19094,7 +19250,7 @@ const PICK_MAP_NAMES = {
 };
 // Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
 // keep their marks on it, the free-for-all ones their lanes
-const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'quick-draw', 'juggernaut', 'kill-confirmed', 'gun-roulette'];
+const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'quick-draw', 'juggernaut', 'kill-confirmed', 'gun-roulette', 'tomahawk-tag'];
 function isSakuraMode(mode) { return SAKURA_MODES.indexOf(mode) >= 0; }
 // every arena-pool map (Sakura plus the six themed arenas) plays in those modes
 function isArenaPoolMap(map) { return map === 'sakura' || !!ARENA_MAP_DEFS[map]; }
@@ -19103,22 +19259,26 @@ PICK_MODE_NAMES['gun-roulette'] = 'GUN ROULETTE';
 // Each of the newest modes plays on a map of its own, built for its rules.
 const MODE_OWN_MAP = {
   'quick-draw': 'dustline', 'juggernaut': 'foundry',
-  'kill-confirmed': 'skyline', 'grapple-trial': 'vertical'
+  'kill-confirmed': 'skyline', 'grapple-trial': 'vertical',
+  'tomahawk-tag': 'sakura'
 };
 const MODE_MAP_CARDS = {
   dustline: 'btn-map-dustline', foundry: 'btn-map-foundry',
-  skyline: 'btn-map-skyline', vertical: 'btn-map-vertical'
+  skyline: 'btn-map-skyline', vertical: 'btn-map-vertical',
+  sakura: 'btn-map-sakura'
 };
 const QUICK_DRAW_KILLS_TO_WIN = 5;
 const JUGGERNAUT_KILLS_TO_WIN = 15;
 const JUGGERNAUT_HP = 900;
 const KILL_CONFIRMED_KILLS_TO_WIN = 15;
+const TOMAHAWK_TAG_TO_WIN = 15;
 const GRAPPLE_TRIAL_CPS = 6;
 
 // mode families: which modes share the respawning arena rules
 function isFfaFamilyMode(m) {
   return m === 'free-for-all' || m === 'gun-game' || m === 'one-chamber' ||
-    m === 'juggernaut' || m === 'kill-confirmed' || m === 'gun-roulette';
+    m === 'juggernaut' || m === 'kill-confirmed' || m === 'gun-roulette' ||
+    m === 'tomahawk-tag';
 }
 function isDuelLikeMode(m) { return m === 'duel' || m === 'quick-draw'; }
 function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
@@ -19200,6 +19360,7 @@ function refreshPickUI() {
     ['kill-confirmed', 'btn-mode-kill-confirmed'],
     ['grapple-trial', 'btn-mode-grapple-trial'],
     ['gun-roulette', 'btn-mode-gun-roulette'],
+    ['tomahawk-tag', 'btn-mode-tomahawk-tag'],
     ['duel', 'btn-mode-duel'],
     ['battle-royale', 'btn-mode-battle-royale']
   ];
@@ -19488,7 +19649,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const isKillConfirmed = modeKey === 'kill-confirmed';
   const isGrappleTrial = modeKey === 'grapple-trial';
   const isGunRoulette = modeKey === 'gun-roulette';
-  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed || isGunRoulette;
+  const isTomahawkTag = modeKey === 'tomahawk-tag';
+  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed || isGunRoulette || isTomahawkTag;
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel' || isQuickDraw;
   // City Lights is in maintenance: any request for it plays Overhaul instead
@@ -19577,6 +19739,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   gunRouletteReset();
   // the newest modes: clean slate for the throw arm, tags, juggernaut and trial
   state.isJuggernaut = false;
+  state.unarmed = false;
+  state.tagHuntScore = 0;
   quickDrawReset();
   kcReset();
   grappleTrialReset();
@@ -19792,7 +19956,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const modeTitles = {
     'battle-royale': 'BATTLE ROYALE', 'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
     'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT', 'kill-confirmed': 'KILL CONFIRMED',
-    'grapple-trial': 'GRAPPLE TRIAL', 'gun-roulette': 'GUN ROULETTE'
+    'grapple-trial': 'GRAPPLE TRIAL', 'gun-roulette': 'GUN ROULETTE', 'tomahawk-tag': 'TOMAHAWK TAG'
   };
   let modeTitle = modeTitles[modeKey] || (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'));
   const mapTitleNames = {
@@ -20060,6 +20224,44 @@ const PISTOL_GRIP_LOCAL = {
 
 function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
   cancelReload();
+  if (state.activeMode === 'tomahawk-tag') {
+    // TOMAHAWK TAG: nothing at all sits in her hands — the axe is thrown, so
+    // the two empty hands are what shows, and a switch never puts a weapon
+    // back in them.
+    state.usingKnife = true;
+    state.unarmed = true;
+    state.heldWeaponId = 'hands';
+    state.heldSkinId = 'default';
+    // the melee slot is her hands in the mode: no gun is ever drawn for it
+    loadoutState.activeSlot = 'melee';
+    state.pendingMelee = null;
+    state.inspectTimer = 0;
+    state.slashTimer = 0;
+    state.isReloading = false;
+    state.reloadTimer = 0;
+    adsTouchId = null;
+    setADSState(false, false);
+    weaponPivot.visible = true;
+    scytheTrail.visible = false;
+    muzzleFlashGroup.visible = false;
+    rifleGroup.visible = false;
+    knifeGroup.visible = true;
+    spRifleRightArm.root.visible = true;
+    spKnifeRightArm.root.visible = true;
+    spRifleLeftArm.root.visible = false;
+    spKnifeLeftArm.root.visible = true;
+    if (!state.pillAnimTime) {
+      spPillArm.root.visible = false;
+      pillHeldModel.visible = false;
+    }
+    setViewUnarmed();
+    const tagScopeEl = document.getElementById('scope');
+    if (tagScopeEl) tagScopeEl.style.display = 'none';
+    document.getElementById('weapon-label').textContent = 'HANDS';
+    updateHUD();
+    return;
+  }
+  state.unarmed = false;
   let spec = getEquippedWeaponSpec();
   if (state.activeMode === 'battle-royale') {
     const slot = loadoutState.activeSlot;
@@ -20153,6 +20355,9 @@ function cycleEquippedLoadoutSlot(forceSlot = null) {
   // Gun Game, One in the Chamber and Gun Roulette hand out their own gun for
   // the match: swapping (Q, the SWAP button, the weapon slots, the pad) does nothing
   if (state.gunGame || state.oneChamber || state.activeMode === 'gun-roulette') return;
+  // Tomahawk Tag has nothing in her hands to switch to: the axe is thrown,
+  // so the swap never puts a weapon back in them.
+  if (state.activeMode === 'tomahawk-tag') return;
   const isBR = state.activeMode === 'battle-royale';
   const order = ['primary', 'secondary', 'melee'].filter((slot) => {
     if (!isBR) return true;
@@ -22017,6 +22222,7 @@ bindAction(document.getElementById('btn-mode-juggernaut'), () => openMapSelectFo
 bindAction(document.getElementById('btn-mode-kill-confirmed'), () => openMapSelectForMode('kill-confirmed'));
 bindAction(document.getElementById('btn-mode-grapple-trial'), () => openMapSelectForMode('grapple-trial'));
 bindAction(document.getElementById('btn-mode-gun-roulette'), () => openMapSelectForMode('gun-roulette'));
+bindAction(document.getElementById('btn-mode-tomahawk-tag'), () => openMapSelectForMode('tomahawk-tag'));
 // the six themed arenas each get their own map card (picked in the map screen)
 Object.keys(ARENA_MAP_DEFS).forEach((k) => {
   const std = document.getElementById('map-select-standard');
@@ -23187,6 +23393,8 @@ function castExactAimRay(maxDist, spread = 0) {
 function triggerAttack() {
   // the throw is committed: nothing else fires until the arm is back
   if (state.throwAnimTimer > 0) return;
+  // Tomahawk Tag: her hands are empty, so the trigger has nothing to swing
+  if (state.activeMode === 'tomahawk-tag') return;
   // Quick Draw: the weapon is ready, but it only fires on the DRAW! signal
   if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
   const spec = getEquippedWeaponSpec();
@@ -23338,6 +23546,7 @@ function eliminateBot(obj, zone = 'body') {
   const kcMode = state.activeMode === 'kill-confirmed';
   const jugMode = state.activeMode === 'juggernaut';
   const rouletteMode = state.activeMode === 'gun-roulette';
+  const tagMode = state.activeMode === 'tomahawk-tag';
   // calling cards: a melee kill counts toward the knife card
   if (state.usingKnife) bumpCardStat('knife');
   // Kill Confirmed: the kill only counts once its dog tag is grabbed
@@ -23375,6 +23584,12 @@ function eliminateBot(obj, zone = 'body') {
     // a kill); first to 15 kills wins
     if ((state.score | 0) >= GUN_ROULETTE_KILLS_TO_WIN) {
       showBREndScreen(true, state.score + ' kills, a new gun every fifteen seconds.', 'GUN ROULETTE CHAMPION');
+    }
+  } else if (tagMode) {
+    // Tomahawk Tag: the tagged runner comes back as a hunter; first to 15 tags wins
+    if (obj && obj.userData) obj.userData.pendingTag = true;
+    if ((state.score | 0) >= TOMAHAWK_TAG_TO_WIN) {
+      showBREndScreen(true, state.score + ' runners tagged with the axe.', 'TOMAHAWK TAG CHAMPION');
     }
   }
   // the scoreboard's tally for offline play: 100 a kill, 150 a headshot
@@ -23674,6 +23889,11 @@ function updateBotsArticulationAndAI(dt) {
         // 5 s of spawn protection after a respawn
         d.spawnProtectTimer = SPAWN_PROTECT_TIME;
         bot.visible = true;
+        // TOMAHAWK TAG: a tagged runner comes back as a hunter with an axe
+        if (state.activeMode === 'tomahawk-tag') {
+          if (d.pendingTag) { d.pendingTag = false; makeTagHunter(bot); }
+          else if (!d.tagHunter) makeTagSurvivor(bot);
+        }
       }
       continue;
     }
@@ -24099,19 +24319,23 @@ function updateBotsArticulationAndAI(dt) {
     }
 
     if (aimPos && d.aiFireCooldown <= 0 && d.aiTargetType !== 'zone' && (d.aiReloadTimer || 0) <= 0 && state.activeMode !== 'quick-draw') {
-      const useKnife = !d.hasFirearm || horizDist <= 2.35;
+      const tagMode = state.activeMode === 'tomahawk-tag';
+      // Tomahawk Tag: only a hunter swings (a runner has nothing in hand)
+      const useKnife = tagMode ? !!d.tagHunter : (!d.hasFirearm || horizDist <= 2.35);
       d.aiUsingKnife = useKnife;
-      if (d.knifeMesh) d.knifeMesh.visible = useKnife;
+      if (d.knifeMesh) d.knifeMesh.visible = useKnife && !d.tagAxeMesh;
 
       botAimOrigin.set(bot.position.x, bot.position.y + (d.aiSlideTimer > 0 ? 0.72 : 1.45), bot.position.z);
       if (useKnife) {
         d.aiFireCooldown = 0.55;
         d.aiSlashAnim = 0.2;
+        // a hunter's axe tags in one blow instead of chipping health away
+        const slashDmg = tagMode ? 999 : 32;
         if (horizDist <= 2.55) {
           if (d.aiTargetType === 'player' && !state.playerDead) {
-            damagePlayerFromBot(bot, 32);
-          } else if (d.aiTargetType === 'bot' && d.aiTargetBot && !d.aiTargetBot.userData.isDead) {
-            damageBotFromBot(d.aiTargetBot, 32, bot);
+            damagePlayerFromBot(bot, slashDmg);
+          } else if (!tagMode && d.aiTargetType === 'bot' && d.aiTargetBot && !d.aiTargetBot.userData.isDead) {
+            damageBotFromBot(d.aiTargetBot, slashDmg, bot);
           }
         }
       } else if (d.hasFirearm && hasLineOfSightBetween(botAimOrigin, aimPos)) {
@@ -24831,9 +25055,11 @@ const SM_MAP_TITLES = {
 };
 Object.keys(ARENA_MAP_DEFS).forEach((k) => { SM_MAP_TITLES[k] = ARENA_MAP_DEFS[k].name; });
 SM_MODE_TITLES['gun-roulette'] = 'GUN ROULETTE';
+SM_MODE_TITLES['tomahawk-tag'] = 'TOMAHAWK TAG';
 const SM_MAX_PLAYERS = {
   'battle-royale': 25, 'free-for-all': 7, 'gun-game': 7, 'one-chamber': 7,
   'juggernaut': 7, 'kill-confirmed': 7, 'grapple-trial': 6, 'quick-draw': 2, 'gun-roulette': 7,
+  'tomahawk-tag': 7,
   'shooting-range': 1, 'duel': 6
 };
 const SM_TOTAL_LOAD_STEPS = 8;
