@@ -1430,7 +1430,7 @@
         <span>QUICK DRAW</span>
         <span class="mode-card-tag">1V1</span>
       </div>
-      <div class="mode-card-sub">A 1v1 reflex duel on the Dustline street: wait for DRAW!, then fire first. First to 5 rounds wins.</div>
+      <div class="mode-card-sub">A 1v1 reflex duel on the Dustline street: wait for DRAW!, then win the gunfight. Regular damage, first to 5 rounds wins.</div>
     </button>
     <button id="btn-mode-juggernaut" class="mode-card-btn" type="button">
       <div class="mode-card-top">
@@ -1493,6 +1493,9 @@
       <button id="btn-duel-map-range" class="mode-opt-btn active" type="button">SHOOTING RANGE</button>
       <button id="btn-duel-map-overhaul" class="mode-opt-btn" type="button">OVERHAUL</button>
       <button id="btn-duel-map-neon" class="mode-opt-btn" type="button">NEON</button>
+      <button id="btn-duel-map-sakura" class="mode-opt-btn" type="button">SAKURA</button>
+      <button id="btn-duel-map-dojo" class="mode-opt-btn" type="button">DOJO</button>
+      <button id="btn-duel-map-alley" class="mode-opt-btn" type="button">BACK ALLEY</button>
     </div>
     <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">DONE</button>
   </div>
@@ -7375,7 +7378,9 @@ const FFA_SPAWN_POINTS = {
   'dockyard': [[-19, -19], [19, -19], [-19, 19], [19, 19], [-19, 0], [19, 0], [0, 20], [0, -20]],
   'railyard': [[-18, -18], [18, -18], [-18, 18], [18, 18], [-18, 0], [18, 0], [0, 21], [0, -21]],
   'station': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-15, 0], [0, 17], [0, 4], [0, -6]],
-  'courtyard': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-11, 0], [11, 0], [0, 13], [0, -13]]
+  'courtyard': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-11, 0], [11, 0], [0, 13], [0, -13]],
+  'dojo': [[-13, -13], [13, -13], [-13, 13], [13, 13], [-13, 0], [13, 0], [0, 13.5], [0, -13.5]],
+  'alley': [[-7.8, -13.5], [7.8, -13.5], [-7.8, 13.5], [7.8, 13.5], [-7.8, -3.2], [7.8, 3.2], [0, 13.8], [0, -13.8]]
 };
 
 // Battle royale spawn slots for the Projects district, computed from the
@@ -12186,7 +12191,9 @@ const ARENA_MAP_DEFS = {
   dockyard: { name: 'DOCKYARD', desc: 'Dockyard: a sunset container pier of painted boxes, cranes and open water.', half: 22 },
   railyard: { name: 'RAILYARD', desc: 'Railyard: a midnight freight yard of rails, boxcars and signal lights.', half: 22 },
   station: { name: 'STATION', desc: 'Station: a subway platform with tiled walls, a waiting train and lit signs.', half: 20 },
-  courtyard: { name: 'COURTYARD', desc: 'Courtyard: a sunlit stone quad with arcades, a fountain and hedges.', half: 20 }
+  courtyard: { name: 'COURTYARD', desc: 'Courtyard: a sunlit stone quad with arcades, a fountain and hedges.', half: 20 },
+  dojo: { name: 'DOJO', desc: 'Dojo: a candle-lit timber training hall with shoji screens, lacquer pillars and a straw fighting square.', half: 16 },
+  alley: { name: 'BACK ALLEY', desc: 'Back Alley: a rain-slick midnight lane between brick blocks, with dumpsters, fire escapes and neon signs.', half: 17 }
 };
 function buildThemeArena(key) {
   clearCurrentMap();
@@ -12197,7 +12204,9 @@ function buildThemeArena(key) {
     dockyard: { sky: 0xd0763c, fogNear: 22, fogFar: 110, ambI: 0.78, ambC: 0xffdcb4, sunI: 0.55, sunC: 0xffb070 },
     railyard: { sky: 0x0d1322, fogNear: 16, fogFar: 80, ambI: 0.5, ambC: 0xa9c0ff, sunI: 0.24, sunC: 0x9fb4ff },
     station: { sky: 0x11161c, fogNear: 18, fogFar: 70, ambI: 0.62, ambC: 0xdfe8f0, sunI: 0.26, sunC: 0xeaf2ff },
-    courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc }
+    courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc },
+    dojo: { sky: 0x2a1c16, fogNear: 15, fogFar: 74, ambI: 0.74, ambC: 0xffd9ac, sunI: 0.3, sunC: 0xffb272 },
+    alley: { sky: 0x0b1220, fogNear: 16, fogFar: 78, ambI: 0.58, ambC: 0x9ab2d8, sunI: 0.26, sunC: 0x8fa8d8 }
   };
   const L = looks[key] || looks.bazaar;
   scene.fog.near = L.fogNear;
@@ -12216,7 +12225,9 @@ function buildThemeArena(key) {
     dockyard: ['planks', 0x8a6a4a, 0x5c4430, 40],
     railyard: ['gravel', 0x4c4a56, 0x32303c, 40],
     station: ['stone', 0x8f97a3, 0x5c6470, 36],
-    courtyard: ['stone', 0xd9cdb4, 0xa89a7c, 40]
+    courtyard: ['stone', 0xd9cdb4, 0xa89a7c, 40],
+    dojo: ['planks', 0xa47e4a, 0x6e5030, 34],
+    alley: ['stone', 0x4a4d56, 0x26282e, 36]
   };
   const gs = grounds[key] || grounds.bazaar;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(84, 84), sakuraMat(gs[0], gs[1], gs[2], gs[3]));
@@ -12396,6 +12407,90 @@ function buildThemeArena(key) {
     const lamp2 = new THREE.PointLight(new THREE.Color(0x7effc0).convertSRGBToLinear(), 0.6, 22, 2);
     lamp2.position.set(0, 3.4, -9.5);
     mapWorldGroup.add(lamp2);
+  } else if (key === 'dojo') {
+    // dojo: a timber training hall — shoji screens along the walls, red
+    // lacquer pillars, a straw fighting square and racks of practice blades
+    for (const sz of [-1, 1]) solidB('wall', 33, 4.2, 0.8, 0, 2.1, sz * (half + 0.4));
+    for (const sx of [-1, 1]) solidB('wall', 0.8, 4.2, 33, sx * (half + 0.4), 2.1, 0);
+    // the shoji screens glow along both long walls
+    for (let i = -3; i <= 3; i++) {
+      for (const sz of [-1, 1]) decoB('shoji', 2.7, 2.9, 0.12, i * 4.2, 1.65, sz * (half - 0.1));
+    }
+    // red lacquer pillars down the two sides of the hall
+    for (const sx of [-1, 1]) for (const pz of [-9, -3, 3, 9]) {
+      solidB('pillar', 0.72, 4.2, 0.72, sx * 7.6, 2.1, pz);
+      decoB('gold', 0.92, 0.2, 0.92, sx * 7.6, 4.06, pz);
+      decoB('gold', 0.92, 0.2, 0.92, sx * 7.6, 0.14, pz);
+    }
+    // the straw fighting square, edged in lacquer
+    decoB('tatami', 11.0, 0.06, 11.0, 0, 0.03, 0);
+    for (const o of [-5.5, 5.5]) {
+      decoB('pillar', 11.2, 0.06, 0.18, 0, 0.08, o);
+      decoB('pillar', 0.18, 0.06, 11.2, o, 0.08, 0);
+    }
+    // weapon racks by the back wall and benches on the flanks
+    for (const rx of [-11, 11]) {
+      solidB('wood', 0.7, 1.5, 2.6, rx, 0.75, -half + 2.2);
+      decoB('steel', 0.16, 0.9, 0.3, rx, 1.42, -half + 2.85);
+      decoB('steel', 0.16, 0.8, 0.3, rx, 1.38, -half + 2.2);
+      decoB('steel', 0.16, 0.9, 0.3, rx, 1.42, -half + 1.55);
+    }
+    for (const sx of [-1, 1]) {
+      solidB('wood', 3.4, 0.5, 1.0, sx * 11.5, 0.25, 5.0);
+      decoB('wood', 3.6, 0.62, 0.14, sx * 11.5, 0.86, 5.5);
+    }
+    // paper lanterns hung high over the square
+    for (const lx of [-4.6, 4.6]) for (const lz of [-4.6, 4.6]) {
+      decoB('lantern', 0.44, 0.58, 0.44, lx, 4.5, lz);
+    }
+    const lamp = new THREE.PointLight(new THREE.Color(0xffb060).convertSRGBToLinear(), 0.9, 34, 2);
+    lamp.position.set(0, 4.2, 7.5);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0xffc890).convertSRGBToLinear(), 0.8, 34, 2);
+    lamp2.position.set(0, 4.2, -7.5);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'alley') {
+    // back alley: a midnight lane between two brick blocks, dumpsters and
+    // crates in the gutters, fire escapes and lit windows above, neon at the end
+    for (const sz of [-1, 1]) solidB('brick', 35, 5.4, 0.8, 0, 2.7, sz * (half + 0.4));
+    decoB('neonPink', 6.0, 1.1, 0.2, 0, 3.9, -half + 0.15);
+    decoB('neonCyan', 5.0, 0.5, 0.2, 0, 2.9, -half + 0.15);
+    for (const sx of [-1, 1]) {
+      solidB('brick', 0.8, 5.4, 35, sx * (half + 0.4), 2.7, 0);
+      // the brick blocks that make the lane: two per side with a gap between
+      solidB('brick', 6.0, 6.4, 13.0, sx * 14.0, 3.2, -8.5);
+      solidB('brick', 6.0, 6.4, 13.0, sx * 14.0, 3.2, 8.5);
+      decoB('roofDark', 6.4, 0.3, 13.4, sx * 14.0, 6.5, -8.5);
+      decoB('roofDark', 6.4, 0.3, 13.4, sx * 14.0, 6.5, 8.5);
+      // fire escape landings and the iron ladders up the brick face
+      const face = sx * 11.0;
+      for (const fz of [-11.5, -6.5]) {
+        decoB('iron', 2.4, 0.16, 2.4, face - sx * 1.2, 3.1, fz);
+        decoB('iron', 0.12, 0.9, 2.4, face - sx * 2.4, 3.55, fz);
+      }
+      decoB('iron', 0.14, 3.8, 0.14, face - sx * 2.2, 3.0, -4.6);
+      decoB('iron', 0.14, 3.8, 0.14, face - sx * 2.4, 3.0, -7.6);
+      // lit windows over the lane
+      for (const wy of [2.6, 4.7]) for (const wz of [-13.0, -9.5, -6.0, 6.0, 9.5, 13.0]) {
+        decoB('winGlow', 0.12, 1.0, 1.3, face, wy, wz);
+      }
+      // dumpsters, crates and trash cans in the gutters
+      solidB('dumpster', 2.3, 1.3, 1.6, sx * 9.4, 0.65, 0.0);
+      decoB('dumpsterLid', 2.4, 0.16, 1.7, sx * 9.4, 1.36, 0.0);
+      solidB('crate', 1.3, 1.3, 1.3, sx * 9.2, 0.65, -4.6);
+      decoB('crate', 1.1, 1.1, 1.1, sx * 9.2, 1.86, -4.6);
+      solidB('crate', 1.3, 1.3, 1.3, sx * 9.2, 0.65, 12.0);
+      solidB('iron', 0.7, 0.9, 0.7, sx * 8.6, 0.45, 4.4);
+      decoB('iron', 0.8, 0.1, 0.8, sx * 8.6, 0.94, 4.4);
+      // puddles in the lane
+      decoB('puddle', 2.6, 0.04, 1.6, sx * 5.4, 0.02, 8.6);
+    }
+    const lamp = new THREE.PointLight(new THREE.Color(0xff5aa8).convertSRGBToLinear(), 0.85, 34, 2);
+    lamp.position.set(0, 3.4, -half + 1.4);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0xffc46a).convertSRGBToLinear(), 0.8, 40, 2);
+    lamp2.position.set(0, 5.5, 2.0);
+    mapWorldGroup.add(lamp2);
   } else {
     // courtyard: arcades, fountain, hedges and benches under a bright sky
     solidB('stone', 41, 4.0, 0.8, 0, 2.0, -half - 0.4);
@@ -12469,7 +12564,18 @@ function buildThemeArena(key) {
     bench: ['planks', 0x7a5a3a, 0x4a3420, 2],
     stone: ['stone', 0xd2c8b2, 0x9a907a, 3],
     stoneLt: ['stone', 0xe8e0cc, 0xb0a690, 3],
-    hedge: ['blossom', 0x5a9a4a, 0x356a2c, 2]
+    hedge: ['blossom', 0x5a9a4a, 0x356a2c, 2],
+    pillar: ['lacquer', 0xa8322a, 0x5e1a16, 2],
+    shoji: ['shoji', 0xf0e2c2, 0x8a7a58, 3],
+    tatami: ['planks', 0xc8b878, 0x8a7c46, 4],
+    brick: ['stone', 0x8a4a3c, 0x5a2e26, 4],
+    dumpster: ['stone', 0x2f6a4a, 0x1c402c, 2],
+    dumpsterLid: ['shingle', 0x24503a, 0x14301f, 2],
+    crate: ['planks', 0x7a5c36, 0x4a3520, 2],
+    iron: ['stone', 0x3a3f48, 0x22252c, 2],
+    puddle: ['pond', 0x2a3a52, 0x5a7a9a, 2],
+    neonPink: ['blossom', 0xff5aa8, 0xc02a72, 2],
+    neonCyan: ['blossom', 0x5ae8ff, 0x2a9ac4, 2]
   };
   Object.keys(batches).forEach((name) => {
     const sp = matSpecs[name] || matSpecs.wall;
@@ -16698,8 +16804,8 @@ function damagePlayer(dmg, killerName, killerIsBot) {
   if (!isRespawnArenaMode(state.activeMode) && state.activeMode !== 'battle-royale') return;
   // 5 seconds of spawn protection after a spawn or respawn
   if ((state.spawnProtectTimer || 0) > 0) return;
-  // One in the Chamber and Quick Draw: a bullet kills in one hit, bots included
-  if (state.oneChamber || state.activeMode === 'quick-draw') dmg = Math.max(1, state.hp);
+  // One in the Chamber: a bullet kills in one hit, bots included
+  if (state.oneChamber) dmg = Math.max(1, state.hp);
   // Online: the server owns health. Damage from a local input (e.g. storm while
   // offline only) is ignored here; online damage arrives through the room state.
   if (typeof SMNet !== 'undefined' && SMNet.online) return;
@@ -17541,8 +17647,19 @@ function modePickMap(mode, map) {
 // modes that used it fall back to Overhaul. Flip this to false to bring it back.
 const CITY_LIGHTS_MAINTENANCE = true;
 
+// the maps Duel can be played on: the three originals plus Sakura and the two
+// duel halls (the Dojo and the Back Alley) built for 1v1 fights
+const DUEL_MAPS = ['shooting-range', 'overhaul', 'neon', 'sakura', 'dojo', 'alley'];
+const DUEL_MAP_MENU = {
+  'shooting-range': { id: 'btn-duel-map-range', desc: 'the Shooting Range' },
+  'overhaul': { id: 'btn-duel-map-overhaul', desc: 'the Overhaul container yard' },
+  'neon': { id: 'btn-duel-map-neon', desc: 'the Neon hall' },
+  'sakura': { id: 'btn-duel-map-sakura', desc: 'the Sakura shrine courtyard' },
+  'dojo': { id: 'btn-duel-map-dojo', desc: 'the Dojo training hall' },
+  'alley': { id: 'btn-duel-map-alley', desc: 'the Back Alley' }
+};
 function duelPickMap() {
-  return state.duelMap === 'overhaul' ? 'overhaul' : (state.duelMap === 'neon' ? 'neon' : 'shooting-range');
+  return DUEL_MAPS.indexOf(state.duelMap) >= 0 ? state.duelMap : 'shooting-range';
 }
 
 function savePick() {
@@ -21164,7 +21281,7 @@ function damageTarget(obj, dmg, zone, point) {
   if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
   // 5 s of spawn protection after a spawn or respawn
   if ((obj.userData.spawnProtectTimer || 0) > 0) return;
-  if (state.oneChamber || state.activeMode === 'quick-draw') dmg = Math.max(1, obj.userData.hp | 0);
+  if (state.oneChamber) dmg = Math.max(1, obj.userData.hp | 0);
   spawnImpactMark(point);
   playHitDingSound(zone);
   flashWhiteHitmarker(zone);
@@ -21331,8 +21448,8 @@ function applyShotHits(hits, zoneDamage) {
     // duel: no friendly fire, and 5 s of spawn protection on the target
     if (typeof duelIsMate === 'function' && duelIsMate(obj)) return;
     if ((obj.userData.spawnProtectTimer || 0) > 0) return;
-    // One in the Chamber and Quick Draw: the single round is always a one-shot kill
-    const dmg = (state.oneChamber || state.activeMode === 'quick-draw')
+    // One in the Chamber: the single round is always a one-shot kill
+    const dmg = state.oneChamber
       ? Math.max(1, obj.userData.hp | 0)
       : (zoneDamage[zone] !== undefined ? zoneDamage[zone] : zoneDamage.body);
     // online: the server validates the hit and owns the target's health
@@ -21458,8 +21575,8 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
   if (typeof isDuelMode === 'function' && isDuelMode() && attackerBot &&
       attackerBot.userData && attackerBot.userData.team === vd.team) return;
   if ((vd.spawnProtectTimer || 0) > 0) return;
-  // One in the Chamber and Quick Draw: one bullet kills in one hit
-  if (state.oneChamber || state.activeMode === 'quick-draw') dmg = Math.max(1, vd.hp | 0);
+  // One in the Chamber: one bullet kills in one hit
+  if (state.oneChamber) dmg = Math.max(1, vd.hp | 0);
   // Online: bot health is owned by the server (reported by the bot host client).
   if (typeof SMNet !== 'undefined' && SMNet.botDamagedByBot(victimBot, dmg, attackerBot)) return;
   vd.hp -= dmg;
@@ -23683,7 +23800,7 @@ const SMNet = {
       if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
       if (size) size.textContent = 'TINY';
     } else if (this.map === 'dustline') {
-      if (desc) desc.textContent = 'Dustline: a sun-baked desert crossroads. Quick Draw, wait for DRAW! and fire first to 5 rounds.';
+      if (desc) desc.textContent = 'Dustline: a sun-baked desert crossroads. Quick Draw, wait for DRAW! then win the gunfight, first to 5 rounds.';
       if (size) size.textContent = 'TINY';
     } else if (this.map === 'foundry') {
       if (desc) desc.textContent = 'Foundry: a steel mill floor of furnaces and molten channels. Juggernaut, one 900 HP suit, first to 15 kills.';
@@ -25938,7 +26055,8 @@ function playQuickDrawBeep(freq, dur, vol) {
 // ---- QUICK DRAW ------------------------------------------------------------
 // Every round runs WAIT -> DRAW!. Firing is locked on WAIT; the signal comes
 // after the same deterministic delay on every client, derived from the round
-// number so a whole room hears it together. One hit wins the round. First to
+// number so a whole room hears it together. The round is a gunfight with
+// regular damage: whoever drops the other first takes the round. First to
 // 5 rounds takes the match.
 const quickDraw = {
   phase: 'wait', round: 0, signalIn: 1.2, botFireIn: 0, botArmed: false, enemy: null, betweenTimer: 0
@@ -26078,12 +26196,10 @@ function updateQuickDraw(dt) {
         }
         spawnBulletProjectile(from, to);
         playM4ShotSound();
-        if (hit) {
-          quickDraw.botArmed = false;
-          damagePlayerFromBot(enemy, 999);
-        } else {
-          quickDraw.botFireIn = 0.32 + Math.random() * 0.34;
-        }
+        // regular damage: a hit hurts, and the gunfight goes on until one of
+        // the duelists drops
+        if (hit) damagePlayerFromBot(enemy, 32);
+        quickDraw.botFireIn = 0.44 + Math.random() * 0.4;
       } else {
         quickDraw.botArmed = false;
       }
@@ -26398,19 +26514,15 @@ function refreshDuelUI() {
     const b = document.getElementById('btn-duel-' + n);
     if (b) b.classList.toggle('active', n === size);
   });
-  const duelMap = state.duelMap === 'overhaul' ? 'overhaul'
-    : (state.duelMap === 'neon' ? 'neon' : 'shooting-range');
-  const rangeBtn = document.getElementById('btn-duel-map-range');
-  const overBtn = document.getElementById('btn-duel-map-overhaul');
-  const neonBtn = document.getElementById('btn-duel-map-neon');
-  if (rangeBtn) rangeBtn.classList.toggle('active', duelMap === 'shooting-range');
-  if (overBtn) overBtn.classList.toggle('active', duelMap === 'overhaul');
-  if (neonBtn) neonBtn.classList.toggle('active', duelMap === 'neon');
+  const duelMap = duelPickMap();
+  DUEL_MAPS.forEach((k) => {
+    const b = document.getElementById(DUEL_MAP_MENU[k].id);
+    if (b) b.classList.toggle('active', duelMap === k);
+  });
   const desc = document.getElementById('duel-desc');
   if (desc) {
-    desc.textContent = size + ' v ' + size + ' on the ' +
-      (duelMap === 'overhaul' ? 'Overhaul container yard'
-        : (duelMap === 'neon' ? 'Neon hall' : 'Shooting Range')) + '. First team to ' +
+    desc.textContent = size + ' v ' + size + ' on ' +
+      DUEL_MAP_MENU[duelMap].desc + '. First team to ' +
       DUEL_KILLS_TO_WIN + ' kills wins. Dead players respawn in ' + DUEL_RESPAWN_TIME +
       ' s with ' + SPAWN_PROTECT_TIME + ' s of spawn protection. No friendly fire.';
   }
@@ -26423,20 +26535,14 @@ bindAction(document.getElementById('btn-mode-duel'), openDuelMenu);
     refreshDuelUI();
   });
 });
-bindAction(document.getElementById('btn-duel-map-range'), () => {
-  state.duelMap = 'shooting-range';
-  refreshDuelUI();
-  rememberDuelPick();
-});
-bindAction(document.getElementById('btn-duel-map-overhaul'), () => {
-  state.duelMap = 'overhaul';
-  refreshDuelUI();
-  rememberDuelPick();
-});
-bindAction(document.getElementById('btn-duel-map-neon'), () => {
-  state.duelMap = 'neon';
-  refreshDuelUI();
-  rememberDuelPick();
+DUEL_MAPS.forEach((k) => {
+  const b = document.getElementById(DUEL_MAP_MENU[k].id);
+  if (!b) return;
+  bindAction(b, () => {
+    state.duelMap = k;
+    refreshDuelUI();
+    rememberDuelPick();
+  });
 });
 bindAction(document.getElementById('btn-duel-back'), () => {
   document.getElementById('duel-screen').classList.remove('open');

@@ -67,7 +67,7 @@ const ONE_CHAMBER_KILLS_TO_WIN = 15;
 const GUN_ROULETTE_KILLS_TO_WIN = 15;
 // the arena-pool maps (Sakura and the six themed arenas): allowed in the
 // arena modes, whichever of them the room asks for
-const ARENA_POOL_MAPS = ["sakura", "bazaar", "vault", "dockyard", "railyard", "station", "courtyard"];
+const ARENA_POOL_MAPS = ["sakura", "bazaar", "vault", "dockyard", "railyard", "station", "courtyard", "dojo", "alley"];
 // Quick Draw: first to 5 rounds. Juggernaut: 900 HP, first to 15 kills.
 // Kill Confirmed: first to 15 confirmed kills. Grapple Trial: 6 checkpoints.
 const QUICK_DRAW_KILLS_TO_WIN = 5;
@@ -95,7 +95,7 @@ const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 // The Projects district is a 380 m square: its opening ring holds the whole
 // square (corners too), then closes in (same shape as the client's storm).
 const STORM_RINGS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
-const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24, bazaar: 24, vault: 22, dockyard: 24, railyard: 24, station: 22, courtyard: 22 };
+const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24, bazaar: 24, vault: 22, dockyard: 24, railyard: 24, station: 22, courtyard: 22, dojo: 18, alley: 19 };
 
 function stormRingsFor(mapKey) {
   return mapKey === "projects" ? STORM_RINGS_PROJECTS : STORM_RINGS;
@@ -970,9 +970,10 @@ export class MatchRoom extends Room {
     // juggernaut and kill confirmed)
     if ((this.mode === "duel" || this.isFfaFamily()) &&
         zone !== "storm" && Date.now() < (target.spawnAt || 0) + SPAWN_PROTECT_MS) return;
-    // one in the chamber and quick draw: any hit kills, the server sets the damage
+    // one in the chamber: any hit kills, the server sets the damage
+    // (quick draw fights with regular damage, like the other arena modes)
     let amount = clamp(Math.round(dmg), 1, MAX_HIT_DAMAGE);
-    if (this.mode === "one-chamber" || this.mode === "quick-draw") amount = Math.max(1, target.hp);
+    if (this.mode === "one-chamber") amount = Math.max(1, target.hp);
     target.hp = Math.max(0, target.hp - amount);
     if (target.hp > 0) return;
 
