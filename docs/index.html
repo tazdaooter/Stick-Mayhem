@@ -7834,7 +7834,13 @@ const FFA_SPAWN_POINTS = {
   'station': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-15, 0], [0, 17], [0, 4], [0, -6]],
   'courtyard': [[-17, -17], [17, -17], [-17, 17], [17, 17], [-11, 0], [11, 0], [0, 13], [0, -13]],
   'dojo': [[-13, -13], [13, -13], [-13, 13], [13, 13], [-13, 0], [13, 0], [0, 13.5], [0, -13.5]],
-  'alley': [[-7.8, -13.5], [7.8, -13.5], [-7.8, 13.5], [7.8, 13.5], [-7.8, -3.2], [7.8, 3.2], [0, 13.8], [0, -13.8]]
+  'alley': [[-7.8, -13.5], [7.8, -13.5], [-7.8, 13.5], [7.8, 13.5], [-7.8, -3.2], [7.8, 3.2], [0, 13.8], [0, -13.8]],
+  'rooftop': [[-12, -5], [12, 5], [-5, -13], [5, 13], [-12, 3], [12, -3], [0, -13], [0, 13]],
+  'warehouse': [[-8, -14], [8, 14], [-8, 14], [8, -14], [-14, 0], [14, 0], [0, 13.5], [0, -13.5]],
+  'motel': [[-11, -13], [11, -13], [-11, 13], [11, 13], [-11, -6], [11, 6], [0, 13.5], [0, -13.5]],
+  'ferry': [[-11, -12], [11, -12], [-11, 0], [11, 0], [-11, 11], [11, 11], [0, -12], [0, 3]],
+  'greenhouse': [[-11, -12], [11, -12], [-11, 12], [11, 12], [-11, 0], [11, 0], [0, 11], [0, -11]],
+  'subway': [[-4.6, -8], [4.6, 8], [-4.6, 8], [4.6, -8], [0, 8.5], [0, -8.5], [-4.6, 0], [4.6, 0]]
 };
 
 // Battle royale spawn slots for the Projects district, computed from the
@@ -13016,7 +13022,8 @@ function artMat(art, style, base, accent, rep = 3) {
 // Created using Paper001 and Paper006 from ambientCG.com, CC0 1.0.
 const ARENA_TEXTURE_ART = {
   vault: 'marble', station: 'mapwhite', bazaar: 'sticky', railyard: 'clay', dojo: 'mapcream',
-  dockyard: 'painted', courtyard: 'stonegfx', alley: 'wet'
+  dockyard: 'painted', courtyard: 'stonegfx', alley: 'wet',
+  rooftop: 'wet', warehouse: 'painted', motel: 'clay', ferry: 'mapcream', greenhouse: 'marble', subway: 'stonegfx'
 };
 
 function buildSakuraMap() {
@@ -13256,7 +13263,13 @@ const ARENA_MAP_DEFS = {
   station: { name: 'STATION', desc: 'Station: a subway platform with tiled walls, a waiting train and lit signs.', half: 20 },
   courtyard: { name: 'COURTYARD', desc: 'Courtyard: a sunlit stone quad with arcades, a fountain and hedges.', half: 20 },
   dojo: { name: 'DOJO', desc: 'Dojo: a candle-lit timber training hall with shoji screens, lacquer pillars and a straw fighting square.', half: 16 },
-  alley: { name: 'BACK ALLEY', desc: 'Back Alley: a rain-slick midnight lane between brick blocks, with dumpsters, fire escapes and neon signs.', half: 17 }
+  alley: { name: 'BACK ALLEY', desc: 'Back Alley: a rain-slick midnight lane between brick blocks, with dumpsters, fire escapes and neon signs.', half: 17 },
+  rooftop: { name: 'ROOFTOP', desc: 'Rooftop: a night city roof of AC units, ducts, a water tank, skylights and a billboard.', half: 16 },
+  warehouse: { name: 'WAREHOUSE', desc: 'Warehouse: a dim stockroom of steel shelving aisles, pallet stacks and a yellow forklift.', half: 18 },
+  motel: { name: 'MOTEL', desc: 'Motel: a retro roadside courtyard of room doors and lamps round a drained pool.', half: 18 },
+  ferry: { name: 'FERRY DECK', desc: 'Ferry Deck: a narrow riverboat deck of railings, crates, benches and the funnel.', half: 14 },
+  greenhouse: { name: 'GREENHOUSE', desc: 'Greenhouse: a glass conservatory of iron ribs, hedge planters and hanging pots.', half: 15 },
+  subway: { name: 'SUBWAY', desc: 'Subway: inside a stopped subway car — stainless walls, lit windows, bench rows and pole handles.', half: 11 }
 };
 function buildThemeArena(key) {
   clearCurrentMap();
@@ -13272,7 +13285,13 @@ function buildThemeArena(key) {
     station: { sky: 0x2e3640, fogNear: 20, fogFar: 86, ambI: 0.88, ambC: 0xf2f6fb, sunI: 0.4, sunC: 0xffffff },
     courtyard: { sky: 0x8fc4ea, fogNear: 26, fogFar: 120, ambI: 0.9, ambC: 0xffffff, sunI: 0.6, sunC: 0xfff6dc },
     dojo: { sky: 0x3a2a1e, fogNear: 17, fogFar: 80, ambI: 0.86, ambC: 0xffe0b6, sunI: 0.38, sunC: 0xffb87a },
-    alley: { sky: 0x0d1524, fogNear: 16, fogFar: 82, ambI: 0.72, ambC: 0xa8c0e4, sunI: 0.32, sunC: 0x9ab4e0 }
+    alley: { sky: 0x0d1524, fogNear: 16, fogFar: 82, ambI: 0.72, ambC: 0xa8c0e4, sunI: 0.32, sunC: 0x9ab4e0 },
+    rooftop: { sky: 0x12172a, fogNear: 16, fogFar: 86, ambI: 0.72, ambC: 0xa8c0ff, sunI: 0.3, sunC: 0x8fa8ff },
+    warehouse: { sky: 0x241c16, fogNear: 16, fogFar: 72, ambI: 0.78, ambC: 0xffe0ba, sunI: 0.32, sunC: 0xffc890 },
+    motel: { sky: 0xe0945a, fogNear: 22, fogFar: 100, ambI: 0.86, ambC: 0xffe4cc, sunI: 0.55, sunC: 0xffc08a },
+    ferry: { sky: 0x6a86a8, fogNear: 20, fogFar: 92, ambI: 0.86, ambC: 0xf2f6ff, sunI: 0.5, sunC: 0xffffff },
+    greenhouse: { sky: 0x9fd0c0, fogNear: 20, fogFar: 96, ambI: 0.94, ambC: 0xf4fff8, sunI: 0.5, sunC: 0xffffff },
+    subway: { sky: 0x1a1e24, fogNear: 12, fogFar: 56, ambI: 0.82, ambC: 0xe4ecf6, sunI: 0.3, sunC: 0xeef4ff }
   };
   const L = looks[key] || looks.bazaar;
   scene.fog.near = L.fogNear;
@@ -13293,7 +13312,13 @@ function buildThemeArena(key) {
     station: ['stone', 0x8f97a3, 0x5c6470, 36],
     courtyard: ['stone', 0xd9cdb4, 0xa89a7c, 40],
     dojo: ['planks', 0xa47e4a, 0x6e5030, 34],
-    alley: ['gravel', 0x5e626c, 0x3c4048, 30]
+    alley: ['gravel', 0x5e626c, 0x3c4048, 30],
+    rooftop: ['stone', 0x4a4e58, 0x2c2e36, 36],
+    warehouse: ['stone', 0x6a6660, 0x44403c, 36],
+    motel: ['gravel', 0xd8c0a0, 0xb09070, 36],
+    ferry: ['planks', 0xa08a68, 0x6e5a40, 34],
+    greenhouse: ['stone', 0xc8d0c4, 0x889484, 36],
+    subway: ['stone', 0x8a9098, 0x545a62, 34]
   };
   const gs = grounds[key] || grounds.bazaar;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(84, 84), mat(gs[0], gs[1], gs[2], gs[3]));
@@ -13598,6 +13623,216 @@ function buildThemeArena(key) {
     for (const sx of [-1, 1]) {
       solidB('stoneLt', 1.4, 0.6, 1.4, sx * 11.5, 0.3, 0);
     }
+  } else if (key === 'rooftop') {
+    // rooftop: a night city roof — AC units with fan grilles, ducts, a water
+    // tank on its frame, glowing skylights and a billboard, behind a low parapet
+    for (const sz of [-1, 1]) solidB('roofstone', 33, 1.2, 0.6, 0, 0.6, sz * (half + 0.3));
+    for (const sx of [-1, 1]) solidB('roofstone', 0.6, 1.2, 33, sx * (half + 0.3), 0.6, 0);
+    for (const [ax, az] of [[-9.5, -8.5], [9.5, 8.5], [9.5, -8.5], [-9.5, 8.5]]) {
+      solidB('roofmetal', 3.6, 1.7, 2.6, ax, 0.85, az);
+      decoCyl('roofduct', 1.0, 0.12, 1.0, ax, 1.74, az);
+      for (let i = -2; i <= 2; i++) decoB('roofduct', 2.8, 0.07, 0.12, ax, 1.76, az + i * 0.5);
+    }
+    // duct run with joints across the roof
+    for (let i = 0; i < 5; i++) decoCyl('roofduct', 0.62, 3.4, 0.62, 0, 0.48, 12.4 + i * 3.3);
+    [-4, 3].forEach((dz) => decoB('roofmetal', 0.9, 0.9, 0.5, 0, 0.5, 14 + dz));
+    // water tank on its steel frame
+    for (const [lx, lz] of [[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]]) {
+      solidB('iron', 0.2, 2.2, 0.2, -11.5 + lx, 1.1, 11.5 + lz);
+    }
+    solidCyl('wood', 4.4, 3.4, 4.4, -11.5, 3.9, 11.5);
+    decoCyl('roofmetal', 4.8, 0.5, 4.8, -11.5, 5.85, 11.5);
+    // the glowing skylights
+    for (const sx of [-6.5, 6.5]) {
+      solidB('glass', 3.4, 0.5, 3.4, sx, 0.3, 0);
+      decoB('winGlow', 3.0, 0.05, 3.0, sx, 0.56, 0);
+    }
+    // the billboard on its steel frame
+    [8.2, 13.8].forEach((fx) => solidCyl('iron', 0.24, 7.2, 0.24, fx, 3.6, -11));
+    decoB('roofmetal', 8.6, 4.2, 0.4, 11.0, 6.0, -11);
+    decoB('neonPink', 7.4, 0.7, 0.2, 11.0, 6.7, -10.72);
+    decoB('neonCyan', 7.4, 0.5, 0.2, 11.0, 5.5, -10.72);
+    decoB('signGlow', 0.16, 2.4, 5.0, -half + 0.2, 4.6, 0);
+    const lamp = new THREE.PointLight(new THREE.Color(0xff4a5a).convertSRGBToLinear(), 0.8, 36, 2);
+    lamp.position.set(11, 6.4, -8);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0x5aa8ff).convertSRGBToLinear(), 0.8, 36, 2);
+    lamp2.position.set(0, 6, 0);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'warehouse') {
+    // warehouse: a dim stockroom — steel shelving aisles with boxes, pallet
+    // stacks down the sides and a yellow forklift parked by the roll-up door
+    for (const sz of [-1, 1]) solidB('brick', 37, 5.2, 0.8, 0, 2.6, sz * (half + 0.4));
+    for (const sx of [-1, 1]) {
+      solidB('brick', 0.8, 5.2, 37, sx * (half + 0.4), 2.6, 0);
+      for (const az of [-9, 3]) {
+        for (const px of [-0.6, 0.6]) for (const pz of [-4.2, 4.2]) {
+          solidB('roofmetal', 0.16, 4.4, 0.16, sx * 11.4 + px, 2.2, az + pz);
+        }
+        for (const ly of [0.5, 1.8, 3.1]) {
+          decoB('roofmetal', 1.6, 0.12, 9.2, sx * 11.4, ly, az);
+          for (let i = 0; i < 3; i++) {
+            decoB(['wood', 'crate', 'clothA', 'clothB'][(i + (az > 0 ? 1 : 0)) % 4], 1.2, 1.0 - (i % 2) * 0.2, 1.6, sx * 11.4, ly + 0.56, az - 3 + i * 3);
+          }
+        }
+      }
+    }
+    // pallet stacks in the side lanes
+    for (const [px, pz] of [[-6.8, -12], [6.8, 12], [-6.8, 12]]) {
+      solidB('wood', 2.4, 0.5, 2.4, px, 0.25, pz);
+      decoB('crate', 1.8, 1.4, 1.8, px, 1.2, pz);
+    }
+    // the yellow forklift parked by the roll-up door
+    solidB('yellow', 1.8, 1.5, 2.8, 8.6, 0.75, -13.4);
+    solidB('roofmetal', 1.9, 0.9, 1.9, 8.6, 1.95, -13.8);
+    for (const sz of [-14.6, -12.2]) decoCyl('roofmetal', 0.8, 0.4, 0.8, 8.6 - 1.0, 0.4, sz);
+    for (const sx of [-1, 1]) decoCyl('roofmetal', 0.8, 0.4, 0.8, 8.6 + 1.0, 0.4, -14.6 + 0.0);
+    solidCyl('iron', 0.3, 1.6, 0.3, 8.6, 2.4, -13.8);
+    decoCyl('iron', 0.5, 1.1, 0.4, 8.6, 2.9, -13.8);
+    // the roll-up door with slats and the windows up high
+    decoB('roofmetal', 7.4, 4.4, 0.24, 0, 2.2, -half + 0.32);
+    for (let i = 0; i < 9; i++) decoB('roofduct', 7.2, 0.14, 0.12, 0, 0.3 + i * 0.46, -half + 0.5);
+    for (let i = 0; i < 5; i++) for (const sz of [-1, 1]) decoB('winGlow', 3.2, 1.1, 0.1, -12 + i * 6, 4.3, sz * (half - 0.05));
+    const lamp = new THREE.PointLight(new THREE.Color(0xffc06a).convertSRGBToLinear(), 0.75, 30, 2);
+    lamp.position.set(0, 4.6, -10);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0xcfe0ff).convertSRGBToLinear(), 0.7, 30, 2);
+    lamp2.position.set(0, 4.6, 9);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'motel') {
+    // motel: a retro roadside motel courtyard — room doors with lamps on both
+    // flanks, an ice machine and a vending machine as the corners, and the
+    // drained pool in the middle
+    for (const sz of [-1, 1]) solidB('clay', 37, 4.0, 0.8, 0, 2.0, sz * (half + 0.4));
+    for (const sx of [-1, 1]) {
+      solidB('clay', 0.8, 4.0, 37, sx * (half + 0.4), 2.0, 0);
+      // the rooms: doors, glowing windows, porch roof and a room number board
+      for (let i = -3; i <= 3; i++) {
+        const rz = i * 4.4;
+        decoB('wood', 1.1, 2.2, 0.2, sx * (half - 0.15), 1.1, rz);
+        decoB('roofmetal', 0.12, 0.2, 0.28, sx * (half - 0.28), 1.1, rz + 0.42);
+        decoB('winGlow', 0.12, 1.0, 1.6, sx * (half - 0.16), 1.9, rz - 1.5);
+        decoB('sigRed', 0.14, 0.16, 0.3, sx * (half - 0.3), 2.5, rz + 0.6);
+        decoB('roofmetal', 1.4, 0.16, 4.4, sx * (half - 0.6), 3.2, rz);
+      }
+      // the porch step
+      solidB('stoneLt', 0.8, 0.24, 33, sx * 12.4, 0.12, 0);
+    }
+    // the drained pool: low stone rim and the shallow water inside
+    for (const sz of [-4.6, 4.6]) solidB('stoneLt', 9.2, 0.44, 0.5, 0, 0.22, sz);
+    for (const sx of [-4.4, 4.4]) solidB('stoneLt', 0.5, 0.44, 9.0, sx, 0.22, 0);
+    decoB('pool', 8.4, 0.06, 8.4, 0, 0.12, 0);
+    decoCyl('iron', 0.1, 2.0, 0.1, 0.6, 0.9, 4.6);
+    // ice machine and vending machine at the two corners
+    solidB('steel', 1.4, 2.2, 1.1, -half + 2.2, 1.1, half - 2.0);
+    decoB('winGlow', 1.0, 0.8, 0.12, -half + 2.2, 1.5, half - 2.6);
+    solidB('sigRed', 1.4, 2.2, 1.1, half - 2.2, 1.1, -half + 2.0);
+    decoB('winGlow', 1.0, 1.2, 0.12, half - 2.2, 1.5, -half + 2.6);
+    decoB('signGlow', 0.12, 0.5, 1.0, half - 2.2, 2.24, -half + 2.0);
+    // lamp posts and benches round the pool
+    for (const [lx, lz] of [[-7, 9], [7, 9], [-7, -9], [7, -9]]) {
+      solidCyl('iron', 0.2, 3.6, 0.2, lx, 1.8, lz);
+      decoCyl('lantern', 0.5, 0.5, 0.5, lx, 3.8, lz);
+    }
+    for (const sx of [-1, 1]) solidB('bench', 3.2, 0.5, 1.0, sx * 8.4, 0.25, 0);
+    const lamp = new THREE.PointLight(new THREE.Color(0xffb46a).convertSRGBToLinear(), 0.85, 36, 2);
+    lamp.position.set(0, 4.2, 0);
+    mapWorldGroup.add(lamp);
+  } else if (key === 'ferry') {
+    // ferry deck: a narrow riverboat deck — the funnel and cargo crates down
+    // the middle, railings and benches along the sides, wheelhouse at the stern
+    for (const sz of [-1, 1]) solidB('trainRoof', 29, 1.1, 0.4, 0, 0.55, sz * (half + 0.2));
+    for (const sx of [-1, 1]) {
+      solidB('trainRoof', 0.4, 1.1, 29, sx * (half + 0.2), 0.55, 0);
+      for (let i = -5; i <= 5; i++) {
+        solidCyl('steel', 0.1, 1.0, 0.1, sx * (half - 0.3), 0.5, i * 2.4);
+        decoCyl('steel', 0.06, 0.9, 0.06, sx * (half - 0.3), 1.45, i * 2.4);
+      }
+      decoB('steel', 0.08, 0.08, 28, sx * (half - 0.3), 1.9, 0);
+    }
+    // the funnel and its black band, the cargo crates round it
+    solidCyl('funnel', 2.6, 4.2, 2.6, 0, 2.6, -8.4);
+    decoCyl('roofDark', 2.8, 0.8, 2.8, 0, 4.9, -8.4);
+    decoCyl('roofmetal', 2.9, 0.3, 2.9, 0, 4.3, -8.4);
+    for (const [cx, cz] of [[-4.2, -7], [4.2, -7], [-4.2, -10.2], [4.2, -10.2]]) {
+      solidB('wood', 2.2, 1.5, 2.0, cx, 0.75, cz);
+      decoB('crate', 1.7, 1.2, 1.6, cx, 2.1, cz);
+    }
+    // the wheelhouse at the stern
+    solidB('tilefloor', 7.0, 3.0, 3.6, 0, 1.5, half - 1.6);
+    decoB('roofDark', 7.6, 0.4, 4.2, 0, 3.2, half - 1.6);
+    for (const wx of [-2.2, 0, 2.2]) decoB('winGlow', 1.5, 0.9, 0.1, wx, 1.9, half - 3.45);
+    // benches along the sides
+    for (const sx of [-1, 1]) solidB('bench', 2.8, 0.5, 1.0, sx * 9.0, 0.25, 0);
+    const lamp = new THREE.PointLight(new THREE.Color(0xffd08a).convertSRGBToLinear(), 0.85, 32, 2);
+    lamp.position.set(0, 4.4, 4);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0xff5a3a).convertSRGBToLinear(), 0.7, 24, 2);
+    lamp2.position.set(0, 4.6, -9);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'greenhouse') {
+    // greenhouse: a glass conservatory — iron ribs and glass panes round the
+    // walls, two rows of planters with hedges, hanging pots and a stone floor
+    for (const sz of [-1, 1]) {
+      solidB('stoneLt', 31, 0.35, 0.5, 0, 0.18, sz * (half + 0.1));
+      decoB('winGlow', 30.6, 3.4, 0.14, 0, 2.0, sz * (half + 0.1));
+      for (let i = -3; i <= 3; i++) solidB('iron', 0.16, 4.2, 0.16, i * 4.4, 2.1, sz * (half + 0.1));
+    }
+    for (const sx of [-1, 1]) {
+      solidB('stoneLt', 0.5, 0.35, 31, sx * (half + 0.1), 0.18, 0);
+      decoB('winGlow', 0.14, 3.4, 30.6, sx * (half + 0.1), 2.0, 0);
+      for (let i = -3; i <= 3; i++) solidB('iron', 0.16, 4.2, 0.16, sx * (half + 0.1), 2.1, i * 4.4);
+      // the roof ribs arching overhead
+      for (let i = -3; i <= 3; i++) decoCyl('iron', 0.12, 3.6, 0.12, sx * (half - 0.4), 4.6, i * 4.4, 0);
+      // planters with hedge rows
+      for (const pz of [-8, 8]) {
+        solidB('wood', 3.2, 0.6, 5.0, sx * 8.4, 0.3, pz);
+        decoB('hedge', 2.8, 1.1, 4.6, sx * 8.4, 1.15, pz);
+      }
+    }
+    // hanging pots along the center
+    for (const [hx, hz] of [[-4.6, -9], [4.6, -9], [-4.6, 9], [4.6, 9]]) {
+      decoCyl('iron', 0.06, 1.2, 0.06, hx, 4.8, hz);
+      decoCyl('funnel', 0.6, 0.6, 0.6, hx, 4.0, hz);
+      decoB('hedge', 0.72, 0.4, 0.72, hx, 4.35, hz);
+    }
+    const lamp = new THREE.PointLight(new THREE.Color(0xffffff).convertSRGBToLinear(), 1.0, 40, 2);
+    lamp.position.set(0, 4.6, 0);
+    mapWorldGroup.add(lamp);
+    const lamp2 = new THREE.PointLight(new THREE.Color(0x9fffd0).convertSRGBToLinear(), 0.65, 30, 2);
+    lamp2.position.set(0, 3.4, 8);
+    mapWorldGroup.add(lamp2);
+  } else if (key === 'subway') {
+    // subway: the inside of a stopped car — stainless walls with lit windows
+    // and doors, bench rows and pole handles down the middle, floor strips
+    for (const sz of [-1, 1]) solidB('steel', 25, 3.4, 0.5, 0, 1.7, sz * (half + 0.1));
+    for (const sx of [-1, 1]) {
+      solidB('steel', 0.5, 3.4, 25, sx * (half + 0.1), 1.7, 0);
+      for (let i = -2; i <= 2; i++) {
+        const wz = i * 4.6;
+        decoB('winGlow', 0.12, 0.9, 2.6, sx * (half - 0.16), 2.1, wz);
+        decoB('doorSeam', 0.12, 2.4, 1.8, sx * (half - 0.14), 1.2, wz + 2.6);
+      }
+      // bench rows along the walls
+      for (const bz of [-6.5, 6.5]) {
+        solidB('bench', 1.4, 0.6, 5.0, sx * (half - 1.6), 0.4, bz);
+        decoB('roofmetal', 1.5, 0.9, 5.0, sx * (half - 0.9), 1.0, bz);
+      }
+      // pole handles in the side lanes
+      for (const pz of [-4, 4]) {
+        solidCyl('steel', 0.14, 3.2, 0.14, sx * 6.4, 1.6, pz);
+        decoCyl('yellow', 0.24, 0.5, 0.24, sx * 6.4, 1.35, pz);
+      }
+    }
+    // floor strip edges
+    decoB('yellow', 0.3, 0.03, 21, 0, 0.02, 0);
+    for (const sz of [-1, 1]) decoB('yellow', 0.16, 0.03, 21, sz * 6.6, 0.02, 0);
+    // the two lit route signs over the doors
+    decoB('signGlow', 0.14, 0.5, 2.6, -half + 0.14, 2.7, 0);
+    decoB('signGlow', 0.14, 0.5, 2.6, half - 0.14, 2.7, 0);
+    const lamp = new THREE.PointLight(new THREE.Color(0xeaf2ff).convertSRGBToLinear(), 0.9, 30, 2);
+    lamp.position.set(0, 2.8, 0);
+    mapWorldGroup.add(lamp);
   }
   sealArenaBarrier(half, 42);
 
@@ -13647,7 +13882,17 @@ function buildThemeArena(key) {
     iron: ['stone', 0x3a3f48, 0x22252c, 2],
     puddle: ['pond', 0x2a3a52, 0x5a7a9a, 2],
     neonPink: ['blossom', 0xff5aa8, 0xc02a72, 2],
-    neonCyan: ['blossom', 0x5ae8ff, 0x2a9ac4, 2]
+    neonCyan: ['blossom', 0x5ae8ff, 0x2a9ac4, 2],
+    roofmetal: ['stone', 0x8a919b, 0x4e5560, 2],
+    roofduct: ['stone', 0xb6bcc4, 0x7a828c, 2],
+    roofstone: ['stone', 0x9a9a96, 0x62625f, 3],
+    shelf: ['stone', 0xc27a3a, 0x8a4a20, 2],
+    clay: ['stone', 0xe8b890, 0xa87850, 3],
+    pool: ['pond', 0x2f6f8a, 0x4f9ab0, 2],
+    funnel: ['stone', 0xb8482e, 0x6e2a1a, 2],
+    tilefloor: ['stone', 0xd8dce2, 0x8a929e, 3],
+    sigRed: ['blossom', 0xff4a3a, 0xc42a20, 2],
+    sigGreen: ['blossom', 0x58e088, 0x2a9a50, 2]
   };
   Object.keys(batches).forEach((name) => {
     const sp = matSpecs[name] || matSpecs.wall;
