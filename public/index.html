@@ -2591,9 +2591,76 @@ const canvas = document.getElementById('game-canvas');
 // with a coarse pointer and real touch points. On a computer or a PlayStation
 // browser there is no touch screen, so the on-screen stick and action buttons
 // stay hidden and the game is played with the keyboard and mouse or a gamepad.
+// A smart TV browser (Samsung Tizen, LG webOS, Android TV, a console browser):
+// a big screen, an older Chromium and no touch screen. Its remote is a pointer
+// (a "magic" remote) or arrow keys, so the on-screen stick and buttons stay on
+// and answer the pointer too, the menus answer the arrows and OK, and the first
+// run starts on Low graphics so the picture stays smooth.
+const TV_BROWSER = /Tizen|Web0S|WebOS|NetCast|SmartTV|SMART-TV|BRAVIA|HbbTV|GoogleTV|Google TV|Android ?TV|AFT[A-Z]|CrKey|FireTV|PlayStation|Xbox/i.test(navigator.userAgent || '');
 const isTouchDevice = !!(window.matchMedia && window.matchMedia('(any-pointer: coarse)').matches) &&
   ((navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window);
-try { document.body.classList.toggle('no-touch', !isTouchDevice); } catch (_) {}
+try { document.body.classList.toggle('no-touch', !isTouchDevice && !TV_BROWSER); } catch (_) {}
+// The on-screen stick and buttons listen for touch events. A TV remote is a
+// pointer, not a finger, so a mouse press on a control also plays its touch
+// handler with the pointer as the one touch (never on a real touch screen,
+// where the finger already sends its own events).
+if (!isTouchDevice) {
+  (function installPointerTouchBridge() {
+    let downEl = null;
+    const synth = (target, type, e) => {
+      if (!target || !target.dispatchEvent) return;
+      const t = {
+        identifier: 1, target: target,
+        clientX: e.clientX, clientY: e.clientY, pageX: e.pageX, pageY: e.pageY,
+        screenX: e.screenX, screenY: e.screenY
+      };
+      const empty = (type === 'touchend' || type === 'touchcancel');
+      let ev = null;
+      try {
+        if (typeof Touch === 'function' && typeof TouchEvent === 'function') {
+          const touch = new Touch({
+            identifier: 1, target: target,
+            clientX: e.clientX, clientY: e.clientY, pageX: e.pageX, pageY: e.pageY,
+            screenX: e.screenX, screenY: e.screenY
+          });
+          ev = new TouchEvent(type, {
+            bubbles: true, cancelable: true, composed: true,
+            touches: empty ? [] : [touch], targetTouches: empty ? [] : [touch], changedTouches: [touch]
+          });
+        }
+      } catch (_) { ev = null; }
+      if (!ev) {
+        try {
+          ev = document.createEvent('Event');
+          ev.initEvent(type, true, true);
+        } catch (_) { return; }
+      }
+      try {
+        if (!ev.touches) ev.touches = empty ? [] : [t];
+        if (!ev.targetTouches) ev.targetTouches = empty ? [] : [t];
+        if (!ev.changedTouches) ev.changedTouches = [t];
+      } catch (_) {}
+      try { target.dispatchEvent(ev); } catch (_) {}
+    };
+    window.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+      downEl = e.target;
+      synth(downEl, 'touchstart', e);
+    }, true);
+    window.addEventListener('mousemove', (e) => {
+      if (!downEl) return;
+      if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+      synth(downEl, 'touchmove', e);
+    }, true);
+    window.addEventListener('mouseup', (e) => {
+      if (!downEl) return;
+      const el = downEl;
+      downEl = null;
+      synth(el, 'touchend', e);
+    }, true);
+  })();
+}
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouchDevice, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 
@@ -5018,6 +5085,24 @@ const WEAPON_SKINS = {
   woodland: { id: 'woodland', name: 'Woodland Camo', dark: 0x44502e, mid: 0x44502e, light: 0xffffff, accent: 0xffffff, white: true, camo: 'woodland' },
   demon: { id: 'demon', name: 'Demon', dark: 0x1a0a0a, mid: 0x1a0a0a, light: 0xffffff, accent: 0xffffff, white: true, camo: 'demon' },
   fade: { id: 'fade', name: 'Fade', dark: 0x33d6d6, mid: 0x33d6d6, light: 0xffffff, accent: 0xffffff, white: true, camo: 'fade' },
+  // ---- the art-style skins: each one is a real art look, painted in code ----
+  // PAPER & INK: a white sketchbook page with hand-drawn ink work (see the
+  // Station map), the same style on the gun.
+  paperink: { id: 'paperink', name: 'Paper & Ink', dark: 0xf4f1ea, mid: 0xf4f1ea, light: 0xffffff, accent: 0xffffff, white: true, camo: 'paperink' },
+  // COMIC PANEL: flat comic-book yellow with halftone dots and bold ink lines
+  comicpop: { id: 'comicpop', name: 'Comic Panel', dark: 0xf2c51c, mid: 0xf2c51c, light: 0xffffff, accent: 0xffffff, white: true, camo: 'comicpop' },
+  // CLAY DOUGH: soft matte playdough in warm terracotta
+  claydo: { id: 'claydo', name: 'Clay Dough', dark: 0xe08a6a, mid: 0xe08a6a, light: 0xffffff, accent: 0xffffff, white: true, camo: 'claydo' },
+  // STICKY NOTE: a yellow sticky note covered in ink scribbles
+  stickynote: { id: 'stickynote', name: 'Sticky Note', dark: 0xffe066, mid: 0xffe066, light: 0xffffff, accent: 0xffffff, white: true, camo: 'stickynote' },
+  // MARBLE & BRASS: polished marble veining with brass inlay
+  marblebrass: { id: 'marblebrass', name: 'Marble & Brass', dark: 0xeceae4, mid: 0xeceae4, light: 0xffffff, accent: 0xffffff, white: true, camo: 'marblebrass' },
+  // CHROME: mirror-polished chrome with hard reflection bands
+  chrome: { id: 'chrome', name: 'Chrome', dark: 0xc6d2e0, mid: 0xc6d2e0, light: 0xffffff, accent: 0xffffff, white: true, camo: 'chrome' },
+  // LAVA CORE: cracked black rock glowing orange from inside
+  lavacore: { id: 'lavacore', name: 'Lava Core', dark: 0x180b08, mid: 0x180b08, light: 0xffffff, accent: 0xffffff, white: true, camo: 'lavacore' },
+  // BLOSSOM: dusk violet with drifting cherry-blossom petals
+  blossom: { id: 'blossom', name: 'Blossom', dark: 0x2c1d38, mid: 0x2c1d38, light: 0xffffff, accent: 0xffffff, white: true, camo: 'blossom' },
   // HEARTBREAK — the shotgun's hand-drawn skin: white enamel covered in
   // little pencil hearts, with a soft pink glow and its own heart kill effect
   heartbreak: {
@@ -5027,7 +5112,10 @@ const WEAPON_SKINS = {
     haloOpacity: 0.30, haloOpacityHeld: 0.22, haloScale: 0.72, haloScaleHeld: 0.46
   }
 };
-const CAMO_SKIN_CHOICES = ['crimson', 'gold', 'diamond', 'galaxy', 'spectrum', 'woodland', 'demon', 'fade'];
+const CAMO_SKIN_CHOICES = ['crimson', 'gold', 'diamond', 'galaxy', 'spectrum', 'woodland', 'demon', 'fade',
+  'paperink', 'comicpop', 'claydo', 'stickynote', 'marblebrass', 'chrome', 'lavacore', 'blossom'];
+// the skins that are painted in a hand-drawn art style rather than a camo
+const ART_STYLE_SKIN_IDS = ['paperink', 'comicpop', 'claydo', 'stickynote', 'marblebrass', 'chrome', 'lavacore', 'blossom'];
 // Which skins each gun's slot offers: the fluorescents belong to their own
 // guns, Heartbreak belongs to the shotguns, and every gun takes every camo.
 function getWeaponSkinChoices(weaponId) {
@@ -5078,8 +5166,9 @@ function loadWeaponSkins() {
 const camoTexCache = {};
 function getCamoTexture(skinId) {
   if (camoTexCache[skinId]) return camoTexCache[skinId];
-  // Heartbreak is drawn at 512 px so its pencil line work stays crisp
-  const S = skinId === 'heartbreak' ? 512 : 128;
+  // Heartbreak is drawn at 512 px so its pencil line work stays crisp, and the
+  // hand-drawn art-style skins at 256 px so their ink and veins stay crisp
+  const S = skinId === 'heartbreak' ? 512 : (ART_STYLE_SKIN_IDS.indexOf(skinId) >= 0 ? 256 : 128);
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
@@ -5232,6 +5321,187 @@ function getCamoTexture(skinId) {
     for (let i = 0; i < 260; i++) {
       g.fillStyle = 'rgba(255,255,255,' + (0.1 + rnd() * 0.35).toFixed(2) + ')';
       g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+  } else if (skinId === 'paperink') {
+    // PAPER & INK: a white sketchbook page, ink brush strokes across it and
+    // pen hatching round the edges
+    g.fillStyle = rgb(246, 243, 236); g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 620; i++) { g.fillStyle = 'rgba(190,182,168,0.5)'; g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6); }
+    g.lineCap = 'round';
+    for (let i = 0; i < 22; i++) {
+      const x = rnd() * S, y = rnd() * S, len = 60 + rnd() * 150;
+      g.strokeStyle = 'rgba(18,16,14,' + (0.55 + rnd() * 0.4).toFixed(2) + ')';
+      g.lineWidth = 1.4 + rnd() * 4;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.bezierCurveTo(x + len * 0.3, y + (rnd() - 0.5) * 50, x + len * 0.7, y + (rnd() - 0.5) * 50, x + len, y + (rnd() - 0.5) * 34);
+      g.stroke();
+    }
+    for (let i = 0; i < 90; i++) {
+      g.strokeStyle = 'rgba(30,26,22,' + (0.08 + rnd() * 0.16).toFixed(2) + ')';
+      g.lineWidth = 1;
+      const x = rnd() * S, y = rnd() * S;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 22 + rnd() * 40, y + 16 + rnd() * 30); g.stroke();
+    }
+    g.strokeStyle = 'rgba(16,14,12,0.6)'; g.lineWidth = 5; g.strokeRect(5, 5, S - 10, S - 10);
+  } else if (skinId === 'comicpop') {
+    // COMIC PANEL: flat yellow, halftone dot shading and thick black ink lines
+    g.fillStyle = rgb(242, 197, 28); g.fillRect(0, 0, S, S);
+    g.fillStyle = 'rgba(196, 62, 30, 0.85)';
+    const step = 18;
+    for (let y = 0; y < S + step; y += step) {
+      for (let x = 0; x < S + step; x += step) {
+        const k = Math.max(0, Math.min(1, ((x + y) / (S * 2)) * 1.9 - 0.6));
+        const r = k * step * 0.46;
+        if (r < 0.8) continue;
+        g.beginPath(); g.arc(x + ((y / step) | 0) % 2 * step * 0.5, y, r, 0, Math.PI * 2); g.fill();
+      }
+    }
+    g.strokeStyle = 'rgba(10,8,12,0.95)'; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.lineWidth = 9; g.strokeRect(5, 5, S - 10, S - 10);
+    for (let i = 0; i < 14; i++) {
+      g.lineWidth = 3 + rnd() * 5;
+      const y = rnd() * S;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(S, y + (rnd() - 0.5) * 30); g.stroke();
+    }
+    g.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    g.beginPath(); g.arc(S * 0.3, S * 0.3, S * 0.1, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 6; g.beginPath(); g.arc(S * 0.3, S * 0.3, S * 0.1, 0, Math.PI * 2); g.stroke();
+  } else if (skinId === 'claydo') {
+    // CLAY DOUGH: soft matte playdough with thumb presses and rolled ridges
+    g.fillStyle = rgb(224, 138, 106); g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 40; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 20 + rnd() * 60;
+      const ng = g.createRadialGradient(x, y, r * 0.2, x, y, r);
+      ng.addColorStop(0, rnd() < 0.5 ? 'rgba(255,214,190,0.34)' : 'rgba(150,78,54,0.30)');
+      ng.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = ng; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    g.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 70;
+      g.strokeStyle = 'rgba(150,74,50,0.28)'; g.lineWidth = 8;
+      g.beginPath(); g.arc(x, y, r, rnd() * 6, rnd() * 6 + 1.4); g.stroke();
+      g.strokeStyle = 'rgba(255,224,200,0.34)'; g.lineWidth = 4;
+      g.beginPath(); g.arc(x, y - 5, r, rnd() * 6, rnd() * 6 + 1.2); g.stroke();
+    }
+    for (let i = 0; i < 500; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      g.beginPath(); g.arc(rnd() * S, rnd() * S, 1 + rnd() * 2, 0, Math.PI * 2); g.fill();
+    }
+  } else if (skinId === 'stickynote') {
+    // STICKY NOTE: a yellow note with a ruled margin and ink scribbles
+    g.fillStyle = rgb(255, 224, 102); g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 420; i++) { g.fillStyle = 'rgba(214,178,64,0.5)'; g.fillRect(rnd() * S, rnd() * S, 1.6, 1.6); }
+    g.strokeStyle = 'rgba(190,150,40,0.55)'; g.lineWidth = 3;
+    for (let y = 26; y < S; y += 26) { g.beginPath(); g.moveTo(0, y); g.lineTo(S, y); g.stroke(); }
+    g.strokeStyle = 'rgba(214, 70, 60, 0.6)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(34, 0); g.lineTo(34, S); g.stroke();
+    g.strokeStyle = 'rgba(40, 32, 18, 0.88)'; g.lineCap = 'round';
+    for (let row = 0; row < 9; row++) {
+      const y = 26 + row * 26;
+      if (rnd() < 0.25) continue;
+      let x = 46 + rnd() * 20;
+      g.lineWidth = 2.2 + rnd() * 1.4;
+      g.beginPath(); g.moveTo(x, y - 8);
+      const end = S - 20 - rnd() * 60;
+      while (x < end) {
+        x += 8 + rnd() * 12;
+        g.lineTo(x, y - 8 + (rnd() - 0.5) * 12);
+      }
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(214, 70, 60, 0.85)'; g.lineWidth = 4;
+    g.beginPath(); g.arc(S * 0.34, S * 0.34, 26, 0, Math.PI * 2); g.stroke();
+  } else if (skinId === 'marblebrass') {
+    // MARBLE & BRASS: polished white marble vein work banded with brass
+    g.fillStyle = rgb(240, 238, 232); g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 40; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 24 + rnd() * 70;
+      const ng = g.createRadialGradient(x, y, 0, x, y, r);
+      ng.addColorStop(0, rnd() < 0.5 ? 'rgba(206,204,198,0.35)' : 'rgba(255,255,255,0.5)');
+      ng.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = ng; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let v = 0; v < 16; v++) {
+      let x = rnd() * S, y = rnd() * S;
+      g.strokeStyle = 'rgba(122, 124, 132, 0.42)';
+      g.lineWidth = 1 + rnd() * 3.4;
+      g.beginPath(); g.moveTo(x, y);
+      for (let s = 0; s < 7; s++) {
+        x += (rnd() - 0.32) * S * 0.28;
+        y += (rnd() - 0.5) * S * 0.26;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    const br = g.createLinearGradient(0, 0, S, S);
+    br.addColorStop(0, rgb(246, 214, 120)); br.addColorStop(0.5, rgb(198, 150, 50)); br.addColorStop(1, rgb(126, 92, 24));
+    g.fillStyle = br;
+    g.fillRect(0, S * 0.44, S, S * 0.12);
+    g.strokeStyle = 'rgba(90, 64, 16, 0.55)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, S * 0.44); g.lineTo(S, S * 0.44); g.stroke();
+    g.beginPath(); g.moveTo(0, S * 0.56); g.lineTo(S, S * 0.56); g.stroke();
+  } else if (skinId === 'chrome') {
+    // CHROME: mirror-polished metal with hard reflection bands and a bright
+    // horizon across the middle
+    const cg = g.createLinearGradient(0, 0, 0, S);
+    cg.addColorStop(0, rgb(250, 252, 255));
+    cg.addColorStop(0.16, rgb(150, 166, 186));
+    cg.addColorStop(0.34, rgb(34, 42, 56));
+    cg.addColorStop(0.48, rgb(226, 236, 248));
+    cg.addColorStop(0.52, rgb(255, 255, 255));
+    cg.addColorStop(0.66, rgb(96, 110, 130));
+    cg.addColorStop(0.82, rgb(206, 220, 238));
+    cg.addColorStop(1, rgb(60, 72, 90));
+    g.fillStyle = cg; g.fillRect(0, 0, S, S);
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    for (let i = 0; i < 5; i++) {
+      const y = rnd() * S;
+      g.fillRect(0, y, S, 1 + rnd() * 3);
+    }
+    g.fillStyle = 'rgba(70, 96, 150, 0.22)';
+    g.beginPath(); g.moveTo(S * 0.1, S); g.lineTo(S * 0.5, 0); g.lineTo(S * 0.72, 0); g.lineTo(S * 0.3, S); g.closePath(); g.fill();
+  } else if (skinId === 'lavacore') {
+    // LAVA CORE: cracked black rock glowing orange from inside
+    g.fillStyle = rgb(22, 10, 8); g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = 'rgba(60, 30, 22, ' + (0.3 + rnd() * 0.5).toFixed(2) + ')';
+      const x = rnd() * S, y = rnd() * S, r = 6 + rnd() * 18;
+      g.beginPath(); g.ellipse(x, y, r, r * (0.4 + rnd() * 0.5), rnd() * 3, 0, Math.PI * 2); g.fill();
+    }
+    g.lineCap = 'round';
+    for (let i = 0; i < 34; i++) {
+      let x = rnd() * S, y = rnd() * S;
+      g.shadowColor = rgb(255, 90, 0); g.shadowBlur = 16;
+      g.strokeStyle = rgb(255, 150, 30); g.lineWidth = 3 + rnd() * 4;
+      g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 6; k++) { x += (rnd() - 0.5) * 58; y += (rnd() - 0.5) * 58; g.lineTo(x, y); }
+      g.stroke();
+      g.shadowBlur = 0;
+      g.strokeStyle = rgb(255, 236, 170); g.lineWidth = 1.2;
+      g.stroke();
+    }
+  } else if (skinId === 'blossom') {
+    // BLOSSOM: a dusk violet sky with cherry-blossom petals drifting across
+    const bg = g.createLinearGradient(0, 0, S, S);
+    bg.addColorStop(0, rgb(44, 29, 56)); bg.addColorStop(0.55, rgb(74, 42, 82)); bg.addColorStop(1, rgb(32, 22, 44));
+    g.fillStyle = bg; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 26; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 14 + rnd() * 34;
+      const ng = g.createRadialGradient(x, y, 0, x, y, r);
+      ng.addColorStop(0, 'rgba(255, 170, 210, 0.22)');
+      ng.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = ng; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 90; i++) {
+      const x = rnd() * S, y = rnd() * S, s = 3 + rnd() * 7;
+      g.save();
+      g.translate(x, y);
+      g.rotate(rnd() * Math.PI);
+      g.fillStyle = rnd() < 0.4 ? 'rgba(255, 214, 232, 0.95)' : 'rgba(246, 150, 190, 0.9)';
+      g.beginPath(); g.ellipse(0, 0, s, s * 0.6, 0, 0, Math.PI * 2); g.fill();
+      g.restore();
     }
   } else {
     g.fillStyle = rgb(120, 120, 120); g.fillRect(0, 0, S, S);
@@ -17642,12 +17912,16 @@ function applyFpsCap() {
   }
   try { localStorage.setItem(FPS_CAP_KEY, String(state.fpsCap)); } catch (_) {}
 }
+// A smart TV browser is a big screen on a weak GPU: its first run starts on Low
+// graphics and 30 FPS so it stays smooth, and it can be raised in Settings.
 function loadGraphicsSettings() {
   try {
     const q = localStorage.getItem(GFX_QUALITY_KEY);
     if (q === 'low' || q === 'medium' || q === 'high') state.graphicsQuality = q;
+    else if (TV_BROWSER) state.graphicsQuality = 'low';
     const f = parseInt(localStorage.getItem(FPS_CAP_KEY) || '', 10);
     if (f === 0 || f === 30 || f === 60 || f === 90) state.fpsCap = f;
+    else if (TV_BROWSER) state.fpsCap = 30;
     const r = parseFloat(localStorage.getItem(RESOLUTION_KEY) || '');
     if (isFinite(r) && r >= RESOLUTION_MIN && r <= RESOLUTION_MAX) state.renderResolution = r;
     else state.renderResolution = GFX_PRESET_RESOLUTION[(state.graphicsQuality === 'low' || state.graphicsQuality === 'high') ? state.graphicsQuality : 'medium'];
@@ -19071,15 +19345,37 @@ const CLOTHES_COLORS = {
   // COURT PACK: black bookbag with a white tick, grey zip and mesh pocket
   courtPack: 0x15161a, courtPackTrim: 0x24262c, courtPackMark: 0xf4f4f4, courtPackZip: 0x9aa0a8, courtPackMesh: 0x3a3d45,
   // SLIP ON: bare, wears only a layer of its own colour under every garment is built
-  blackout: 0x16171a, blackoutPleat: 0x25272e, blackoutStrap: 0x0f1013, blackoutWire: 0xc4c8d0
+  blackout: 0x16171a, blackoutPleat: 0x25272e, blackoutStrap: 0x0f1013, blackoutWire: 0xc4c8d0,
+  // COTTON WREATH: cream wreath print on black cotton and washed light denim
+  wreath: 0x26272d, wreathPrint: 0xf2ede0, wreathTrim: 0x191a1f, wreathBlue: 0x7f9cc4, wreathDenim: 0x8fa8c8, wreathStitch: 0xdcd6c4,
+  // RULZ: black cargo trackpants with white print and a pale side stripe
+  rulz: 0x16171b, rulzPrint: 0xf2f2f2, rulzTrim: 0x0e0f12, rulzStripe: 0xd6d6d6,
+  // NIGHTGATE: glossy black puffer with a red gate bar and a pale zip
+  gate: 0x131418, gatePanel: 0x20222a, gateMark: 0xe23a3a, gateTrim: 0x0b0c0f, gateZip: 0x9aa0aa,
+  // CHROME CROSS: black fleece with silver gothic cross hardware and scrolled print
+  chrome: 0x141519, chromeSilver: 0xd6d8de, chromeScroll: 0xf0f1f4, chromeDark: 0x0b0c0f,
+  // EVERYDAY: muted sand oversized hoodie with a black chest band print
+  every: 0xa89f8c, everyTrim: 0x8d8571, everyPrint: 0x1c1c1f, everyPanel: 0x9a917e,
+  // CAMO: olive, tan and dark-green camo hoodie
+  camo: 0x5c6a3a, camoAlt: 0x8a7a45, camoDark: 0x2f3822, camoTan: 0xb4a173, camoTrim: 0x222918,
+  // MONSTER CHUNKY SNEAKERS: bone-white leather with grey overlays and a fat sole
+  chunky: 0xe6e2d8, chunkyTrim: 0xb8b2a4, chunkySole: 0xf7f5ef, chunkyAccent: 0x5a5f68, chunkyDark: 0x2a2c32,
+  // SLIDE SANDALS: black slides with a white band and a moulded footbed
+  slide: 0x1b1c20, slideBand: 0xf0f0f0, slideBed: 0x2c2e35,
+  // MONOGRAM: cognac monogram with gold hardware, straps and buckles
+  mono: 0x6e4423, monoMark: 0xb88a3c, monoTrim: 0x4a2d16, monoGold: 0xe0b64a, monoStrap: 0x39230f, monoDark: 0x2c1a0c,
+  // CROSS SLING: black crossbody sling with an olive panel and a pale zip
+  sling: 0x1d1e22, slingPanel: 0x4c5240, slingZip: 0xa8adb6, slingStrap: 0x121316
 };
 // What each clothes slot can wear, in the order the slot button cycles through.
 const CLOTHES_SLOTS = {
-  shirt: ['jacket', 'tee', 'vest', 'jersey', 'hoodie', 'solohood', 'techjacket', 'scuba', 'flametee'],
-  pants: ['cargo', 'shorts', 'tactical', 'sagging', 'techpants', 'leggings', 'ripped'],
-  shoes: ['sneakers', 'boots', 'hightops'],
-  hat: ['cap', 'beanie', 'shades', 'trucker'],
-  back: ['schoolpack', 'tacticalpack', 'courtpack'],
+  shirt: ['jacket', 'tee', 'vest', 'jersey', 'hoodie', 'solohood', 'techjacket', 'scuba', 'flametee',
+    'wreathhood', 'chromehood', 'esshood', 'gatepuffer', 'camohood'],
+  pants: ['cargo', 'shorts', 'tactical', 'sagging', 'techpants', 'leggings', 'ripped',
+    'rulzpants', 'wreathjeans'],
+  shoes: ['sneakers', 'boots', 'hightops', 'chunky', 'slides'],
+  hat: ['cap', 'beanie', 'shades', 'trucker', 'bucket'],
+  back: ['schoolpack', 'tacticalpack', 'courtpack', 'monoback', 'sling'],
   face: ['mask', 'sneakmask']
 };
 const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap', back: 'schoolpack', face: 'mask' };
@@ -19091,7 +19387,13 @@ const CLOTHES_LABELS = {
   sneakers: 'SNEAKERS', boots: 'COMBAT BOOTS', hightops: 'COURT ONE HIGH-TOPS',
   cap: 'CAP', beanie: 'BEANIE', shades: 'SHADES', trucker: 'HEATWAVE TRUCKER',
   schoolpack: 'SCHOOL BACKPACK', tacticalpack: 'TACTICAL PACK', courtpack: 'COURT PACK',
-  mask: 'BLACKOUT MASK', sneakmask: 'BALACLAVA'
+  mask: 'BLACKOUT MASK', sneakmask: 'BALACLAVA',
+  wreathhood: 'COTTON WREATH HOODIE', chromehood: 'CHROME CROSS HOODIE', esshood: 'EVERYDAY HOODIE',
+  gatepuffer: 'NIGHTGATE PUFFER', camohood: 'APE CAMO HOODIE',
+  rulzpants: 'RULZ CARGO PANTS', wreathjeans: 'WREATH BAGGY JEANS',
+  chunky: 'MONSTER CHUNKY SNEAKERS', slides: 'SLIDE SANDALS',
+  bucket: 'MONOGRAM BUCKET HAT',
+  monoback: 'MONOGRAM PACK', sling: 'CROSS SLING'
 };
 // The character colors: the COLOR slot paints the character itself (the rig),
 // never its clothes. Black (and anything nearly as dark) is refused so nobody
@@ -19152,9 +19454,11 @@ function normalizeLook(look) {
 // hex ("0" = none). Older codes without the face digit still read fine.
 function encodeLookCode(look) {
   const L = normalizeLook(look);
+  // one base-36 digit per slot (1..9 then a..z), so a big slot list still fits
+  // in one character; older decimal codes read back the same
   const part = (slot) => {
     const i = L[slot] ? CLOTHES_SLOTS[slot].indexOf(L[slot]) : -1;
-    return i >= 0 ? String(i + 1) : '0';
+    return i >= 0 ? (i + 1).toString(36) : '0';
   };
   const skin = L.skin === 'magma' ? '1' : '0';
   const col = L.color ? L.color.slice(1) : '0';
@@ -19168,12 +19472,12 @@ function decodeLookCode(code) {
   if (bits.length < 6) return out;
   const slots = ['shirt', 'pants', 'shoes', 'hat', 'back'];
   slots.forEach((slot, i) => {
-    const n = parseInt(bits[i], 10);
+    const n = parseInt(bits[i], 36);
     if (n > 0 && CLOTHES_SLOTS[slot][n - 1]) out[slot] = CLOTHES_SLOTS[slot][n - 1];
   });
   if (bits[5] === '1') out.skin = 'magma';
   if (bits.length >= 7) {
-    const f = parseInt(bits[6], 10);
+    const f = parseInt(bits[6], 36);
     if (f > 0 && CLOTHES_SLOTS.face[f - 1]) out.face = CLOTHES_SLOTS.face[f - 1];
   }
   if (col && col !== '0' && /^[0-9a-f]{6}$/.test(col)) out.color = characterColorHex('#' + col) || null;
@@ -19911,6 +20215,331 @@ function dressCharacter(character, look) {
       add(d.torsoMesh, new THREE.BoxGeometry(0.17, 0.022, 0.022), clothMat(C.courtPackZip), 0, 0.12, 0.15);
     }
 
+    // ---- the current-era drip: more fictional designer labels, built here ----
+    if (L.shirt === 'wreathhood') {
+      // COTTON WREATH HOODIE: a black hoodie with a white cotton wreath ring
+      // printed on the chest and on both sleeves, drawstrings with pale tips,
+      // a worn-back hood, a front pocket and ribbed cuffs and hem.
+      const wh = makeSmoothTorsoShell(d.torsoMesh, C.wreath, { material: clothMat(C.wreath), offset: 0.024, hittable: false });
+      d.extras.push(wh);
+      const hR = S.headRadius + 0.05;
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 8, 0, Math.PI * 2, 0, 1.02), clothMat(C.wreath), 0, 0, 0);
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 12, Math.PI * 0.5 + 0.62, Math.PI * 2 - 1.24, 1.02, 1.38), clothMat(C.wreath), 0, 0, 0);
+      addArc(d.headMesh, hR * Math.sin(1.02), 0.018, clothMat(C.wreathTrim), hR * Math.cos(1.02), 1.24);
+      // the cotton wreath print: a ring of pale petals on the chest
+      add(d.torsoMesh, new THREE.TorusGeometry(0.072, 0.02, 8, 20), clothMat(C.wreathPrint), 0, 0.095, 0.156).scale.set(1, 1, 0.42);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        add(d.torsoMesh, ball(0.019), clothMat(C.wreathPrint), Math.cos(a) * 0.072, 0.095 + Math.sin(a) * 0.072, 0.16).scale.set(1, 1, 0.4);
+      }
+      [-0.04, 0.04].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.014, 0.17, 0.014), clothMat(C.wreathPrint), x, 0.215, 0.152);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.03, 0.02), clothMat(C.wreathPrint), x, 0.13, 0.152);
+      });
+      addBand(d.torsoMesh, 0.156, 0.135, clothMat(C.wreathTrim), -0.155, 1.2);
+      addRing(d.torsoMesh, 0.132, 0.022, clothMat(C.wreathTrim), -0.302, 1.04, 0.94);
+      [-0.16, 0.16].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.52, 0.05), clothMat(C.wreathTrim), x, -0.02, 0));
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.03), clothMat(C.wreath), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.028, S.armRadius + 0.024, S.armUpper * 0.98), clothMat(C.wreath), 0, -S.armUpper * 0.48, 0);
+        add(a.rootPivot, new THREE.TorusGeometry(0.048, 0.013, 6, 14), clothMat(C.wreathPrint), 0, -S.armUpper * 0.52, S.armRadius + 0.024).scale.set(1, 1, 0.4);
+        add(a.jointPivot, ball(S.armRadius + 0.026), clothMat(C.wreath), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.024, S.armRadius + 0.018, S.armLower * 0.82), clothMat(C.wreath), 0, -S.armLower * 0.41, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.016, 0.018, 8, 16), clothMat(C.wreathTrim), 0, -S.armLower * 0.82, 0, Math.PI * 0.5);
+      });
+    }
+
+    if (L.shirt === 'chromehood') {
+      // CHROME CROSS HOODIE: a black fleece hoodie carrying a big silver
+      // gothic cross on the chest, a scrolled word bar under it, silver cross
+      // studs on the shoulders, pale cords, a worn-back hood and ribbed trims.
+      const ch = makeSmoothTorsoShell(d.torsoMesh, C.chrome, { material: clothMat(C.chrome), offset: 0.024, hittable: false });
+      d.extras.push(ch);
+      const hR = S.headRadius + 0.05;
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 8, 0, Math.PI * 2, 0, 1.02), clothMat(C.chrome), 0, 0, 0);
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 12, Math.PI * 0.5 + 0.62, Math.PI * 2 - 1.24, 1.02, 1.38), clothMat(C.chrome), 0, 0, 0);
+      addArc(d.headMesh, hR * Math.sin(1.02), 0.018, clothMat(C.chromeDark), hR * Math.cos(1.02), 1.24);
+      // the gothic cross: a flared silver bar and cross bar, pointed ends
+      add(d.torsoMesh, new THREE.BoxGeometry(0.046, 0.23, 0.016), clothMat(C.chromeSilver), 0, 0.1, 0.158);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.15, 0.046, 0.016), clothMat(C.chromeSilver), 0, 0.14, 0.158);
+      add(d.torsoMesh, new THREE.ConeGeometry(0.032, 0.055, 4), clothMat(C.chromeSilver), 0, 0.243, 0.158, 0, Math.PI * 0.25);
+      add(d.torsoMesh, new THREE.ConeGeometry(0.032, 0.05, 4), clothMat(C.chromeSilver), 0, -0.04, 0.158, Math.PI, Math.PI * 0.25);
+      // the scrolled word bar under the cross
+      for (let i = 0; i < 7; i++) add(d.torsoMesh, ball(0.011), clothMat(C.chromeScroll), -0.075 + i * 0.025, -0.08, 0.158);
+      [-1, 1].forEach((sx) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.05, 0.012), clothMat(C.chromeScroll), sx * 0.095, 0.21, 0.148);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.04, 0.012, 0.012), clothMat(C.chromeScroll), sx * 0.095, 0.218, 0.148);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.2, 0.012), clothMat(C.chromeDark), sx * 0.158, 0.02, 0.06);
+      });
+      add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.03, 0.02), clothMat(C.chromeSilver), 0, 0.3, 0.13);
+      addBand(d.torsoMesh, 0.156, 0.135, clothMat(C.chromeDark), -0.155, 1.2);
+      addRing(d.torsoMesh, 0.132, 0.022, clothMat(C.chromeDark), -0.302, 1.04, 0.94);
+      [-0.04, 0.04].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.16, 0.012), clothMat(C.chromeSilver), x, 0.225, 0.152));
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.03), clothMat(C.chrome), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.028, S.armRadius + 0.024, S.armUpper * 0.98), clothMat(C.chrome), 0, -S.armUpper * 0.48, 0);
+        [-0.34, -0.62].forEach((f) => {
+          add(a.rootPivot, new THREE.BoxGeometry(0.01, 0.055, 0.01), clothMat(C.chromeSilver), 0, S.armUpper * f, S.armRadius + 0.026);
+          add(a.rootPivot, new THREE.BoxGeometry(0.034, 0.01, 0.01), clothMat(C.chromeSilver), 0, S.armUpper * f + 0.006, S.armRadius + 0.026);
+        });
+        add(a.jointPivot, ball(S.armRadius + 0.026), clothMat(C.chrome), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.024, S.armRadius + 0.018, S.armLower * 0.82), clothMat(C.chrome), 0, -S.armLower * 0.41, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.016, 0.018, 8, 16), clothMat(C.chromeSilver), 0, -S.armLower * 0.82, 0, Math.PI * 0.5);
+      });
+    }
+
+    if (L.shirt === 'esshood') {
+      // EVERYDAY HOODIE: an oversized boxy hoodie in muted sand with a black
+      // rubber chest band and word bar, dropped shoulders, long baggy sleeves
+      // with tall ribbed cuffs, a deep hood, a kangaroo pocket and side splits.
+      const eh = makeSmoothTorsoShell(d.torsoMesh, C.every, { material: clothMat(C.every), offset: 0.032, hittable: false });
+      d.extras.push(eh);
+      const hR = S.headRadius + 0.058;
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 8, 0, Math.PI * 2, 0, 1.0), clothMat(C.every), 0, 0, 0);
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 12, Math.PI * 0.5 + 0.6, Math.PI * 2 - 1.2, 1.0, 1.4), clothMat(C.every), 0, 0, 0);
+      addArc(d.headMesh, hR * Math.sin(1.0), 0.02, clothMat(C.everyTrim), hR * Math.cos(1.0), 1.2);
+      // the black rubber chest band with raised lettering blocks on it
+      addBand(d.torsoMesh, 0.166, 0.062, clothMat(C.everyPrint), 0.075, 1.9);
+      for (let i = 0; i < 8; i++) {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.018, 0.03, 0.008), clothMat(C.every), -0.077 + i * 0.022, 0.075, 0.166);
+      }
+      // dropped shoulder seams, the deep pocket, side splits and tall cuffs
+      [-0.17, 0.17].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.014, 0.5, 0.06), clothMat(C.everyPanel), x, -0.02, 0));
+      addBand(d.torsoMesh, 0.162, 0.15, clothMat(C.everyPanel), -0.15, 1.25);
+      stitch(d.torsoMesh, 0.26, 0.01, 0, -0.075, 0.158, C.everyTrim);
+      addRing(d.torsoMesh, 0.14, 0.026, clothMat(C.everyTrim), -0.302, 1.04, 0.94);
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.042), clothMat(C.every), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.04, S.armRadius + 0.036, S.armUpper * 0.98), clothMat(C.every), 0, -S.armUpper * 0.48, 0);
+        add(a.jointPivot, ball(S.armRadius + 0.036), clothMat(C.every), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.034, S.armRadius + 0.03, S.armLower * 0.72), clothMat(C.every), 0, -S.armLower * 0.36, 0);
+        add(a.jointPivot, new THREE.CylinderGeometry(S.armRadius + 0.028, S.armRadius + 0.026, 0.1, 14), clothMat(C.everyTrim), 0, -S.armLower * 0.88, 0);
+      });
+    }
+
+    if (L.shirt === 'gatepuffer') {
+      // NIGHTGATE PUFFER: a glossy black quilted puffer jacket with a tall
+      // funnel collar, a red gate bar across the chest, a pale full zip with a
+      // pull, padded sleeves with red cuff bands and a quilted hem.
+      const gp = makeSmoothTorsoShell(d.torsoMesh, C.gate, { material: clothMat(C.gate), offset: 0.034, hittable: false });
+      d.extras.push(gp);
+      // quilted baffles: stacked padded rings down the torso
+      [0.24, 0.15, 0.05, -0.05, -0.15, -0.25].forEach((y, i) => {
+        const b = add(d.torsoMesh, new THREE.TorusGeometry(0.146 - i * 0.002, 0.03, 8, 22), clothMat(i % 2 ? C.gate : C.gatePanel), 0, y, 0, Math.PI * 0.5);
+        b.scale.set(1.04, 0.94, 1);
+      });
+      add(d.torsoMesh, new THREE.CylinderGeometry(0.1, 0.108, 0.09, 16, 1, true), clothMat(C.gatePanel), 0, 0.35, 0);
+      addRing(d.torsoMesh, 0.102, 0.014, clothMat(C.gateTrim), 0.392, 1.0, 0.96);
+      // the red gate bar across the chest and the pale zip down the front
+      addBand(d.torsoMesh, 0.168, 0.05, clothMat(C.gateMark), 0.1, 1.6);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.52, 0.016), clothMat(C.gateZip), 0, -0.02, 0.166);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.034, 0.026, 0.02), clothMat(C.gateZip), 0, 0.255, 0.168);
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.046), clothMat(C.gate), 0, 0, 0);
+        for (let i = 0; i < 3; i++) {
+          add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.036, 0.026, 8, 16), clothMat(i % 2 ? C.gatePanel : C.gate), 0, -S.armUpper * (0.16 + i * 0.3), 0, Math.PI * 0.5);
+        }
+        add(a.rootPivot, tube(S.armRadius + 0.04, S.armRadius + 0.034, S.armUpper * 0.96), clothMat(C.gatePanel), 0, -S.armUpper * 0.48, 0);
+        add(a.jointPivot, ball(S.armRadius + 0.036), clothMat(C.gate), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.034, S.armRadius + 0.028, S.armLower * 0.8), clothMat(C.gate), 0, -S.armLower * 0.4, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.024, 0.022, 8, 16), clothMat(C.gateMark), 0, -S.armLower * 0.82, 0, Math.PI * 0.5);
+      });
+    }
+
+    if (L.shirt === 'camohood') {
+      // APE CAMO HOODIE: a full olive, tan and dark-green camo zip hoodie with
+      // camo patches scattered over the body and sleeves, a zipped hood that
+      // closes over the face, a shark-tooth chest stripe and ribbed trims.
+      const cm = makeSmoothTorsoShell(d.torsoMesh, C.camo, { material: clothMat(C.camo), offset: 0.026, hittable: false });
+      d.extras.push(cm);
+      const hR = S.headRadius + 0.056;
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 10, 0, Math.PI * 2, 0, 1.16), clothMat(C.camo), 0, 0, 0);
+      add(d.headMesh, new THREE.SphereGeometry(hR, 24, 12, Math.PI * 0.5 + 0.5, Math.PI * 2 - 1.0, 1.16, 1.34), clothMat(C.camoDark), 0, 0, 0);
+      // the zip running up over the hood and the camo patches on it
+      add(d.headMesh, new THREE.BoxGeometry(0.014, 0.16, 0.014), clothMat(C.camoTrim), 0, 0.06, hR * 0.96);
+      add(d.headMesh, ball(0.03), clothMat(C.camoTan), 0.1, 0.1, hR * 0.72).scale.set(1, 1, 0.3);
+      add(d.headMesh, ball(0.026), clothMat(C.camoAlt), -0.11, 0.02, hR * 0.58).scale.set(1, 1, 0.3);
+      // camo blotches over the torso
+      const blots = [[-0.07, 0.2, 0.036], [0.08, 0.08, 0.03], [-0.05, -0.05, 0.04], [0.06, -0.18, 0.034], [0.0, 0.3, 0.03]];
+      blots.forEach(([bx, by, br], i) => {
+        add(d.torsoMesh, ball(br), clothMat([C.camoAlt, C.camoDark, C.camoTan][i % 3]), bx, by, 0.152).scale.set(1.1, 0.85, 0.3);
+      });
+      // the shark-tooth stripe across the chest and the pale zip
+      addBand(d.torsoMesh, 0.16, 0.045, clothMat(C.camoTan), 0.06, 1.7);
+      for (let i = 0; i < 7; i++) {
+        add(d.torsoMesh, new THREE.ConeGeometry(0.016, 0.035, 3), clothMat(C.camoTrim), -0.072 + i * 0.024, 0.032, 0.16, Math.PI);
+      }
+      add(d.torsoMesh, new THREE.BoxGeometry(0.018, 0.5, 0.014), clothMat(C.camoTrim), 0, -0.02, 0.16);
+      addRing(d.torsoMesh, 0.134, 0.022, clothMat(C.camoTrim), -0.302, 1.04, 0.94);
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.032), clothMat(C.camo), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.03, S.armRadius + 0.026, S.armUpper * 0.98), clothMat(C.camo), 0, -S.armUpper * 0.48, 0);
+        add(a.rootPivot, ball(0.03), clothMat(C.camoAlt), 0.02, -S.armUpper * 0.34, S.armRadius + 0.024).scale.set(1, 1, 0.35);
+        add(a.rootPivot, ball(0.026), clothMat(C.camoTan), -0.02, -S.armUpper * 0.7, S.armRadius + 0.024).scale.set(1, 1, 0.35);
+        add(a.jointPivot, ball(S.armRadius + 0.028), clothMat(C.camo), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.026, S.armRadius + 0.02, S.armLower * 0.82), clothMat(C.camo), 0, -S.armLower * 0.41, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.018, 0.018, 8, 16), clothMat(C.camoTrim), 0, -S.armLower * 0.82, 0, Math.PI * 0.5);
+      });
+    }
+
+    if (L.pants === 'rulzpants') {
+      // RULZ CARGO PANTS: black cargo trackpants with a white word print down
+      // the left leg, a pale side stripe, big flap pockets on the thighs,
+      // drawstring waist and elasticated ankle cuffs.
+      add(d.bodyRig, tube(0.134, 0.134, 0.06), clothMat(C.rulz), 0, 0.05, 0, 0, 0, Math.PI * 0.5);
+      [-0.05, 0.05].forEach((x) => add(d.bodyRig, ball(0.134), clothMat(C.rulz), x, 0.05, 0));
+      addRing(d.bodyRig, 0.124, 0.02, clothMat(C.rulzTrim), 0.108, 1.32, 0.94);
+      [-0.03, 0.03].forEach((x) => add(d.bodyRig, new THREE.BoxGeometry(0.012, 0.1, 0.012), clothMat(C.rulzPrint), x, 0.05, 0.128));
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, ball(S.legRadius + 0.02), clothMat(C.rulz), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.024, S.legRadius + 0.022, S.legUpper), clothMat(C.rulz), 0, -S.legUpper * 0.5, 0);
+        add(l.jointPivot, ball(S.legRadius + 0.022), clothMat(C.rulz), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.022, S.legRadius + 0.012, S.legLower * 0.94), clothMat(C.rulz), 0, -S.legLower * 0.47, 0);
+        // the pale side stripe and the flap cargo pocket
+        add(l.rootPivot, new THREE.BoxGeometry(0.01, S.legUpper * 0.94, 0.03), clothMat(C.rulzStripe), side * (S.legRadius + 0.022), -S.legUpper * 0.5, 0);
+        add(l.rootPivot, new THREE.BoxGeometry(0.1, 0.13, 0.03), clothMat(C.rulzTrim), side * 0.02, -S.legUpper * 0.55, S.legRadius + 0.016);
+        add(l.rootPivot, new THREE.BoxGeometry(0.105, 0.03, 0.034), clothMat(C.rulzStripe), side * 0.02, -S.legUpper * 0.47, S.legRadius + 0.02);
+        // the word print down the front of the left leg
+        if (side < 0) {
+          for (let i = 0; i < 7; i++) {
+            add(l.jointPivot, new THREE.BoxGeometry(0.05, 0.022, 0.012), clothMat(C.rulzPrint), 0, -S.legLower * (0.12 + i * 0.11), S.legRadius + 0.012);
+          }
+        }
+        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.01, 0.016, 8, 16), clothMat(C.rulzTrim), 0, -S.legLower * 0.95, 0, Math.PI * 0.5);
+      });
+    }
+
+    if (L.pants === 'wreathjeans') {
+      // WREATH BAGGY JEANS: washed light-blue baggy denim with a white cotton
+      // wreath patch on the right thigh, a frayed knee, wide stacked hems,
+      // belt loops, a brass button and back pockets.
+      add(d.bodyRig, tube(0.138, 0.136, 0.075), clothMat(C.wreathDenim), 0, 0.052, 0, 0, 0, Math.PI * 0.5);
+      [-0.052, 0.052].forEach((x) => add(d.bodyRig, ball(0.136), clothMat(C.wreathDenim), x, 0.052, 0));
+      addRing(d.bodyRig, 0.128, 0.018, clothMat(C.wreathTrim), 0.108, 1.32, 0.94);
+      add(d.bodyRig, new THREE.BoxGeometry(0.052, 0.044, 0.022), clothMat(C.monoGold), 0, 0.108, 0.13);
+      for (let i = -2; i <= 2; i++) add(d.bodyRig, new THREE.BoxGeometry(0.016, 0.062, 0.012), clothMat(C.wreathDenim), i * 0.052, 0.108, 0.128);
+      legs.forEach((l, li) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, ball(S.legRadius + 0.024), clothMat(C.wreathDenim), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.03, S.legRadius + 0.032, S.legUpper), clothMat(C.wreathDenim), 0, -S.legUpper * 0.5, 0);
+        add(l.jointPivot, ball(S.legRadius + 0.03), clothMat(C.wreathDenim), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.032, S.legRadius + 0.036, S.legLower * 0.96), clothMat(C.wreathDenim), 0, -S.legLower * 0.48, 0);
+        add(l.rootPivot, new THREE.BoxGeometry(0.012, S.legUpper * 0.95, 0.026), clothMat(C.wreathTrim), side * (S.legRadius + 0.026), -S.legUpper * 0.5, 0);
+        // stacked wide hems at the ankle
+        [-0.86, -0.94].forEach((f) => add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.03, 0.018, 8, 18), clothMat(C.wreathTrim), 0, S.legLower * f, 0, Math.PI * 0.5));
+        // the white cotton wreath patch on the right thigh
+        if (li === 1) {
+          add(l.rootPivot, new THREE.TorusGeometry(0.05, 0.014, 8, 16), clothMat(C.wreathPrint), 0, -S.legUpper * 0.3, S.legRadius + 0.032).scale.set(1, 1, 0.4);
+          add(l.rootPivot, ball(0.016), clothMat(C.wreathPrint), 0, -S.legUpper * 0.3, S.legRadius + 0.036).scale.set(1, 1, 0.4);
+        }
+        // a frayed rip at the knee and the back pocket
+        add(l.jointPivot, new THREE.BoxGeometry(0.08, 0.05, 0.014), clothMat(C.wreathStitch), 0, -S.legLower * 0.26, S.legRadius + 0.03);
+        add(l.rootPivot, new THREE.BoxGeometry(0.095, 0.115, 0.016), clothMat(C.wreathTrim), 0, -S.legUpper * 0.28, -(S.legRadius + 0.03));
+      });
+    }
+
+    if (L.shoes === 'chunky') {
+      // MONSTER CHUNKY SNEAKERS: bone-white leather runners on a fat layered
+      // sole, grey suede overlays, a padded tongue and collar, laces, a pull
+      // tab and a dark toe cap.
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.jointPivot, new THREE.BoxGeometry(0.165, 0.075, 0.36), clothMat(C.chunkySole), 0, -0.575, 0.07);
+        add(l.jointPivot, new THREE.BoxGeometry(0.17, 0.03, 0.365), clothMat(C.chunkyTrim), 0, -0.615, 0.07);
+        add(l.jointPivot, new THREE.BoxGeometry(0.16, 0.05, 0.36), clothMat(C.chunkySole), 0, -0.65, 0.07);
+        add(l.jointPivot, ball(0.095), clothMat(C.chunky), 0, -0.5, 0.19).scale.set(1.05, 0.85, 1.25);
+        add(l.jointPivot, ball(0.09), clothMat(C.chunky), 0, -0.5, -0.03).scale.set(1.05, 0.95, 1.05);
+        // grey suede overlays on the toe, the side and the heel
+        add(l.jointPivot, new THREE.BoxGeometry(0.15, 0.06, 0.06), clothMat(C.chunkyTrim), 0, -0.52, 0.3, 0.3);
+        add(l.jointPivot, new THREE.BoxGeometry(0.03, 0.11, 0.19), clothMat(C.chunkyTrim), side * 0.075, -0.48, 0.08, -0.2);
+        add(l.jointPivot, new THREE.BoxGeometry(0.15, 0.1, 0.05), clothMat(C.chunkyAccent), 0, -0.5, -0.09);
+        add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.09, 0.02), clothMat(C.chunkySole), 0, -0.42, -0.11);
+        // padded collar, tongue and laces
+        add(l.jointPivot, new THREE.TorusGeometry(0.088, 0.022, 8, 18), clothMat(C.chunkySole), 0, -0.4, 0.005, Math.PI * 0.5);
+        add(l.jointPivot, new THREE.BoxGeometry(0.07, 0.15, 0.03), clothMat(C.chunky), 0, -0.44, 0.1, 0.12);
+        [-0.3, -0.34, -0.38, -0.42].forEach((ly, i) => {
+          add(l.jointPivot, new THREE.BoxGeometry(0.08, 0.011, 0.012), clothMat(C.chunkySole), 0, ly, 0.112 + i * 0.008);
+        });
+        [-1, 1].forEach((sx) => add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.05, 0.05), clothMat(C.chunkyDark), sx * 0.082, -0.44, 0.03));
+      });
+    }
+
+    if (L.shoes === 'slides') {
+      // SLIDE SANDALS: black moulded slides with a wide white band over the
+      // foot, a pale logo bar on the strap and an open toe.
+      legs.forEach((l) => {
+        add(l.jointPivot, new THREE.BoxGeometry(0.135, 0.035, 0.3), clothMat(C.slideBed), 0, -0.63, 0.06);
+        add(l.jointPivot, new THREE.BoxGeometry(0.14, 0.02, 0.305), clothMat(C.slide), 0, -0.652, 0.06);
+        add(l.jointPivot, new THREE.TorusGeometry(0.075, 0.028, 8, 16, Math.PI * 1.05), clothMat(C.slideBand), 0, -0.6, 0.11, -0.35, 0, 0);
+        add(l.jointPivot, new THREE.BoxGeometry(0.1, 0.03, 0.014), clothMat(C.slide), 0, -0.575, 0.155, 0.2);
+        add(l.jointPivot, ball(0.072), clothMat(C.slide), 0, -0.585, 0.2).scale.set(1.02, 0.42, 1.1);
+      });
+    }
+
+    if (L.hat === 'bucket') {
+      // MONOGRAM BUCKET HAT: a cognac bucket hat with a soft dome, a wide
+      // drooping brim, a repeating gold monogram pattern and a dark band.
+      const capR = S.headRadius + 0.018;
+      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.1), clothMat(C.mono), 0, 0.008, 0);
+      dome.scale.set(1.02, 0.9, 1.04);
+      const brim = add(d.headMesh, new THREE.CylinderGeometry(capR + 0.006, capR + 0.11, 0.05, 26, 1, true), clothMat(C.mono), 0, -0.02, 0);
+      brim.scale.set(1.0, 1, 1.02);
+      add(d.headMesh, new THREE.TorusGeometry(capR + 0.004, 0.014, 8, 24), clothMat(C.monoTrim), 0, 0.045, 0, Math.PI * 0.5);
+      // the monogram marks round the dome and the dark band
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        add(d.headMesh, new THREE.BoxGeometry(0.022, 0.016, 0.01), clothMat(C.monoMark), Math.sin(a) * capR * 0.98, 0.07, Math.cos(a) * capR * 0.98, 0, a, 0);
+        add(d.headMesh, new THREE.BoxGeometry(0.01, 0.014, 0.01), clothMat(C.monoGold), Math.sin(a) * (capR + 0.06), -0.03, Math.cos(a) * (capR + 0.06), 0, a, 0);
+      }
+      add(d.headMesh, new THREE.BoxGeometry(0.05, 0.022, 0.016), clothMat(C.monoGold), 0, 0.075, capR * 0.99);
+      add(d.headMesh, ball(0.014), clothMat(C.monoGold), 0, 0.008 + capR * 0.9, 0);
+    }
+
+    if (L.back === 'monoback') {
+      // MONOGRAM PACK: a cognac backpack with a repeating gold monogram
+      // pattern, a front pocket with a gold zip, a gold buckle strap across
+      // it, dark leather piping, a top handle and padded shoulder straps.
+      add(d.torsoMesh, new THREE.BoxGeometry(0.27, 0.35, 0.17), clothMat(C.mono), 0, 0.02, -0.215);
+      add(d.torsoMesh, new THREE.SphereGeometry(0.135, 14, 8), clothMat(C.mono), 0, 0.2, -0.215).scale.set(1, 0.5, 0.64);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.21, 0.15, 0.05), clothMat(C.monoTrim), 0, -0.07, -0.29);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.19, 0.014, 0.016), clothMat(C.monoGold), 0, 0.008, -0.318);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.03, 0.03, 0.02), clothMat(C.monoGold), 0.06, 0.008, -0.322);
+      // the monogram pattern: gold marks across the pack face and the pocket
+      for (let r = 0; r < 3; r++) {
+        for (let c = -1; c <= 1; c++) {
+          add(d.torsoMesh, new THREE.BoxGeometry(0.03, 0.022, 0.01), clothMat(C.monoMark), c * 0.07, 0.14 - r * 0.075, -0.302);
+          add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.03, 0.01), clothMat(C.monoMark), c * 0.07, 0.14 - r * 0.075, -0.302);
+        }
+      }
+      // the buckled leather strap and the piping
+      add(d.torsoMesh, new THREE.BoxGeometry(0.1, 0.03, 0.02), clothMat(C.monoGold), 0, 0.1, -0.305);
+      [-0.135, 0.135].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.34, 0.05), clothMat(C.monoDark), x, 0.02, -0.215));
+      add(d.torsoMesh, new THREE.TorusGeometry(0.048, 0.012, 8, 14, Math.PI), clothMat(C.monoTrim), 0, 0.215, -0.16);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.2, 0.26, 0.02), clothMat(C.monoTrim), 0, 0.02, -0.128);
+      [-0.078, 0.078].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.32, 0.03), clothMat(C.monoTrim), x, 0.03, 0.136);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.03, 0.3), clothMat(C.monoTrim), x, 0.295, -0.01, 0, 0, x < 0 ? 0.3 : -0.3);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.024, 0.018), clothMat(C.monoGold), x, 0.02, 0.153);
+      });
+    }
+
+    if (L.back === 'sling') {
+      // CROSS SLING: a black crossbody sling worn across the chest with an
+      // olive front panel, a pale zip and pull, a small buckle and the strap
+      // running over one shoulder and round the back.
+      add(d.torsoMesh, new THREE.BoxGeometry(0.21, 0.14, 0.1), clothMat(C.sling), -0.005, 0.02, 0.155);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.18, 0.09, 0.02), clothMat(C.slingPanel), -0.005, 0.02, 0.208);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.17, 0.012, 0.016), clothMat(C.slingZip), -0.005, 0.068, 0.212);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.026, 0.02), clothMat(C.slingZip), 0.06, 0.056, 0.214);
+      // the strap: over the left shoulder, round the back and down the right
+      add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.2, 0.02), clothMat(C.slingStrap), -0.1, 0.2, 0.13, 0, 0, 0.5);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.05, 0.03, 0.3), clothMat(C.slingStrap), -0.1, 0.3, -0.01, 0, 0, 0.2);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.3, 0.02), clothMat(C.slingStrap), 0.09, 0.12, -0.14, 0, 0, -0.32);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.075, 0.02), clothMat(C.slingStrap), 0.09, -0.045, 0.14, 0, 0, -0.4);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.036, 0.026, 0.03), clothMat(C.slingZip), -0.085, 0.145, 0.135);
+    }
+
     if (L.face === 'mask') {
       // BLACKOUT MASK: a black pleated surgical mask over the nose and mouth
       // with three pleat lines, a pale nose wire, a centre seam and ear straps.
@@ -19943,6 +20572,8 @@ function dressCharacter(character, look) {
     const neckCols = {
       vest: C.vestTrim, jersey: C.jerseyTrim, solohood: C.soloTrim,
       techjacket: C.techTrim, scuba: C.lumenTrim, flametee: C.flameWash,
+      wreathhood: C.wreathTrim, chromehood: C.chromeDark, esshood: C.everyTrim,
+      gatepuffer: C.gatePanel, camohood: C.camoTrim,
       hoodie: C.hoodieTrim, tee: C.teeTrim, jacket: C.shirtTrim
     };
     const topNeckCol = neckCols[L.shirt] || C.shirtTrim;
@@ -19954,10 +20585,13 @@ function dressCharacter(character, look) {
       arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.016, 8, 16), clothMat(C.vestTrim), 0, 0.01, 0));
     }
     // long sleeves: an under-cuff inside the sleeve end so no bare wrist shows
-    const longTop = L.shirt === 'jacket' || L.shirt === 'hoodie' || L.shirt === 'solohood' || L.shirt === 'techjacket' || L.shirt === 'scuba';
+    const longTop = L.shirt === 'jacket' || L.shirt === 'hoodie' || L.shirt === 'solohood' || L.shirt === 'techjacket' || L.shirt === 'scuba' ||
+      L.shirt === 'wreathhood' || L.shirt === 'chromehood' || L.shirt === 'esshood' || L.shirt === 'gatepuffer' || L.shirt === 'camohood';
     if (longTop) {
       const cuffCols = {
-        solohood: C.soloHot, techjacket: C.techTrim, scuba: C.lumenAccent
+        solohood: C.soloHot, techjacket: C.techTrim, scuba: C.lumenAccent,
+        wreathhood: C.wreathTrim, chromehood: C.chromeSilver, esshood: C.everyTrim,
+        gatepuffer: C.gateMark, camohood: C.camoTrim
       };
       const cuffCol = cuffCols[L.shirt] || topNeckCol;
       arms.forEach((a) => add(a.jointPivot, new THREE.CylinderGeometry(S.armRadius + 0.004, S.armRadius + 0.002, 0.07, 12), clothMat(cuffCol), 0, -S.armLower * 0.86, 0));
@@ -19997,7 +20631,12 @@ function dressViewModel(look) {
     hoodie: [C.hoodie, C.hoodieTrim],
     solohood: [C.solo, C.soloTrim],
     techjacket: [C.tech, C.techTrim],
-    scuba: [C.lumen, C.lumenTrim]
+    scuba: [C.lumen, C.lumenTrim],
+    wreathhood: [C.wreath, C.wreathPrint],
+    chromehood: [C.chrome, C.chromeSilver],
+    esshood: [C.every, C.everyTrim],
+    gatepuffer: [C.gate, C.gateMark],
+    camohood: [C.camo, C.camoTrim]
   };
   const topColor = sleeveMap[L.shirt] ? sleeveMap[L.shirt][0] : C.shirt;
   const topTrim = sleeveMap[L.shirt] ? sleeveMap[L.shirt][1] : C.shirtTrim;
@@ -20030,14 +20669,17 @@ function dressViewModel(look) {
   // leggings, ripped jeans) color the thigh and shin, shorts color only the
   // thigh, bare legs stay the character
   const fullPants = L.pants === 'cargo' || L.pants === 'tactical' || L.pants === 'sagging' ||
-    L.pants === 'techpants' || L.pants === 'leggings' || L.pants === 'ripped';
+    L.pants === 'techpants' || L.pants === 'leggings' || L.pants === 'ripped' ||
+    L.pants === 'rulzpants' || L.pants === 'wreathjeans';
   const legColors = {
     cargo: C.pants, tactical: C.tactical, sagging: C.sagging,
-    techpants: C.tech, leggings: C.lumen, ripped: C.ripped, shorts: C.shorts
+    techpants: C.tech, leggings: C.lumen, ripped: C.ripped, shorts: C.shorts,
+    rulzpants: C.rulz, wreathjeans: C.wreathDenim
   };
   const kneeColors = {
     cargo: C.pantsTrim, tactical: C.tacticalPad, sagging: C.saggingTrim,
-    techpants: C.techTrim, leggings: C.lumenTrim, ripped: C.rippedSkin, shorts: C.shortsTrim
+    techpants: C.techTrim, leggings: C.lumenTrim, ripped: C.rippedSkin, shorts: C.shortsTrim,
+    rulzpants: C.rulzStripe, wreathjeans: C.wreathStitch
   };
   const legColor = legColors[L.pants] || skinBody;
   const kneeColor = kneeColors[L.pants] || skinTrim;
@@ -20045,7 +20687,10 @@ function dressViewModel(look) {
   paint(slideShin.group, pick(fullPants ? legColor : skinBody, MAGMA.rock));
   paint(slideKnee, pick(kneeColor, MAGMA.glow));
   const bootColor = L.shoes === 'sneakers' ? C.sole
-    : (L.shoes === 'boots' ? C.boot : (L.shoes === 'hightops' ? C.courtRed : skinTrim));
+    : (L.shoes === 'boots' ? C.boot
+      : (L.shoes === 'hightops' ? C.courtRed
+        : (L.shoes === 'chunky' ? C.chunky
+          : (L.shoes === 'slides' ? C.slide : skinTrim))));
   paint(slideBoot, pick(bootColor, MAGMA.rockDark));
 }
 
@@ -21324,17 +21969,95 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
 }, { passive: false });
 
 const keys = {};
+// ---- TV BROWSERS AND REMOTES ------------------------------------------------
+// A smart TV (Tizen, webOS, Android TV, a console browser) often runs an older
+// Chromium and has no touch screen and no mouse: a remote only sends arrow
+// keys, OK (Enter) and Back (Escape), and it may not fill in event.code at all.
+// eventCode() reads the code when it is there and otherwise works the key name
+// out, so every control answers a remote exactly like a keyboard.
+const KEY_NAME_TO_CODE = {
+  ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight',
+  Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight',
+  Enter: 'Enter', OK: 'Enter', Accept: 'Enter', Select: 'Enter',
+  Escape: 'Escape', Esc: 'Escape', Back: 'Escape', BrowserBack: 'Escape', GoBack: 'Escape',
+  Backspace: 'Backspace', Tab: 'Tab', ' ': 'Space', Spacebar: 'Space', Shift: 'ShiftLeft'
+};
+function eventCode(e) {
+  if (!e) return '';
+  if (e.code) return e.code;
+  const k = String(e.key || '');
+  if (!k) return '';
+  if (KEY_NAME_TO_CODE[k]) return KEY_NAME_TO_CODE[k];
+  if (k.length === 1) {
+    const up = k.toUpperCase();
+    if (up >= 'A' && up <= 'Z') return 'Key' + up;
+    if (up >= '0' && up <= '9') return 'Digit' + up;
+    return 'Key' + up;
+  }
+  return k;
+}
+function isTypingTarget() {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true;
+}
+// menu navigation with the arrow keys and OK/Enter: the same highlight the
+// gamepad uses, so a TV remote can walk any open menu and press a button
+function uiMenuKey(menu, code) {
+  if (code !== 'ArrowUp' && code !== 'ArrowDown' && code !== 'ArrowLeft' && code !== 'ArrowRight' &&
+      code !== 'Enter' && code !== 'NumpadEnter') return false;
+  const btns = padMenuButtons(menu);
+  if (!btns.length) return false;
+  let idx = -1;
+  try {
+    const cur = menu.querySelector('.gp-focus');
+    idx = cur ? btns.indexOf(cur) : -1;
+  } catch (_) {}
+  if (code === 'Enter' || code === 'NumpadEnter') {
+    const pick = idx >= 0 ? idx : 0;
+    padSetMenuFocus(btns, pick);
+    try { btns[pick].click(); } catch (_) {}
+    return true;
+  }
+  if (code === 'ArrowUp' || code === 'ArrowLeft') idx = idx <= 0 ? btns.length - 1 : idx - 1;
+  else idx = idx < 0 ? 0 : (idx + 1) % btns.length;
+  padSetMenuFocus(btns, idx);
+  return true;
+}
+// the arrow keys turn the view when the mouse is not driving it (a TV remote,
+// or a keyboard with no mouse), so the whole game can be played without one
+function updateKeyLook(dt) {
+  if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+  if (document.pointerLockElement === canvas) return;
+  if (typeof padVisibleMenu === 'function' && padVisibleMenu()) return;
+  const kx = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
+  const ky = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
+  if (!kx && !ky) return;
+  const rate = (state.isADS ? 1.3 : 2.2) * dt;
+  applyLook(kx * rate, ky * rate);
+}
 let fireTouchHeld = false;
 let fireMouseHeld = false;
+let fireKeyHeld = false;
 let grappleTouchHeld = false;
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Tab' && state.activeMode) {
+  const code = eventCode(e);
+  // any open menu answers the arrow keys and OK/Enter (a TV remote has nothing else)
+  if (!isTypingTarget() && typeof padVisibleMenu === 'function') {
+    const openMenu = padVisibleMenu();
+    if (openMenu && uiMenuKey(openMenu, code)) {
+      e.preventDefault();
+      return;
+    }
+  }
+  if (code === 'Tab' && state.activeMode) {
     // Tab (or the SCORE button) pulls the scoreboard up and down
     e.preventDefault();
     smScoreboardToggle();
     return;
   }
-  if (e.code === 'Escape') {
+  if (code === 'Escape' || code === 'Backspace') {
     if (state.spectating) { stopSpectate(); return; }
     if (smScoreboardIsOpen()) { smScoreboardClose(); return; }
     if (state.isCustomizingHUD) {
@@ -21359,42 +22082,53 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
-  const wasDown = !!keys[e.code];
-  if (e.code === 'KeyW' && !wasDown) {
+  const wasDown = !!keys[code];
+  if (code === 'KeyW' && !wasDown) {
     const now = performance.now();
     if (now - state.lastForwardKeyTime < 260) {
       state.tacSprintEngaged = true;
     }
     state.lastForwardKeyTime = now;
   }
-  if (e.code === 'KeyS') {
+  if (code === 'KeyS') {
     state.tacSprintEngaged = false;
     joyZone.classList.remove('tac-active');
   }
-  keys[e.code] = true;
-  if (e.code === 'Space' && !wasDown) doJump();
-  if (e.code === 'KeyC') triggerCrouchOrSlide();
-  if ((e.code === 'KeyG' || e.code === 'ShiftRight') && !wasDown) startGrappleHold();
-  if (e.code === 'KeyQ') swapWeapon();
-  if (e.code === 'Digit1') cycleEquippedLoadoutSlot('primary');
-  if (e.code === 'Digit2') cycleEquippedLoadoutSlot('secondary');
-  if (e.code === 'Digit3') cycleEquippedLoadoutSlot('melee');
-  if (e.code === 'KeyR' && !wasDown) startReload();
-  if (e.code === 'KeyX' && !wasDown) throwGrenade();
+  keys[code] = true;
+  if (code === 'Space' && !wasDown) doJump();
+  // a TV remote has no mouse: OK/Enter pulls the trigger while it is held
+  if ((code === 'Enter' || code === 'NumpadEnter') && !wasDown) {
+    e.preventDefault();
+    fireKeyHeld = true;
+    startFiringInput();
+  }
+  if (code === 'KeyC') triggerCrouchOrSlide();
+  if ((code === 'KeyG' || code === 'ShiftRight') && !wasDown) startGrappleHold();
+  if (code === 'KeyQ') swapWeapon();
+  if (code === 'Digit1') cycleEquippedLoadoutSlot('primary');
+  if (code === 'Digit2') cycleEquippedLoadoutSlot('secondary');
+  if (code === 'Digit3') cycleEquippedLoadoutSlot('melee');
+  if (code === 'KeyR' && !wasDown) startReload();
+  if (code === 'KeyX' && !wasDown) throwGrenade();
   // loot and heal on the keyboard too, so the whole game can be played with the
   // keyboard and mouse when the on-screen touch controls are hidden (computer)
-  if (e.code === 'KeyF' && !wasDown) {
+  if (code === 'KeyF' && !wasDown) {
     if (state.nearCase) openNearbyCase();
     else if (state.nearLoot) equipNearbyLoot();
   }
-  if ((e.code === 'KeyE' || e.code === 'KeyH') && !wasDown) useAntibiotic();
+  if ((code === 'KeyE' || code === 'KeyH') && !wasDown) useAntibiotic();
 });
 window.addEventListener('keyup', (e) => {
-  keys[e.code] = false;
+  const code = eventCode(e);
+  keys[code] = false;
+  if (code === 'Enter' || code === 'NumpadEnter') {
+    fireKeyHeld = false;
+    if (!fireMouseHeld && !padHooks.firing && !fireTouchHeld) stopFiringInput();
+  }
   if (!keys['KeyW'] && !keys['KeyA'] && !keys['KeyS'] && !keys['KeyD'] && state.moveInput.length() < 0.1) {
     state.tacSprintEngaged = false;
   }
-  if (e.code === 'KeyG' || e.code === 'ShiftRight') {
+  if (code === 'KeyG' || code === 'ShiftRight') {
     if (!padHooks.grappling && !grappleTouchHeld) cutGrappleLine(true, true);
   }
 });
@@ -21423,8 +22157,16 @@ window.addEventListener('mouseup', (e) => {
 });
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('mousemove', (e) => {
-  if (!state.isPaused && !state.isCustomizingHUD && state.activeMode && !state.playerDead && document.pointerLockElement === canvas) {
+  if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+  if (document.pointerLockElement === canvas) {
     applyLook(e.movementX * 0.0022, e.movementY * 0.0022);
+    return;
+  }
+  // a TV's magic remote, or a browser without pointer lock: the pointer moving
+  // over the view still turns the camera, so aiming never depends on the lock
+  if (e.target === canvas) {
+    const dx = e.movementX || 0, dy = e.movementY || 0;
+    if (dx || dy) applyLook(dx * 0.0022, dy * 0.0022);
   }
 });
 
@@ -27189,6 +27931,8 @@ function padVisibleMenu() {
     settingsView,
     skinsScreen,
     loadoutScreen,
+    document.getElementById('friends-screen'),
+    document.getElementById('private-overlay'),
     gameModeScreen,
     mapSelectScreen,
     document.getElementById('duel-screen'),
@@ -27536,6 +28280,7 @@ function animate(now) {
   }
 
   pollGamepad(dt);
+  updateKeyLook(dt);
   updatePlayer(dt);
   updateRain(dt);
   updateSpectate(dt);
