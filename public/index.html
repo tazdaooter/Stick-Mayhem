@@ -18688,14 +18688,12 @@ function dressCharacter(character, look) {
     // ---- gap fillers: close the joins every outfit used to leave open ----
     // the neck base under every top: a crew-neck liner in the top's own trim
     // colour so the chest shell always meets the neck
-    const topNeckCol = L.shirt === 'vest' ? C.vestTrim
-      : (L.shirt === 'jersey' ? C.jerseyTrim
-      : (L.shirt === 'solohood' ? C.soloTrim
-      : (L.shirt === 'techjacket' ? C.techTrim
-      : (L.shirt === 'scuba' ? C.lumenTrim
-      : (L.shirt === 'flametee' ? C.flameWash
-      : (L.shirt === 'hoodie' ? C.hoodieTrim
-      : (L.shirt === 'tee' ? C.teeTrim : C.shirtTrim)))))));
+    const neckCols = {
+      vest: C.vestTrim, jersey: C.jerseyTrim, solohood: C.soloTrim,
+      techjacket: C.techTrim, scuba: C.lumenTrim, flametee: C.flameWash,
+      hoodie: C.hoodieTrim, tee: C.teeTrim, jacket: C.shirtTrim
+    };
+    const topNeckCol = neckCols[L.shirt] || C.shirtTrim;
     if (L.shirt) {
       add(d.torsoMesh, new THREE.CylinderGeometry(0.072, 0.086, 0.055, 14, 1, true), clothMat(topNeckCol), 0, 0.338, 0);
     }
@@ -18706,9 +18704,10 @@ function dressCharacter(character, look) {
     // long sleeves: an under-cuff inside the sleeve end so no bare wrist shows
     const longTop = L.shirt === 'jacket' || L.shirt === 'hoodie' || L.shirt === 'solohood' || L.shirt === 'techjacket' || L.shirt === 'scuba';
     if (longTop) {
-      const cuffCol = L.shirt === 'solohood' ? C.soloHot
-        : (L.shirt === 'techjacket' ? C.techTrim
-        : (L.shirt === 'scuba' ? C.lumenAccent : topNeckCol));
+      const cuffCols = {
+        solohood: C.soloHot, techjacket: C.techTrim, scuba: C.lumenAccent
+      };
+      const cuffCol = cuffCols[L.shirt] || topNeckCol;
       arms.forEach((a) => add(a.jointPivot, new THREE.CylinderGeometry(S.armRadius + 0.004, S.armRadius + 0.002, 0.07, 12), clothMat(cuffCol), 0, -S.armLower * 0.86, 0));
     }
     // the ankle under every pair of pants that meets shoes: a sock cuff in the
@@ -18780,20 +18779,16 @@ function dressViewModel(look) {
   // thigh, bare legs stay the character
   const fullPants = L.pants === 'cargo' || L.pants === 'tactical' || L.pants === 'sagging' ||
     L.pants === 'techpants' || L.pants === 'leggings' || L.pants === 'ripped';
-  const legColor = L.pants === 'cargo' ? C.pants
-    : (L.pants === 'tactical' ? C.tactical
-    : (L.pants === 'sagging' ? C.sagging
-    : (L.pants === 'techpants' ? C.tech
-    : (L.pants === 'leggings' ? C.lumen
-    : (L.pants === 'ripped' ? C.ripped
-    : (L.pants === 'shorts' ? C.shorts : skinBody))))));
-  const kneeColor = L.pants === 'cargo' ? C.pantsTrim
-    : (L.pants === 'tactical' ? C.tacticalPad
-    : (L.pants === 'sagging' ? C.saggingTrim
-    : (L.pants === 'techpants' ? C.techTrim
-    : (L.pants === 'leggings' ? C.lumenTrim
-    : (L.pants === 'ripped' ? C.rippedSkin
-    : (L.pants === 'shorts' ? C.shortsTrim : skinTrim)))));
+  const legColors = {
+    cargo: C.pants, tactical: C.tactical, sagging: C.sagging,
+    techpants: C.tech, leggings: C.lumen, ripped: C.ripped, shorts: C.shorts
+  };
+  const kneeColors = {
+    cargo: C.pantsTrim, tactical: C.tacticalPad, sagging: C.saggingTrim,
+    techpants: C.techTrim, leggings: C.lumenTrim, ripped: C.rippedSkin, shorts: C.shortsTrim
+  };
+  const legColor = legColors[L.pants] || skinBody;
+  const kneeColor = kneeColors[L.pants] || skinTrim;
   paint(slideThigh.group, pick(legColor, MAGMA.rock));
   paint(slideShin.group, pick(fullPants ? legColor : skinBody, MAGMA.rock));
   paint(slideKnee, pick(kneeColor, MAGMA.glow));
