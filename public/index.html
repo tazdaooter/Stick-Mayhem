@@ -12033,13 +12033,13 @@ function buildSakuraMap() {
   solid(bWood, 1.4, 1.4, 1.4, -11.6, 2.3, -2.2);
   solid(bWood, 1.6, 1.6, 1.6, 6.0, 0.8, -8.0);
   solid(bWood, 1.4, 1.4, 1.4, 6.0, 2.3, -8.0);
-  // cloth screens hanging between red posts (you walk under them)
+  // cloth screens hanging high between red posts (clear view under them)
   for (const sz of [12.4, -12.4]) {
-    [-2.1, 2.1].forEach((x) => solid(bRedDark, 0.2, 2.9, 0.2, x, 1.45, sz));
-    clAddBox(bBanner, 4.0, 1.25, 0.08, 0, 2.15, sz, 2.0);
-    addBoxCollider(4.0, 1.25, 0.12, 0, 2.15, sz);
-    clAddBox(bRedDark, 4.3, 0.16, 0.16, 0, 2.86, sz, 2.0);
-    clAddBox(bSun, 0.62, 0.62, 0.1, 0, 2.15, sz, 2.0);
+    [-2.1, 2.1].forEach((x) => solid(bRedDark, 0.2, 3.9, 0.2, x, 1.95, sz));
+    clAddBox(bBanner, 4.0, 1.25, 0.08, 0, 2.8, sz, 2.0);
+    addBoxCollider(4.0, 1.25, 0.12, 0, 2.8, sz);
+    clAddBox(bRedDark, 4.3, 0.16, 0.16, 0, 3.5, sz, 2.0);
+    clAddBox(bSun, 0.62, 0.62, 0.1, 0, 2.8, sz, 2.0);
   }
 
   // the dark timber wall round the courtyard, with the high invisible seal
@@ -17069,9 +17069,9 @@ function openMapSelectForMode(modeKey) {
   // the Neon hall is a One in the Chamber map only
   const neonCard = document.getElementById('btn-map-neon');
   if (neonCard) neonCard.style.display = isOneChamber ? '' : 'none';
-  // Sakura plays in the arena modes only (never the solo range or the special maps)
+  // Sakura plays in every arena mode (never the solo range or the special maps)
   const sakuraCard = document.getElementById('btn-map-sakura');
-  if (sakuraCard) sakuraCard.style.display = (ownMap || !isSakuraMode(modeKey)) ? 'none' : '';
+  if (sakuraCard) sakuraCard.style.display = isSakuraMode(modeKey) ? '' : 'none';
   gameModeScreen.classList.remove('open');
   mapSelectScreen.classList.add('open');
 }
@@ -17097,7 +17097,7 @@ const PICK_MAP_NAMES = {
 };
 // Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
 // keep their marks on it, the free-for-all ones their lanes
-const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'juggernaut', 'kill-confirmed'];
+const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'quick-draw', 'juggernaut', 'kill-confirmed'];
 function isSakuraMode(mode) { return SAKURA_MODES.indexOf(mode) >= 0; }
 // Each of the newest modes plays on a map of its own, built for its rules.
 const MODE_OWN_MAP = {
@@ -25396,8 +25396,8 @@ function duelSpawnAt(teamSize, team, slot, mapKey = null) {
   const x = (s - (n - 1) * 0.5) * 3.2;
   const key = mapKey || (state && state.activeMap) || 'shooting-range';
   if (key === 'sakura') {
-    // Sakura: team 0 beside the gate on the +Z side, team 1 past it on -Z
-    const z = (team | 0) === 0 ? 13.0 : -6.5;
+    // Sakura: two facing marks inside the gate, clear down the stone path
+    const z = (team | 0) === 0 ? 7.4 : -7.4;
     return [x * 0.9, 0, z];
   }
   if (key === 'dustline') {
@@ -25508,7 +25508,8 @@ function quickDrawRoundsPlayed() {
   return (duel.kills[0] | 0) + (duel.kills[1] | 0);
 }
 function quickDrawSpawnEnemy() {
-  const sp = duelSpawnAt(1, 1, 0, 'dustline');
+  // the enemy stands on the map's own team-1 mark (Dustline or Sakura)
+  const sp = duelSpawnAt(1, 1, 0, state.activeMap || 'dustline');
   const floorY = getSupportHeightAtPoint(sp[0], sp[2], 0.05);
   const bot = spawnTarget(sp[0], sp[2], 'pvp', {
     isPvP: true, maxHp: 300, name: 'DUELIST'
@@ -25581,7 +25582,7 @@ function updateQuickDraw(dt) {
         enemy = quickDraw.enemy;
       }
       if (enemy) {
-        const sp = duelSpawnAt(1, 1, 0, 'dustline');
+        const sp = duelSpawnAt(1, 1, 0, state.activeMap || 'dustline');
         const floorY = getSupportHeightAtPoint(sp[0], sp[2], 0.05);
         const ud = enemy.userData;
         ud.isDead = false;
@@ -25596,7 +25597,7 @@ function updateQuickDraw(dt) {
       // online: an enemy bot hosted here goes back on its own mark too
       const en = quickDrawEnemyEntity();
       if (en) {
-        const sp = duelSpawnAt(1, 1, 0, 'dustline');
+        const sp = duelSpawnAt(1, 1, 0, state.activeMap || 'dustline');
         const floorY = getSupportHeightAtPoint(sp[0], sp[2], 0.05);
         en.position.set(sp[0], floorY, sp[2]);
       }

@@ -156,7 +156,7 @@ export class MatchRoom extends Room {
     }
     if (mode === "duel") map = opts.map === "overhaul" ? "overhaul" : (opts.map === "neon" ? "neon" : (opts.map === "sakura" ? "sakura" : "shooting-range"));
     // each of the new modes owns its own map (or Sakura)
-    if (mode === "quick-draw") map = "dustline";
+    if (mode === "quick-draw") map = opts.map === "sakura" ? "sakura" : "dustline";
     if (mode === "juggernaut") map = opts.map === "sakura" ? "sakura" : "foundry";
     if (mode === "kill-confirmed") map = opts.map === "sakura" ? "sakura" : "skyline";
     if (mode === "grapple-trial") map = "vertical";
