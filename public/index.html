@@ -18864,6 +18864,7 @@ function setPerspective(mode, save = true) {
   camera.position.set(0, 0, 0);
   state.perspDist = undefined;
   state.perspAimBlend = 0;
+  state.perspSide = undefined;
 }
 function loadPerspective() {
   let saved = null;
@@ -19925,6 +19926,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   camera.position.set(0, 0, 0);
   state.perspDist = undefined;
   state.perspAimBlend = 0;
+  state.perspSide = undefined;
   applyPerspectiveLayers();
   state.score = 0;
   state.matchShots = 0;
@@ -24705,7 +24707,12 @@ const TPS_HIP_DIST = 3.4;      // metres behind her at the hip
 const TPS_AIM_DIST = 2.15;     // and pulled in on the sights
 const TPS_HIP_UP = 0.55;       // the seat above her eyes at the hip
 const TPS_AIM_UP = 0.42;
-const TPS_AIM_SIDE = 0.55;      // the shoulder shift while aiming
+// Fortnite's framing: she never covers the middle of the screen. At rest the
+// camera already sits a little to her right; running and hip-firing slide it
+// further over, and the sights take it the rest of the way to the shoulder.
+const TPS_HIP_SIDE = 0.16;      // idle, hip-fire: a small shift off her
+const TPS_RUN_SIDE = 0.30;      // added while running: the target stays clear
+const TPS_AIM_SIDE = 0.60;      // aiming: over her right shoulder
 function updatePerspectiveCamera(dt) {
   const third = isThirdPerson() && !state.playerDead;
   if (!third) {
@@ -24723,8 +24730,18 @@ function updatePerspectiveCamera(dt) {
   state.perspAimBlend = THREE.MathUtils.lerp(state.perspAimBlend || 0, aimTarget, Math.min(1, 12 * dt));
   const aim = state.perspAimBlend;
   const wantDist = THREE.MathUtils.lerp(TPS_HIP_DIST, TPS_AIM_DIST, aim);
-  const wantSide = TPS_AIM_SIDE * aim;
   const wantUp = THREE.MathUtils.lerp(TPS_HIP_UP, TPS_AIM_UP, aim);
+
+  // the sideways seat: a small shift at rest, more while running or hip-firing
+  // so she never sits over what she is aiming at, and the shoulder on the sights
+  const moveSpeedNow = Math.hypot(state.velX, state.velZ);
+  const runAmt = THREE.MathUtils.clamp((moveSpeedNow - 1.5) / 5.5, 0, 1);
+  const hipSide = TPS_HIP_SIDE + TPS_RUN_SIDE * runAmt;
+  const wantSideTarget = THREE.MathUtils.lerp(hipSide, TPS_AIM_SIDE, aim);
+  state.perspSide = state.perspSide === undefined
+    ? wantSideTarget
+    : THREE.MathUtils.lerp(state.perspSide, wantSideTarget, Math.min(1, 9 * dt));
+  const wantSide = state.perspSide;
 
   const px = head.position.x;
   const py = head.position.y;
