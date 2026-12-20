@@ -49,6 +49,8 @@ export const MatchState = schema({
   phase: t.string().default("lobby"),
   // the host of this room (a private / squad room's host starts the match)
   hostId: t.string().default(""),
+  // a friends-only private room fills no bots; a squad room and public rooms do
+  fillBots: t.boolean().default(true),
   humans: t.uint8().default(0),
   bots: t.uint8().default(0),
   maxPlayers: t.uint8().default(25),

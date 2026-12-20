@@ -20833,13 +20833,16 @@ const SMNet = {
     if (!this.friendRoom) return;
     const el = smEl('private-overlay');
     if (!el || !el.classList.contains('open')) return;
-    const modeTitle = SM_MODE_TITLES[this.mode] || this.mode || '';
-    const mapTitle = SM_MAP_TITLES[this.map] || this.map || '';
+    const st = this.roomState;
+    const modeKey = (st && st.mode) || this.mode;
+    const mapKey = (st && st.map) || this.map;
+    const fillBots = (st && typeof st.fillBots === 'boolean') ? st.fillBots : this.friendFillBots;
+    const modeTitle = SM_MODE_TITLES[modeKey] || modeKey || '';
+    const mapTitle = SM_MAP_TITLES[mapKey] || mapKey || '';
     const line = smEl('private-mode-line');
     if (line) line.textContent = modeTitle + ' · ' + mapTitle;
     const title = smEl('private-title');
-    if (title) title.textContent = this.friendFillBots ? 'SQUAD ROOM' : 'PRIVATE ROOM';
-    const st = this.roomState;
+    if (title) title.textContent = fillBots ? 'SQUAD ROOM' : 'PRIVATE ROOM';
     const hostId = (st && st.hostId) || this.hostId || '';
     const isHost = !!hostId && hostId === this.sessionId;
     const code = (this.room && this.room.roomId) || '—';
@@ -20869,7 +20872,7 @@ const SMNet = {
     }
     const note = smEl('private-note');
     if (note) {
-      note.textContent = this.friendFillBots
+      note.textContent = fillBots
         ? 'Squad room — empty seats are filled with bots when the host starts.'
         : 'Friends only — no bots. Share the code: they tap PLAY WITH FRIENDS and JOIN ROOM.';
     }

@@ -146,6 +146,7 @@ export class MatchRoom extends Room {
     this.isPrivate = !!opts.private;
     this.fillBots = this.isPrivate ? (opts.fillBots !== false) : true;
     this.state.hostId = "";
+    this.state.fillBots = this.fillBots;
     this.minHumans = limits.minHumans;
     this.maxClients = mode === "duel" ? teamSize * 2 : limits.maxClients;
 
