@@ -14208,6 +14208,9 @@ const state = {
   matchHits: 0,
   matchHeadshots: 0,
   stepTimer: 0,
+  streak: 0,
+  uavTimer: 0,
+  overdriveTimer: 0,
   grappleCooldown: 0,
   grappleHangTimer: 0,
   grapplePoint: new THREE.Vector3(),
@@ -14380,6 +14383,7 @@ function startReload() {
   state.isReloading = true;
   state.reloadDuration = getReloadDuration(spec);
   state.reloadTimer = state.reloadDuration;
+  if (state.overdriveTimer > 0) { state.reloadDuration = 0.16; state.reloadTimer = 0.16; }
   state.reloadMagOutSoundPlayed = false;
   state.reloadMagInSoundPlayed = false;
   if (state.isADS) {
@@ -15013,6 +15017,10 @@ function showTitleScreen() {
   state.grappleCooldown = 0;
   state.grenades = 2;
   updateThrowButtonUI();
+  state.streak = 0;
+  state.uavTimer = 0;
+  state.overdriveTimer = 0;
+  clearUavMarkers();
   state.nearLoot = null;
   cancelHudDrag();
   cancelHealing();
@@ -15268,6 +15276,10 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.grappleCooldown = 0;
   state.grenades = 2;
   updateThrowButtonUI();
+  state.streak = 0;
+  state.uavTimer = 0;
+  state.overdriveTimer = 0;
+  clearUavMarkers();
   state.maxHp = (isFFA || isBR || isDuel) ? 300 : 100;
   state.hp = state.maxHp;
   state.brHeals = (isFFA || isDuel) ? 1 : 0;
@@ -17861,6 +17873,10 @@ function fireShotgun(spec) {
 function eliminateBot(obj, zone = 'body') {
   state.score++;
   padRumble(0.8, 0.6, 110);
+  if (state.activeMode === 'free-for-all' && !state.gunGame && !state.oneChamber) {
+    state.streak = (state.streak | 0) + 1;
+    checkKillstreak();
+  }
   if (state.gunGame) {
     advanceGunGame();
   } else if (state.oneChamber) {
@@ -21365,6 +21381,124 @@ function updateWeaponStatsUI() {
   }).join('');
 }
 
+// ---- killstreaks (Free For All) --------------------------------------------
+// 3 kills: UAV (enemies glow red through walls for 15 s). 5: Airstrike (three
+// bombs on the enemy cluster). 7: Resupply (ammo, frags and a medkit).
+// 10: Overdrive (rapid fire and instant reloads for 12 s).
+const uavMarkers = [];
+function clearUavMarkers() {
+  for (let i = uavMarkers.length - 1; i >= 0; i--) {
+    const m = uavMarkers[i];
+    if (m.sprite.parent) m.sprite.parent.remove(m.sprite);
+    m.mat.dispose();
+  }
+  uavMarkers.length = 0;
+}
+function activateUAV() {
+  state.uavTimer = 15;
+  clearUavMarkers();
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t.userData || !t.userData.isPvP || t.userData.isDead) continue;
+    const mat = new THREE.SpriteMaterial({
+      map: getKillGlowTexture(), color: new THREE.Color(0xff4040).convertSRGBToLinear(),
+      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false
+    });
+    const spr = new THREE.Sprite(mat);
+    spr.position.set(0, 1.25, 0);
+    spr.scale.setScalar(1.15);
+    spr.renderOrder = 30;
+    t.add(spr);
+    uavMarkers.push({ sprite: spr, mat });
+  }
+  showProgressToast('UAV ONLINE', 'ENEMIES GLOW RED THROUGH WALLS · 15s');
+  padRumble(0.3, 0.5, 90);
+}
+function callAirstrike() {
+  showProgressToast('AIRSTRIKE', 'BOMBS INCOMING');
+  const list = targets.filter((t) => t.userData && t.userData.isPvP && !t.userData.isDead && t.visible);
+  list.sort((a, b) => a.userData.hp - b.userData.hp);
+  const strikes = list.slice(0, 3);
+  for (let i = 0; i < strikes.length; i++) {
+    const bot = strikes[i];
+    setTimeout(() => {
+      if (!state.activeMode || state.brEnded || !bot || bot.userData.isDead) return;
+      const pos = bot.position.clone(); pos.y += 0.9;
+      const mat = new THREE.SpriteMaterial({
+        map: getKillGlowTexture(), color: new THREE.Color(0xffb060).convertSRGBToLinear(),
+        transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const spr = new THREE.Sprite(mat);
+      spr.position.copy(pos); spr.scale.setScalar(1.4); scene.add(spr);
+      setTimeout(() => { scene.remove(spr); mat.dispose(); }, 260);
+      for (let k = 0; k < targets.length; k++) {
+        const t = targets[k];
+        if (!t.userData || !t.userData.isPvP || t.userData.isDead) continue;
+        if (t.position.distanceTo(pos) <= 4.2) damageTarget(t, 220, 'body', pos);
+      }
+      const ctx = ensureAudio();
+      if (ctx && noiseBuffer) {
+        const master = ctx.createGain();
+        master.gain.setValueAtTime(0.5, ctx.currentTime);
+        master.connect(ctx.destination);
+        soundNoise(ctx, master, { t: ctx.currentTime, type: 'lowpass', freq: 1500, freqTo: 100, decay: 0.6, gain: 1.0, q: 0.7, attack: 0.004 });
+        soundTone(ctx, master, { t: ctx.currentTime, type: 'triangle', freq: 120, freqTo: 34, decay: 0.5, gain: 0.9 });
+      }
+      padRumble(1.0, 0.8, 180);
+    }, 420 + i * 430);
+  }
+}
+function streakResupply() {
+  const spec = getEquippedWeaponSpec();
+  state.ammo = spec.magSize || MAG_SIZE;
+  state.isReloading = false;
+  state.grenades = 2;
+  state.brHeals = Math.min(2, (state.brHeals || 0) + 1);
+  updateThrowButtonUI();
+  updateHUD();
+  showProgressToast('RESUPPLY', 'AMMO, FRAG AND MEDKIT REFILLED');
+}
+function activateOverdrive() {
+  state.overdriveTimer = 12;
+  showProgressToast('OVERDRIVE', 'RAPID FIRE AND INSTANT RELOADS · 12s');
+  padRumble(0.4, 0.6, 100);
+}
+function checkKillstreak() {
+  const s = state.streak | 0;
+  if (s === 3) activateUAV();
+  else if (s === 5) callAirstrike();
+  else if (s === 7) streakResupply();
+  else if (s === 10) activateOverdrive();
+}
+let streakHudAcc = 0;
+function updateKillstreaks(dt) {
+  if (state.uavTimer > 0) {
+    state.uavTimer -= dt;
+    if (state.uavTimer <= 0) { state.uavTimer = 0; clearUavMarkers(); }
+  } else if (uavMarkers.length) {
+    clearUavMarkers();
+  }
+  if (state.overdriveTimer > 0) {
+    state.overdriveTimer -= dt;
+    if (state.overdriveTimer < 0) state.overdriveTimer = 0;
+    if (state.isFiring && state.fireCooldown > 0.045) state.fireCooldown = 0.045;
+  }
+  // show the timers next to the score (only in Free For All, not the new modes)
+  if (state.activeMode === 'free-for-all' && !state.gunGame && !state.oneChamber) {
+    streakHudAcc += dt;
+    if (streakHudAcc >= 0.2 || state.uavTimer > 0 || state.overdriveTimer > 0) {
+      streakHudAcc = 0;
+      const el = document.getElementById('score-val');
+      if (el) {
+        let txt = String(state.score);
+        if (state.uavTimer > 0) txt += ' · UAV ' + Math.ceil(state.uavTimer) + 's';
+        if (state.overdriveTimer > 0) txt += ' · OVERDRIVE ' + Math.ceil(state.overdriveTimer) + 's';
+        if (el.textContent !== txt) el.textContent = txt;
+      }
+    }
+  }
+}
+
 // ---- special offline modes: Gun Game and One in the Chamber ------------------
 const GUN_GAME_LADDER = ['g17', 'mp5', 'm4', 'ak47', 'scarh', 'p90', 'shotgun', 'sniper', 'knife'];
 function applyGunGameWeapon() {
@@ -22167,6 +22301,7 @@ function animate(now) {
   smScoreboardTick(dt);
   updateBullets(dt);
   updateGrenades(dt);
+  updateKillstreaks(dt);
   updateKillDustFX(dt);
   if (state.activeMode === 'battle-royale' && !state.brEnded) {
     updateCaseProximity();
