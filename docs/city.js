@@ -469,8 +469,8 @@
       queries.push({ box: denseBox + ' AND height_roof > 100', offset: i * 2000, limit: 2000, name: 'manhattan-tall' });
     }
     // plus a spread sample of the low-rise blocks
-    for (let i = 0; i < 6; i++) {
-      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 6), limit: 2000, name: 'manhattan' });
+    for (let i = 0; i < 10; i++) {
+      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 10), limit: 2000, name: 'manhattan' });
     }
     // downtown Brooklyn, Long Island City, downtown Bronx, Jamaica
     const spots = [
@@ -484,8 +484,8 @@
       queries.push({ box: b, offset: 2000, limit: 2000, name: 'spot' });
     });
     // spread through the whole footprint dataset for the rest of the city
-    for (let i = 0; i < 4; i++) {
-      queries.push({ box: null, offset: Math.floor(i * total / 4), limit: 2000, name: 'sample' });
+    for (let i = 0; i < 6; i++) {
+      queries.push({ box: null, offset: Math.floor(i * total / 6), limit: 2000, name: 'sample' });
     }
 
     const results = [];
@@ -888,7 +888,7 @@
         world.line.seg(xs[(k - 1) * 2], world.hAt(xs[(k - 1) * 2], xs[(k - 1) * 2 + 1]) + 0.0022, xs[(k - 1) * 2 + 1],
           xs[k * 2], world.hAt(xs[k * 2], xs[k * 2 + 1]) + 0.0022, xs[k * 2 + 1]);
       }
-      if (s.w >= 0.014) {
+      if (s.w >= 0.0095) {
         const hw = s.w / 2;
         for (let k = 1; k < pts.length; k++) {
           const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
@@ -2020,6 +2020,7 @@
     let yHouses = 0, yReal = 0;
     try { yReal = addOsmBuildings(world, yOsm); } catch (e) { yReal = 0; }
     if (yReal < 200) yHouses = addYonkersHouses(world, yStreets);
+    else yHouses = addYonkersHouses(world, yStreets);
     report('hydrants', 1);
     let bInfo = { built: 0, hollow: 0 };
     try {
