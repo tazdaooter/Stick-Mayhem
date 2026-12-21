@@ -1850,6 +1850,82 @@
     return cells;
   }
 
+  // Yonkers real footprints from OpenStreetMap (Overpass, dresel North America mirror)
+  async function loadYonkersBuildings(report) {
+    const boxes = [
+      '40.885,-73.945,40.940,-73.900', '40.885,-73.900,40.940,-73.855',
+      '40.940,-73.945,40.995,-73.900', '40.940,-73.900,40.995,-73.855'
+    ];
+    const out = [];
+    let done = 0;
+    const CONC = 2;
+    let qi = 0;
+    async function worker() {
+      while (qi < boxes.length) {
+        const box = boxes[qi++];
+        const q = '[out:json][timeout:25];way["building"](' + box + ');out geom;';
+        let j = null;
+        for (let attempt = 0; attempt < 2 && !j; attempt++) {
+          try {
+            const r = await fetch('https://ovp.dresel.systems/api-na/interpreter?data=' + encodeURIComponent(q));
+            if (r.ok) j = await r.json();
+          } catch (e) { /* retry once */ }
+          if (!j) await new Promise(function (res) { setTimeout(res, 900); });
+        }
+        if (j && j.elements) {
+          j.elements.forEach(function (e) {
+            if (!e.geometry || e.geometry.length < 4) return;
+            out.push(e);
+          });
+        }
+        done++;
+        if (report) report('yonkers', done / boxes.length);
+      }
+    }
+    const ws = [];
+    for (let i = 0; i < CONC; i++) ws.push(worker());
+    await Promise.all(ws);
+    return out;
+  }
+  function addOsmBuildings(world, elements) {
+    if (!elements || !elements.length) return 0;
+    let built = 0;
+    const seen = new Set();
+    const yRings = world.yonkersRings || [];
+    elements.forEach(function (e) {
+      const pts = e.geometry.map(function (p) { return [p.lon, p.lat]; });
+      if (pts.length < 4) return;
+      const f0 = pts[0], fl = pts[pts.length - 1];
+      if (f0[0] === fl[0] && f0[1] === fl[1]) pts.pop();
+      if (pts.length < 3) return;
+      const simp = simplifyRing(pts, 0.0000065);
+      if (simp.length < 3) return;
+      const area = ringAreaM2(simp);
+      if (area < 28) return;
+      const ring = simp.map(function (p) { return [X(p[0]), Z(p[1])]; });
+      let cx = 0, cz = 0;
+      ring.forEach(function (p) { cx += p[0]; cz += p[1]; });
+      cx /= ring.length; cz /= ring.length;
+      let inY = yRings.length === 0;
+      for (let k = 0; k < yRings.length && !inY; k++) if (pointInRing(cx, cz, yRings[k])) inY = true;
+      if (!inY) return;
+      const key = Math.round(cx * 1200) + '_' + Math.round(cz * 1200);
+      if (seen.has(key)) return;
+      seen.add(key);
+      const tg = e.tags || {};
+      let hm = 0;
+      if (tg.height) hm = parseFloat(tg.height) || 0;
+      else if (tg['building:levels']) hm = (parseFloat(tg['building:levels']) || 0) * 3.2;
+      if (!hm || hm < 2.5) hm = 5.5 + Math.min(14, Math.sqrt(area) * 0.12);
+      if (hm > 120) hm = 120;
+      try {
+        buildOneBuilding(world, { ring: ring, area: area, h: hm * 0.001, cx: cx, cz: cz }, false);
+        built++;
+      } catch (err) { /* skip a bad footprint */ }
+    });
+    return built;
+  }
+
   // ----------------------------------------------------------------- build everything
   async function buildCity(opts) {
     opts = opts || {};
@@ -1905,9 +1981,11 @@
       world.error = (world.error ? world.error + ' · ' : '') + 'buildings: ' + (e && e.message ? e.message : e);
       return [];
     });
-    const loaded = await Promise.all([streetsP, yonkersP, pagesP]);
+    const yOsmP = loadYonkersBuildings().catch(function () { return []; });
+    const loaded = await Promise.all([streetsP, yonkersP, pagesP, yOsmP]);
     const streets = loaded[0], pages = loaded[2];
     let yStreets = loaded[1];
+    const yOsm = loaded[3] || [];
     // keep only the TIGER streets that actually run through Yonkers (the bbox spills into its neighbours)
     if (yonkersRings.length && yStreets.length) {
       yStreets = yStreets.filter(function (s) {
@@ -1918,7 +1996,9 @@
       });
     }
     const st = addStreets(world, streets.concat(yStreets));
-    const yHouses = addYonkersHouses(world, yStreets);
+    let yHouses = 0, yReal = 0;
+    try { yReal = addOsmBuildings(world, yOsm); } catch (e) { yReal = 0; }
+    if (yReal < 200) yHouses = addYonkersHouses(world, yStreets);
     report('hydrants', 1);
     let bInfo = { built: 0, hollow: 0 };
     try {
