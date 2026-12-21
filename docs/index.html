@@ -7152,6 +7152,30 @@ function gtaLerpRot(obj, x, y, z, k) {
   obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, z, k);
 }
 
+// Put a character's GTA / FiveM state and pose back to a clean stand.
+function resetGtaCharacterPose(d) {
+  if (!d) return;
+  d.gtaRagdoll = null;
+  d.gtaSwitch = 0;
+  d.gtaMoveBlend = 0;
+  d.gtaAimBlend = 0;
+  d.gtaPhase = 0;
+  d.gtaIdleTime = 0;
+  if (d.bodyRig) {
+    d.bodyRig.rotation.set(0, 0, 0);
+    d.bodyRig.position.set(0, 0.88, 0);
+  }
+  if (d.torsoMesh) d.torsoMesh.rotation.set(0, 0, 0);
+  if (d.headMesh) d.headMesh.rotation.set(0, 0, 0);
+  [d.leftArm, d.rightArm, d.leftLeg, d.rightLeg].forEach((limb) => {
+    if (!limb) return;
+    limb.rootPivot.rotation.set(0, 0, 0);
+    limb.jointPivot.rotation.set(0, 0, 0);
+  });
+  if (d.leftShoulderJoint) d.leftShoulderJoint.rotation.set(0, 0, 0);
+  if (d.rightShoulderJoint) d.rightShoulderJoint.rotation.set(0, 0, 0);
+}
+
 // Planar 2-bone leg IK for the shared rig: puts the ankle on the root's floor
 // in front of / behind the hip. (0.48 + 0.46 m legs, hip at the pelvis.)
 function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
@@ -19499,16 +19523,7 @@ function respawnPlayerInFFA() {
   state.gtaSwitchTimer = 0;
   state.gtaSwitchDur = 0;
   if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
-    const gtaD = playerCharacter.userData;
-    gtaD.gtaRagdoll = null;
-    gtaD.gtaSwitch = 0;
-    gtaD.gtaMoveBlend = 0;
-    gtaD.gtaAimBlend = 0;
-    gtaD.gtaPhase = 0;
-    if (gtaD.bodyRig) {
-      gtaD.bodyRig.rotation.set(0, 0, 0);
-      gtaD.bodyRig.position.set(0, 0.88, 0);
-    }
+    resetGtaCharacterPose(playerCharacter.userData);
   }
   state.lastKiller = null;
   state.killcam = null;
@@ -20088,17 +20103,8 @@ function showTitleScreen() {
   state.gtaPlayerDeathRagdoll = false;
   state.gtaPlayerRagdoll = 0;
   if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
-    playerCharacter.userData.gtaRagdoll = null;
+    resetGtaCharacterPose(playerCharacter.userData);
     playerCharacter.userData.gtaMove = null;
-    playerCharacter.userData.gtaSwitch = 0;
-    playerCharacter.userData.gtaMoveBlend = 0;
-    playerCharacter.userData.gtaAimBlend = 0;
-    playerCharacter.userData.gtaPhase = 0;
-    playerCharacter.userData.gtaIdleTime = 0;
-    if (playerCharacter.userData.bodyRig) {
-      playerCharacter.userData.bodyRig.rotation.set(0, 0, 0);
-      playerCharacter.userData.bodyRig.position.set(0, 0.88, 0);
-    }
   }
   // Quitting really ends the match: an online room is left, and the bots and
   // the map are taken out of the world, so nothing keeps playing behind the
@@ -20773,17 +20779,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.gtaPlayerDeathRagdoll = false;
   state.gtaPlayerRagdoll = 0;
   if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
-    playerCharacter.userData.gtaRagdoll = null;
+    resetGtaCharacterPose(playerCharacter.userData);
     playerCharacter.userData.gtaMove = null;
-    playerCharacter.userData.gtaSwitch = 0;
-    playerCharacter.userData.gtaMoveBlend = 0;
-    playerCharacter.userData.gtaAimBlend = 0;
-    playerCharacter.userData.gtaPhase = 0;
-    playerCharacter.userData.gtaIdleTime = 0;
-    if (playerCharacter.userData.bodyRig) {
-      playerCharacter.userData.bodyRig.rotation.set(0, 0, 0);
-      playerCharacter.userData.bodyRig.position.set(0, 0.88, 0);
-    }
   }
   // the view seat starts clean for the match: first person at her eyes, third
   // person behind her shoulder, her own body on the layer her camera draws
