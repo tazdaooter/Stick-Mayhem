@@ -19196,7 +19196,7 @@ function getPlayerSnapshot() {
     crouching: state.isCrouching,
     tacSprint: state.wasTacSprinting,
     ads: state.isADS,
-    knife: state.usingKnife,
+    knife: state.usingKnife && !(state.activeMode === 'role-play' && !!state.rpHands),
     slash: state.slashTimer,
     lean: Math.sign(state.slideRoll) || 1,
     pitch: state.pitch,
@@ -19204,7 +19204,8 @@ function getPlayerSnapshot() {
     // and her hands are empty otherwise, so the outside view matches
     weapon: state.unarmed
       ? ((state.throwHolding || state.throwAnimTimer > 0) ? 'tomahawk' : 'hands')
-      : (state.usingKnife ? 'knife' : getEquippedWeaponSpec().id),
+      : ((state.activeMode === 'role-play' && state.rpHands) ? 'hands'
+        : (state.usingKnife ? 'knife' : getEquippedWeaponSpec().id)),
     shots: state.shotCount || 0,
     // the body's own action poses, so a reload or a throw reads from outside
     reload: state.isReloading
@@ -19223,6 +19224,18 @@ function getPlayerSnapshot() {
   };
 }
 
+// Empty hands (Role Play's third slot, a Tomahawk Tag runner): no gun, no knife.
+function setCharacterHands(d) {
+  if (d.gunMesh) { if (d.gunHolder) d.gunHolder.remove(d.gunMesh); d.gunMesh = null; }
+  d.gunFlash = null;
+  if (d.knifeMesh) d.knifeMesh.visible = false;
+  d.weaponId = 'hands';
+  d.hasFirearm = false;
+  d.aiUsingKnife = false;
+  if (d.gunHolder) d.gunHolder.visible = false;
+  d.gtaSwitch = 0;
+}
+
 function applyCharacterSnapshot(character, snap, dt) {
   if (snap.look) dressCharacter(character, snap.look);
   character.visible = snap.alive;
@@ -19232,7 +19245,10 @@ function applyCharacterSnapshot(character, snap, dt) {
 
   const d = character.userData;
   const throwing = (snap.throwPose || 0) > 0;
-  if (snap.knife && d.knifeMesh.userData.weaponId !== snap.weapon) {
+  const emptyHands = snap.weapon === 'hands' && !snap.knife;
+  if (emptyHands) {
+    if (d.weaponId !== 'hands' || d.gunMesh) setCharacterHands(d);
+  } else if (snap.knife && d.knifeMesh.userData.weaponId !== snap.weapon) {
     d.knifeMesh.parent.remove(d.knifeMesh);
     // the axe is thrown with the forward hand — the one on the right of the
     // third-person view, where the first-person throw hand is seen too
@@ -19268,9 +19284,13 @@ function applyCharacterSnapshot(character, snap, dt) {
   // hand at the same beat as the first-person swing (THROW_RELEASE_AT)
   if (throwing) {
     d.gunHolder.visible = false;
-    d.knifeMesh.visible = snap.knife && snap.weapon === 'tomahawk' && snap.throwPose < THROW_RELEASE_AT;
+    d.knifeMesh.visible = !emptyHands && snap.knife && snap.weapon === 'tomahawk' && snap.throwPose < THROW_RELEASE_AT;
   } else {
-    d.knifeMesh.visible = snap.knife;
+    d.knifeMesh.visible = !emptyHands && snap.knife;
+  }
+  if (emptyHands) {
+    if (d.gunHolder) d.gunHolder.visible = false;
+    if (d.gunMesh) d.gunMesh.visible = false;
   }
 }
 
@@ -26434,7 +26454,7 @@ function updateBotsArticulationAndAI(dt) {
       // Tomahawk Tag: only a hunter swings (a runner has nothing in hand)
       const useKnife = tagMode ? !!d.tagHunter : (!d.hasFirearm || horizDist <= 2.35);
       d.aiUsingKnife = useKnife;
-      if (d.knifeMesh) d.knifeMesh.visible = useKnife && !d.tagAxeMesh;
+      if (d.knifeMesh) d.knifeMesh.visible = useKnife && !d.tagAxeMesh && state.activeMode !== 'role-play';
 
       botAimOrigin.set(bot.position.x, bot.position.y + (d.aiSlideTimer > 0 ? 0.72 : 1.45), bot.position.z);
       if (useKnife) {
@@ -29004,6 +29024,9 @@ const SMNet = {
             d.hasFirearm = true;
             if (d.knifeMesh) d.knifeMesh.visible = false;
             if (d.gunHolder) d.gunHolder.visible = true;
+          } else if (w === 'hands') {
+            // empty hands (Role Play's third slot): no gun and no knife drawn
+            setCharacterHands(d);
           } else {
             // what sits in the hand instead of a gun: a melee blade, the
             // tomahawk while it is held to be thrown, or empty hands (a
