@@ -33,7 +33,8 @@
     floor: 0x807a6e, core: 0x928c80, furniture: 0x716b5f, furniture2: 0x8a8272,
     lawn: 0xa9ae90, track: 0x8b7f74
   };
-  const WALL_TONES = [0xd0c9bc, 0xc7c0b3, 0xbdb5a7, 0xb2aa9b, 0xa69e8f, 0xc8b7a4, 0xd6cfc2, 0x9d9689, 0xc1b8a7, 0xb6ac9c];
+  const WALL_TONES = [0xd0c9bc, 0xc7c0b3, 0xbdb5a7, 0xb2aa9b, 0xa69e8f, 0xc8b7a4, 0xd6cfc2, 0x9d9689, 0xc1b8a7, 0xb6ac9c,
+    0xb3907b, 0xa67f6d, 0x9ea7a6, 0x8f9492, 0xc9bfa9, 0x8f8b82];
   const GLASS_TONES = [0xa9b3b3, 0x9da8a9, 0xb4bcb9, 0x97a2a4];
 
   function rgb(hex) { return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255]; }
@@ -806,7 +807,9 @@
         const a = ring[faces[i][0]], b = ring[faces[i][1]], c = ring[faces[i][2]];
         world.plain.tri(a[0], 0.0008, a[1], b[0], 0.0008, b[1], c[0], 0.0008, c[1], rgb(C.park), 0, 1, 0);
       }
-      world.parkRings.push({ ring: ring, trees: pk.trees, name: pk.name });
+      let pa = 1e9, pc = -1e9, pb = 1e9, pd = -1e9;
+      ring.forEach(function (p) { if (p[0] < pa) pa = p[0]; if (p[0] > pc) pc = p[0]; if (p[1] < pb) pb = p[1]; if (p[1] > pd) pd = p[1]; });
+      world.parkRings.push({ ring: ring, trees: pk.trees, name: pk.name, bb: [pa, pb, pc, pd] });
     });
     WATER_PATCHES.forEach(function (wp) {
       const cx = X(wp.lon), cz = Z(wp.lat);
@@ -821,6 +824,7 @@
   }
 
   function treeAt(world, x, z, rng) {
+    const h0 = world.hAt(x, z);
     const r = 0.0032 + rng() * 0.0024;
     const th = 0.004 + rng() * 0.002;
     const trunk = rgb(C.treeTrunk);
@@ -829,14 +833,14 @@
     for (let i = 0; i < 4; i++) {
       const a0 = i / 4 * Math.PI * 2, a1 = (i + 1) / 4 * Math.PI * 2;
       world.detail.quad(
-        [x + Math.cos(a0) * 0.0004, 0, z + Math.sin(a0) * 0.0004],
-        [x + Math.cos(a1) * 0.0004, 0, z + Math.sin(a1) * 0.0004],
-        [x + Math.cos(a1) * 0.0003, th, z + Math.sin(a1) * 0.0003],
-        [x + Math.cos(a0) * 0.0003, th, z + Math.sin(a0) * 0.0003],
+        [x + Math.cos(a0) * 0.0004, h0, z + Math.sin(a0) * 0.0004],
+        [x + Math.cos(a1) * 0.0004, h0, z + Math.sin(a1) * 0.0004],
+        [x + Math.cos(a1) * 0.0003, h0 + th, z + Math.sin(a1) * 0.0003],
+        [x + Math.cos(a0) * 0.0003, h0 + th, z + Math.sin(a0) * 0.0003],
         trunk, Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)
       );
     }
-    lowSphere(world.detail, x, th + r * 0.75, z, r, leaf, 2, 5);
+    lowSphere(world.detail, x, h0 + th + r * 0.75, z, r, leaf, 2, 5);
   }
 
   function addTrees(world) {
@@ -881,7 +885,8 @@
       list.push({ pts: xs, w: s.w, len: len });
       totalLen += len;
       for (let k = 1; k < pts.length; k++) {
-        world.line.seg(xs[(k - 1) * 2], 0.0022, xs[(k - 1) * 2 + 1], xs[k * 2], 0.0022, xs[k * 2 + 1]);
+        world.line.seg(xs[(k - 1) * 2], world.hAt(xs[(k - 1) * 2], xs[(k - 1) * 2 + 1]) + 0.0022, xs[(k - 1) * 2 + 1],
+          xs[k * 2], world.hAt(xs[k * 2], xs[k * 2 + 1]) + 0.0022, xs[k * 2 + 1]);
       }
       if (s.w >= 0.014) {
         const hw = s.w / 2;
@@ -892,9 +897,10 @@
           const l = Math.hypot(dx, dz) || 1;
           const ux = dx / l, uz = dz / l, px = -uz * hw, pz = ux * hw;
           const ax = x0 - ux * hw, az = z0 - uz * hw, bx = x1 + ux * hw, bz = z1 + uz * hw;
+          const ya = world.hAt(ax, az) + 0.0014, yb = world.hAt(bx, bz) + 0.0014;
           world.plain.quad(
-            [ax + px, 0.0014, az + pz], [ax - px, 0.0014, az - pz],
-            [bx - px, 0.0014, bz - pz], [bx + px, 0.0014, bz + pz],
+            [ax + px, ya, az + pz], [ax - px, ya, az - pz],
+            [bx - px, yb, bz - pz], [bx + px, yb, bz + pz],
             road, 0, 1, 0, undefined, 0.96);
         }
       }
@@ -918,8 +924,9 @@
           const side = world.rng() < 0.5 ? 1 : -1;
           const off = (st.w / 2 + 0.0006) * side;
           const hx = x0 + dx * t - uz * off, hz = z0 + dz * t + ux * off;
-          revolve(world.detail, hx, 0, hz, 0.00026, 0.00023, 0.0006, 4, bodyCol);
-          revolve(world.detail, hx, 0.0006, hz, 0.0003, 0.00011, 0.00022, 4, capCol);
+          const hy = world.hAt(hx, hz);
+          revolve(world.detail, hx, hy, hz, 0.00026, 0.00023, 0.0006, 4, bodyCol);
+          revolve(world.detail, hx, hy + 0.0006, hz, 0.0003, 0.00011, 0.00022, 4, capCol);
           placed++;
           next += spacing;
         }
@@ -935,6 +942,7 @@
     const floors = Math.max(1, Math.round(h / 0.0034));
     const fh = h / floors;
     const cx = b.cx, cz = b.cz;
+    const h0 = world.hAt(cx, cz);
     const inset = 0.0007;
     const inner = ring.map(function (p) {
       const dx = p[0] - cx, dz = p[1] - cz, l = Math.hypot(dx, dz) || 1;
@@ -951,9 +959,9 @@
     const cw = Math.max(0.0018, Math.min(0.005, (maxX - minX) * 0.22));
     const cd = Math.max(0.0018, Math.min(0.005, (maxZ - minZ) * 0.22));
     // the lift / stair core
-    box(world.detail, cx + 0.0003, 0, cz + 0.0003, cw, h - 0.0004, cd, 0, core);
+    box(world.detail, cx + 0.0003, h0, cz + 0.0003, cw, h - 0.0004, cd, 0, core);
     for (let k = 1; k < floors; k++) {
-      const y = k * fh;
+      const y = h0 + k * fh;
       for (let i = 0; i < faces.length; i++) {
         const a = inner[faces[i][0]], bb = inner[faces[i][1]], c = inner[faces[i][2]];
         world.detail.tri(a[0], y, a[1], bb[0], y, bb[1], c[0], y, c[1], floorCol, 0, 1, 0);
@@ -978,7 +986,7 @@
     for (let i = 0; i < 4; i++) {
       const px = cx + (i % 2 === 0 ? -1 : 1) * Math.max(0.0011, (maxX - minX) * 0.17);
       const pz = cz + (i < 2 ? -1 : 1) * Math.max(0.0011, (maxZ - minZ) * 0.17);
-      if (pointInRing(px, pz, inner)) box(world.detail, px, 0.0002, pz, 0.0006, Math.min(fh, 0.0028), 0.0006, 0, core);
+      if (pointInRing(px, pz, inner)) box(world.detail, px, h0 + 0.0002, pz, 0.0006, Math.min(fh, 0.0028), 0.0006, 0, core);
     }
   }
 
@@ -993,19 +1001,21 @@
     const roofColor = mul(color, 0.72);
     const bay = 0.0030 + rng() * 0.0012;
     const floorH = 0.0034;
+    const h0 = world.hAt(b.cx, b.cz);
+    const yb = Math.max(0, h0 - 0.0025);
     for (let i = 0; i < ring.length; i++) {
       const p = ring[i], q = ring[(i + 1) % ring.length];
       const dx = q[0] - p[0], dz = q[1] - p[1];
       const l = Math.hypot(dx, dz); if (l < 1e-6) continue;
       let nx = dz / l, nz = -dx / l;
       if (A < 0) { nx = -nx; nz = -nz; }
-      addWall(world.plain, p[0], p[1], q[0], q[1], 0, h, nx, nz, color, bay, floorH);
+      addWall(world.plain, p[0], p[1], q[0], q[1], yb, h0 + h, nx, nz, color, bay, floorH);
     }
     const faces = ringToShape(ring);
     const roofBatch = hollow ? world.roof : world.plain;
     for (let i = 0; i < faces.length; i++) {
       const a = ring[faces[i][0]], bb = ring[faces[i][1]], c = ring[faces[i][2]];
-      roofBatch.tri(a[0], h, a[1], bb[0], h, bb[1], c[0], h, c[1], roofColor, 0, 1, 0);
+      roofBatch.tri(a[0], h0 + h, a[1], bb[0], h0 + h, bb[1], c[0], h0 + h, c[1], roofColor, 0, 1, 0);
     }
     // the longest edge → front door & stoop
     let bestI = -1, bestL = 0;
@@ -1025,22 +1035,22 @@
     if (hollow || (b.area > 110 && rng() < 0.5 && bestL > 0.008)) {
       const dw = 0.0011, dh = Math.min(0.0022, h * 0.85), o = 0.00035;
       world.detail.quad(
-        [mx - ux * dw / 2 + nx * o, 0.0002, mz - uz * dw / 2 + nz * o],
-        [mx + ux * dw / 2 + nx * o, 0.0002, mz + uz * dw / 2 + nz * o],
-        [mx + ux * dw / 2 + nx * o, dh, mz + uz * dw / 2 + nz * o],
-        [mx - ux * dw / 2 + nx * o, dh, mz - uz * dw / 2 + nz * o],
+        [mx - ux * dw / 2 + nx * o, h0 + 0.0002, mz - uz * dw / 2 + nz * o],
+        [mx + ux * dw / 2 + nx * o, h0 + 0.0002, mz + uz * dw / 2 + nz * o],
+        [mx + ux * dw / 2 + nx * o, h0 + dh, mz + uz * dw / 2 + nz * o],
+        [mx - ux * dw / 2 + nx * o, h0 + dh, mz - uz * dw / 2 + nz * o],
         rgb(C.door), nx, 0, nz
       );
       // a compact stoop: one step (top, front and two sides) = 6 triangles
       const ow2 = dw / 2 + 0.0003, stepH = 0.00045, stepD = 0.0008;
       const sp = function (s, oo, y) { return [mx + ux * s + nx * (0.0001 + oo), y, mz + uz * s + nz * (0.0001 + oo)]; };
       const stopCol = rgb(C.stoop);
-      world.detail.quad(sp(-ow2, 0, stepH), sp(ow2, 0, stepH), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, 0, 1, 0);
-      world.detail.quad(sp(-ow2, stepD, 0), sp(ow2, stepD, 0), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, nx, 0, nz);
-      const l0 = sp(-ow2, 0, 0), l1 = sp(-ow2, stepD, 0), l2 = sp(-ow2, stepD, stepH), l3 = sp(-ow2, 0, stepH);
+      world.detail.quad(sp(-ow2, 0, h0 + stepH), sp(ow2, 0, h0 + stepH), sp(ow2, stepD, h0 + stepH), sp(-ow2, stepD, h0 + stepH), stopCol, 0, 1, 0);
+      world.detail.quad(sp(-ow2, stepD, h0), sp(ow2, stepD, h0), sp(ow2, stepD, h0 + stepH), sp(-ow2, stepD, h0 + stepH), stopCol, nx, 0, nz);
+      const l0 = sp(-ow2, 0, h0), l1 = sp(-ow2, stepD, h0), l2 = sp(-ow2, stepD, h0 + stepH), l3 = sp(-ow2, 0, h0 + stepH);
       world.detail.tri(l0[0], l0[1], l0[2], l1[0], l1[1], l1[2], l2[0], l2[1], l2[2], stopCol, -ux, 0, -uz);
       world.detail.tri(l0[0], l0[1], l0[2], l2[0], l2[1], l2[2], l3[0], l3[1], l3[2], stopCol, -ux, 0, -uz);
-      const r0 = sp(ow2, 0, 0), r1 = sp(ow2, stepD, 0), r2 = sp(ow2, stepD, stepH), r3 = sp(ow2, 0, stepH);
+      const r0 = sp(ow2, 0, h0), r1 = sp(ow2, stepD, h0), r2 = sp(ow2, stepD, h0 + stepH), r3 = sp(ow2, 0, h0 + stepH);
       world.detail.tri(r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], r2[0], r2[1], r2[2], stopCol, ux, 0, uz);
       world.detail.tri(r0[0], r0[1], r0[2], r2[0], r2[1], r2[2], r3[0], r3[1], r3[2], stopCol, ux, 0, uz);
     }
@@ -1054,8 +1064,8 @@
         if (pointInRing(px2, pz2, ring)) { tx = px2; tz = pz2; break; }
       }
       const r = 0.0018 + rng() * 0.0008;
-      revolve(world.detail, tx, h + 0.0006, tz, r, r * 0.92, 0.0034, 6, rgb(C.tank));
-      revolve(world.detail, tx, h + 0.004, tz, r * 1.1, 0, 0.0016, 6, rgb(C.tankRoof));
+      revolve(world.detail, tx, h0 + h + 0.0006, tz, r, r * 0.92, 0.0034, 6, rgb(C.tank));
+      revolve(world.detail, tx, h0 + h + 0.004, tz, r * 1.1, 0, 0.0016, 6, rgb(C.tankRoof));
     }
     // parapet edge around the roof of the cutaway buildings
     if (hollow) {
@@ -1064,7 +1074,7 @@
         const p1 = ring[i], q1 = ring[(i + 1) % ring.length];
         const dx = q1[0] - p1[0], dz = q1[1] - p1[1], l = Math.hypot(dx, dz);
         if (l < 1e-5) continue;
-        box(world.roof, (p1[0] + q1[0]) / 2, h, (p1[1] + q1[1]) / 2, l, 0.0009, 0.0006, Math.atan2(dz, dx), edgeCol);
+        box(world.roof, (p1[0] + q1[0]) / 2, h0 + h, (p1[1] + q1[1]) / 2, l, 0.0009, 0.0006, Math.atan2(dz, dx), edgeCol);
       }
     }
   }
@@ -1185,7 +1195,7 @@
             const w = 0.012 + rng() * 0.010, d = 0.009 + rng() * 0.006;
             const h = rng() < 0.12 ? 0.018 + rng() * 0.014 : 0.006 + rng() * 0.006;
             const tone = mul(rgb(WALL_TONES[Math.floor(rng() * WALL_TONES.length)]), 0.92 + rng() * 0.12);
-            addTower(world, hx, hz, w, d, 0, h, Math.atan2(uz, ux), tone);
+            addTower(world, hx, hz, w, d, world.hAt(hx, hz), h, Math.atan2(uz, ux), tone);
             placed++;
           }
           next += spacing;
@@ -1721,6 +1731,125 @@
     return meshes;
   }
 
+  // ------------------------------------------------- terrain: Terrarium PNG tiles (global elevation)
+  function lonToTileX(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
+  function latToTileY(lat, z) {
+    const r = lat * Math.PI / 180;
+    return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z));
+  }
+  async function loadTerrain(minLon, minLat, maxLon, maxLat) {
+    const Z = 11;
+    const x0 = lonToTileX(minLon, Z), x1 = lonToTileX(maxLon, Z);
+    const y0 = latToTileY(maxLat, Z), y1 = latToTileY(minLat, Z);
+    const cols = x1 - x0 + 1, rows = y1 - y0 + 1;
+    const grid = new Float32Array(cols * rows * 65536);
+    const jobs = [];
+    for (let ty = 0; ty < rows; ty++) {
+      for (let tx = 0; tx < cols; tx++) {
+        jobs.push((function (tx, ty) {
+          return fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + Z + '/' + (x0 + tx) + '/' + (y0 + ty) + '.png')
+            .then(function (r) { return r.ok ? r.blob() : null; })
+            .then(function (blob) {
+              if (!blob) return;
+              return new Promise(function (resolve) {
+                const img = new Image();
+                const url = URL.createObjectURL(blob);
+                img.onload = function () {
+                  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+                  const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+                  const d = g.getImageData(0, 0, 256, 256).data;
+                  const base = (ty * cols + tx) * 65536;
+                  for (let i = 0, p = 0; i < 65536; i++, p += 4) {
+                    grid[base + i] = d[p] * 256 + d[p + 1] + d[p + 2] / 256 - 32768;
+                  }
+                  URL.revokeObjectURL(url);
+                  resolve();
+                };
+                img.onerror = function () { URL.revokeObjectURL(url); resolve(); };
+                img.src = url;
+              });
+            })
+            .catch(function () {});
+        })(tx, ty));
+      }
+    }
+    await Promise.all(jobs);
+    return {
+      z: Z, x0: x0, y0: y0, cols: cols, rows: rows, grid: grid,
+      at: function (lon, lat) {
+        const fx = (lon + 180) / 360 * Math.pow(2, Z) - x0;
+        const rr = lat * Math.PI / 180;
+        const fy = (1 - Math.log(Math.tan(rr) + 1 / Math.cos(rr)) / Math.PI) / 2 * Math.pow(2, Z) - y0;
+        if (fx < 0 || fy < 0 || fx >= cols || fy >= rows) return 0;
+        const ix = Math.floor(fx), iy = Math.floor(fy);
+        const tx = Math.min(cols - 1, ix), ty = Math.min(rows - 1, iy);
+        const px = Math.min(255, Math.floor((fx - ix) * 256)), py = Math.min(255, Math.floor((fy - iy) * 256));
+        const v = grid[(ty * cols + tx) * 65536 + py * 256 + px];
+        return isFinite(v) ? v : 0;
+      }
+    };
+  }
+
+  // real hills: a height-celled clay mesh over the flat land slab where the ground rises
+  function addHills(world) {
+    if (!world.terrain) return 0;
+    const step = 0.0026;
+    const x0 = X(-74.27), x1 = X(-73.69), z0 = Z(40.99), z1 = Z(40.49);
+    const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step);
+    const H = new Float32Array((nx + 1) * (nz + 1));
+    for (let j = 0; j <= nz; j++) {
+      for (let i = 0; i <= nx; i++) H[j * (nx + 1) + i] = world.hAt(x0 + i * step, z0 + j * step);
+    }
+    const rings = world.landRings || [];
+    function onLand(x, z) {
+      for (let k = 0; k < rings.length; k++) {
+        const b = rings[k].bb;
+        if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
+        if (pointInRing(x, z, rings[k].ring)) return true;
+      }
+      return false;
+    }
+    function parkAt(x, z) {
+      for (let k = 0; k < world.parkRings.length; k++) {
+        const pk = world.parkRings[k];
+        if (pk.bb && (x < pk.bb[0] || x > pk.bb[2] || z < pk.bb[1] || z > pk.bb[3])) continue;
+        if (pointInRing(x, z, pk.ring)) return true;
+      }
+      return false;
+    }
+    const drawn = new Uint8Array(nx * nz);
+    let cells = 0;
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const h00 = H[j * (nx + 1) + i], h10 = H[j * (nx + 1) + i + 1];
+        const h01 = H[(j + 1) * (nx + 1) + i], h11 = H[(j + 1) * (nx + 1) + i + 1];
+        if (Math.max(h00, h10, h01, h11) < 0.004) continue;
+        const cx = x0 + (i + 0.5) * step, cz = z0 + (j + 0.5) * step;
+        if (!onLand(cx, cz)) continue;
+        drawn[j * nx + i] = 1;
+        cells++;
+      }
+    }
+    const landCol = rgb(C.land), parkCol = rgb(C.park), edge = rgb(C.landEdge);
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        if (!drawn[j * nx + i]) continue;
+        const ax = x0 + i * step, az = z0 + j * step, bx = ax + step, bz = az + step;
+        const h00 = H[j * (nx + 1) + i], h10 = H[j * (nx + 1) + i + 1];
+        const h01 = H[(j + 1) * (nx + 1) + i], h11 = H[(j + 1) * (nx + 1) + i + 1];
+        const col = parkAt(ax + step / 2, az + step / 2) ? parkCol : landCol;
+        world.plain.tri(ax, h00, az, ax, h01, bz, bx, h11, bz, col, 0, 1, 0);
+        world.plain.tri(ax, h00, az, bx, h11, bz, bx, h10, az, col, 0, 1, 0);
+        // skirts where the hill drops to the flat city / water
+        if (j === 0 || !drawn[(j - 1) * nx + i]) world.plain.quad([ax, h00, az], [bx, h10, az], [bx, -0.001, az], [ax, -0.001, az], edge, 0, 0, -1);
+        if (j === nz - 1 || !drawn[(j + 1) * nx + i]) world.plain.quad([ax, h01, bz], [bx, h11, bz], [bx, -0.001, bz], [ax, -0.001, bz], edge, 0, 0, 1);
+        if (i === 0 || !drawn[j * nx + i - 1]) world.plain.quad([ax, h00, az], [ax, h01, bz], [ax, -0.001, bz], [ax, -0.001, az], edge, -1, 0, 0);
+        if (i === nx - 1 || !drawn[j * nx + i + 1]) world.plain.quad([bx, h10, az], [bx, h11, bz], [bx, -0.001, bz], [bx, -0.001, az], edge, 1, 0, 0);
+      }
+    }
+    return cells;
+  }
+
   // ----------------------------------------------------------------- build everything
   async function buildCity(opts) {
     opts = opts || {};
@@ -1734,13 +1863,31 @@
     // the harbour water
     world.plain.quad([-260, -0.018, 260], [260, -0.018, 260], [260, -0.018, -260], [-260, -0.018, -260], rgb(C.water), 0, 1, 0);
     const yonkersRings = [];
+    world.landRings = [];
     land.forEach(function (l) {
       addLandRing(world.plain, l.ring, 0, -0.018, rgb(C.land), rgb(C.landEdge));
-      if (l.name === 'Yonkers') yonkersRings.push(l.ring.map(function (p) { return [X(p[0]), Z(p[1])]; }));
+      const ring = l.ring.map(function (p) { return [X(p[0]), Z(p[1])]; });
+      if (l.name === 'Yonkers') yonkersRings.push(ring);
+      let a = 1e9, c = -1e9, b = 1e9, d = -1e9;
+      ring.forEach(function (p) { if (p[0] < a) a = p[0]; if (p[0] > c) c = p[0]; if (p[1] < b) b = p[1]; if (p[1] > d) d = p[1]; });
+      world.landRings.push({ ring: ring, bb: [a, b, c, d] });
     });
     world.yonkersRings = yonkersRings;
     report('shorelines', 1);
+    // real terrain: Terrarium elevation tiles, heights in km
+    let terrain = null;
+    try { terrain = await loadTerrain(-74.27, 40.49, -73.69, 40.99); } catch (e) { terrain = null; }
+    world.terrain = terrain;
+    world.hAt = function (x, z) {
+      if (!terrain) return 0;
+      const e = terrain.at(LON0 + x / KMLON, LAT0 - z / KMLAT);
+      if (!(e > 1.5)) return 0;
+      let h = e * 0.001;
+      if (h > 0.12) h = 0.12;
+      return h;
+    };
     addParks(world);
+    const hillCells = addHills(world);
     addLandmarks(world);
     report('parks', 1);
     const trees = addTrees(world);
