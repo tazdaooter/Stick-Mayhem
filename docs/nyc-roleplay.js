@@ -1119,6 +1119,15 @@
           if (pointInRing(mx2 + enx * 0.2, mz2 + enz * 0.2, ring)) { enx = -enx; enz = -enz; }
           if (!nearStreet(mx2 + enx * 3.0, mz2 + enz * 3.0, 3.0)) continue;
           const ux = ex / el, uz = ez / el, wyaw = Math.atan2(-uz, ux);
+          // ground-floor shopfronts (big glass windows) on the street level
+          if (nearStreet(mx2 + enx * 2.0, mz2 + enz * 2.0, 1.4)) {
+            const shopC = mixc(rgb(PAL.glass), rgb(PAL.dark), 0.35);
+            for (let s = 1.4; s <= el - 1.4; s += 4.4) {
+              const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
+              if (Math.hypot(wx - doorX, wz - doorZ) < 1.8) continue;
+              db.box(G2.plain, wx, gy + 0.85, wz, 2.6, 2.1, 0.07, wyaw, shopC);
+            }
+          }
           for (let fl = 1; fl < Math.min(5, bld.floors); fl++) {
             const yy = gy + fl * 3.1 + 0.95;
             for (let s = 1.8; s <= el - 1.8; s += 3.4) {
@@ -1274,8 +1283,8 @@
           const px = x0 + ux * cl, pz = z0 + uz * cl;
           const off = st.w / 2 - 1.35;
           const cx2 = px + nx * off, cz2 = pz + nz * off;
-          if (inLand(cx2, cz2) && st.w > 11) addCab(cx2, cz2, Math.atan2(ux, uz));
-          nextC += 100 + (si % 5) * 30;
+          if (inLand(cx2, cz2) && st.w > 9.5) addCab(cx2, cz2, Math.atan2(ux, uz));
+          nextC += 72 + (si % 5) * 22;
           cl = nextC - acc;
         }
         acc += l;
