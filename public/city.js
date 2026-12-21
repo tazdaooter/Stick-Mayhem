@@ -124,11 +124,11 @@
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
     if (this.uvOn) {
-      // half-precision UVs (x100) keep memory down for tens of thousands of windows
+      // integer UVs in a half-size buffer (uv is in bays / floors, so integers fit)
       const uv = new Uint16Array(n * 2);
       for (let i = 0; i < n * 2; i++) {
-        let v = this.uv[i] * 100;
-        if (v < 0) v = 0; else if (v > 65000) v = 65000;
+        let v = this.uv[i];
+        if (v < 0) v = 0; else if (v > 65535) v = 65535;
         uv[i] = Math.round(v);
       }
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -461,8 +461,13 @@
     const denseBox = 'within_box(the_geom,40.695,-74.03,40.885,-73.90)';
     const queries = [];
     const denseCount = 120117;
-    for (let i = 0; i < 14; i++) {
-      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 14), limit: 2000, name: 'manhattan' });
+    // every big building in the Manhattan box (all > 100 ft, ~7,700 of them)
+    for (let i = 0; i < 4; i++) {
+      queries.push({ box: denseBox + ' AND height_roof > 100', offset: i * 2000, limit: 2000, name: 'manhattan-tall' });
+    }
+    // plus a spread sample of the low-rise blocks
+    for (let i = 0; i < 8; i++) {
+      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 8), limit: 2000, name: 'manhattan' });
     }
     // downtown Brooklyn, Long Island City, downtown Bronx, Jamaica
     const spots = [
@@ -490,6 +495,7 @@
         const q = queries[qi++];
         let url = SRC.buildings + '&$limit=' + q.limit + '&$offset=' + q.offset;
         if (q.box) url += '&$where=' + encodeURIComponent(q.box);
+        if (q.name === 'manhattan-tall') url += '&$order=' + encodeURIComponent('height_roof DESC');
         let ok = false;
         for (let attempt = 0; attempt < 2 && !ok; attempt++) {
           try {
@@ -1255,7 +1261,7 @@
         const midx = (p1[0] + p2[0]) / 2 - x, midz = (p1[1] + p2[1]) / 2 - z;
         const bays = Math.max(1, Math.round(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 0.004));
         world.glass.tri(p1[0], y0, p1[1], p2[0], y0, p2[1], apex[0], y1, apex[1], glassT,
-          midx, 0, midz, [0, 0, bays, 0, bays / 2, floors]);
+          midx, 0, midz, [0, 0, bays, 0, Math.round(bays / 2), floors]);
       }
       for (let i = 0; i < 4; i++) {
         face(B[i], B[(i + 1) % 4], T[i]);
@@ -1690,7 +1696,17 @@
       return [];
     });
     const loaded = await Promise.all([streetsP, yonkersP, pagesP]);
-    const streets = loaded[0], yStreets = loaded[1], pages = loaded[2];
+    const streets = loaded[0], pages = loaded[2];
+    let yStreets = loaded[1];
+    // keep only the TIGER streets that actually run through Yonkers (the bbox spills into its neighbours)
+    if (yonkersRings.length && yStreets.length) {
+      yStreets = yStreets.filter(function (s) {
+        const mid = s.pts[Math.floor(s.pts.length / 2)];
+        const x = X(mid[0]), z = Z(mid[1]);
+        for (let k = 0; k < yonkersRings.length; k++) if (pointInRing(x, z, yonkersRings[k])) return true;
+        return false;
+      });
+    }
     const st = addStreets(world, streets.concat(yStreets));
     const yHouses = addYonkersHouses(world, yStreets);
     report('hydrants', 1);
