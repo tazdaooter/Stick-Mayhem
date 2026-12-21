@@ -20670,17 +20670,35 @@ const CLOTHES_COLORS = {
   // MONOGRAM: cognac monogram with gold hardware, straps and buckles
   mono: 0x6e4423, monoMark: 0xb88a3c, monoTrim: 0x4a2d16, monoGold: 0xe0b64a, monoStrap: 0x39230f, monoDark: 0x2c1a0c,
   // CROSS SLING: black crossbody sling with an olive panel and a pale zip
-  sling: 0x1d1e22, slingPanel: 0x4c5240, slingZip: 0xa8adb6, slingStrap: 0x121316
+  sling: 0x1d1e22, slingPanel: 0x4c5240, slingZip: 0xa8adb6, slingStrap: 0x121316,
+  // THE DESIGNER DROP: court-side black/red pinstripe, heart play white,
+  // monogram canvas, star-print black, purple stack denim, loafers and oblique
+  jordan: 0x16171b, jordanRed: 0xc8232c, jordanWhite: 0xf2f2f2, jordanStripe: 0xb2232a, jordanTrim: 0x111216,
+  heartWhite: 0xf2f0ea, heartTrim: 0xdedbd2, heartRed: 0xc8232c, heartBlack: 0x16171a, heartWhiteMark: 0xffffff,
+  gg: 0xc9b48a, ggMark: 0x8a6a45, ggDark: 0x4d331f, ggTrim: 0x5a3a24, ggGold: 0xd4af37,
+  ggGreen: 0x1f6b45, ggRed: 0xb2232a, ggShadow: 0x9a8258,
+  starBlack: 0x14151a, starWhite: 0xf2f2f2, starGray: 0x2a2c33, starTrim: 0x0c0d10,
+  purpleJeans: 0x5b3a8c, purpleWash: 0x7a56b0, purpleDark: 0x3f2a63, purpleStitch: 0xb9a3d9,
+  purpleRip: 0x9b78c8, purpleTrim: 0x2e1f4a,
+  loafer: 0x6f4a2f, loaferDark: 0x3e2a1d, loaferGold: 0xd4af37, loaferGreen: 0x1f6b45,
+  loaferRed: 0xb2232a, loaferSole: 0x1b1c1e,
+  obliqueWhite: 0xf2f0ea, obliqueBlue: 0x6f86b8, obliqueNavy: 0x2f3f63, obliqueGray: 0x9aa0a8,
+  obliqueSole: 0xf4f1ea, obliqueDark: 0x16181b
 };
 // What each clothes slot can wear, in the order the slot button cycles through.
 const CLOTHES_SLOTS = {
   shirt: ['jacket', 'tee', 'vest', 'jersey', 'hoodie', 'solohood', 'techjacket', 'scuba', 'flametee',
-    'wreathhood', 'chromehood', 'esshood', 'gatepuffer', 'camohood'],
+    'wreathhood', 'chromehood', 'esshood', 'gatepuffer', 'camohood',
+    'jordanjersey', 'heartshirt', 'ggjacket', 'starjacket'],
   pants: ['cargo', 'shorts', 'tactical', 'sagging', 'techpants', 'leggings', 'ripped',
-    'rulzpants', 'wreathjeans'],
-  shoes: ['sneakers', 'boots', 'hightops', 'chunky', 'slides'],
-  hat: ['cap', 'beanie', 'shades', 'trucker', 'bucket'],
-  back: ['schoolpack', 'tacticalpack', 'courtpack', 'monoback', 'sling'],
+    'rulzpants', 'wreathjeans',
+    'purplejeans', 'trackpants', 'jordanshorts'],
+  shoes: ['sneakers', 'boots', 'hightops', 'chunky', 'slides',
+    'courtshoes', 'loafers', 'oblique'],
+  hat: ['cap', 'beanie', 'shades', 'trucker', 'bucket',
+    'bullcap', 'starbeanie', 'monogramcap'],
+  back: ['schoolpack', 'tacticalpack', 'courtpack', 'monoback', 'sling',
+    'courtsidebag', 'starbag', 'monobag'],
   face: ['mask', 'sneakmask']
 };
 const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap', back: 'schoolpack', face: 'mask' };
@@ -20698,7 +20716,16 @@ const CLOTHES_LABELS = {
   rulzpants: 'RULZ CARGO PANTS', wreathjeans: 'WREATH BAGGY JEANS',
   chunky: 'MONSTER CHUNKY SNEAKERS', slides: 'SLIDE SANDALS',
   bucket: 'MONOGRAM BUCKET HAT',
-  monoback: 'MONOGRAM PACK', sling: 'CROSS SLING'
+  monoback: 'MONOGRAM PACK', sling: 'CROSS SLING',
+  jordanjersey: 'COURTSIDE 23 JERSEY', heartshirt: 'HEART PLAY SHIRT',
+  ggjacket: 'MONOGRAM JACKET', starjacket: 'STAR TRACK JACKET',
+  purplejeans: 'PURPLE STACK JEANS', trackpants: 'STAR TRACK PANTS',
+  jordanshorts: 'COURTSIDE SHORTS',
+  courtshoes: 'COURTSIDE HIGH-TOPS', loafers: 'MONOGRAM LOAFERS',
+  oblique: 'OBLIQUE RUNNERS',
+  bullcap: 'COURTSIDE CAP', starbeanie: 'STAR BEANIE',
+  monogramcap: 'MONOGRAM TRUCKER',
+  courtsidebag: 'COURTSIDE PACK', starbag: 'STAR PACK', monobag: 'MONOGRAM SLING'
 };
 // The character colors: the COLOR slot paints the character itself (the rig),
 // never its clothes. Black (and anything nearly as dark) is refused so nobody
@@ -20868,6 +20895,133 @@ function dressCharacter(character, look) {
     // an arc lying flat across the front (+Z) of a part
     const addArc = (parent, r, tubeW, mat, y, arc) =>
       add(parent, new THREE.TorusGeometry(r, tubeW, 8, 18, arc), mat, 0, y, 0, Math.PI * 0.5, 0, Math.PI * 0.5 - arc / 2);
+
+    // ---- fit helpers for the designer drop: prints hug the body shell ----
+    const FIT_TORSO = [
+      [-0.375, 0.002, 0.002], [-0.340, 0.075, 0.070], [-0.290, 0.115, 0.105],
+      [-0.220, 0.132, 0.120], [-0.100, 0.130, 0.118], [0.020, 0.129, 0.118],
+      [0.080, 0.145, 0.125], [0.115, 0.215, 0.145], [0.140, 0.315, 0.155],
+      [0.170, 0.305, 0.153], [0.200, 0.282, 0.148], [0.225, 0.230, 0.135],
+      [0.250, 0.155, 0.112], [0.275, 0.108, 0.098], [0.305, 0.098, 0.092],
+      [0.335, 0.078, 0.076], [0.355, 0.002, 0.002]
+    ];
+    const torsoFit = (y) => {
+      let j = 0;
+      while (j < FIT_TORSO.length - 2 && y > FIT_TORSO[j + 1][0]) j++;
+      const a = FIT_TORSO[j], b = FIT_TORSO[j + 1];
+      const t = Math.max(0, Math.min(1, (y - a[0]) / Math.max(0.0001, b[0] - a[0])));
+      return { rx: a[1] + (b[1] - a[1]) * t, rz: a[2] + (b[2] - a[2]) * t };
+    };
+    const torsoFitZ = (x, y, off, back) => {
+      const r = torsoFit(y);
+      const k = Math.sqrt(Math.max(0, 1 - (x * x) / Math.max(0.000001, r.rx * r.rx)));
+      const z = r.rz * k + (off || 0);
+      return back ? -z : z;
+    };
+    const cylFitZ = (x, radius, off, back) => {
+      const rr = radius + (off || 0);
+      const k = Math.sqrt(Math.max(0, rr * rr - x * x));
+      return back ? -k : k;
+    };
+    const addDecal = (parent, mat, polys) => {
+      const positions = [], indices = [];
+      polys.forEach((poly) => {
+        const pts = poly.pts || poly;
+        const back = !!poly.back;
+        const base = positions.length / 3;
+        pts.forEach((p) => positions.push(p.x, p.y, p.z));
+        for (let i = 1; i < pts.length - 1; i++) {
+          if (back) indices.push(base, base + i + 1, base + i);
+          else indices.push(base, base + i, base + i + 1);
+        }
+      });
+      if (!indices.length) return null;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      parent.add(mesh);
+      d.extras.push(mesh);
+      return mesh;
+    };
+    const starPoly = (cx, cy, r, zAt, back) => {
+      const pts = [];
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI / 2 + (i / 10) * Math.PI * 2;
+        const rr = i % 2 ? r * 0.42 : r;
+        const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+        pts.push({ x, y, z: zAt(x, y) });
+      }
+      return { pts, back: !!back };
+    };
+    const diamondPoly = (cx, cy, w, h, zAt, back) => {
+      const pts = [
+        { x: cx, y: cy - h }, { x: cx + w, y: cy },
+        { x: cx, y: cy + h }, { x: cx - w, y: cy }
+      ].map((p) => ({ x: p.x, y: p.y, z: zAt(p.x, p.y) }));
+      return { pts, back: !!back };
+    };
+    const rectPoly = (cx, cy, w, h, zAt, back) => {
+      const pts = [
+        { x: cx - w / 2, y: cy - h / 2 }, { x: cx + w / 2, y: cy - h / 2 },
+        { x: cx + w / 2, y: cy + h / 2 }, { x: cx - w / 2, y: cy + h / 2 }
+      ].map((p) => ({ x: p.x, y: p.y, z: zAt(p.x, p.y) }));
+      return { pts, back: !!back };
+    };
+    const heartPoly = (cx, cy, s, zAt, back) => {
+      const raw = [
+        [0, -1.0], [0.42, -0.62], [0.78, -0.22], [0.92, 0.22], [0.76, 0.62],
+        [0.44, 0.78], [0.18, 0.62], [0, 0.34], [-0.18, 0.62], [-0.44, 0.78],
+        [-0.76, 0.62], [-0.92, 0.22], [-0.78, -0.22], [-0.42, -0.62]
+      ];
+      const pts = raw.map((p) => ({ x: cx + p[0] * s, y: cy + p[1] * s, z: 0 }));
+      pts.forEach((p) => { p.z = zAt(p.x, p.y); });
+      return { pts, back: !!back };
+    };
+    const numberRects = (x, y, scale, digit, zAt, back) => {
+      const segs = digit === 2
+        ? [[0, 0.07, 0.09, 0.022], [0.034, 0.035, 0.022, 0.068], [0, 0, 0.09, 0.022],
+           [-0.034, -0.035, 0.022, 0.068], [0, -0.07, 0.09, 0.022]]
+        : [[0, 0.07, 0.09, 0.022], [0.034, 0.035, 0.022, 0.068], [0, 0, 0.09, 0.022],
+           [0.034, -0.035, 0.022, 0.068], [0, -0.07, 0.09, 0.022]];
+      return segs.map((s) => rectPoly(x + s[0] * scale, y + s[1] * scale, s[2] * scale, s[3] * scale, zAt, back));
+    };
+    // all-over stars on a limb segment (front and back), one decal mesh
+    const limbStars = (parent, len, radius, off, mat) => {
+      const polys = [];
+      const rows = Math.max(2, Math.round(len / 0.105));
+      for (let r = 0; r < rows; r++) {
+        const y = -len * (0.16 + 0.68 * (r / Math.max(1, rows - 1)));
+        for (let c = -1; c <= 1; c++) {
+          const x = c * 0.034 + ((r + c) % 2 ? 0.012 : -0.012);
+          const rad = 0.026 + (((r * 3 + c) % 3) + 3) % 3 * 0.006;
+          const zf = (px, py) => cylFitZ(px, radius, off, false),
+            zb = (px, py) => cylFitZ(px, radius, off, true);
+          polys.push(starPoly(x, y, rad, zf, false));
+          polys.push(starPoly(x, y, rad, zb, true));
+        }
+      }
+      if (polys.length) addDecal(parent, mat, polys);
+    };
+    // all-over monogram diamonds on a limb segment (front and back)
+    const limbMono = (parent, len, radius, off, matA, matB) => {
+      const polysA = [], polysB = [];
+      const rows = Math.max(2, Math.round(len / 0.095));
+      for (let r = 0; r < rows; r++) {
+        const y = -len * (0.14 + 0.72 * (r / Math.max(1, rows - 1)));
+        for (let c = -1; c <= 1; c++) {
+          const x = c * 0.032 + ((r + c) % 2 ? 0.014 : -0.014);
+          const zf = (px, py) => cylFitZ(px, radius, off, false),
+            zb = (px, py) => cylFitZ(px, radius, off, true);
+          const tgt = ((r + c + 3) % 2 === 0) ? polysA : polysB;
+          tgt.push(diamondPoly(x, y, 0.016, 0.022, zf, false));
+          tgt.push(diamondPoly(x, y, 0.016, 0.022, zb, true));
+        }
+      }
+      if (polysA.length) addDecal(parent, matA, polysA);
+      if (polysB.length) addDecal(parent, matB, polysB);
+    };
 
     if (L.shirt === 'jacket') {
       // JACKET: a blue shirt shell over the torso, with a collar, a zip and
@@ -21871,6 +22025,412 @@ function dressCharacter(character, look) {
       addRing(d.headMesh, br * 0.98, 0.012, clothMat(C.blackoutPleat), -br - 0.06, 1.0, 1.0);
     }
 
+    // ---- THE DESIGNER DROP (brand-inspired, no real trademarks) ----------
+    if (L.shirt === 'jordanjersey') {
+      // COURTSIDE 23 JERSEY: black pinstripe basketball jersey with red
+      // neck/armhole/hem trim and a white 23 on the chest; sleeveless.
+      const jj = makeSmoothTorsoShell(d.torsoMesh, C.jordan, { material: clothMat(C.jordan), offset: 0.016, hittable: false });
+      d.extras.push(jj);
+      const stripesF = [], stripesB = [];
+      for (let i = -4; i <= 4; i++) {
+        const x = i * 0.026;
+        for (let y = -0.28; y < 0.27; y += 0.04) {
+          const y2 = Math.min(0.28, y + 0.04), myc = (y + y2) / 2, myh = Math.max(0.004, y2 - y);
+          stripesF.push(rectPoly(x, myc, 0.007, myh, (px, py) => torsoFitZ(px, py, 0.019, false), false));
+          stripesB.push(rectPoly(x, myc, 0.007, myh, (px, py) => torsoFitZ(px, py, 0.019, true), true));
+        }
+      }
+      addDecal(d.torsoMesh, clothMat(C.jordanStripe), stripesF);
+      addDecal(d.torsoMesh, clothMat(C.jordanStripe), stripesB);
+      const neck = add(d.torsoMesh, new THREE.TorusGeometry(0.09, 0.018, 8, 20), clothMat(C.jordanRed), 0, 0.32, 0.004, Math.PI * 0.5);
+      neck.scale.set(1.08, 0.98, 1);
+      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.014, 8, 16), clothMat(C.jordanRed), 0, 0.015, 0));
+      addRing(d.torsoMesh, 0.118, 0.016, clothMat(C.jordanRed), -0.302, 1.04, 0.94);
+      // white 23 with a red border, made of strokes that follow the chest
+      const zN = (px, py) => torsoFitZ(px, py, 0.023, false);
+      const redPolys = numberRects(-0.07, 0.06, 1.06, 2, zN, false).concat(numberRects(0.07, 0.06, 1.06, 3, zN, false));
+      const whitePolys = numberRects(-0.07, 0.06, 0.86, 2, (px, py) => torsoFitZ(px, py, 0.026, false), false)
+        .concat(numberRects(0.07, 0.06, 0.86, 3, (px, py) => torsoFitZ(px, py, 0.026, false), false));
+      addDecal(d.torsoMesh, clothMat(C.jordanRed), redPolys);
+      addDecal(d.torsoMesh, clothMat(C.jordanWhite), whitePolys);
+      const bar = [];
+      for (let i = 0; i < 8; i++) bar.push(rectPoly(-0.088 + i * 0.025, 0.205, 0.016, 0.028, zN, false));
+      addDecal(d.torsoMesh, clothMat(C.jordanWhite), bar);
+    }
+
+    if (L.shirt === 'heartshirt') {
+      // HEART PLAY SHIRT: white short-sleeve shirt with a red heart patch
+      // and two eyes, a button placket, collar and hem trim.
+      const hs = makeSmoothTorsoShell(d.torsoMesh, C.heartWhite, { material: clothMat(C.heartWhite), offset: 0.012, hittable: false });
+      d.extras.push(hs);
+      const collar = add(d.torsoMesh, new THREE.TorusGeometry(0.09, 0.017, 8, 20), clothMat(C.heartTrim), 0, 0.32, 0.004, Math.PI * 0.5);
+      collar.scale.set(1.08, 0.98, 1);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.018, 0.42, 0.012), clothMat(C.heartTrim), 0, 0.06, 0.139);
+      [0.2, 0.12, 0.04, -0.04, -0.12].forEach((y) => add(d.torsoMesh, ball(0.008), clothMat(C.heartBlack), 0, y, 0.147));
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.016), clothMat(C.heartWhite), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.012, S.armRadius + 0.013, S.armUpper * 0.52), clothMat(C.heartWhite), 0, -S.armUpper * 0.25, 0);
+        add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.013, 0.010, 8, 16), clothMat(C.heartTrim), 0, -S.armUpper * 0.52, 0, Math.PI * 0.5);
+      });
+      addRing(d.torsoMesh, 0.118, 0.014, clothMat(C.heartTrim), -0.302, 1.04, 0.94);
+      const zh = (px, py) => torsoFitZ(px, py, 0.020, false);
+      addDecal(d.torsoMesh, clothMat(C.heartRed), [heartPoly(0, 0.10, 0.105, zh, false)]);
+      [-0.032, 0.032].forEach((x) => {
+        add(d.torsoMesh, ball(0.015), clothMat(C.heartWhiteMark), x, 0.115, torsoFitZ(x, 0.115, 0.024, false) + 0.004).scale.set(1, 1.15, 0.4);
+        add(d.torsoMesh, ball(0.007), clothMat(C.heartBlack), x, 0.113, torsoFitZ(x, 0.113, 0.027, false) + 0.004).scale.set(1, 1.1, 0.4);
+      });
+    }
+
+    if (L.shirt === 'ggjacket') {
+      // MONOGRAM JACKET: tan canvas track jacket covered in a repeating
+      // monogram, with green-red web stripes, a zip and brown ribbed trim.
+      const gj = makeSmoothTorsoShell(d.torsoMesh, C.gg, { material: clothMat(C.gg), offset: 0.018, hittable: false });
+      d.extras.push(gj);
+      const polysA = [], polysB = [];
+      for (let r = 0; r < 9; r++) {
+        const y = -0.29 + r * 0.065;
+        for (let c = -2; c <= 2; c++) {
+          const x = c * 0.048 + (((r + c + 3) % 2) ? 0.016 : -0.016);
+          const zf = (px, py) => torsoFitZ(px, py, 0.021, false), zb = (px, py) => torsoFitZ(px, py, 0.021, true);
+          const tgt = ((r + c + 3) % 2 === 0) ? polysA : polysB;
+          tgt.push(diamondPoly(x, y, 0.018, 0.026, zf, false));
+          tgt.push(diamondPoly(x, y, 0.018, 0.026, zb, true));
+        }
+      }
+      addDecal(d.torsoMesh, clothMat(C.ggMark), polysA);
+      addDecal(d.torsoMesh, clothMat(C.ggShadow), polysB);
+      const collar = add(d.torsoMesh, new THREE.TorusGeometry(0.094, 0.02, 8, 18, Math.PI * 1.35), clothMat(C.ggTrim), 0, 0.322, 0.006, Math.PI * 0.5, 0, Math.PI * 0.825);
+      collar.scale.set(1.06, 0.94, 1);
+      addBand(d.torsoMesh, 0.158, 0.035, clothMat(C.ggGreen), 0.04, 1.8);
+      addBand(d.torsoMesh, 0.16, 0.014, clothMat(C.ggRed), 0.04, 1.8);
+      addBand(d.torsoMesh, 0.15, 0.03, clothMat(C.ggRed), -0.20, 1.5);
+      addBand(d.torsoMesh, 0.152, 0.014, clothMat(C.ggGreen), -0.20, 1.5);
+      addRing(d.torsoMesh, 0.118, 0.02, clothMat(C.ggTrim), -0.302, 1.04, 0.94);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.018, 0.44, 0.012), clothMat(C.ggTrim), 0, -0.01, 0.142);
+      arms.forEach((a) => {
+        const side = a === d.leftArm ? -1 : 1;
+        add(a.rootPivot, ball(S.armRadius + 0.018), clothMat(C.gg), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.016, S.armRadius + 0.014, S.armUpper * 0.98), clothMat(C.gg), 0, -S.armUpper * 0.47, 0);
+        add(a.jointPivot, ball(S.armRadius + 0.014), clothMat(C.gg), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.012, S.armRadius + 0.008, S.armLower * 0.8), clothMat(C.gg), 0, -S.armLower * 0.4, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.009, 0.013, 8, 16), clothMat(C.ggTrim), 0, -S.armLower * 0.8, 0, Math.PI * 0.5);
+        limbMono(a.rootPivot, S.armUpper, S.armRadius + 0.012, 0.006, clothMat(C.ggMark), clothMat(C.ggShadow));
+        limbMono(a.jointPivot, S.armLower * 0.8, S.armRadius + 0.008, 0.006, clothMat(C.ggMark), clothMat(C.ggShadow));
+        add(a.rootPivot, new THREE.BoxGeometry(0.012, S.armUpper * 0.9, 0.034), clothMat(C.ggGreen), side * (S.armRadius + 0.018), -S.armUpper * 0.47, 0);
+        add(a.rootPivot, new THREE.BoxGeometry(0.014, S.armUpper * 0.9, 0.012), clothMat(C.ggRed), side * (S.armRadius + 0.02), -S.armUpper * 0.47, 0.018);
+        add(a.jointPivot, new THREE.BoxGeometry(0.010, S.armLower * 0.72, 0.03), clothMat(C.ggGreen), side * (S.armRadius + 0.012), -S.armLower * 0.4, 0);
+        add(a.jointPivot, new THREE.BoxGeometry(0.012, S.armLower * 0.72, 0.01), clothMat(C.ggRed), side * (S.armRadius + 0.014), -S.armLower * 0.4, 0.016);
+      });
+      [0.2, 0.12, 0.04, -0.04, -0.12].forEach((y) => add(d.torsoMesh, ball(0.01), clothMat(C.ggGold), 0.015, y, torsoFitZ(0.015, y, 0.03, false)));
+    }
+
+    if (L.shirt === 'starjacket') {
+      // STAR TRACK JACKET: black track jacket covered in bold white stars,
+      // with a high collar, zip, hem and double white stripes on the sleeves.
+      const sj = makeSmoothTorsoShell(d.torsoMesh, C.starBlack, { material: clothMat(C.starBlack), offset: 0.020, hittable: false });
+      d.extras.push(sj);
+      const polys = [];
+      for (let r = 0; r < 8; r++) {
+        const y = -0.28 + r * 0.072;
+        const row = torsoFit(y);
+        for (let c = -2; c <= 2; c++) {
+          const x = c * 0.055 + (((r + c + 3) % 2) ? 0.02 : -0.02);
+          if (Math.abs(x) > row.rx * 0.8) continue;
+          const rad = 0.030 + ((((r * 2 + c) % 3) + 3) % 3) * 0.007;
+          const zf = (px, py) => torsoFitZ(px, py, 0.023, false), zb = (px, py) => torsoFitZ(px, py, 0.023, true);
+          polys.push(starPoly(x, y, rad, zf, false));
+          polys.push(starPoly(x, y, rad, zb, true));
+        }
+      }
+      addDecal(d.torsoMesh, clothMat(C.starWhite), polys);
+      const collar = add(d.torsoMesh, new THREE.TorusGeometry(0.092, 0.021, 8, 18, Math.PI * 1.4), clothMat(C.starBlack), 0, 0.326, 0.006, Math.PI * 0.5, 0, Math.PI * 0.8);
+      collar.scale.set(1.06, 0.94, 1);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.018, 0.48, 0.012), clothMat(C.starGray), 0, -0.02, 0.14);
+      addRing(d.torsoMesh, 0.118, 0.018, clothMat(C.starBlack), -0.302, 1.04, 0.94);
+      addBand(d.torsoMesh, 0.154, 0.018, clothMat(C.starWhite), -0.26, 1.7);
+      arms.forEach((a) => {
+        const side = a === d.leftArm ? -1 : 1;
+        add(a.rootPivot, ball(S.armRadius + 0.018), clothMat(C.starBlack), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.016, S.armRadius + 0.014, S.armUpper * 0.98), clothMat(C.starBlack), 0, -S.armUpper * 0.47, 0);
+        add(a.jointPivot, ball(S.armRadius + 0.014), clothMat(C.starBlack), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.012, S.armRadius + 0.008, S.armLower * 0.8), clothMat(C.starBlack), 0, -S.armLower * 0.4, 0);
+        add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.009, 0.013, 8, 16), clothMat(C.starBlack), 0, -S.armLower * 0.8, 0, Math.PI * 0.5);
+        limbStars(a.rootPivot, S.armUpper, S.armRadius + 0.014, 0.008, clothMat(C.starWhite));
+        limbStars(a.jointPivot, S.armLower * 0.8, S.armRadius + 0.008, 0.008, clothMat(C.starWhite));
+        [-0.014, 0.014].forEach((zOff) => {
+          add(a.rootPivot, new THREE.BoxGeometry(0.010, S.armUpper * 0.94, 0.012), clothMat(C.starWhite), side * (S.armRadius + 0.018), -S.armUpper * 0.47, zOff);
+          add(a.jointPivot, new THREE.BoxGeometry(0.010, S.armLower * 0.76, 0.012), clothMat(C.starWhite), side * (S.armRadius + 0.012), -S.armLower * 0.4, zOff);
+        });
+      });
+    }
+
+    if (L.pants === 'purplejeans') {
+      // PURPLE STACK JEANS: baggy purple denim with faded wash, distressed
+      // rips, stitching, back pockets and stacked folds at the ankles.
+      add(d.bodyRig, tube(0.134, 0.132, 0.065), clothMat(C.purpleJeans), 0, 0.05, 0, 0, 0, Math.PI * 0.5);
+      [-0.05, 0.05].forEach((x) => add(d.bodyRig, ball(0.132), clothMat(C.purpleJeans), x, 0.05, 0));
+      addRing(d.bodyRig, 0.124, 0.018, clothMat(C.purpleDark), 0.105, 1.32, 0.94);
+      add(d.bodyRig, new THREE.BoxGeometry(0.052, 0.044, 0.022), clothMat(C.purpleStitch), 0.0, 0.105, 0.126);
+      for (let i = -2; i <= 2; i++) add(d.bodyRig, new THREE.BoxGeometry(0.016, 0.062, 0.012), clothMat(C.purpleDark), i * 0.05, 0.105, 0.124);
+      add(d.bodyRig, new THREE.BoxGeometry(0.11, 0.08, 0.02), clothMat(C.purpleDark), 0, -0.02, 0.125);
+      legs.forEach((l, li) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, ball(S.legRadius + 0.022), clothMat(C.purpleJeans), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.028, S.legRadius + 0.026, S.legUpper), clothMat(C.purpleJeans), 0, -S.legUpper * 0.5, 0);
+        add(l.jointPivot, ball(S.legRadius + 0.026), clothMat(C.purpleJeans), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.026, S.legRadius + 0.028, S.legLower * 0.96), clothMat(C.purpleJeans), 0, -S.legLower * 0.48, 0);
+        add(l.rootPivot, new THREE.BoxGeometry(0.08, 0.12, 0.014), clothMat(C.purpleWash), 0, -S.legUpper * 0.5, S.legRadius + 0.03, 0, 0, side * 0.1);
+        for (let i = 0; i < 4; i++) add(l.rootPivot, new THREE.BoxGeometry(0.10 - i * 0.008, 0.008, 0.014), clothMat(C.purpleStitch), 0, -S.legUpper * (0.36 + i * 0.07), S.legRadius + 0.032);
+        add(l.rootPivot, new THREE.BoxGeometry(0.07, 0.05, 0.014), clothMat(C.purpleRip), side * 0.015, -S.legUpper * 0.56, S.legRadius + 0.032);
+        add(l.jointPivot, new THREE.BoxGeometry(0.065, 0.06, 0.014), clothMat(C.purpleRip), side * 0.012, -S.legLower * 0.3, S.legRadius + 0.03);
+        add(l.jointPivot, new THREE.BoxGeometry(0.078, 0.008, 0.016), clothMat(C.purpleStitch), side * 0.012, -S.legLower * 0.24, S.legRadius + 0.032);
+        add(l.jointPivot, new THREE.BoxGeometry(0.07, 0.008, 0.016), clothMat(C.purpleStitch), side * 0.012, -S.legLower * 0.36, S.legRadius + 0.032);
+        [-0.78, -0.87, -0.95].forEach((f, i) => add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.028, i === 1 ? 0.020 : 0.016, 8, 18), clothMat(i === 1 ? C.purpleWash : C.purpleDark), 0, S.legLower * f, 0, Math.PI * 0.5));
+        add(l.rootPivot, new THREE.BoxGeometry(0.095, 0.115, 0.016), clothMat(C.purpleDark), 0, -S.legUpper * 0.28, -(S.legRadius + 0.028));
+        add(l.rootPivot, new THREE.BoxGeometry(0.012, S.legUpper * 0.95, 0.026), clothMat(C.purpleStitch), side * (S.legRadius + 0.03), -S.legUpper * 0.5, 0);
+        if (li === 0) add(l.rootPivot, new THREE.BoxGeometry(0.06, 0.06, 0.014), clothMat(C.purplePatch), side * 0.02, -S.legUpper * 0.26, S.legRadius + 0.034, 0, 0, 0.3);
+      });
+    }
+
+    if (L.pants === 'trackpants') {
+      // STAR TRACK PANTS: black track pants with all-over white stars,
+      // double white side stripes, a drawstring waist and ribbed cuffs.
+      add(d.bodyRig, tube(0.134, 0.132, 0.06), clothMat(C.starBlack), 0, 0.05, 0, 0, 0, Math.PI * 0.5);
+      [-0.05, 0.05].forEach((x) => add(d.bodyRig, ball(0.132), clothMat(C.starBlack), x, 0.05, 0));
+      addRing(d.bodyRig, 0.124, 0.018, clothMat(C.starWhite), 0.105, 1.32, 0.94);
+      add(d.bodyRig, new THREE.BoxGeometry(0.06, 0.02, 0.014), clothMat(C.starWhite), 0, 0.105, 0.128);
+      add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.08, 0.014), clothMat(C.starWhite), -0.035, 0.07, 0.128);
+      add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.08, 0.014), clothMat(C.starWhite), 0.035, 0.07, 0.128);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, ball(S.legRadius + 0.018), clothMat(C.starBlack), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.022, S.legRadius + 0.016, S.legUpper), clothMat(C.starBlack), 0, -S.legUpper * 0.5, 0);
+        add(l.jointPivot, ball(S.legRadius + 0.016), clothMat(C.starBlack), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.016, S.legRadius + 0.014, S.legLower * 0.94), clothMat(C.starBlack), 0, -S.legLower * 0.47, 0);
+        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.017, 0.016, 8, 16), clothMat(C.starWhite), 0, -S.legLower * 0.92, 0, Math.PI * 0.5);
+        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.016, 0.012, 8, 16), clothMat(C.starBlack), 0, -S.legLower * 0.86, 0, Math.PI * 0.5);
+        limbStars(l.rootPivot, S.legUpper, S.legRadius + 0.018, 0.008, clothMat(C.starWhite));
+        limbStars(l.jointPivot, S.legLower * 0.94, S.legRadius + 0.014, 0.008, clothMat(C.starWhite));
+        [-0.012, 0.012].forEach((zOff) => {
+          add(l.rootPivot, new THREE.BoxGeometry(0.010, S.legUpper * 0.94, 0.012), clothMat(C.starWhite), side * (S.legRadius + 0.024), -S.legUpper * 0.5, zOff);
+          add(l.jointPivot, new THREE.BoxGeometry(0.010, S.legLower * 0.88, 0.012), clothMat(C.starWhite), side * (S.legRadius + 0.02), -S.legLower * 0.47, zOff);
+        });
+        add(l.rootPivot, new THREE.BoxGeometry(0.012, S.legUpper * 0.85, 0.026), clothMat(C.starGray), side * (S.legRadius + 0.024), -S.legUpper * 0.5, 0);
+      });
+    }
+
+    if (L.pants === 'jordanshorts') {
+      // COURTSIDE SHORTS: red basketball shorts with black side panels,
+      // white piping, a black drawstring waist and white trim.
+      add(d.bodyRig, tube(0.134, 0.132, 0.06), clothMat(C.jordanRed), 0, 0.05, 0, 0, 0, Math.PI * 0.5);
+      [-0.05, 0.05].forEach((x) => add(d.bodyRig, ball(0.132), clothMat(C.jordanRed), x, 0.05, 0));
+      addRing(d.bodyRig, 0.124, 0.018, clothMat(C.jordanWhite), 0.105, 1.32, 0.94);
+      add(d.bodyRig, new THREE.BoxGeometry(0.12, 0.035, 0.02), clothMat(C.jordan), 0, 0.105, 0.13);
+      add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.09, 0.014), clothMat(C.jordanWhite), -0.04, 0.068, 0.126);
+      add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.09, 0.014), clothMat(C.jordanWhite), 0.04, 0.068, 0.126);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, ball(S.legRadius + 0.018), clothMat(C.jordanRed), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.022, S.legRadius + 0.018, S.legUpper * 0.64), clothMat(C.jordanRed), 0, -S.legUpper * 0.32, 0);
+        add(l.rootPivot, new THREE.TorusGeometry(S.legRadius + 0.019, 0.012, 8, 18), clothMat(C.jordanWhite), 0, -S.legUpper * 0.64, 0, Math.PI * 0.5);
+        add(l.rootPivot, new THREE.BoxGeometry(0.024, S.legUpper * 0.58, 0.14), clothMat(C.jordan), side * (S.legRadius + 0.022), -S.legUpper * 0.32, 0);
+        add(l.rootPivot, new THREE.BoxGeometry(0.01, S.legUpper * 0.58, 0.025), clothMat(C.jordanWhite), side * (S.legRadius + 0.036), -S.legUpper * 0.32, 0);
+        add(l.rootPivot, new THREE.BoxGeometry(0.075, 0.06, 0.014), clothMat(C.jordanWhite), side * 0.012, -S.legUpper * 0.34, S.legRadius + 0.024);
+      });
+    }
+
+    if (L.shoes === 'courtshoes') {
+      // COURTSIDE HIGH-TOPS: red, white and black leather high-tops with a
+      // white toe box, red overlays and ankle shaft, black side panel and
+      // laces, a white midsole and a red outsole.
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.jointPivot, new THREE.BoxGeometry(0.146, 0.042, 0.335), clothMat(C.court), 0, -0.545, 0.07);
+        add(l.jointPivot, new THREE.BoxGeometry(0.15, 0.014, 0.34), clothMat(C.courtRed), 0, -0.568, 0.07);
+        add(l.jointPivot, ball(0.082), clothMat(C.court), 0, -0.485, 0.185).scale.set(1.06, 0.8, 1.32);
+        add(l.jointPivot, new THREE.BoxGeometry(0.145, 0.02, 0.075), clothMat(C.courtBlack), 0, -0.522, 0.238, 0.2);
+        add(l.jointPivot, new THREE.BoxGeometry(0.03, 0.12, 0.18), clothMat(C.courtRed), side * 0.07, -0.44, 0.09, -0.25);
+        add(l.jointPivot, ball(0.078), clothMat(C.courtRed), 0, -0.47, -0.055).scale.set(1.0, 0.95, 0.85);
+        add(l.jointPivot, new THREE.CylinderGeometry(0.092, 0.1, 0.3, 14), clothMat(C.courtRed), 0, -0.37, 0.005);
+        add(l.jointPivot, new THREE.TorusGeometry(0.095, 0.02, 8, 18), clothMat(C.courtBlack), 0, -0.225, 0.005, Math.PI * 0.5);
+        add(l.jointPivot, new THREE.BoxGeometry(0.05, 0.09, 0.02), clothMat(C.courtBlack), 0, -0.29, -0.092);
+        add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.17, 0.02), clothMat(C.court), 0, -0.36, 0.098);
+        add(l.jointPivot, new THREE.BoxGeometry(0.036, 0.022, 0.014), clothMat(C.courtBlack), 0, -0.3, 0.108);
+        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.08, 0.19), clothMat(C.court), side * 0.094, -0.42, 0.05, 0, 0, side * 0.15);
+        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.055, 0.16), clothMat(C.courtBlack), side * 0.096, -0.44, -0.02, 0, 0, side * 0.32);
+        [-0.3, -0.335, -0.37, -0.405, -0.44].forEach((ly, i) => add(l.jointPivot, new THREE.BoxGeometry(0.075, 0.01, 0.012), clothMat(C.courtBlack), 0, ly, 0.104 + i * 0.006));
+      });
+    }
+
+    if (L.shoes === 'loafers') {
+      // MONOGRAM LOAFERS: brown leather loafers with a gold bit bar, a
+      // green-red web and a dark leather sole; they stop at the ankle.
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.jointPivot, new THREE.BoxGeometry(0.142, 0.032, 0.32), clothMat(C.loaferSole), 0, -0.615, 0.06);
+        add(l.jointPivot, new THREE.BoxGeometry(0.136, 0.028, 0.09), clothMat(C.loaferSole), 0, -0.63, -0.06);
+        add(l.jointPivot, ball(0.082), clothMat(C.loafer), 0, -0.53, 0.185).scale.set(1.05, 0.78, 1.3);
+        add(l.jointPivot, ball(0.08), clothMat(C.loafer), 0, -0.53, -0.05).scale.set(1.0, 0.9, 0.86);
+        add(l.jointPivot, new THREE.CylinderGeometry(0.088, 0.098, 0.14, 14), clothMat(C.loafer), 0, -0.455, 0.005);
+        add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.014, 0.016), clothMat(C.loaferGold), 0, -0.475, 0.122);
+        add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.014, 0.05), clothMat(C.loaferGold), -0.03, -0.475, 0.106);
+        add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.014, 0.05), clothMat(C.loaferGold), 0.03, -0.475, 0.106);
+        add(l.jointPivot, new THREE.BoxGeometry(0.03, 0.012, 0.18), clothMat(C.loaferGreen), side * 0.075, -0.49, 0.03);
+        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.014, 0.18), clothMat(C.loaferRed), side * 0.076, -0.485, 0.03);
+        add(l.jointPivot, new THREE.BoxGeometry(0.08, 0.05, 0.016), clothMat(C.loaferDark), 0, -0.5, -0.09, 0.25);
+      });
+    }
+
+    if (L.shoes === 'oblique') {
+      // OBLIQUE RUNNERS: white high-top canvas sneakers covered in a pale
+      // blue oblique pattern, with a white rubber toe cap, white sole, pale
+      // grey outsole and white laces.
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.jointPivot, new THREE.BoxGeometry(0.148, 0.046, 0.34), clothMat(C.obliqueSole), 0, -0.548, 0.07);
+        add(l.jointPivot, new THREE.BoxGeometry(0.152, 0.016, 0.345), clothMat(C.obliqueGray), 0, -0.573, 0.07);
+        add(l.jointPivot, ball(0.082), clothMat(C.obliqueWhite), 0, -0.49, 0.19).scale.set(1.06, 0.8, 1.32);
+        add(l.jointPivot, new THREE.CylinderGeometry(0.09, 0.1, 0.3, 14), clothMat(C.obliqueWhite), 0, -0.37, 0.005);
+        add(l.jointPivot, ball(0.08), clothMat(C.obliqueWhite), 0, -0.49, -0.05).scale.set(1.0, 0.9, 0.85);
+        add(l.jointPivot, new THREE.TorusGeometry(0.094, 0.018, 8, 18), clothMat(C.obliqueWhite), 0, -0.225, 0.005, Math.PI * 0.5);
+        add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.18, 0.02), clothMat(C.obliqueWhite), 0, -0.36, 0.096);
+        for (let i = 0; i < 4; i++) add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.038, 0.038), clothMat(C.obliqueBlue), side * 0.098, -0.3 - i * 0.075, 0.02, Math.PI * 0.25);
+        for (let i = 0; i < 3; i++) add(l.jointPivot, new THREE.BoxGeometry(0.04, 0.04, 0.014), clothMat(C.obliqueBlue), 0, -0.34 - i * 0.08, 0.1, 0, 0, Math.PI * 0.25);
+        [-0.3, -0.34, -0.38, -0.42].forEach((ly, i) => add(l.jointPivot, new THREE.BoxGeometry(0.075, 0.01, 0.012), clothMat(C.obliqueWhite), 0, ly, 0.108 + i * 0.006));
+      });
+    }
+
+    if (L.hat === 'bullcap') {
+      // COURTSIDE CAP: black baseball cap with a red brim, a red band and a
+      // white front patch carrying a little red horned mark.
+      const capR = S.headRadius + 0.014;
+      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(C.jordan), 0, 0.004, 0);
+      dome.scale.set(1.02, 0.86, 1.04);
+      add(d.headMesh, new THREE.CylinderGeometry(0.16, 0.16, 0.018, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(C.jordanRed), 0, 0.072, 0.1, 0.16).scale.set(0.92, 1, 1);
+      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.12) * 1.02, 0.012, 8, 22), clothMat(C.jordanRed), 0, 0.004 + capR * 0.86 * Math.cos(1.12), 0, Math.PI * 0.5);
+      add(d.headMesh, new THREE.BoxGeometry(0.025, 0.025, 0.012), clothMat(C.jordanRed), 0, 0.004 + capR * 0.86, 0);
+      add(d.headMesh, new THREE.CylinderGeometry(0.055, 0.055, 0.012, 16), clothMat(C.jordanWhite), 0, 0.075, capR * 0.84, Math.PI * 0.5);
+      add(d.headMesh, new THREE.BoxGeometry(0.035, 0.014, 0.014), clothMat(C.jordanRed), 0, 0.085, capR * 0.88);
+      [-1, 1].forEach((sx) => add(d.headMesh, new THREE.BoxGeometry(0.014, 0.03, 0.014), clothMat(C.jordanRed), sx * 0.026, 0.09, capR * 0.88, 0, 0, sx * 0.4));
+    }
+
+    if (L.hat === 'starbeanie') {
+      // STAR BEANIE: black knit beanie with a double white stripe cuff and
+      // a white star patch on the front.
+      const hatR = S.headRadius + 0.018;
+      const knit = add(d.headMesh, new THREE.SphereGeometry(hatR, 22, 10, 0, Math.PI * 2, 0, 1.18), clothMat(C.starBlack), 0, 0, 0);
+      knit.scale.set(1.0, 1.06, 1.0);
+      const cuffY = hatR * Math.cos(1.18) * 1.06;
+      add(d.headMesh, new THREE.TorusGeometry(hatR * Math.sin(1.18), 0.03, 8, 22), clothMat(C.starBlack), 0, cuffY, 0, Math.PI * 0.5);
+      add(d.headMesh, new THREE.TorusGeometry(hatR * Math.sin(1.18) + 0.004, 0.009, 8, 22), clothMat(C.starWhite), 0, cuffY + 0.012, 0, Math.PI * 0.5);
+      add(d.headMesh, new THREE.TorusGeometry(hatR * Math.sin(1.18) + 0.004, 0.009, 8, 22), clothMat(C.starWhite), 0, cuffY - 0.012, 0, Math.PI * 0.5);
+      const starPts = [];
+      const cy = 0.06, r = 0.055;
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI / 2 + (i / 10) * Math.PI * 2;
+        const rr = i % 2 ? r * 0.42 : r;
+        const x = Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+        const z = Math.sqrt(Math.max(0, hatR * hatR - x * x - (y / 1.06) * (y / 1.06))) + 0.005;
+        starPts.push({ x, y, z });
+      }
+      addDecal(d.headMesh, clothMat(C.starWhite), [{ pts: starPts }]);
+    }
+
+    if (L.hat === 'monogramcap') {
+      // MONOGRAM TRUCKER: tan monogram canvas trucker cap with a dark mesh
+      // back, a flat brim, a green-red web band and gold monogram marks.
+      const capR = S.headRadius + 0.015;
+      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.1), clothMat(C.gg), 0, 0.004, 0);
+      dome.scale.set(1.02, 0.88, 1.04);
+      add(d.headMesh, new THREE.SphereGeometry(capR + 0.002, 18, 8, Math.PI, Math.PI, 0.42, 0.7), clothMat(C.ggDark), 0, 0.004, 0);
+      add(d.headMesh, new THREE.CylinderGeometry(0.165, 0.165, 0.016, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(C.ggDark), 0, 0.07, 0.1, 0.1);
+      const bandY = 0.004 + capR * 0.88 * Math.cos(1.1);
+      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.1) * 1.02, 0.01, 8, 22), clothMat(C.ggGreen), 0, bandY, 0, Math.PI * 0.5);
+      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.1) * 1.02 + 0.002, 0.007, 8, 22), clothMat(C.ggRed), 0, bandY - 0.012, 0, Math.PI * 0.5);
+      const zf = (px, py) => Math.sqrt(Math.max(0, capR * capR - px * px - ((py - 0.004) / 0.88) * ((py - 0.004) / 0.88))) + 0.004;
+      const marks = [];
+      for (let i = -1; i <= 1; i++) marks.push(diamondPoly(i * 0.045, 0.075, 0.018, 0.024, zf, false));
+      addDecal(d.headMesh, clothMat(C.ggGold), marks);
+      add(d.headMesh, new THREE.BoxGeometry(0.09, 0.014, 0.012), clothMat(C.ggTrim), 0, 0.05, capR * 0.97);
+    }
+
+    if (L.back === 'courtsidebag') {
+      // COURTSIDE PACK: black and red backpack with white piping and 23.
+      add(d.torsoMesh, new THREE.BoxGeometry(0.27, 0.34, 0.17), clothMat(C.jordan), 0, 0.02, -0.215);
+      add(d.torsoMesh, new THREE.SphereGeometry(0.135, 14, 8), clothMat(C.jordan), 0, 0.19, -0.215).scale.set(1, 0.5, 0.64);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.21, 0.16, 0.05), clothMat(C.jordanRed), 0, -0.06, -0.29);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.19, 0.014, 0.016), clothMat(C.jordanWhite), 0, 0.016, -0.318);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.03, 0.03, 0.02), clothMat(C.jordanWhite), 0.06, 0.008, -0.322);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.2, 0.26, 0.02), clothMat(C.jordanTrim), 0, 0.02, -0.128);
+      add(d.torsoMesh, new THREE.TorusGeometry(0.048, 0.012, 8, 14, Math.PI), clothMat(C.jordanRed), 0, 0.21, -0.16);
+      [-0.078, 0.078].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.32, 0.03), clothMat(C.jordanRed), x, 0.03, 0.136);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.03, 0.3), clothMat(C.jordanRed), x, 0.295, -0.01, 0, 0, x < 0 ? 0.3 : -0.3);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.024, 0.018), clothMat(C.jordanWhite), x, 0.02, 0.153);
+      });
+      const nums = numberRects(-0.06, 0.0, 0.95, 2, () => -0.303, true).concat(numberRects(0.06, 0.0, 0.95, 3, () => -0.303, true));
+      addDecal(d.torsoMesh, clothMat(C.jordanWhite), nums);
+      [-0.132, 0.132].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.3, 0.03), clothMat(C.jordanWhite), x, 0.02, -0.215));
+    }
+
+    if (L.back === 'starbag') {
+      // STAR PACK: black backpack covered in white stars with double white
+      // stripes, a front pocket and padded straps.
+      add(d.torsoMesh, new THREE.BoxGeometry(0.27, 0.35, 0.18), clothMat(C.starBlack), 0, 0.02, -0.215);
+      add(d.torsoMesh, new THREE.SphereGeometry(0.14, 14, 8), clothMat(C.starBlack), 0, 0.2, -0.215).scale.set(1, 0.5, 0.64);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.21, 0.15, 0.05), clothMat(C.starGray), 0, -0.07, -0.30);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.19, 0.014, 0.016), clothMat(C.starWhite), 0, 0.01, -0.33);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.2, 0.26, 0.02), clothMat(C.starGray), 0, 0.02, -0.128);
+      [-0.078, 0.078].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.33, 0.03), clothMat(C.starBlack), x, 0.03, 0.136);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.03, 0.3), clothMat(C.starBlack), x, 0.3, -0.01, 0, 0, x < 0 ? 0.3 : -0.3);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.32, 0.014), clothMat(C.starWhite), x + (x < 0 ? -0.016 : 0.016), 0.03, 0.142);
+      });
+      const polys = [];
+      for (let r = 0; r < 3; r++) {
+        for (let c = -1; c <= 1; c++) {
+          const x = c * 0.07 + (((r + c + 3) % 2) ? 0.018 : -0.018);
+          const y = 0.13 - r * 0.09;
+          const rad = 0.032 + ((((r + c) % 3) + 3) % 3) * 0.006;
+          polys.push(starPoly(x, y, rad, () => -0.303, true));
+          if (r === 0) polys.push(starPoly(x, y - 0.02, rad * 0.7, () => -0.33, true));
+        }
+      }
+      addDecal(d.torsoMesh, clothMat(C.starWhite), polys);
+      [-0.11, 0.11].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.3, 0.014), clothMat(C.starWhite), x, 0.02, -0.303));
+    }
+
+    if (L.back === 'monobag') {
+      // MONOGRAM SLING: tan monogram canvas bag worn across the back with
+      // dark monogram marks, gold hardware and a green-red web strap.
+      add(d.torsoMesh, new THREE.BoxGeometry(0.24, 0.19, 0.11), clothMat(C.gg), 0, 0.02, -0.2);
+      add(d.torsoMesh, new THREE.SphereGeometry(0.12, 14, 8), clothMat(C.gg), 0, 0.11, -0.2).scale.set(1, 0.45, 0.62);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.2, 0.12, 0.04), clothMat(C.ggTrim), 0, -0.02, -0.27);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.18, 0.014, 0.016), clothMat(C.ggGold), 0, 0.04, -0.285);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.03, 0.03, 0.02), clothMat(C.ggGold), 0.06, 0.04, -0.288);
+      const polysA = [], polysB = [];
+      for (let r = 0; r < 4; r++) {
+        for (let c = -1; c <= 1; c++) {
+          const x = c * 0.07 + (((r + c + 3) % 2) ? 0.015 : -0.015);
+          const y = 0.12 - r * 0.07;
+          const tgt = ((r + c + 3) % 2 === 0) ? polysA : polysB;
+          tgt.push(diamondPoly(x, y, 0.02, 0.026, () => -0.286, true));
+        }
+      }
+      for (let c = -1; c <= 1; c++) polysA.push(diamondPoly(c * 0.06, -0.02, 0.018, 0.022, () => -0.293, true));
+      addDecal(d.torsoMesh, clothMat(C.ggMark), polysA);
+      addDecal(d.torsoMesh, clothMat(C.ggDark), polysB);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.2, 0.02), clothMat(C.ggGreen), -0.1, 0.2, 0.13, 0, 0, 0.5);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.014, 0.2, 0.022), clothMat(C.ggRed), -0.115, 0.2, 0.133, 0, 0, 0.5);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.05, 0.03, 0.3), clothMat(C.ggGreen), -0.1, 0.3, -0.01, 0, 0, 0.2);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.016, 0.032, 0.3), clothMat(C.ggRed), -0.118, 0.3, -0.01, 0, 0, 0.2);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.3, 0.02), clothMat(C.ggGreen), 0.09, 0.12, -0.14, 0, 0, -0.32);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.014, 0.3, 0.022), clothMat(C.ggRed), 0.108, 0.12, -0.14, 0, 0, -0.32);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.075, 0.02), clothMat(C.ggGreen), 0.09, -0.045, 0.14, 0, 0, -0.4);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.014, 0.075, 0.022), clothMat(C.ggRed), 0.105, -0.045, 0.145, 0, 0, -0.4);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.036, 0.026, 0.03), clothMat(C.ggGold), -0.085, 0.145, 0.135);
+    }
+
     // ---- gap fillers: close the joins every outfit used to leave open ----
     // the neck base under every top: a crew-neck liner in the top's own trim
     // colour so the chest shell always meets the neck
@@ -21879,24 +22439,29 @@ function dressCharacter(character, look) {
       techjacket: C.techTrim, scuba: C.lumenTrim, flametee: C.flameWash,
       wreathhood: C.wreathTrim, chromehood: C.chromeDark, esshood: C.everyTrim,
       gatepuffer: C.gatePanel, camohood: C.camoTrim,
-      hoodie: C.hoodieTrim, tee: C.teeTrim, jacket: C.shirtTrim
+      hoodie: C.hoodieTrim, tee: C.teeTrim, jacket: C.shirtTrim,
+      jordanjersey: C.jordanRed, heartshirt: C.heartTrim,
+      ggjacket: C.ggTrim, starjacket: C.starBlack
     };
     const topNeckCol = neckCols[L.shirt] || C.shirtTrim;
     if (L.shirt) {
       add(d.torsoMesh, new THREE.CylinderGeometry(0.072, 0.086, 0.055, 14, 1, true), clothMat(topNeckCol), 0, 0.338, 0);
     }
     // armhole trims on the sleeveless tops so the shell meets the bare shoulder
-    if (L.shirt === 'vest') {
-      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.016, 8, 16), clothMat(C.vestTrim), 0, 0.01, 0));
+    if (L.shirt === 'vest' || L.shirt === 'jordanjersey') {
+      const armTrim = L.shirt === 'jordanjersey' ? C.jordanRed : C.vestTrim;
+      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.016, 8, 16), clothMat(armTrim), 0, 0.01, 0));
     }
     // long sleeves: an under-cuff inside the sleeve end so no bare wrist shows
     const longTop = L.shirt === 'jacket' || L.shirt === 'hoodie' || L.shirt === 'solohood' || L.shirt === 'techjacket' || L.shirt === 'scuba' ||
-      L.shirt === 'wreathhood' || L.shirt === 'chromehood' || L.shirt === 'esshood' || L.shirt === 'gatepuffer' || L.shirt === 'camohood';
+      L.shirt === 'wreathhood' || L.shirt === 'chromehood' || L.shirt === 'esshood' || L.shirt === 'gatepuffer' || L.shirt === 'camohood' ||
+      L.shirt === 'ggjacket' || L.shirt === 'starjacket';
     if (longTop) {
       const cuffCols = {
         solohood: C.soloHot, techjacket: C.techTrim, scuba: C.lumenAccent,
         wreathhood: C.wreathTrim, chromehood: C.chromeSilver, esshood: C.everyTrim,
-        gatepuffer: C.gateMark, camohood: C.camoTrim
+        gatepuffer: C.gateMark, camohood: C.camoTrim,
+        ggjacket: C.ggTrim, starjacket: C.starBlack
       };
       const cuffCol = cuffCols[L.shirt] || topNeckCol;
       arms.forEach((a) => add(a.jointPivot, new THREE.CylinderGeometry(S.armRadius + 0.004, S.armRadius + 0.002, 0.07, 12), clothMat(cuffCol), 0, -S.armLower * 0.86, 0));
@@ -21904,7 +22469,10 @@ function dressCharacter(character, look) {
     // the ankle under every pair of pants that meets shoes: a sock cuff in the
     // shoe's own colour so no bare ankle shows between hem and shoe
     if (L.pants && L.shoes) {
-      const ankleCol = L.shoes === 'boots' ? C.boot : (L.shoes === 'hightops' ? C.courtRed : C.shoeUpper);
+      const ankleCol = L.shoes === 'boots' ? C.boot
+        : (L.shoes === 'hightops' || L.shoes === 'courtshoes') ? C.courtRed
+          : (L.shoes === 'loafers' ? C.loaferDark
+            : (L.shoes === 'oblique' ? C.obliqueWhite : C.shoeUpper));
       legs.forEach((l) => {
         add(l.jointPivot, new THREE.CylinderGeometry(S.legRadius + 0.004, S.legRadius + 0.003, 0.1, 12), clothMat(ankleCol), 0, -S.legLower * 0.9, 0);
         add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.006, 0.01, 8, 16), clothMat(ankleCol), 0, -S.legLower * 0.83, 0, Math.PI * 0.5);
@@ -21941,13 +22509,17 @@ function dressViewModel(look) {
     chromehood: [C.chrome, C.chromeSilver],
     esshood: [C.every, C.everyTrim],
     gatepuffer: [C.gate, C.gateMark],
-    camohood: [C.camo, C.camoTrim]
+    camohood: [C.camo, C.camoTrim],
+    ggjacket: [C.gg, C.ggTrim],
+    starjacket: [C.starBlack, C.starWhite]
   };
   const topColor = sleeveMap[L.shirt] ? sleeveMap[L.shirt][0] : C.shirt;
   const topTrim = sleeveMap[L.shirt] ? sleeveMap[L.shirt][1] : C.shirtTrim;
   const longSleeve = L.shirt === 'jacket' || !!sleeveMap[L.shirt];
   const sleeveColor = longSleeve ? topColor
-    : (L.shirt === 'tee' ? C.tee : (L.shirt === 'flametee' ? C.flame : skinBody));
+    : (L.shirt === 'tee' ? C.tee
+      : (L.shirt === 'flametee' ? C.flame
+        : (L.shirt === 'heartshirt' ? C.heartWhite : skinBody)));
   const jacketed = longSleeve && !magma;
   [spRifleLeftArm, spRifleRightArm, spKnifeLeftArm, spKnifeRightArm, spThrowArm].forEach((arm) => {
     paint(arm.sleeveLimb.group, pick(sleeveColor, MAGMA.rock));
@@ -21975,16 +22547,19 @@ function dressViewModel(look) {
   // thigh, bare legs stay the character
   const fullPants = L.pants === 'cargo' || L.pants === 'tactical' || L.pants === 'sagging' ||
     L.pants === 'techpants' || L.pants === 'leggings' || L.pants === 'ripped' ||
-    L.pants === 'rulzpants' || L.pants === 'wreathjeans';
+    L.pants === 'rulzpants' || L.pants === 'wreathjeans' ||
+    L.pants === 'purplejeans' || L.pants === 'trackpants';
   const legColors = {
     cargo: C.pants, tactical: C.tactical, sagging: C.sagging,
     techpants: C.tech, leggings: C.lumen, ripped: C.ripped, shorts: C.shorts,
-    rulzpants: C.rulz, wreathjeans: C.wreathDenim
+    rulzpants: C.rulz, wreathjeans: C.wreathDenim,
+    purplejeans: C.purpleJeans, trackpants: C.starBlack, jordanshorts: C.jordanRed
   };
   const kneeColors = {
     cargo: C.pantsTrim, tactical: C.tacticalPad, sagging: C.saggingTrim,
     techpants: C.techTrim, leggings: C.lumenTrim, ripped: C.rippedSkin, shorts: C.shortsTrim,
-    rulzpants: C.rulzStripe, wreathjeans: C.wreathStitch
+    rulzpants: C.rulzStripe, wreathjeans: C.wreathStitch,
+    purplejeans: C.purpleWash, trackpants: C.starWhite, jordanshorts: C.jordanWhite
   };
   const legColor = legColors[L.pants] || skinBody;
   const kneeColor = kneeColors[L.pants] || skinTrim;
@@ -21993,9 +22568,11 @@ function dressViewModel(look) {
   paint(slideKnee, pick(kneeColor, MAGMA.glow));
   const bootColor = L.shoes === 'sneakers' ? C.sole
     : (L.shoes === 'boots' ? C.boot
-      : (L.shoes === 'hightops' ? C.courtRed
+      : (L.shoes === 'hightops' || L.shoes === 'courtshoes' ? C.courtRed
         : (L.shoes === 'chunky' ? C.chunky
-          : (L.shoes === 'slides' ? C.slide : skinTrim))));
+          : (L.shoes === 'slides' ? C.slide
+            : (L.shoes === 'loafers' ? C.loafer
+              : (L.shoes === 'oblique' ? C.obliqueWhite : skinTrim))))));
   paint(slideBoot, pick(bootColor, MAGMA.rockDark));
 }
 
