@@ -42,15 +42,23 @@
     ['armL',      'chest',  -0.24,   RIG_Y + 0.48,   0],
     ['foreL',     'armL',   -0.24,   RIG_Y + 0.48 - SPEC.armUpper, 0],
     ['handL',     'foreL',  -0.24,   RIG_Y + 0.48 - SPEC.armUpper - SPEC.armLower, 0],
+    // mitten hand: the curl bone inside the mitten and the thumb beside it
+    ['mittL',     'handL',  -0.24,   RIG_Y + 0.48 - SPEC.armUpper - SPEC.armLower - 0.03, 0.008],
+    ['thumbL',    'handL',  -0.20,   RIG_Y + 0.48 - SPEC.armUpper - SPEC.armLower, 0.035],
     ['armR',      'chest',   0.24,   RIG_Y + 0.48,   0],
     ['foreR',     'armR',    0.24,   RIG_Y + 0.48 - SPEC.armUpper, 0],
     ['handR',     'foreR',   0.24,   RIG_Y + 0.48 - SPEC.armUpper - SPEC.armLower, 0],
+    ['mittR',     'handR',   0.24,   RIG_Y + 0.48 - SPEC.armUpper - SPEC.armLower - 0.03, 0.008],
+    ['thumbR',    'handR',   0.20,   RIG_Y + 0.48 - SPEC.armUpper - SPEC.armLower, 0.035],
     ['thighL',    'hips',   -0.11,   RIG_Y + 0.02,   0],
     ['calfL',     'thighL', -0.11,   RIG_Y + 0.02 - SPEC.legUpper, 0],
     ['footL',     'calfL',  -0.11,   RIG_Y + 0.02 - SPEC.legUpper - SPEC.legLower, 0],
+    // stump foot: the toe bone inside the front of the stump
+    ['toeL',      'footL',  -0.11,   RIG_Y + 0.02 - SPEC.legUpper - SPEC.legLower, 0.10],
     ['thighR',    'hips',    0.11,   RIG_Y + 0.02,   0],
     ['calfR',     'thighR',  0.11,   RIG_Y + 0.02 - SPEC.legUpper, 0],
-    ['footR',     'calfR',   0.11,   RIG_Y + 0.02 - SPEC.legUpper - SPEC.legLower, 0]
+    ['footR',     'calfR',   0.11,   RIG_Y + 0.02 - SPEC.legUpper - SPEC.legLower, 0],
+    ['toeR',      'footR',   0.11,   RIG_Y + 0.02 - SPEC.legUpper - SPEC.legLower, 0.10]
   ];
 
   // --------------------------------------------------------------- the parts
@@ -267,7 +275,19 @@
       collect(pile, lower[1].geo, m4(x, elbowY, 0), wIndex('fore' + suffix));
       collect(pile, lower[2].geo, m4(x, wristY, 0), wIndex('fore' + suffix));
       const hand = sphereGeometry(SPEC.armRadius, 0.98, 0.84, 1.12, 16);
-      collect(pile, hand.geo, m4(x, wristY - SPEC.armRadius * 0.02, 0.008, hand.scale[0], hand.scale[1], hand.scale[2]), wIndex('hand' + suffix));
+      const wristY2 = wristY;
+      // the mitten: its palm side stays on the wrist, its finger side follows
+      // the curl bone, so the same mitten shape can close into a fist
+      const mittWeights = (vx, vy) => {
+        const iHand = byName['hand' + suffix];
+        const iMitt = byName['mitt' + suffix];
+        const t = Math.max(0, Math.min(1, (wristY2 - 0.02 - vy) / 0.07));
+        return [[iHand, 1 - t], [iMitt, t]];
+      };
+      collect(pile, hand.geo, m4(x, wristY - SPEC.armRadius * 0.02, 0.008, hand.scale[0], hand.scale[1], hand.scale[2]), mittWeights);
+      // the mitten's thumb: a small rounded nub on the inside of the hand
+      const thumbGeo = new THREE.SphereGeometry(0.03, 14, 10);
+      collect(pile, thumbGeo, m4(x - side * 0.045, wristY + 0.005, 0.045, 0.85, 1.1, 0.95), wIndex('thumb' + suffix));
     });
 
     // legs: thigh capsule, calf capsule, foot
@@ -286,7 +306,15 @@
       collect(pile, calf[1].geo, m4(x, kneeY, 0), wIndex('calf' + suffix));
       collect(pile, calf[2].geo, m4(x, ankleY, 0), wIndex('calf' + suffix));
       const foot = sphereGeometry(SPEC.legRadius * 1.03, 1.0, 0.72, 1.36, 16);
-      collect(pile, foot.geo, m4(x, ankleY - SPEC.legRadius * 0.03, 0.06, foot.scale[0], foot.scale[1], foot.scale[2]), wIndex('foot' + suffix));
+      // the stump: its heel side stays on the ankle, the front of the stump
+      // follows the toe bone, so the foot rolls heel-to-toe when it lands
+      const footWeights = (vx, vy, vz) => {
+        const iFoot = byName['foot' + suffix];
+        const iToe = byName['toe' + suffix];
+        const t = Math.max(0, Math.min(1, (vz - 0.05) / 0.10));
+        return [[iFoot, 1 - t], [iToe, t]];
+      };
+      collect(pile, foot.geo, m4(x, ankleY - SPEC.legRadius * 0.03, 0.06, foot.scale[0], foot.scale[1], foot.scale[2]), footWeights);
     });
 
     const geo = new THREE.BufferGeometry();
@@ -335,6 +363,44 @@
     watch.position.set(0, -(SPEC.armLower - 0.02), 0);
     bones.foreL.add(watch);
 
+    // ------------------------------------------------------------------ face
+    // A simple cartoon face on the ball head (eyes, pupils, brows, mouth),
+    // built as small meshes on the head bone so it turns with the head.
+    const faceGroup = new THREE.Group();
+    faceGroup.name = 'face';
+    const faceWhite = new THREE.MeshBasicMaterial({ color: 0xf2ede2 });
+    const faceDark = new THREE.MeshBasicMaterial({ color: 0x141414 });
+    const eyes = [];
+    [-1, 1].forEach((side) => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.046, 16, 12), faceWhite);
+      eye.position.set(side * 0.078, 0.045, 0.165);
+      eye.scale.set(0.86, 1.05, 0.6);
+      faceGroup.add(eye);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 10), faceDark);
+      pupil.position.set(side * 0.078, 0.042, 0.20);
+      pupil.scale.set(1, 1.1, 0.5);
+      faceGroup.add(pupil);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.014, 0.02), faceDark);
+      brow.position.set(side * 0.08, 0.105, 0.178);
+      brow.rotation.z = side * 0.18;
+      faceGroup.add(brow);
+      eyes.push(eye);
+      eyes.push(pupil);
+    });
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, 0.02), faceDark);
+    mouth.position.set(0, -0.062, 0.185);
+    faceGroup.add(mouth);
+    bones.head.add(faceGroup);
+    if (opts.face === false) faceGroup.visible = false;
+
+    let blinkTimer = 2.5 + Math.random() * 2.5;
+    let blinkLeft = 0;
+    function setBlink(v) {
+      const sy = Math.max(0.08, 1 - v * 0.92);
+      eyes.forEach((e) => { e.scale.y = (e.geometry.parameters.radius > 0.03 ? 1.05 : 1.1) * sy; });
+    }
+    function blink() { blinkLeft = 0.11; }
+
     // ------------------------------------------------------------- the poses
     // Every bone is a plain quaternion; a pose is an XY Z (radians) per bone.
     const restQuats = new Map();
@@ -368,6 +434,7 @@
           foreL: [-0.14, 0, 0],
           foreR: [-0.14, 0, 0]
         });
+        grip(0.15);
       },
       run(t) {
         const p = t * 11.0;
@@ -388,6 +455,10 @@
           armR: [s * 0.75, 0, -0.08],
           foreR: [1.1 - s * 0.2, 0, 0]
         });
+        grip(0.55);
+        // the stump rolls off the toes as the foot leaves the floor
+        toeRoll('L', Math.max(0, -s) * 0.55);
+        toeRoll('R', Math.max(0, s) * 0.55);
       },
       jump(t) {
         pose({
@@ -404,6 +475,8 @@
           armR: [-0.95, 0, -0.3],
           foreR: [0.8, 0, 0]
         });
+        grip(0.4);
+        toeRoll(null, 0.3);
       },
       slide(t) {
         pose({
@@ -421,6 +494,8 @@
           armR: [-0.35, 0, -0.35],
           foreR: [0.55, 0, 0]
         });
+        grip(0.3);
+        toeRoll(null, -0.18);
       },
       aim(t) {
         pose({
@@ -432,8 +507,40 @@
           armL: [-1.25, 0, 0.35],
           foreL: [1.2, 0, 0]
         });
+        grip(1.0, 'R');
+        grip(0.85, 'L');
       }
     };
+    // The mitten closes: the curl bone folds the finger half of the mitten in
+    // and the thumb comes across. The shape is still one mitten.
+    function grip(amount, side) {
+      const a = Math.max(0, Math.min(1, amount === undefined ? 1 : amount));
+      const sides = side ? [side] : ['L', 'R'];
+      sides.forEach((sfx) => {
+        const mitt = bones['mitt' + sfx];
+        const thumb = bones['thumb' + sfx];
+        if (mitt) {
+          euler.set(-a * 1.15, 0, 0, 'XYZ');
+          mitt.quaternion.copy(restQuats.get(mitt)).multiply(q.setFromEuler(euler));
+        }
+        if (thumb) {
+          euler.set(-a * 0.3, 0, (sfx === 'L' ? 1 : -1) * a * 0.75, 'XYZ');
+          thumb.quaternion.copy(restQuats.get(thumb)).multiply(q.setFromEuler(euler));
+        }
+      });
+    }
+    // The stump foot rolls: the toe bone bends the front of the stump.
+    function toeRoll(side, amount) {
+      const a = amount || 0;
+      ['L', 'R'].forEach((sfx) => {
+        if (side && side !== sfx) return;
+        const toe = bones['toe' + sfx];
+        if (!toe) return;
+        euler.set(a, 0, 0, 'XYZ');
+        toe.quaternion.copy(restQuats.get(toe)).multiply(q.setFromEuler(euler));
+      });
+    }
+
     let presetName = 'idle';
     let presetTime = 0;
     function preset(name, t) {
@@ -446,13 +553,22 @@
     function update(dt) {
       presetTime += dt;
       if (PRESETS[presetName]) PRESETS[presetName](presetTime);
+      // a blink every few seconds, so the face is alive
+      blinkTimer -= dt;
+      if (blinkTimer <= 0) { blinkTimer = 2.5 + Math.random() * 2.8; blink(); }
+      if (blinkLeft > 0) {
+        blinkLeft = Math.max(0, blinkLeft - dt);
+        setBlink(Math.sin((1 - blinkLeft / 0.11) * Math.PI));
+      } else if (eyes.length) {
+        setBlink(0);
+      }
     }
 
     preset('idle', 0);
 
     return {
-      root, mesh, skeleton, bones, list, material, watch,
-      pose, preset, update, presets: Object.keys(PRESETS),
+      root, mesh, skeleton, bones, list, material, watch, face: faceGroup, eyes,
+      pose, preset, update, presets: Object.keys(PRESETS), grip, toeRoll, blink,
       SPEC, BIND
     };
   }
