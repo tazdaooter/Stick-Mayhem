@@ -7126,6 +7126,9 @@ const GTA_MOVE = {
   staggerDur: 0.95,       // non-lethal flinch length (s)
   deathDur: 2.35          // lethal ragdoll length before the body is hidden (s)
 };
+// the player body is built before the `state` object exists: the weapon hook
+// in setCharacterWeapon must not touch `state` (TDZ) during that first build
+var gtaStateReady = false;
 
 const gtaFootV = new THREE.Vector3();
 const gtaInvQ = new THREE.Quaternion();
@@ -8190,7 +8193,7 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   d.hasFirearm = true;
   d.aiUsingKnife = false;
   // GTA / FiveM modes: a weapon change pulls the new gun out from behind
-  if (isGtaMoveMode(state.activeMode) && d.bodyRig) {
+  if (gtaStateReady && isGtaMoveMode(state.activeMode) && d.bodyRig) {
     d.gtaSwitch = GTA_MOVE.switchDur;
   }
   if (d.knifeMesh) d.knifeMesh.visible = false;
@@ -19101,6 +19104,7 @@ const state = {
   wasGrounded: true,
   bhopWindow: 0
 };
+gtaStateReady = true;
 
 const titleScreen = document.getElementById('title-screen');
 const loadoutScreen = document.getElementById('loadout-screen');
