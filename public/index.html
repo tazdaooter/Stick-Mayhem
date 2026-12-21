@@ -273,6 +273,13 @@
   #btn-jump { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(110px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   #btn-crouch { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(44px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   #btn-swap { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(164px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
+  body.in-match .rp-hide { display: none !important; }
+  #nyc-prompt { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 12; display: none; }
+  #nyc-prompt button { font-family: inherit; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;
+    padding: 11px 18px; border: 2px solid #f7f4ee; background: #1a1a1a; color: #f7f4ee; }
+  #nyc-place { position: fixed; left: 50%; top: 86px; transform: translateX(-50%); z-index: 8; display: none;
+    background: rgba(26,26,26,0.86); color: #f7f4ee; font-size: 11px; font-weight: bold;
+    letter-spacing: 0.6px; padding: 5px 11px; white-space: nowrap; }
   #btn-inspect { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(222px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; font-size: 8px; }
   #btn-reload {
     right: calc(102px + env(safe-area-inset-right, 0px)); bottom: calc(168px + env(safe-area-inset-bottom, 0px)); width: 50px; height: 50px;
@@ -1443,13 +1450,6 @@
       </div>
       <div class="mode-card-sub">One player wears the 900 HP heavy suit. Kill them to take it. First to 15 kills wins.</div>
     </button>
-    <button id="btn-mode-kill-confirmed" class="mode-card-btn" type="button">
-      <div class="mode-card-top">
-        <span>KILL CONFIRMED</span>
-        <span class="mode-card-tag">DOG TAGS</span>
-      </div>
-      <div class="mode-card-sub">Kills only count once you grab the dog tag. Confirm your tags before the enemy denies them. First to 15 confirmed kills wins.</div>
-    </button>
     <button id="btn-mode-tomahawk-tag" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>TOMAHAWK TAG</span>
@@ -1460,16 +1460,9 @@
     <button id="btn-mode-role-play" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>ROLE PLAY</span>
-        <span class="mode-card-tag">FREE ROAM · THIRD PERSON</span>
+        <span class="mode-card-tag">FREE ROAM · NEW YORK · THIRD PERSON</span>
       </div>
-      <div class="mode-card-sub">A small town block to free-roam: walk, run, pull your gun and test ragdolls. No score, no win — third person only.</div>
-    </button>
-    <button id="btn-mode-grapple-trial" class="mode-card-btn" type="button">
-      <div class="mode-card-top">
-        <span>GRAPPLE TRIAL</span>
-        <span class="mode-card-tag">RACE</span>
-      </div>
-      <div class="mode-card-sub">A vertical rooftop course: grapple and wall-kick through 6 checkpoints to the finish lift. First to finish wins.</div>
+      <div class="mode-card-sub">Free-roam the clay New York map: walk, run, crouch, draw your gun and step inside every building — hallways and furnished apartments. No score, no win.</div>
     </button>
     <button id="btn-mode-gun-roulette" class="mode-card-btn" type="button">
       <div class="mode-card-top">
@@ -1484,13 +1477,6 @@
         <span class="mode-card-tag">1V1 · 2V2 · 3V3</span>
       </div>
       <div class="mode-card-sub">Team PvP on the Shooting Range. Pick a team size, play online against players or take on bots.</div>
-    </button>
-    <button id="btn-mode-battle-royale" class="mode-card-btn" type="button">
-      <div class="mode-card-top">
-        <span>BATTLE ROYALE</span>
-        <span class="mode-card-tag">WIP MAP</span>
-      </div>
-      <div class="mode-card-sub">Large Manhattan-inspired Section 8 projects. Enterable buildings, furniture, ~100 loot cases, antibiotic heals. No loadout — pick up what you find. Last one standing wins.</div>
     </button>
     <button id="btn-modes-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
   </div>
@@ -1515,12 +1501,7 @@
       <button id="btn-duel-map-dojo" class="mode-opt-btn" type="button">DOJO</button>
       <button id="btn-duel-map-alley" class="mode-opt-btn" type="button">BACK ALLEY</button>
     </div>
-    <div class="category-heading">CAMERA</div>
-    <div class="mode-toggle-group" style="flex-wrap: wrap;">
-      <button id="btn-duel-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
-      <button id="btn-duel-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
-    </div>
-    <div class="category-desc" id="duel-persp-desc">Picked here, it is locked in for the whole duel.</div>
+    <div class="category-desc" id="duel-persp-desc">Third person only: the camera sits behind her shoulder the whole duel.</div>
     <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">DONE</button>
   </div>
 </div>
@@ -1578,55 +1559,20 @@
         </div>
         <div class="mode-card-sub">A steel mill floor: furnaces, glowing molten channels and steel pillars, built for the 900 HP juggernaut.</div>
       </button>
-      <button id="btn-map-skyline" class="mode-card-btn" type="button" style="display: none;">
-        <div class="mode-card-top">
-          <span>SKYLINE</span>
-          <span class="mode-card-tag">KILL CONFIRMED</span>
-        </div>
-        <div class="mode-card-sub">A rooftop night market of stalls and billboards: every kill drops a dog tag to grab or deny.</div>
-      </button>
-      <button id="btn-map-vertical" class="mode-card-btn" type="button" style="display: none;">
-        <div class="mode-card-top">
-          <span>VERTICAL</span>
-          <span class="mode-card-tag">GRAPPLE TRIAL</span>
-        </div>
-        <div class="mode-card-sub">A rooftop climbing course: six checkpoints stacked up towers and cranes, cleared with the grapple hook.</div>
-      </button>
       <button id="btn-map-roleplay" class="mode-card-btn" type="button" style="display: none;">
         <div class="mode-card-top">
-          <span>ROLE PLAY</span>
-          <span class="mode-card-tag">TOWN BLOCK</span>
+          <span>NEW YORK</span>
+          <span class="mode-card-tag">CLAY MANHATTAN + THE BRONX</span>
         </div>
-        <div class="mode-card-sub">A small town block: one street, low buildings, a yard and an alley, built for the Role Play free roam.</div>
-      </button>
-    </div>
-    <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
-      <button id="btn-map-projects" class="mode-card-btn" type="button">
-        <div class="mode-card-top">
-          <span>THE PROJECTS</span>
-          <span class="mode-card-tag">BR · BOTS</span>
-        </div>
-        <div class="mode-card-sub">Section 8 projects with 40 bots, enterable buildings, furniture and ~100 loot cases.</div>
-      </button>
-      <button id="btn-map-harbor" class="mode-card-btn" type="button">
-        <div class="mode-card-top">
-          <span>HARBOR CITY</span>
-          <span class="mode-card-tag">BR · 2.9 KM</span>
-        </div>
-        <div class="mode-card-sub">2.90 km city: enterable 2–3 floor buildings with stairwells, hinged doors, jump-through windows, furnished rooms, docks, containers and floor loot. No bots yet.</div>
-      </button>
-      <button id="btn-map-overhaul-br" class="mode-card-btn" type="button">
-        <div class="mode-card-top">
-          <span>OVERHAUL</span>
-          <span class="mode-card-tag">BR · TINY</span>
-        </div>
-        <div class="mode-card-sub">The 44 m container yard as a tiny last-one-standing arena: a tight storm ring, loot cases and 20 bots.</div>
+        <div class="mode-card-sub">Clay New York from the city's own public data: real streets, real buildings, real hills, and every building enterable with hallways and furnished apartments.</div>
       </button>
     </div>
     <button id="btn-maps-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
   </div>
 </div>
 
+<div id="nyc-place"></div>
+<div id="nyc-prompt"><button id="nyc-prompt-btn" type="button">ENTER BUILDING</button></div>
 <div id="hud-custom-bar">
   <span id="hud-custom-label" style="font-size: 12px; font-weight: bold; letter-spacing: 0.5px; white-space: nowrap;">HUD LAYOUT EDITOR</span>
   <button id="btn-reset-hud" class="menu-btn" type="button" style="padding: 6px 10px; font-size: 11px;">RESET</button>
@@ -1858,14 +1804,7 @@
           </div>
         </div>
         <div class="category-desc" id="ads-fire-desc">Standard firing: FIRE shoots without auto-aiming.</div>
-        <div class="mode-switch-row">
-          <span class="mode-switch-label">CAMERA</span>
-          <div class="mode-toggle-group">
-            <button id="btn-persp-first" class="mode-opt-btn active" type="button">FIRST PERSON</button>
-            <button id="btn-persp-third" class="mode-opt-btn" type="button">THIRD PERSON</button>
-          </div>
-        </div>
-        <div class="category-desc" id="persp-desc">First person looks from her eyes. Third person puts the camera behind her shoulder — it works in every mode, every match.</div>
+        <div class="category-desc" id="persp-desc">Third person only: the camera sits behind her shoulder in every mode, every match.</div>
         <div class="sens-row">
           <div class="sens-header"><span>FIELD OF VIEW</span><span id="val-fov">78</span></div>
           <input id="slider-fov" class="sens-slider" type="range" min="60" max="110" step="1" value="78" />
@@ -2031,6 +1970,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
+<script src="nyc-roleplay.js?v=1"></script>
 <script>
 
 let audioCtx = null;
@@ -2918,6 +2858,11 @@ function collidersNear(px, pz, radius) {
 }
 
 function getSupportHeightAtPoint(px, pz, currentFeetY = 999) {
+  // Role Play's clay New York: real hills, the street slab and interiors
+  if (typeof NYCRolePlay !== 'undefined') {
+    const ny = NYCRolePlay.supportY(px, pz);
+    if (ny !== null) return ny;
+  }
   let supportY = 0;
   const list = collidersNear(px, pz, 0.6);
   for (let n = 0; n < list.length; n++) {
@@ -2946,6 +2891,7 @@ function getCeilingHeightAbove(px, pz, feetY, radius = 0.34) {
 }
 
 function blocksPointAt(testX, testZ, feetY, headTopY, radius = 0.42) {
+  if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.blocksAt(testX, testZ, feetY, radius)) return true;
   const list = collidersNear(testX, testZ, radius + 0.6);
   for (let n = 0; n < list.length; n++) {
     const c = colliders[list[n]];
@@ -3484,6 +3430,8 @@ function playThrowPickupSound() {
 // button goes down, so the animation and the projectile read as one motion.
 function throwGrenade() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
+  // Role Play has no throwables (no tomahawk, no grenades)
+  if (state.activeMode === 'role-play') return;
   if (state.throwAnimTimer > 0 || state.throwHolding) return;
   // TOMAHAWK TAG: the player who is it has infinite axes — the throw never
   // spends the last one, so only that mode skips the count
@@ -8657,6 +8605,7 @@ function attachCharacterKnife(arm, weaponId) {
 }
 
 function clearCurrentMap() {
+  if (typeof NYCRolePlay !== 'undefined') { try { NYCRolePlay.reset(); } catch (_) {} }
   for (let i = mapWorldGroup.children.length - 1; i >= 0; i--) {
     mapWorldGroup.remove(mapWorldGroup.children[i]);
   }
@@ -12941,7 +12890,7 @@ function sealArenaBarrier(half, height) {
 // ROLE PLAY: a small town block for the Role Play free-roam mode. One lane
 // between low buildings, a cross street, a yard and an alley — nothing big,
 // built to walk, run, pull a gun and test ragdolls.
-function buildRolePlayMap() {
+function buildRolePlayTownBlock() {
   clearCurrentMap();
   scene.fog.near = 20;
   scene.fog.far = 70;
@@ -13015,6 +12964,27 @@ function buildRolePlayMap() {
   clBatchMesh(bWood, mWood, true);
   clBatchMesh(bMetal, mMetal, true);
   clBatchMesh(bGrass, mGrass, false);
+}
+
+// ROLE PLAY — clay New York: the real Manhattan + Bronx slice shrunk to a
+// Stick Mayhem map (real streets, real buildings, real hills, every building
+// enterable with a hallway and a furnished apartment).
+async function buildRolePlayMap() {
+  clearCurrentMap();
+  scene.fog.near = 40;
+  scene.fog.far = 300;
+  scene.fog.color.setHex(0xc7cdc9);
+  scene.background = new THREE.Color(0xc7cdc9);
+  ambientLight.intensity = 0.85;
+  ambientLight.color.setHex(0xffffff);
+  sun.intensity = 0.6;
+  sun.color.setHex(0xfff2dc);
+  const res = await NYCRolePlay.build();
+  FFA_SPAWN_POINTS['roleplay'] = res.botSpawns;
+  camera.far = 600;
+  camera.near = 0.05;
+  camera.updateProjectionMatrix();
+  return res;
 }
 
 function buildDustlineMap() {
@@ -18125,6 +18095,8 @@ function knifeInspectDuration(kind) {
 }
 function startInspect() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+  // Role Play has no inspect and no melee: nothing to show off
+  if (state.activeMode === 'role-play') return;
   if (!state.usingKnife || state.isGrappling || state.throwAnimTimer > 0) return;
   if (state.throwHolding) return;
   // nothing in her hands in Tomahawk Tag: there is no blade to turn over
@@ -19913,7 +19885,8 @@ function loadAdsMode() {
 // every match (regular, offline, duel, private room and the public queue).
 const PERSPECTIVE_KEY = 'sketch_fps_perspective_v1';
 function isThirdPerson() {
-  return state.perspective === 'third' && !!state.activeMode;
+  // third person only — there is no first-person view in the game any more
+  return !!state.activeMode;
 }
 // Your own world body sits on layer 1 in first person (so your own camera never
 // draws it) and on layer 0 in third person (so it does).
@@ -19957,10 +19930,8 @@ function syncPerspectiveUI() {
   }
 }
 function setPerspective(mode, save = true) {
-  // a duel locks the camera for its whole match: it is picked before the duel
-  // and Role Play is third person only, so it never flips to first person
-  if (state.activeMode && (isDuelLikeMode(state.activeMode) || state.activeMode === 'role-play')) return;
-  state.perspective = mode === 'third' ? 'third' : 'first';
+  // third person only: the view never flips to first person
+  state.perspective = 'third';
   if (save) {
     try { localStorage.setItem(PERSPECTIVE_KEY, state.perspective); } catch (_) {}
   }
@@ -19973,9 +19944,7 @@ function setPerspective(mode, save = true) {
   state.perspSide = undefined;
 }
 function loadPerspective() {
-  let saved = null;
-  try { saved = localStorage.getItem(PERSPECTIVE_KEY); } catch (_) {}
-  if (saved === 'third' || saved === 'first') state.perspective = saved;
+  state.perspective = 'third';
   syncPerspectiveUI();
   applyPerspectiveLayers();
 }
@@ -20347,6 +20316,8 @@ function cutGrappleLine(playSound = true, withLaunchPop = true) {
 
 function startGrappleHold() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.isGrappling) return;
+  // Role Play has no grapple hook
+  if (state.activeMode === 'role-play') return;
   // Quick Draw: rooted to the mark until the signal
   if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
   // Grapple Trial: unlimited hooks, so the charges never block a shot
@@ -20578,21 +20549,20 @@ function openMapSelectForMode(modeKey) {
 const PICK_STORAGE_KEY = 'sketch_fps_pick_v1';
 const PICK_MODE_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'free-for-all': 'FREE FOR ALL',
-  'duel': 'DUEL', 'battle-royale': 'BATTLE ROYALE',
+  'duel': 'DUEL',
   'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
   'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT',
-  'kill-confirmed': 'KILL CONFIRMED', 'grapple-trial': 'GRAPPLE TRIAL',
   'tomahawk-tag': 'TOMAHAWK TAG', 'role-play': 'ROLE PLAY'
 };
 const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
-  'overhaul': 'OVERHAUL', 'projects': 'THE PROJECTS', 'harbor': 'HARBOR CITY', 'neon': 'NEON',
-  'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY', 'skyline': 'SKYLINE', 'vertical': 'VERTICAL',
-  'sakura': 'SAKURA', 'roleplay': 'ROLE PLAY'
+  'overhaul': 'OVERHAUL', 'neon': 'NEON',
+  'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY',
+  'sakura': 'SAKURA', 'roleplay': 'NEW YORK'
 };
 // Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
 // keep their marks on it, the free-for-all ones their lanes
-const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'quick-draw', 'juggernaut', 'kill-confirmed', 'gun-roulette', 'tomahawk-tag'];
+const SAKURA_MODES = ['free-for-all', 'gun-game', 'one-chamber', 'duel', 'quick-draw', 'juggernaut', 'gun-roulette', 'tomahawk-tag'];
 function isSakuraMode(mode) { return SAKURA_MODES.indexOf(mode) >= 0; }
 // every arena-pool map (Sakura plus the six themed arenas) plays in those modes
 function isArenaPoolMap(map) { return map === 'sakura' || !!ARENA_MAP_DEFS[map]; }
@@ -20601,33 +20571,27 @@ PICK_MODE_NAMES['gun-roulette'] = 'GUN ROULETTE';
 // Each of the newest modes plays on a map of its own, built for its rules.
 const MODE_OWN_MAP = {
   'quick-draw': 'dustline', 'juggernaut': 'foundry',
-  'kill-confirmed': 'skyline', 'grapple-trial': 'vertical',
   'tomahawk-tag': 'sakura', 'role-play': 'roleplay'
 };
 const MODE_MAP_CARDS = {
   dustline: 'btn-map-dustline', foundry: 'btn-map-foundry',
-  skyline: 'btn-map-skyline', vertical: 'btn-map-vertical',
   sakura: 'btn-map-sakura', roleplay: 'btn-map-roleplay'
 };
 const QUICK_DRAW_KILLS_TO_WIN = 5;
 const JUGGERNAUT_KILLS_TO_WIN = 15;
 const JUGGERNAUT_HP = 900;
-const KILL_CONFIRMED_KILLS_TO_WIN = 15;
 const TOMAHAWK_TAG_TO_WIN = 15;
-const GRAPPLE_TRIAL_CPS = 6;
 
 // mode families: which modes share the respawning arena rules
 function isFfaFamilyMode(m) {
   return m === 'free-for-all' || m === 'gun-game' || m === 'one-chamber' ||
-    m === 'juggernaut' || m === 'kill-confirmed' || m === 'gun-roulette' ||
+    m === 'juggernaut' || m === 'gun-roulette' ||
     m === 'tomahawk-tag' || m === 'role-play';
 }
 function isDuelLikeMode(m) { return m === 'duel' || m === 'quick-draw'; }
-// GTA / FiveM style movement (one-handed carry, behind-the-back pull-out,
-// speed-matched run at the GTA cadence, one-handed aim, active ragdoll):
-// only Duel and the Role Play free-roam mode use it, every other mode keeps
-// its original run and gun.
-function isGtaMoveMode(m) { return m === 'duel' || m === 'role-play'; }
+// Every mode uses the GTA / FiveM style third-person body (one-handed carry,
+// behind-the-back pull-out, speed-matched run, one-handed aim, active ragdoll).
+function isGtaMoveMode(m) { return true; }
 function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
 // the map a mode must play on (the newest modes always use their own map)
 function modePickMap(mode, map) {
@@ -20994,13 +20958,10 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const isOneChamber = modeKey === 'one-chamber';
   const isQuickDraw = modeKey === 'quick-draw';
   const isJuggernaut = modeKey === 'juggernaut';
-  const isKillConfirmed = modeKey === 'kill-confirmed';
-  const isGrappleTrial = modeKey === 'grapple-trial';
   const isGunRoulette = modeKey === 'gun-roulette';
   const isTomahawkTag = modeKey === 'tomahawk-tag';
   const isRolePlay = modeKey === 'role-play';
-  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed || isGunRoulette || isTomahawkTag || isRolePlay;
-  const isBR = modeKey === 'battle-royale';
+  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isGunRoulette || isTomahawkTag || isRolePlay;
   const isDuel = modeKey === 'duel' || isQuickDraw;
   // City Lights is in maintenance: any request for it plays Overhaul instead
   if (typeof mapKey === 'string' && CITY_LIGHTS_MAINTENANCE && mapKey === 'city-lights') mapKey = 'overhaul';
@@ -21032,7 +20993,6 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.spawnProtectTimer = 0;
   document.body.classList.toggle('in-harbor', mapKey === 'harbor');
   document.body.classList.toggle('in-overhaul', mapKey === 'overhaul');
-  if (isBR && !(net && net.online)) showMapLoadingScreen(mapKey);
   state.isPaused = false;
   state.isCustomizingHUD = false;
   state.playerDead = false;
@@ -21046,34 +21006,22 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.uavTimer = 0;
   state.overdriveTimer = 0;
   clearUavMarkers();
-  state.maxHp = (isFFA || isBR || isDuel) ? 300 : 100;
+  state.maxHp = (isFFA || isDuel) ? 300 : 100;
   state.hp = state.maxHp;
-  state.brHeals = (isFFA || isDuel) ? 1 : 0;
+  state.brHeals = 0;
   state.brEnded = false;
   state.lastKiller = null;
   state.matchDeaths = 0;
   state.matchScore = 0;
-  state.brStartAt = 0;
   if (typeof smScoreboardClose === 'function') smScoreboardClose();
   state.brAliveCount = 0;
   state.nearCase = null;
   state.nearLoot = null;
-  cancelHealing();
   hideLootPrompt();
   scytheTrail.visible = false;
-  if (isBR) {
-    // No personal guns in BR — start only with the equipped melee.
-    loadoutState.activeSlot = 'melee';
-    loadoutState.primary = 'm4';
-    loadoutState.secondary = 'g17';
-    state.brHasPrimary = false;
-    state.brHasSecondary = false;
-    state.ammo = 0;
-  } else {
-    state.brHasPrimary = true;
-    state.brHasSecondary = true;
-    state.ammo = getMagCapacity(spec);
-  }
+  state.brHasPrimary = true;
+  state.brHasSecondary = true;
+  state.ammo = getMagCapacity(spec);
   state.isReloading = false;
   state.reloadTimer = 0;
   state.velX = 0;
@@ -21112,17 +21060,19 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.unarmed = false;
   state.tagHuntScore = 0;
   quickDrawReset();
-  kcReset();
-  grappleTrialReset();
-  state.killcam = null;
-  state.spectating = false;
-  state.spectateIndex = 0;
-  state.spectateTimer = 0;
-  const stopSpec = document.getElementById('btn-stop-spectate');
-  if (stopSpec) stopSpec.style.display = 'none';
   killCardEl.classList.remove('show');
   killFlashEl.style.opacity = '0';
   btnCrouch.classList.remove('active');
+  // Role Play HUD: no inspect, no melee / tomahawk, no grapple hook, no throw
+  ['btn-inspect', 'btn-grapple', 'btn-throw', 'btn-antibiotic'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('rp-hide', isRolePlay);
+  });
+  if (isRolePlay) {
+    state.perspective = 'third';
+    loadoutState.activeSlot = 'primary';
+    state.isSliding = false;
+  }
   if (mapKey !== 'harbor') {
     applyHarborLighting(false);
     if (harborSky) harborSky.visible = false;
@@ -21136,21 +21086,6 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     if (!clReady) await clPreload();
     buildCityLightsMap(isFFA);
     head.position.set(0, 1.65, 22);
-    state.yaw = 0;
-    state.pitch = 0;
-  } else if (mapKey === 'projects') {
-    // the district GLB only downloads the first time the map is picked
-    if (!nycDistrictModel) await nycDistrictPreload();
-    buildProjectsMap(isBR);
-    const sp = smProjectOpenSpawns.length ? smProjectOpenSpawns[0] : [0, 120];
-    head.position.set(sp[0], 1.65, sp[1]);
-    // face the district, not the empty edge of the map
-    state.yaw = Math.atan2(sp[0], sp[1]);
-    state.pitch = 0;
-  } else if (mapKey === 'harbor') {
-    buildHarborCityMap(isBR);
-    // drop a little nearer the middle of the city (the storm is tight too)
-    head.position.set(0, 1.65, 640);
     state.yaw = 0;
     state.pitch = 0;
   } else if (isArenaPoolMap(mapKey)) {
@@ -21207,21 +21142,6 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     head.position.set(0, 1.65, 18);
     state.yaw = 0;
     state.pitch = 0;
-  } else if (mapKey === 'skyline') {
-    // KILL CONFIRMED: the rooftop night market; offline bots scatter with tags
-    buildSkylineMap();
-    if (!(net && net.online)) spawnFreeForAllBots('skyline');
-    head.position.set(0, 1.65, 19);
-    state.yaw = 0;
-    state.pitch = 0;
-  } else if (mapKey === 'vertical') {
-    // GRAPPLE TRIAL: the climbing course; no bots, only the checkpoints
-    buildVerticalMap();
-    head.position.set(0, 1.65, 17.5);
-    state.yaw = 0;
-    state.pitch = 0;
-    grappleTrialReset();
-    grappleTrial.running = true;
   } else if (mapKey === 'neon' && !isDuel) {
     // NEON hall as a One in the Chamber arena: the dark hall traced in glowing
     // neon, with cover blocks and target bots like the other quick modes
@@ -21256,17 +21176,17 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     state.yaw = team === 0 ? 0 : Math.PI;    // look across the map at the other team
     state.pitch = 0;
   } else if (mapKey === 'roleplay') {
-    // ROLE PLAY: a small town block to free-roam; a few bots walk around and
-    // there is no kill objective — built to run, carry a gun and test ragdolls
-    buildRolePlayMap();
+    // ROLE PLAY: the clay New York map (real Manhattan + Bronx data); a few
+    // bots walk around at the train station and there is no kill objective
+    const rp = await buildRolePlayMap();
     if (!(net && net.online)) spawnFreeForAllBots('roleplay');
-    head.position.set(0, 1.65, 12);
+    const rpGy = getSupportHeightAtPoint(rp.spawn.x, rp.spawn.z, 999);
+    head.position.set(rp.spawn.x, rpGy + 1.65, rp.spawn.z);
     state.yaw = 0;
     state.pitch = 0;
   } else if (mapKey === 'overhaul') {
-    // OVERHAUL: the tiny Shipment-style container yard (Free For All, or
-    // Battle Royale with the knife start below)
-    buildOverhaulMap(isFFA ? 'free-for-all' : 'battle-royale');
+    // OVERHAUL: the tiny Shipment-style container yard
+    buildOverhaulMap('free-for-all');
     head.position.set(0, 1.65, 20);
     state.yaw = 0;
     state.pitch = 0;
@@ -21300,12 +21220,6 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     loadoutState.activeSlot = 'secondary';
   }
   applyEquippedWeaponToRig(true, null, true);
-  if (isBR) {
-    // force knife view
-    loadoutState.activeSlot = 'melee';
-    applyEquippedWeaponToRig(true, null, true);
-    state.ammo = 0;
-  }
   // Online: the spawn point is the street slot the server handed out.
   if (net && net.spawn) {
     // the street slot is at floor level, never on a ceiling slab
@@ -21327,8 +21241,6 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.spawnProtectTimer = state.activeMode === 'quick-draw' ? 0 : SPAWN_PROTECT_TIME;
   const duelOverlay = document.getElementById('duel-screen');
   if (duelOverlay) duelOverlay.classList.remove('open');
-  // the storm ring belongs to Battle Royale only (both maps share it)
-  initStorm();
   updateHUD();
   updateGrappleButtonUI();
   updateAntibioticUI();
@@ -21336,16 +21248,16 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   if (brOverlay) brOverlay.classList.remove('open');
 
   const modeTitles = {
-    'battle-royale': 'BATTLE ROYALE', 'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
-    'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT', 'kill-confirmed': 'KILL CONFIRMED',
-    'grapple-trial': 'GRAPPLE TRIAL', 'gun-roulette': 'GUN ROULETTE', 'tomahawk-tag': 'TOMAHAWK TAG',
+    'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
+    'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT',
+    'gun-roulette': 'GUN ROULETTE', 'tomahawk-tag': 'TOMAHAWK TAG',
     'role-play': 'ROLE PLAY'
   };
   let modeTitle = modeTitles[modeKey] || (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'));
   const mapTitleNames = {
-    'city-lights': 'CITY LIGHTS', projects: 'THE PROJECTS', harbor: 'HARBOR CITY', overhaul: 'OVERHAUL',
-    neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY', skyline: 'SKYLINE', vertical: 'VERTICAL',
-    roleplay: 'TOWN BLOCK'
+    'city-lights': 'CITY LIGHTS', overhaul: 'OVERHAUL',
+    neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY',
+    roleplay: 'NEW YORK'
   };
   const mapTitle = ARENA_MAP_DEFS[mapKey] ? ARENA_MAP_DEFS[mapKey].name : (mapTitleNames[mapKey] || 'SHOOTING RANGE');
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
@@ -21655,6 +21567,28 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGta
     return;
   }
   state.unarmed = false;
+  // Role Play has no melee weapons: the third slot is your hands (fists)
+  if (state.activeMode === 'role-play') {
+    if (loadoutState.activeSlot === 'melee') loadoutState.activeSlot = 'primary';
+    if (loadoutState.activeSlot === 'hands') {
+      cancelReload();
+      state.rpHands = true;
+      state.usingKnife = true;
+      state.heldWeaponId = 'hands';
+      state.heldSkinId = 'default';
+      state.pendingMelee = null;
+      state.isReloading = false;
+      state.reloadTimer = 0;
+      setADSState(false, false);
+      weaponPivot.visible = true;
+      rifleGroup.visible = false;
+      knifeGroup.visible = false;
+      document.getElementById('weapon-label').textContent = 'HANDS';
+      updateHUD();
+      return;
+    }
+  }
+  state.rpHands = false;
   let spec = getEquippedWeaponSpec();
   if (state.activeMode === 'battle-royale') {
     const slot = loadoutState.activeSlot;
@@ -21751,6 +21685,21 @@ function cycleEquippedLoadoutSlot(forceSlot = null) {
   // Tomahawk Tag has nothing in her hands to switch to: the axe is thrown,
   // so the swap never puts a weapon back in them.
   if (state.activeMode === 'tomahawk-tag') return;
+  // Role Play has no melee: swap between the primary, the pistol and your hands
+  if (state.activeMode === 'role-play') {
+    if (forceSlot === 'melee') forceSlot = 'hands';
+    const rpOrder = ['primary', 'secondary', 'hands'];
+    if (forceSlot) {
+      if (!rpOrder.includes(forceSlot)) return;
+      loadoutState.activeSlot = forceSlot;
+    } else {
+      const ri = rpOrder.indexOf(loadoutState.activeSlot);
+      loadoutState.activeSlot = rpOrder[(ri + 1) % rpOrder.length];
+    }
+    applyEquippedWeaponToRig(false, null, true);
+    updateHUD();
+    return;
+  }
   const isBR = state.activeMode === 'battle-royale';
   const order = ['primary', 'secondary', 'melee'].filter((slot) => {
     if (!isBR) return true;
@@ -21759,6 +21708,8 @@ function cycleEquippedLoadoutSlot(forceSlot = null) {
     if (slot === 'secondary') return !!state.brHasSecondary;
     return false;
   });
+  void order;
+  const slotOrder = ['primary', 'secondary', 'melee'];
   if (order.length === 0) order.push('melee');
   if (forceSlot) {
     if (!order.includes(forceSlot)) return;
@@ -24244,8 +24195,6 @@ bindAction(document.getElementById('btn-mode-gun-game'), () => openMapSelectForM
 bindAction(document.getElementById('btn-mode-one-chamber'), () => openMapSelectForMode('one-chamber'));
 bindAction(document.getElementById('btn-mode-quick-draw'), () => openMapSelectForMode('quick-draw'));
 bindAction(document.getElementById('btn-mode-juggernaut'), () => openMapSelectForMode('juggernaut'));
-bindAction(document.getElementById('btn-mode-kill-confirmed'), () => openMapSelectForMode('kill-confirmed'));
-bindAction(document.getElementById('btn-mode-grapple-trial'), () => openMapSelectForMode('grapple-trial'));
 bindAction(document.getElementById('btn-mode-gun-roulette'), () => openMapSelectForMode('gun-roulette'));
 bindAction(document.getElementById('btn-mode-tomahawk-tag'), () => openMapSelectForMode('tomahawk-tag'));
 bindAction(document.getElementById('btn-mode-role-play'), () => openMapSelectForMode('role-play'));
@@ -24263,21 +24212,15 @@ Object.keys(ARENA_MAP_DEFS).forEach((k) => {
   std.appendChild(b);
   bindAction(b, () => pickMatch(state.activeMode || 'free-for-all', k));
 });
-bindAction(document.getElementById('btn-mode-battle-royale'), () => openMapSelectForMode('battle-royale'));
 bindAction(document.getElementById('btn-maps-back'), openModeSelect);
 bindAction(document.getElementById('btn-map-city-lights'), () => pickMatch(state.activeMode || 'free-for-all', 'city-lights'));
 bindAction(document.getElementById('btn-map-shooting-range'), () => pickMatch(state.activeMode || 'shooting-range', 'shooting-range'));
-bindAction(document.getElementById('btn-map-projects'), () => pickMatch('battle-royale', 'projects'));
-bindAction(document.getElementById('btn-map-harbor'), () => pickMatch('battle-royale', 'harbor'));
 bindAction(document.getElementById('btn-map-overhaul'), () => pickMatch(state.activeMode || 'free-for-all', 'overhaul'));
 bindAction(document.getElementById('btn-map-neon'), () => pickMatch(state.activeMode || 'one-chamber', 'neon'));
 bindAction(document.getElementById('btn-map-dustline'), () => pickMatch('quick-draw', 'dustline'));
 bindAction(document.getElementById('btn-map-foundry'), () => pickMatch('juggernaut', 'foundry'));
-bindAction(document.getElementById('btn-map-skyline'), () => pickMatch('kill-confirmed', 'skyline'));
-bindAction(document.getElementById('btn-map-vertical'), () => pickMatch('grapple-trial', 'vertical'));
 bindAction(document.getElementById('btn-map-sakura'), () => pickMatch(state.activeMode || 'free-for-all', 'sakura'));
 bindAction(document.getElementById('btn-map-roleplay'), () => pickMatch('role-play', 'roleplay'));
-bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('battle-royale', 'overhaul'));
 
 ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'vector', 'aug'].forEach((id) => {
   bindAction(document.getElementById(`btn-pick-${id}`), () => selectLoadoutSlotWeapon('primary', id));
@@ -24308,10 +24251,6 @@ bindAction(document.getElementById('btn-open-settings'), () => openSettingsFrom(
 bindAction(document.getElementById('btn-exit-title'), showTitleScreen);
 bindAction(btnAdsModeToggle, () => setAdsMode('toggle', true));
 bindAction(btnAdsModeHold, () => setAdsMode('hold', true));
-bindAction(document.getElementById('btn-persp-first'), () => setPerspective('first', true));
-bindAction(document.getElementById('btn-persp-third'), () => setPerspective('third', true));
-bindAction(document.getElementById('btn-duel-persp-first'), () => setPerspective('first', true));
-bindAction(document.getElementById('btn-duel-persp-third'), () => setPerspective('third', true));
 bindAction(btnAdsFireOff, () => setAdsFire(false, true));
 bindAction(btnAdsFireOn, () => setAdsFire(true, true));
 bindAction(document.getElementById('btn-reset-sens'), () => {
@@ -24847,6 +24786,14 @@ function isRegularSprintingNow(inputVec) {
 
 function triggerCrouchOrSlide() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+  // Role Play: crouch only — no sliding in Role Play
+  if (state.activeMode === 'role-play') {
+    state.isSliding = false;
+    state.slideAutoStandTimer = 0;
+    state.isCrouching = !state.isCrouching;
+    btnCrouch.classList.toggle('active', state.isCrouching);
+    return;
+  }
   const inputVec = getCurrentInputVec();
   const canSlide = !state.isSliding && state.grounded && inputVec.length() > 0.25 && !state.isCrouching;
   if (canSlide) {
@@ -24935,6 +24882,8 @@ function findNearbyWallKick() {
 
 function tryWallKickOnTap() {
   if (state.grounded || state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return false;
+  // Role Play has no wall jump / wall kick
+  if (state.activeMode === 'role-play') return false;
   const wall = findNearbyWallKick();
   if (!wall || state.kickedWalls.has(wall.key)) return false;
 
@@ -25232,10 +25181,6 @@ window.addEventListener('keydown', (e) => {
     startFiringInput();
   }
   if (code === 'KeyC') triggerCrouchOrSlide();
-  // P flips the camera between first and third person right away (any mode)
-  if (code === 'KeyP' && !wasDown) {
-    setPerspective(state.perspective === 'third' ? 'first' : 'third', true);
-  }
   if ((code === 'KeyG' || code === 'ShiftRight') && !wasDown) startGrappleHold();
   if (code === 'KeyQ') swapWeapon();
   if (code === 'Digit1') cycleEquippedLoadoutSlot('primary');
@@ -25251,7 +25196,11 @@ window.addEventListener('keydown', (e) => {
     if (state.nearCase) openNearbyCase();
     else if (state.nearLoot) equipNearbyLoot();
   }
-  if ((code === 'KeyE' || code === 'KeyH') && !wasDown) useAntibiotic();
+  if ((code === 'KeyE' || code === 'KeyH') && !wasDown) {
+    // Role Play: E steps through the building doors (hallways and apartments)
+    if (state.activeMode === 'role-play' && typeof NYCRolePlay !== 'undefined') NYCRolePlay.interact();
+    else useAntibiotic();
+  }
 });
 window.addEventListener('keyup', (e) => {
   const code = eventCode(e);
@@ -25445,16 +25394,16 @@ function triggerAttack() {
   if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
   const spec = getEquippedWeaponSpec();
   if (state.usingKnife) {
-    const isScythe = spec.id === 'scythe';
-    const dur = isScythe ? SCYTHE_SLASH_TIME : KNIFE_SLASH_TIME;
+    const isScythe = spec.id === 'scythe' && !state.rpHands;
+    const dur = state.rpHands ? KNIFE_SLASH_TIME * 0.72 : (isScythe ? SCYTHE_SLASH_TIME : KNIFE_SLASH_TIME);
     state.slashTimer = dur;
     state.inspectTimer = 0;
     // animation event: the blow lands on the strike frame of the swing, not the
     // instant the button went down (knife ~40%, scythe ~58% of the arc)
     state.pendingMelee = {
       t: dur * (isScythe ? 0.58 : 0.4),
-      range: isScythe ? 3.6 : 2.8,
-      damage: spec.damage || { head: 150, body: 100, legs: 85 }
+      range: state.rpHands ? 2.2 : (isScythe ? 3.6 : 2.8),
+      damage: state.rpHands ? { head: 55, body: 42, legs: 32 } : (spec.damage || { head: 150, body: 100, legs: 85 })
     };
     return;
   }
@@ -31797,6 +31746,7 @@ function animate(now) {
   pollGamepad(dt);
   updateKeyLook(dt);
   updatePlayer(dt);
+  if (state.activeMode === 'role-play' && typeof NYCRolePlay !== 'undefined') NYCRolePlay.update(dt);
   updateRain(dt);
   updateSpectate(dt);
   updateHeldLaserBeam();

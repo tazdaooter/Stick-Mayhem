@@ -1,0 +1,1343 @@
+/* Stick Mayhem — Role Play map: Clay New York (real Manhattan + Bronx data).
+ * Real streets, footprints and shorelines from NYC Open Data, real hills from
+ * the elevation tiles, shrunk to a Stick Mayhem sized map, sculpted smooth
+ * as clay. Every building has a door: step into a generated hallway and a
+ * furnished apartment. Loaded by index.html as window.NYCRolePlay.
+ */
+(function (global) {
+  'use strict';
+  const THREE = global.THREE;
+  const BB = { s: 40.8140, w: -73.9390, n: 40.8257, e: -73.9236 };
+  const CLAT = (BB.s + BB.n) / 2, CLON = (BB.w + BB.e) / 2;
+  const MLAT = 111000, MLON = 111320 * Math.cos(CLAT * Math.PI / 180);
+  const REALW = (BB.e - BB.w) * MLON, REALH = (BB.n - BB.s) * MLAT;
+  const GAME = 340;
+  const GS = GAME / Math.max(REALW, REALH);
+  const VS = 0.45;
+  const BASE = 0.55;
+  const HALF = GAME / 2;
+  const EYE = 1.65;
+  const INT_X = 3000, INT_Z = 3000;
+  function GX(lon) { return (lon - CLON) * MLON * GS; }
+  function GZ(lat) { return -(lat - CLAT) * MLAT * GS; }
+  function lonOf(x) { return CLON + x / (MLON * GS); }
+  function latOf(z) { return CLAT - z / (MLAT * GS); }
+
+  const PAL = {
+    sky: 0xc7cdc9, water: 0x8f999b, land: 0xd3ccbe, landEdge: 0xbfb8a9,
+    road: 0x6f6a62, sidewalk: 0xb8b1a4,
+    brick: [0xb0735f, 0xa56653, 0xb98872, 0x9c6552, 0xc39a83, 0x8f6b5b, 0xa7846b, 0xb59d86],
+    mid: [0xc8b9a3, 0xbcae97, 0xcabfa6, 0xa99f8b, 0xbfb29b, 0x9fa3a0, 0xb6b0a0, 0xd0c5af],
+    high: [0xa9b3b3, 0x9da8a9, 0xb4bcb9, 0x97a2a4, 0x8f9492, 0xb9c0bd, 0xc2c7c3, 0x98a2a6],
+    roof: 0x8c867a, trim: 0x3a3833, door: 0x4a3a2c, glass: 0x62717a, wood: 0x7a5c42,
+    tree: [0x8b9478, 0x7b856b, 0x98a082], trunk: 0x6e6353, hydrant: 0xb5544a,
+    cab: 0xe0b23a, lamp: 0x8b8a85, awning: [0xa84b3c, 0x3f7a56, 0xc08a34, 0x395f83],
+    floorWood: 0x9a7a58, floorTile: 0xcfc8b8, wall: [0xe3dccb, 0xd9d0bd, 0xdcd9d0, 0xcfd6cc, 0xe6d9c8],
+    wallAccent: [0x9fae9e, 0xb9a98f, 0xa5b1b7, 0xc0a48e], ceil: 0xf2efe6,
+    sofa: [0x6f7f8a, 0x8a7a6c, 0x77836f, 0x9a6f62], woodDark: 0x6a4c34, woodMid: 0x8a6846,
+    fabric: [0xc7b299, 0xb7a48a, 0x91a08e, 0xa78a7a], white: 0xf0ece2, dark: 0x35322d,
+    steel: 0xb8b9b6, tv: 0x2c2f35, screen: 0x404b58, leaf: 0x7d8f6a, blueTile: 0xbcd0d6,
+    lampWarm: 0xffe6b0, cushion: [0xd6a65f, 0x9b7d5a, 0xb86f5a, 0x7e97a0], rug: [0xa8553f, 0x6c7f8a, 0x93865c, 0x7a5a78],
+    paper: 0xe9e2d0, plant: 0x6e8f62, pot: 0xa56b4c, station: 0x3f7a56, stationTrim: 0x2f5a40
+  };
+
+  function rgb(hex) { return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255]; }
+  function tone(hex, s) { return [((hex >> 16) & 255) / 255 * s, ((hex >> 8) & 255) / 255 * s, (hex & 255) / 255 * s]; }
+  function mixc(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smooth01(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+  function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  async function fetchJSON(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+  function loadImage(url) {
+    return new Promise(function (res, rej) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () { res(img); };
+      img.onerror = function () { rej(new Error('image failed')); };
+      img.src = url;
+    });
+  }
+
+  // ---- rings & clipping (shared with the preview page)
+  function clipPoly(ring, w, s, e, n) {
+    let pts = ring;
+    function clip(inside, ix) {
+      const out = [];
+      for (let i = 0; i < pts.length; i++) {
+        const A = pts[i], B = pts[(i + 1) % pts.length];
+        const ain = inside(A), bin = inside(B);
+        if (ain) out.push(A);
+        if (ain !== bin) out.push(ix(A, B));
+      }
+      return out;
+    }
+    pts = clip(p => p[0] >= w, (A, B) => { const t = (w - A[0]) / (B[0] - A[0]); return [w, A[1] + (B[1] - A[1]) * t]; });
+    if (pts.length < 3) return pts;
+    pts = clip(p => p[0] <= e, (A, B) => { const t = (e - A[0]) / (B[0] - A[0]); return [e, A[1] + (B[1] - A[1]) * t]; });
+    if (pts.length < 3) return pts;
+    pts = clip(p => p[1] >= s, (A, B) => { const t = (s - A[1]) / (B[1] - A[1]); return [A[0] + (B[0] - A[0]) * t, s]; });
+    if (pts.length < 3) return pts;
+    pts = clip(p => p[1] <= n, (A, B) => { const t = (n - A[1]) / (B[1] - A[1]); return [A[0] + (B[0] - A[0]) * t, n]; });
+    return pts;
+  }
+  function dpOpen(src, tol) {
+    if (src.length <= 2) return src.slice();
+    const keep = new Uint8Array(src.length);
+    keep[0] = 1; keep[src.length - 1] = 1;
+    const stack = [[0, src.length - 1]];
+    while (stack.length) {
+      const seg = stack.pop(), a = seg[0], b = seg[1];
+      const ax = src[a][0], ay = src[a][1], bx = src[b][0], by = src[b][1];
+      const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1e-12;
+      let maxD = 0, idx = -1;
+      for (let i = a + 1; i < b; i++) {
+        const d = Math.abs((src[i][0] - ax) * dy - (src[i][1] - ay) * dx) / len;
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > tol && idx > -1) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+    }
+    const out = [];
+    for (let i = 0; i < src.length; i++) if (keep[i]) out.push(src[i]);
+    return out;
+  }
+  function simplify(pts, tol, closed) {
+    if (!closed) return dpOpen(pts, tol);
+    if (pts.length <= 4) return pts;
+    const x0 = pts[0][0], y0 = pts[0][1];
+    let far = 1, fd = -1;
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i][0] - x0, dy = pts[i][1] - y0, d = dx * dx + dy * dy;
+      if (d > fd) { fd = d; far = i; }
+    }
+    if (far <= 0 || far >= pts.length) far = Math.floor(pts.length / 2);
+    const a = dpOpen(pts.slice(0, far + 1), tol);
+    const b = dpOpen(pts.slice(far).concat([pts[0]]), tol);
+    b.pop();
+    return a.concat(b.slice(1));
+  }
+  function signedArea(ring) {
+    let s = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      s += a[0] * b[1] - b[0] * a[1];
+    }
+    return s / 2;
+  }
+  function pointInRing(x, z, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  // ---- smooth clay geometry (superellipsoid soft blocks)
+  function sgnpow(v, e) { return v < 0 ? -Math.pow(-v, e) : Math.pow(v, e); }
+  function makeSoftGeo(segU, segV, e1, e2) {
+    const pos = [], idx = [];
+    for (let i = 0; i <= segU; i++) {
+      const u = -Math.PI / 2 + Math.PI * i / segU;
+      const cu = Math.cos(u), su = Math.sin(u);
+      for (let j = 0; j < segV; j++) {
+        const v = Math.PI * 2 * j / segV;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        const r = sgnpow(cu, e1);
+        pos.push(r * sgnpow(cv, e2), sgnpow(su, e1), r * sgnpow(sv, e2));
+      }
+    }
+    for (let i = 0; i < segU; i++) {
+      for (let j = 0; j < segV; j++) {
+        const a = i * segV + j, b = i * segV + (j + 1) % segV;
+        const c = (i + 1) * segV + j, d = (i + 1) * segV + (j + 1) % segV;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+  let GEO = null;
+  function geos() {
+    if (GEO) return GEO;
+    GEO = {
+      box: makeSoftGeo(6, 8, 0.32, 0.32),
+      low: makeSoftGeo(4, 6, 0.34, 0.34),
+      pill: makeSoftGeo(4, 8, 0.55, 0.85),
+      ball: makeSoftGeo(5, 8, 0.92, 0.92),
+      disc: makeSoftGeo(4, 8, 0.85, 0.85)
+    };
+    return GEO;
+  }
+  function Build() { this.p = []; this.n = []; this.c = []; this.i = []; this.v = 0; }
+  Build.prototype.add = function (geo, x, y, z, sx, sy, sz, yaw, color, colorTop) {
+    const pos = geo.attributes.position.array, nor = geo.attributes.normal.array, idx = geo.index.array;
+    const cs = Math.cos(yaw || 0), sn = Math.sin(yaw || 0);
+    const v0 = this.v;
+    for (let k = 0; k < pos.length; k += 3) {
+      const px = pos[k] * sx, py = pos[k + 1] * sy, pz = pos[k + 2] * sz;
+      this.p.push(px * cs + pz * sn + x, py + y, -px * sn + pz * cs + z);
+      let nx = nor[k] / sx, ny = nor[k + 1] / sy, nz = nor[k + 2] / sz;
+      const rnx = nx * cs + nz * sn, rnz = -nx * sn + nz * cs;
+      const l = Math.hypot(rnx, ny, rnz) || 1;
+      this.n.push(rnx / l, ny / l, rnz / l);
+      if (colorTop) {
+        const t = smooth01((pos[k + 1] - 0.45) / 0.5) * 0.8;
+        this.c.push(lerp(color[0], colorTop[0], t), lerp(color[1], colorTop[1], t), lerp(color[2], colorTop[2], t));
+      } else {
+        this.c.push(color[0], color[1], color[2]);
+      }
+    }
+    for (let k = 0; k < idx.length; k++) this.i.push(idx[k] + v0);
+    this.v += pos.length / 3;
+  };
+  Build.prototype.box = function (geo, cx, yBase, cz, w, h, d, yaw, color, colorTop) {
+    this.add(geo || geos().box, cx, yBase + h / 2, cz, w / 2, h / 2, d / 2, yaw || 0, color, colorTop);
+  };
+  Build.prototype.geo = function () {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setIndex(this.i);
+    g.computeBoundingSphere();
+    return g;
+  };
+
+  // ---- data loading
+  async function loadLand() {
+    const j = await fetchJSON('https://data.cityofnewyork.us/resource/gthc-hcne.geojson');
+    const out = [];
+    j.features.forEach(function (f) {
+      const code = String(f.properties.borocode);
+      if (code !== '1' && code !== '2') return;
+      const name = code === '1' ? 'MANHATTAN' : 'THE BRONX';
+      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      polys.forEach(function (poly) {
+        const outer = poly[0].slice(0, poly[0].length - 1);
+        if (outer.length < 3) return;
+        let clipped = clipPoly(outer, BB.w, BB.s, BB.e, BB.n);
+        if (clipped.length < 3) return;
+        clipped = simplify(clipped, 0.00002, true);
+        if (clipped.length < 3) return;
+        const ring = clipped.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
+        if (Math.abs(signedArea(ring)) < 30) return;
+        out.push({ name: name, code: code, ring: ring });
+      });
+    });
+    return out;
+  }
+  async function loadBuildings() {
+    const where = 'within_box(the_geom,' + BB.s + ',' + BB.w + ',' + BB.n + ',' + BB.e + ')';
+    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof&$limit=2000&$where=' + encodeURIComponent(where);
+    const rows = await fetchJSON(url);
+    const out = [];
+    rows.forEach(function (f) {
+      const g = f.the_geom; if (!g) return;
+      const polys = g.type === 'MultiPolygon' ? g.coordinates : (g.type === 'Polygon' ? [g.coordinates] : []);
+      polys.forEach(function (poly) {
+        const outer = poly[0].slice(0, poly[0].length - 1);
+        if (outer.length < 3) return;
+        let cl = clipPoly(outer, BB.w, BB.s, BB.e, BB.n);
+        if (cl.length < 3) return;
+        cl = simplify(cl, 0.000008, true);
+        if (cl.length < 3) return;
+        const ring = cl.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
+        const area = Math.abs(signedArea(ring));
+        if (area < 1.6) return;
+        out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0 });
+      });
+    });
+    return out;
+  }
+  async function loadStreets() {
+    const where = 'within_box(the_geom,' + BB.s + ',' + BB.w + ',' + BB.n + ',' + BB.e + ')';
+    const url = 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth,full_street_name&$limit=2000&$where=' + encodeURIComponent(where);
+    const rows = await fetchJSON(url);
+    const out = [];
+    rows.forEach(function (f) {
+      const g = f.the_geom; if (!g) return;
+      const parts = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
+      const wm = clamp((parseFloat(f.streetwidth) || 30) * 0.3048, 6, 60);
+      parts.forEach(function (part) {
+        if (!part || part.length < 2) return;
+        const pts = simplify(part, 0.000015, false);
+        if (pts.length < 2) return;
+        const ring = pts.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
+        out.push({ pts: ring, w: clamp(wm * GS * 1.25, 2.6, 7.5), name: (f.full_street_name || '').trim() });
+      });
+    });
+    return out;
+  }
+  async function loadTerrain() {
+    const z = 14;
+    const tx = lon => Math.floor((lon + 180) / 360 * (1 << z));
+    const ty = lat => Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * (1 << z));
+    const x0 = tx(BB.w), x1 = tx(BB.e), y0 = ty(BB.n), y1 = ty(BB.s);
+    const nx = x1 - x0 + 1, ny = y1 - y0 + 1, SZ = 256;
+    const W = nx * SZ, H = ny * SZ;
+    const data = new Float32Array(W * H);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        try {
+          const img = await loadImage('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + z + '/' + (x0 + i) + '/' + (y0 + j) + '.png');
+          const cv = document.createElement('canvas'); cv.width = SZ; cv.height = SZ;
+          const ctx = cv.getContext('2d'); ctx.drawImage(img, 0, 0);
+          const px = ctx.getImageData(0, 0, SZ, SZ).data;
+          for (let py = 0; py < SZ; py++) {
+            for (let pxx = 0; pxx < SZ; pxx++) {
+              const o = (py * SZ + pxx) * 4;
+              data[(j * SZ + py) * W + (i * SZ + pxx)] = px[o] * 256 + px[o + 1] + px[o + 2] / 256 - 32768;
+            }
+          }
+        } catch (e) { /* sea level fallback */ }
+      }
+    }
+    return {
+      at: function (lon, lat) {
+        const fx = (lon + 180) / 360 * (1 << z) - x0;
+        const fy = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * (1 << z) - y0;
+        let px = fx * SZ - 0.5, py = fy * SZ - 0.5;
+        px = clamp(px, 0, W - 1.001); py = clamp(py, 0, H - 1.001);
+        const ix = Math.floor(px), iy = Math.floor(py), ax = px - ix, ay = py - iy;
+        const h00 = data[iy * W + ix], h10 = data[iy * W + ix + 1];
+        const h01 = data[(iy + 1) * W + ix], h11 = data[(iy + 1) * W + ix + 1];
+        return h00 * (1 - ax) * (1 - ay) + h10 * ax * (1 - ay) + h01 * (1 - ax) * ay + h11 * ax * ay;
+      }
+    };
+  }
+
+  // ---- interior kits (hallway + furnished apartment)
+  function InteriorKit() {
+    this.b = new Build();
+    this.lights = new Build();
+    this.colliders = [];
+    this.doors = [];
+    this.ramps = [];
+    this.flats = [];
+    this.bounds = { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+    this.spawn = { x: 0, z: 1.2, yaw: 0 };
+  }
+  InteriorKit.prototype.wallSeg = function (x0, z0, x1, z1, t, h, col, gap0, gap1, gapH) {
+    const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+    if (len < 1e-3) return;
+    const ux = dx / len, uz = dz / len;
+    const yaw = Math.atan2(-uz, ux);
+    const parts = [];
+    if (gap0 !== undefined && gap1 !== undefined && gap1 > gap0) {
+      if (gap0 > 0.01) parts.push([0, gap0]);
+      if (len - gap1 > 0.01) parts.push([gap1, len]);
+      const mx = x0 + ux * (gap0 + gap1) / 2, mz = z0 + uz * (gap0 + gap1) / 2;
+      const lh = h - (gapH || 2.15);
+      if (lh > 0.05) this.b.box(geos().low, mx, 0 + (gapH || 2.15), mz, gap1 - gap0, lh, t, yaw, col);
+    } else {
+      parts.push([0, len]);
+    }
+    for (let p = 0; p < parts.length; p++) {
+      const a = parts[p][0], bnd = parts[p][1], mid = (a + bnd) / 2;
+      const w = bnd - a;
+      if (w < 0.02) continue;
+      const cx = x0 + ux * mid, cz = z0 + uz * mid;
+      this.b.box(geos().low, cx, 0, cz, w, h, t, yaw, col);
+      this.colliders.push({ x: cx, z: cz, hw: w / 2, hd: t / 2, yaw: yaw });
+    }
+  };
+  InteriorKit.prototype.light = function (x, y, z, r) {
+    this.lights.add(geos().disc, x, y, z, r || 0.38, (r || 0.38) * 0.55, r || 0.38, 0, rgb(PAL.lampWarm));
+  };
+  InteriorKit.prototype.door = function (x, z, yaw, label, kind, col, yBase) {
+    const yb = yBase || 0;
+    this.b.box(geos().low, x, yb + 0.02, z, 1.02, 2.12, 0.14, yaw, rgb(col || PAL.door));
+    this.b.box(geos().low, x, yb + 2.16, z, 1.32, 0.16, 0.2, yaw, rgb(PAL.woodMid));
+    this.doors.push({ x: x, z: z, y: yb, yaw: yaw, label: label, kind: kind });
+  };
+
+  function makeHall(bld, floorNo) {
+    const kit = new InteriorKit();
+    const wallC = rgb(PAL.wall[bld.seed % PAL.wall.length]);
+    const accent = rgb(PAL.wallAccent[bld.seed % PAL.wallAccent.length]);
+    const trim = rgb(PAL.trim);
+    const wood = rgb(PAL.woodMid);
+    const floorC = rgb(PAL.floorTile);
+    const W = 3.0, L = 13.6, H = 3.05, T = 0.24;
+    kit.b.box(geos().low, 0, -0.1, L / 2, W + T * 2, 0.1, L + T * 2, 0, floorC);
+    kit.b.box(geos().low, 0, H, L / 2, W + T * 2, 0.12, L + T * 2, 0, rgb(PAL.ceil));
+    kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, L, T, H, wallC);
+    kit.wallSeg(W / 2 - T / 2, 0, W / 2 - T / 2, L, T, H, wallC);
+    kit.wallSeg(-W / 2, 0.02, W / 2, 0.02, T, H, wallC);
+    kit.wallSeg(-W / 2, L, W / 2, L, T, H, wallC, 0.75, 2.25, H);
+    kit.b.box(geos().low, -W / 2 + T + 0.01, 0, L / 2, 0.06, 1.05, L - 0.5, 0, accent);
+    kit.b.box(geos().low, W / 2 - T - 0.01, 0, L / 2, 0.06, 1.05, L - 0.5, 0, accent);
+    for (let i = 0; i < 4; i++) kit.light(0, H - 0.07, 2.0 + i * 3.2, 0.34);
+    kit.door(0, 0.12, 0, 'EXIT TO STREET', 'exit', PAL.trim);
+    const doorsZ = [2.3, 5.5, 8.7];
+    for (let side = 0; side < 2; side++) {
+      for (let i = 0; i < doorsZ.length; i++) {
+        const dz = doorsZ[i];
+        const dx = side ? W / 2 - T - 0.06 : -W / 2 + T + 0.06;
+        const yaw = side ? -Math.PI / 2 : Math.PI / 2;
+        const num = (floorNo * 2 + 1) + (side ? 100 : 0) + i * 2;
+        const label = 'APARTMENT ' + num + (['A', 'B', 'C'][i] || 'A');
+        kit.door(dx, dz, yaw, label, 'apt', PAL.door);
+        kit.b.box(geos().low, dx + (side ? -0.14 : 0.14), 1.85, dz, 0.06, 0.26, 0.44, yaw, rgb(PAL.paper));
+      }
+    }
+    kit.b.box(geos().low, -W / 2 + T + 0.16, 0.9, 0.95, 0.28, 0.7, 0.95, 0, rgb(PAL.steel));
+    kit.b.box(geos().low, W / 2 - T - 0.16, 0.2, 1.1, 0.28, 0.55, 0.75, 0, rgb(PAL.steel));
+    kit.b.box(geos().low, -W / 2 + T + 0.35, 0, L - 2.2, 0.52, 0.55, 1.1, 0, wood);
+    kit.colliders.push({ x: -W / 2 + T + 0.35, z: L - 2.2, hw: 0.3, hd: 0.6, yaw: 0 });
+    if (bld.floors > 1 && floorNo === 0) {
+      const sz0 = L - 2.6, sz1 = L, sw = 1.5, steps = 9, rise = 3.05;
+      for (let i = 0; i < steps; i++) {
+        const t0 = i / steps, t1 = (i + 1) / steps;
+        const z0 = sz0 + (sz1 - sz0) * t0, z1 = sz0 + (sz1 - sz0) * t1;
+        const y1 = rise * t1;
+        kit.b.box(geos().low, 0, y1 - 0.2, (z0 + z1) / 2, sw, 0.4, z1 - z0 + 0.06, 0, wood);
+      }
+      kit.ramps.push({ minX: -sw / 2, maxX: sw / 2, minZ: sz0, maxZ: sz1, y0: 0, y1: rise });
+      kit.b.box(geos().low, -sw / 2 - 0.08, 0, (sz0 + sz1) / 2, 0.1, 1.0, sz1 - sz0, 0, trim);
+      kit.b.box(geos().low, sw / 2 + 0.08, 0, (sz0 + sz1) / 2, 0.1, 1.0, sz1 - sz0, 0, trim);
+      kit.colliders.push({ x: -sw / 2 - 0.08, z: (sz0 + sz1) / 2, hw: 0.06, hd: (sz1 - sz0) / 2, yaw: 0 });
+      kit.colliders.push({ x: sw / 2 + 0.08, z: (sz0 + sz1) / 2, hw: 0.06, hd: (sz1 - sz0) / 2, yaw: 0 });
+      const ly = rise, LH = H, lx = 2.3, lz1 = L + 3.0, lz0 = L;
+      kit.b.box(geos().low, 0, ly - 0.12, (lz0 + lz1) / 2, 2 * lx + T * 2, 0.12, lz1 - lz0, 0, floorC);
+      kit.b.box(geos().low, 0, ly + LH, (lz0 + lz1) / 2, 2 * lx + T * 2, 0.12, lz1 - lz0, 0, rgb(PAL.ceil));
+      kit.b.box(geos().low, -lx - T / 2, ly, (lz0 + lz1) / 2, T, LH, lz1 - lz0, 0, wallC);
+      kit.b.box(geos().low, lx + T / 2, ly, (lz0 + lz1) / 2, T, LH, lz1 - lz0, 0, wallC);
+      kit.b.box(geos().low, 0, ly, lz1 + T / 2, 2 * lx + T * 2, LH, T, 0, wallC);
+      kit.colliders.push({ x: -lx - T / 2, z: (lz0 + lz1) / 2, hw: T / 2, hd: (lz1 - lz0) / 2, yaw: 0 });
+      kit.colliders.push({ x: lx + T / 2, z: (lz0 + lz1) / 2, hw: T / 2, hd: (lz1 - lz0) / 2, yaw: 0 });
+      kit.colliders.push({ x: 0, z: lz1 + T / 2, hw: lx + T, hd: T / 2, yaw: 0 });
+      kit.light(0, ly + LH - 0.07, L + 0.8, 0.32);
+      kit.light(0, ly + LH - 0.07, L + 2.4, 0.3);
+      kit.flats.push({ minX: -lx + T, maxX: lx - T, minZ: lz0, maxZ: lz1 - T, y: ly });
+      kit.door(-lx + 0.1, L + 1.4, Math.PI / 2, 'APARTMENT ' + (floorNo * 2 + 3) + 'A', 'apt', PAL.door, ly);
+      kit.door(lx - 0.1, L + 1.4, -Math.PI / 2, 'APARTMENT ' + (floorNo * 2 + 3) + 'B', 'apt', PAL.door, ly);
+      kit.b.box(geos().low, 0, ly, lz0 + 0.16, 1.4, 0.06, 0.08, 0, trim);
+    }
+    kit.bounds = { minX: -1.8, maxX: 1.8, minZ: 0.3, maxZ: bld.floors > 1 && floorNo === 0 ? 16.4 : 13.5 };
+    kit.spawn = { x: 0, z: 1.25, yaw: Math.PI };
+    return kit;
+  }
+
+  function makeApartment(bld, label) {
+    const kit = new InteriorKit();
+    const seed = hashStr(bld.seed + '|' + label);
+    const wallC = rgb(PAL.wall[(seed >>> 3) % PAL.wall.length]);
+    const accent = rgb(PAL.wallAccent[(seed >>> 5) % PAL.wallAccent.length]);
+    const trim = rgb(PAL.trim);
+    const wood = rgb(PAL.woodMid), woodDark = rgb(PAL.woodDark);
+    const floorC = rgb(PAL.floorWood);
+    const H = 3.0, T = 0.22;
+    const sofaC = rgb(PAL.sofa[seed % PAL.sofa.length]);
+    const cushionC = rgb(PAL.cushion[(seed >>> 2) % PAL.cushion.length]);
+    const rugC = rgb(PAL.rug[(seed >>> 4) % PAL.rug.length]);
+    const fabC = rgb(PAL.fabric[(seed >>> 6) % PAL.fabric.length]);
+    const G = geos();
+    const b = kit.b;
+    const W = 15, D = 10.4;
+    b.box(G.low, W / 2, -0.1, D / 2, W, 0.1, D, 0, floorC);
+    function ceil(x0, z0, x1, z1) {
+      b.box(G.low, (x0 + x1) / 2, H, (z0 + z1) / 2, x1 - x0, 0.12, z1 - z0, 0, rgb(PAL.ceil));
+    }
+    ceil(0, 0, 3.2, 3.0); ceil(0, 3.0, 3.2, 5.6); ceil(3.2, 0, 9.6, 5.6);
+    ceil(9.6, 0, 15, 4.4); ceil(9.6, 4.4, 11.8, 5.6);
+    ceil(0, 5.6, 8.6, D); ceil(8.6, 5.6, 11.8, D); ceil(11.8, 4.4, 15, D);
+    kit.wallSeg(0, 0, 0, D, T, H, wallC);
+    kit.wallSeg(W, 0, W, D, T, H, wallC);
+    kit.wallSeg(0, 0, W, 0, T, H, wallC);
+    kit.wallSeg(0, D, W, D, T, H, wallC);
+    kit.wallSeg(3.2, 0, 3.2, 3.0, T, H, wallC, 1.15, 2.15, 2.2);
+    kit.wallSeg(0, 3.0, 3.2, 3.0, T, H, wallC, 0.8, 2.0, 2.2);
+    kit.wallSeg(3.2, 3.0, 3.2, 5.6, T, H, wallC);
+    kit.wallSeg(9.6, 0, 9.6, 4.4, T, H, wallC, 1.2, 3.2, 2.35);
+    kit.wallSeg(9.6, 4.4, 9.6, 5.6, T, H, wallC);
+    kit.wallSeg(3.2, 5.6, 8.6, 5.6, T, H, wallC, 1.2, 2.3, 2.15);
+    kit.wallSeg(8.6, 5.6, 8.6, D, T, H, wallC);
+    kit.wallSeg(9.6, 4.4, 15, 4.4, T, H, wallC, 1.3, 2.4, 2.35);
+    kit.wallSeg(11.8, 5.6, 11.8, D, T, H, wallC);
+    kit.wallSeg(8.6, 5.6, 11.8, 5.6, T, H, wallC, 0.9, 1.95, 2.1);
+    b.box(G.low, T + 0.01, 0, D / 2, 0.07, 0.22, D - 0.4, 0, trim);
+    b.box(G.low, W - T - 0.01, 0, D / 2, 0.07, 0.22, D - 0.4, 0, trim);
+    b.box(G.low, W / 2, 0, T + 0.01, W - 0.4, 0.22, 0.07, 0, trim);
+    b.box(G.low, W / 2, 0, D - T - 0.01, W - 0.4, 0.22, 0.07, 0, trim);
+    b.box(G.low, 6.4, 0, 5.6 - T / 2 - 0.005, 2.4, 2.15, 0.03, 0, accent);
+    b.box(G.low, 3.2 + T / 2 + 0.005, 0, 4.3, 0.03, 2.15, 2.4, 0, accent);
+    kit.light(1.6, H - 0.06, 1.5, 0.3);
+    kit.light(6.3, H - 0.06, 2.6, 0.4);
+    kit.light(12.2, H - 0.06, 2.0, 0.36);
+    kit.light(5.9, H - 0.06, 7.8, 0.36);
+    kit.light(10.2, H - 0.06, 7.9, 0.32);
+    kit.light(13.4, H - 0.06, 7.2, 0.32);
+    function floorLamp(x, z) {
+      b.box(G.pill, x, 0, z, 0.12, 1.55, 0.12, 0, rgb(PAL.lamp));
+      b.box(G.pill, x, 1.5, z, 0.42, 0.32, 0.42, 0, rgb(PAL.lampWarm));
+    }
+    // entry
+    kit.door(0.14, 1.5, Math.PI / 2, 'EXIT TO HALLWAY', 'exitApt', PAL.door);
+    b.box(G.low, 0.5, 0, 2.4, 0.55, 0.45, 1.1, 0, wood);
+    b.box(G.low, 0.5, 0.45, 2.4, 0.5, 0.12, 1.05, 0, cushionC);
+    b.box(G.low, 1.7, 0, 0.28, 1.2, 0.06, 0.55, 0, rgb(PAL.dark));
+    b.box(G.pill, 2.85, 0, 0.55, 0.14, 1.7, 0.14, 0, woodDark);
+    b.box(G.low, 2.85, 1.5, 0.55, 0.7, 0.12, 0.5, 0, woodDark);
+    b.box(G.low, 2.85, 1.0, 0.55, 0.42, 0.5, 0.35, 0, fabC);
+    b.box(G.low, 2.55, 1.25, 3.0 - T - 0.05, 0.7, 0.9, 0.06, 0, accent);
+    // living room
+    b.box(G.low, 6.4, 0.01, 2.9, 4.4, 0.05, 3.2, 0, rugC);
+    b.box(G.box, 6.4, 0, 0.62, 3.1, 0.48, 1.1, 0, sofaC);
+    b.box(G.low, 6.4, 0.48, 0.42, 3.0, 0.72, 0.42, 0, sofaC);
+    b.box(G.low, 4.86, 0.3, 0.72, 0.36, 0.7, 1.05, 0, sofaC);
+    b.box(G.low, 7.94, 0.3, 0.72, 0.36, 0.7, 1.05, 0, sofaC);
+    b.box(G.low, 5.6, 0.48, 0.82, 1.25, 0.26, 0.85, 0, cushionC);
+    b.box(G.low, 7.0, 0.48, 0.82, 1.25, 0.26, 0.85, 0, cushionC);
+    b.box(G.low, 5.2, 0.72, 0.58, 0.55, 0.5, 0.2, -0.15, fabC);
+    b.box(G.low, 7.5, 0.72, 0.58, 0.55, 0.5, 0.2, 0.12, rgb(PAL.cushion[0]));
+    b.box(G.low, 6.4, 0.34, 2.85, 1.5, 0.14, 0.8, 0, woodDark);
+    b.box(G.low, 6.4, 0, 2.85, 1.2, 0.34, 0.6, 0, wood);
+    b.box(G.pill, 6.0, 0.48, 2.85, 0.22, 0.22, 0.22, 0, rgb(PAL.paper));
+    b.box(G.low, 6.4, 0, 5.5, 2.6, 0.62, 0.55, 0, woodDark);
+    b.box(G.box, 6.4, 0.78, 5.47, 2.35, 1.4, 0.14, 0, rgb(PAL.tv));
+    b.box(G.low, 6.4, 0.96, 5.4, 2.05, 1.05, 0.05, 0, rgb(PAL.screen));
+    b.box(G.low, 6.4, 0.62, 5.5, 1.4, 0.1, 0.42, 0, trim);
+    b.box(G.box, 8.4, 0, 3.4, 1.0, 0.46, 1.0, -0.5, rgb(PAL.sofa[(seed + 1) % PAL.sofa.length]));
+    b.box(G.low, 8.4, 0.46, 3.96, 1.0, 0.65, 0.3, -0.5, rgb(PAL.sofa[(seed + 1) % PAL.sofa.length]));
+    b.box(G.low, 3.45, 0, 3.1, 0.34, 1.9, 1.2, 0, wood);
+    for (let i = 0; i < 4; i++) {
+      b.box(G.low, 3.34, 0.3 + i * 0.42, 3.1, 0.3, 0.06, 1.1, 0, woodDark);
+      const bc = [PAL.awning[0], PAL.awning[1], PAL.awning[2], PAL.awning[3], PAL.cushion[i % 4]];
+      for (let q = 0; q < 5; q++) {
+        b.box(G.low, 3.3, 0.36 + i * 0.42, 2.68 + q * 0.2, 0.22, 0.3 + ((q + i) % 3) * 0.05, 0.14, 0, rgb(bc[q % bc.length]));
+      }
+    }
+    b.box(G.low, 9.2, 0, 0.65, 0.55, 0.55, 0.55, 0, rgb(PAL.pot));
+    b.add(G.ball, 9.2, 1.25, 0.65, 0.6, 0.75, 0.6, 0, rgb(PAL.plant));
+    b.add(G.ball, 9.45, 1.75, 0.55, 0.4, 0.5, 0.4, 0, rgb(PAL.plant));
+    floorLamp(3.75, 0.75);
+    b.box(G.low, 6.4, 1.15, 0.14, 1.8, 1.25, 0.08, 0, rgb(PAL.glass));
+    b.box(G.low, 6.4, 1.1, 0.16, 2.0, 0.1, 0.12, 0, rgb(PAL.white));
+    b.box(G.low, 6.4, 2.42, 0.16, 2.0, 0.1, 0.12, 0, rgb(PAL.white));
+    b.box(G.low, 6.4, 1.2, 0.24, 0.1, 1.3, 0.1, 0, rgb(PAL.white));
+    b.box(G.low, 5.32, 1.15, 0.16, 0.14, 1.3, 0.12, 0, rgb(PAL.white));
+    b.box(G.low, 7.48, 1.15, 0.16, 0.14, 1.3, 0.12, 0, rgb(PAL.white));
+    // kitchen
+    b.box(G.low, 12.3, 0.005, 2.2, 5.0, 0.03, 4.0, 0, rgb(PAL.blueTile));
+    b.box(G.low, 12.3, 0, 0.55, 5.0, 0.86, 0.72, 0, rgb(PAL.white));
+    b.box(G.low, 12.3, 0.86, 0.55, 5.05, 0.1, 0.78, 0, woodDark);
+    for (let i = 0; i < 8; i++) b.box(G.low, 10.1 + i * 0.6, 0.2, 0.2, 0.5, 0.62, 0.06, 0, wood);
+    b.box(G.low, 11.2, 0.9, 0.55, 1.0, 0.14, 0.5, 0, rgb(PAL.steel));
+    b.box(G.low, 11.2, 0.94, 0.55, 0.8, 0.06, 0.38, 0, rgb(PAL.dark));
+    b.box(G.pill, 11.2, 0.98, 0.25, 0.12, 0.42, 0.12, 0, rgb(PAL.steel));
+    b.box(G.pill, 11.2, 1.36, 0.4, 0.1, 0.12, 0.36, 0, rgb(PAL.steel));
+    b.box(G.box, 13.4, 0, 0.55, 1.05, 0.88, 0.74, 0, rgb(PAL.steel));
+    b.box(G.low, 13.4, 0.88, 0.55, 1.0, 0.08, 0.68, 0, rgb(PAL.dark));
+    for (let bx = 0; bx < 2; bx++) for (let bz = 0; bz < 2; bz++) {
+      b.box(G.pill, 13.15 + bx * 0.5, 0.96, 0.38 + bz * 0.34, 0.34, 0.05, 0.34, 0, rgb(PAL.dark));
+    }
+    b.box(G.low, 13.4, 1.85, 0.35, 1.2, 0.5, 0.6, 0, rgb(PAL.steel));
+    b.box(G.box, 14.45, 0, 1.9, 1.0, 2.15, 1.0, 0, rgb(PAL.steel));
+    b.box(G.low, 13.93, 0.95, 1.9, 0.08, 0.5, 0.16, 0, rgb(PAL.dark));
+    b.box(G.low, 13.93, 0.4, 1.9, 0.08, 0.5, 0.16, 0, rgb(PAL.dark));
+    b.box(G.low, 11.7, 1.65, 0.32, 3.0, 0.75, 0.42, 0, rgb(PAL.white));
+    for (let i = 0; i < 4; i++) b.box(G.low, 10.5 + i * 0.75, 1.7, 0.1, 0.12, 0.5, 0.06, 0, wood);
+    b.box(G.low, 13.4, 1.62, 0.6, 0.9, 0.5, 0.45, 0, rgb(PAL.dark));
+    b.box(G.low, 13.4, 1.7, 0.37, 0.6, 0.32, 0.05, 0, rgb(PAL.screen));
+    b.box(G.box, 11.0, 0, 2.9, 1.5, 0.08, 1.1, 0, wood);
+    b.box(G.pill, 11.0, 0, 2.9, 0.22, 0.72, 0.22, 0, woodDark);
+    b.add(G.ball, 11.0, 0.86, 2.9, 0.16, 0.14, 0.16, 0, rgb(PAL.pot));
+    b.add(G.ball, 11.0, 1.02, 2.9, 0.28, 0.24, 0.28, 0, rgb(PAL.plant));
+    b.box(G.low, 10.0, 0, 2.1, 0.48, 0.48, 0.48, 0, wood);
+    b.box(G.low, 10.0, 0.44, 2.1, 0.62, 0.16, 0.62, 0, cushionC);
+    b.box(G.low, 12.1, 0, 2.2, 0.48, 0.48, 0.48, 0, wood);
+    b.box(G.low, 12.1, 0.44, 2.2, 0.62, 0.16, 0.62, 0, cushionC);
+    b.box(G.pill, 10.1, 0, 3.9, 0.5, 0.72, 0.5, 0, rgb(PAL.steel));
+    b.box(G.low, 12.4, 1.15, 0.14, 1.8, 1.2, 0.07, 0, rgb(PAL.glass));
+    // bedroom
+    b.box(G.box, 5.7, 0, 9.0, 2.1, 0.42, 2.3, 0, woodDark);
+    b.box(G.box, 5.7, 0.42, 9.0, 1.95, 0.36, 2.15, 0, rgb(PAL.white));
+    b.box(G.low, 5.7, 0.62, 9.55, 2.0, 0.16, 1.3, 0, rgb(PAL.fabric[(seed + 2) % PAL.fabric.length]));
+    b.box(G.low, 5.25, 0.78, 8.2, 0.85, 0.22, 0.55, 0, rgb(PAL.white));
+    b.box(G.low, 6.15, 0.78, 8.2, 0.85, 0.22, 0.55, 0, rgb(PAL.white));
+    b.box(G.box, 5.7, 0, 10.12, 2.3, 1.25, 0.3, 0, woodDark);
+    b.box(G.box, 4.25, 0, 9.9, 0.7, 0.62, 0.65, 0, wood);
+    b.box(G.pill, 4.25, 0.62, 9.9, 0.3, 0.4, 0.3, 0, rgb(PAL.lampWarm));
+    b.box(G.box, 7.15, 0, 9.9, 0.7, 0.62, 0.65, 0, wood);
+    b.box(G.pill, 7.15, 0.62, 9.9, 0.3, 0.4, 0.3, 0, rgb(PAL.lampWarm));
+    b.box(G.box, 8.3, 0, 8.0, 0.6, 1.15, 1.7, 0, wood);
+    b.box(G.low, 8.0, 1.15, 8.0, 0.08, 0.9, 1.25, 0, rgb(PAL.glass));
+    for (let i = 0; i < 3; i++) b.box(G.low, 7.98, 0.18 + i * 0.32, 8.0, 0.06, 0.24, 0.5, 0, woodDark);
+    b.box(G.low, 5.6, 0.01, 7.3, 2.6, 0.05, 1.9, 0, rgb(PAL.rug[(seed + 1) % PAL.rug.length]));
+    b.box(G.low, 3.8, 0, 9.9, 0.5, 0.5, 0.5, 0, rgb(PAL.pot));
+    b.add(G.ball, 3.8, 1.0, 9.9, 0.55, 0.7, 0.55, 0, rgb(PAL.plant));
+    b.box(G.low, 5.7, 1.2, 9.9, 1.7, 1.25, 0.07, 0, rgb(PAL.glass));
+    b.box(G.low, 5.7, 1.15, 9.82, 1.9, 0.1, 0.12, 0, rgb(PAL.white));
+    b.box(G.low, 4.75, 1.2, 9.78, 0.36, 1.5, 0.1, 0, rgb(PAL.fabric[(seed + 3) % PAL.fabric.length]));
+    b.box(G.low, 6.65, 1.2, 9.78, 0.36, 1.5, 0.1, 0, rgb(PAL.fabric[(seed + 3) % PAL.fabric.length]));
+    b.box(G.low, 4.0, 1.5, 5.72 + T / 2, 0.9, 0.7, 0.06, 0, rgb(PAL.cushion[(seed + 1) % PAL.cushion.length]));
+    b.box(G.low, 4.0, 1.58, 5.74 + T / 2, 0.6, 0.44, 0.04, 0, rgb(PAL.paper));
+    // bathroom
+    b.box(G.low, 10.2, 0.005, 8.0, 3.0, 0.03, 4.4, 0, rgb(PAL.blueTile));
+    b.box(G.box, 9.5, 0, 9.6, 1.55, 0.62, 1.5, 0, rgb(PAL.white));
+    b.box(G.box, 9.5, 0.3, 9.6, 1.25, 0.34, 1.2, 0, rgb(PAL.blueTile));
+    b.box(G.pill, 9.5, 0.95, 8.95, 0.18, 0.2, 0.18, 0, rgb(PAL.steel));
+    b.box(G.pill, 11.05, 0, 6.6, 0.7, 0.45, 0.7, 0, rgb(PAL.white));
+    b.box(G.low, 11.4, 0, 6.6, 0.35, 0.8, 0.6, 0, rgb(PAL.white));
+    b.box(G.box, 9.0, 0, 6.1, 0.8, 0.85, 1.1, 0, rgb(PAL.white));
+    b.box(G.pill, 9.0, 0.85, 6.1, 0.6, 0.14, 0.8, 0, rgb(PAL.steel));
+    b.box(G.low, 8.67, 1.2, 6.1, 0.06, 0.95, 0.8, 0, rgb(PAL.glass));
+    b.box(G.pill, 8.72, 0.95, 6.1, 0.1, 0.3, 0.12, 0, rgb(PAL.steel));
+    b.box(G.pill, 11.68, 1.35, 8.0, 0.08, 0.08, 0.8, 0, rgb(PAL.steel));
+    b.box(G.low, 11.6, 0.8, 7.8, 0.1, 0.62, 0.4, 0, rgb(PAL.fabric[seed % PAL.fabric.length]));
+    b.box(G.low, 10.2, 0, 6.0, 0.8, 0.06, 0.5, 0, rgb(PAL.rug[seed % PAL.rug.length]));
+    // den
+    b.box(G.box, 13.3, 0, 9.3, 2.0, 0.42, 1.3, 0, woodDark);
+    b.box(G.box, 13.3, 0.42, 9.3, 1.85, 0.28, 1.15, 0, rgb(PAL.fabric[(seed + 1) % PAL.fabric.length]));
+    b.box(G.low, 13.9, 0.7, 9.3, 0.55, 0.24, 0.6, 0, rgb(PAL.white));
+    b.box(G.low, 14.45, 0.7, 6.6, 0.75, 0.1, 1.8, 0, wood);
+    b.box(G.low, 14.5, 0, 5.9, 0.55, 0.7, 0.12, 0, woodDark);
+    b.box(G.low, 14.5, 0, 7.3, 0.55, 0.7, 0.12, 0, woodDark);
+    b.box(G.low, 14.35, 0.8, 6.6, 0.5, 0.34, 1.1, 0, rgb(PAL.screen));
+    b.box(G.box, 13.4, 0, 6.6, 0.55, 0.46, 0.55, 0, rgb(0x7e8790));
+    b.box(G.low, 13.4, 0.46, 6.6, 0.55, 0.5, 0.12, 0, rgb(0x7e8790));
+    b.box(G.low, 12.05, 0, 8.7, 0.35, 1.7, 1.3, 0, wood);
+    for (let i = 0; i < 3; i++) b.box(G.low, 12.2, 0.34 + i * 0.44, 8.7, 0.06, 0.3, 1.1, 0, rgb(PAL.awning[i % 4]));
+    b.box(G.low, 13.3, 0.01, 7.4, 2.4, 0.05, 2.2, 0, rgb(PAL.rug[(seed + 2) % PAL.rug.length]));
+    b.box(G.low, 14.86, 1.2, 8.0, 0.07, 1.25, 1.7, 0, rgb(PAL.glass));
+    b.box(G.low, 14.78, 1.15, 8.0, 0.12, 0.1, 1.9, 0, rgb(PAL.white));
+    // colliders
+    function col(x, z, hw, hd, yaw) { kit.colliders.push({ x: x, z: z, hw: hw, hd: hd, yaw: yaw || 0 }); }
+    col(6.4, 0.75, 1.6, 0.6); col(6.4, 2.85, 0.8, 0.45); col(6.4, 5.45, 1.3, 0.32);
+    col(8.4, 3.4, 0.6, 0.6, -0.5); col(3.45, 3.1, 0.22, 0.65); col(9.2, 0.65, 0.35, 0.35);
+    col(3.75, 0.75, 0.2, 0.2); col(12.3, 0.55, 2.55, 0.42); col(13.4, 0.55, 0.56, 0.42);
+    col(14.45, 1.9, 0.55, 0.55); col(11.0, 2.9, 0.8, 0.6); col(10.0, 2.1, 0.35, 0.35);
+    col(12.1, 2.2, 0.35, 0.35); col(10.1, 3.9, 0.3, 0.3); col(5.7, 9.05, 1.1, 1.2);
+    col(4.25, 9.9, 0.4, 0.36); col(7.15, 9.9, 0.4, 0.36); col(8.3, 8.0, 0.35, 0.9);
+    col(3.8, 9.9, 0.3, 0.3); col(9.5, 9.6, 0.8, 0.8); col(11.05, 6.6, 0.45, 0.4);
+    col(9.0, 6.1, 0.45, 0.6); col(13.3, 9.3, 1.05, 0.7); col(14.45, 6.6, 0.45, 0.95);
+    col(13.4, 6.6, 0.35, 0.35); col(12.05, 8.7, 0.25, 0.7); col(0.5, 2.4, 0.35, 0.6);
+    col(2.85, 0.55, 0.2, 0.3);
+    kit.bounds = { minX: 0.2, maxX: W - 0.2, minZ: 0.2, maxZ: D - 0.2 };
+    kit.spawn = { x: 1.5, z: 1.65, yaw: -Math.PI / 2 };
+    return kit;
+  }
+
+  // ---- Role Play runtime state
+  const R = {
+    active: false, ready: false, land: [], buildings: [], streets: [], terrain: null,
+    root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
+    hillH: null, hCount: 0, HG: 1.9, hX0: -HALF, cellIn: null, flat: null,
+    interior: null, enterables: []
+  };
+  function inLand(x, z) {
+    for (let i = 0; i < R.land.length; i++) if (pointInRing(x, z, R.land[i].ring)) return true;
+    return false;
+  }
+  function landNameAt(x, z) {
+    for (let i = 0; i < R.land.length; i++) if (pointInRing(x, z, R.land[i].ring)) return R.land[i].name;
+    return '';
+  }
+  function hillAt(x, z) {
+    if (!R.flat) return 0;
+    const hCount = R.hCount, cw = hCount - 1;
+    const fx = (x - R.hX0) / R.HG, fz = (z - R.hX0) / R.HG;
+    if (fx < 0 || fz < 0 || fx >= cw || fz >= cw) return 0;
+    const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz;
+    if (!R.cellIn[iz * cw + ix]) return 0;
+    const k = iz * hCount + ix;
+    const v00 = R.flat[k], v10 = R.flat[k + 1], v01 = R.flat[k + hCount], v11 = R.flat[k + hCount + 1];
+    if (ax + az <= 1) return v00 + ax * (v10 - v00) + az * (v01 - v00);
+    return v11 + (1 - ax) * (v01 - v11) + (1 - az) * (v10 - v11);
+  }
+  function worldGroundY(x, z) { return BASE + hillAt(x, z); }
+  function elevAt(x, z) { return R.terrain ? Math.max(0, R.terrain.at(lonOf(x), latOf(z))) : 0; }
+  function insideObstacle(x, z, r) {
+    // building OBB blocks (slightly smaller than the visual so doorways read)
+    for (let i = 0; i < R.buildings.length; i++) {
+      const b = R.buildings[i];
+      const dx = x - b.ox, dz = z - b.oz;
+      const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (Math.abs(lx) < b.w / 2 + r && Math.abs(lz) < b.d / 2 + r) return true;
+    }
+    return false;
+  }
+  function interiorFloor(x, z) {
+    const I = R.interior;
+    if (!I) return 0;
+    const lx = x - I.ox, lz = z - I.oz;
+    if (I.kit.ramps) {
+      for (let i = 0; i < I.kit.ramps.length; i++) {
+        const rp = I.kit.ramps[i];
+        if (lx >= rp.minX && lx <= rp.maxX && lz >= rp.minZ && lz <= rp.maxZ) {
+          return rp.y0 + (rp.y1 - rp.y0) * ((lz - rp.minZ) / (rp.maxZ - rp.minZ));
+        }
+      }
+    }
+    if (I.kit.flats) {
+      for (let i = 0; i < I.kit.flats.length; i++) {
+        const fl = I.kit.flats[i];
+        if (lx >= fl.minX && lx <= fl.maxX && lz >= fl.minZ && lz <= fl.maxZ) return fl.y;
+      }
+    }
+    return 0;
+  }
+  function insideHitObstacle(x, z, r) {
+    const I = R.interior;
+    if (!I) return false;
+    const lx = x - I.ox, lz = z - I.oz;
+    const b = I.kit.bounds;
+    if (lx < b.minX + r || lx > b.maxX - r || lz < b.minZ + r || lz > b.maxZ - r) return true;
+    const list = I.kit.colliders;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const dx = lx - c.x, dz = lz - c.z;
+      const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0);
+      const ex = dx * cs - dz * sn, ez = dx * sn + dz * cs;
+      if (Math.abs(ex) < c.hw + r && Math.abs(ez) < c.hd + r) return true;
+    }
+    return false;
+  }
+
+  async function build() {
+    reset();
+    const G = geos();
+    const [land, rawBuildings, rawStreets] = await Promise.all([loadLand(), loadBuildings(), loadStreets()]);
+    let terrain = null;
+    try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
+    R.land = land; R.terrain = terrain; R.streets = rawStreets;
+    const root = new THREE.Group();
+    root.name = 'nyc-roleplay';
+    mapWorldGroup.add(root);
+    R.root = root;
+    const clayMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    R.clayMat = clayMat;
+
+    // water
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(GAME + 80, GAME + 80), new THREE.MeshLambertMaterial({ color: PAL.water }));
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = -0.02;
+    root.add(water);
+
+    // land slabs with smooth banks
+    const lb = new Build();
+    land.forEach(function (L) {
+      const ring = L.ring, m = ring.length;
+      const A = signedArea(ring);
+      const contour = ring.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+      let faces = [];
+      try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = []; }
+      const topCol = rgb(PAL.land), edgeCol = rgb(PAL.landEdge);
+      for (let f = 0; f < faces.length; f++) {
+        const a = faces[f][0], b = faces[f][1], c = faces[f][2];
+        const ax = ring[a][0], az = ring[a][1], bx = ring[b][0], bz = ring[b][1], cx = ring[c][0], cz = ring[c][1];
+        const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+        const order = ny >= 0 ? [a, b, c] : [a, c, b];
+        for (let q = 0; q < 3; q++) {
+          const p = ring[order[q]];
+          lb.p.push(p[0], BASE, p[1]); lb.n.push(0, 1, 0); lb.c.push(topCol[0], topCol[1], topCol[2]);
+        }
+        const base = lb.v; lb.i.push(base, base + 1, base + 2); lb.v += 3;
+      }
+      const dir = A > 0 ? 1 : -1;
+      for (let i = 0; i < m; i++) {
+        const p = ring[i], q = ring[(i + 1) % m];
+        let ex = q[0] - p[0], ez = q[1] - p[1];
+        const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
+        const nx1 = ez * dir, nz1 = -ex * dir;
+        const pOut = [p[0] + nx1 * 0.55, 0.0, p[1] + nz1 * 0.55];
+        const qOut = [q[0] + nx1 * 0.55, 0.0, q[1] + nz1 * 0.55];
+        const pTop = [p[0], BASE, p[1]], qTop = [q[0], BASE, q[1]];
+        const nxm = nx1 * 0.6, nzz = nz1 * 0.6, nyy = 0.8, nl = Math.hypot(nxm, nyy, nzz);
+        const quad = [pOut, qOut, qTop, pTop];
+        for (let t = 0; t < 4; t++) {
+          const vv = quad[t];
+          lb.p.push(vv[0], vv[1], vv[2]);
+          lb.n.push(nxm / nl, nyy / nl, nzz / nl);
+          lb.c.push(edgeCol[0], edgeCol[1], edgeCol[2]);
+        }
+        const b2 = lb.v; lb.i.push(b2, b2 + 1, b2 + 2, b2, b2 + 2, b2 + 3); lb.v += 4;
+      }
+    });
+    const landMesh = new THREE.Mesh(lb.geo(), clayMat);
+    landMesh.name = 'nyc-land';
+    root.add(landMesh);
+
+    // exact hills
+    const HG = 1.9, cw = Math.floor(GAME / HG);
+    const hCount = cw + 1, hX0 = -HALF;
+    R.HG = HG; R.hCount = hCount; R.hX0 = hX0;
+    const hillH = new Float32Array(hCount * hCount);
+    const hillIn = new Uint8Array(hCount * hCount);
+    for (let j = 0; j < hCount; j++) {
+      for (let i = 0; i < hCount; i++) {
+        const x = hX0 + i * HG, z = hX0 + j * HG, k = j * hCount + i;
+        hillIn[k] = inLand(x, z) ? 1 : 0;
+        hillH[k] = hillIn[k] ? elevAt(x, z) * VS : 0;
+      }
+    }
+    const cellIn = new Uint8Array(cw * cw);
+    for (let j = 0; j < cw; j++) {
+      for (let i = 0; i < cw; i++) {
+        const k = j * hCount + i;
+        cellIn[j * cw + i] = (hillIn[k] && hillIn[k + 1] && hillIn[k + hCount] && hillIn[k + hCount + 1]) ? 1 : 0;
+      }
+    }
+    const flat = new Float32Array(hillH);
+    for (let j = 0; j < hCount; j++) {
+      for (let i = 0; i < hCount; i++) {
+        const ci = i - 1, cj = j - 1;
+        function cin(ii, jj) { return (ii >= 0 && jj >= 0 && ii < cw && jj < cw && cellIn[jj * cw + ii]) ? 1 : 0; }
+        if (cin(ci, cj) && cin(ci + 1, cj) && cin(ci, cj + 1) && cin(ci + 1, cj + 1)) continue;
+        flat[j * hCount + i] = 0;
+      }
+    }
+    R.cellIn = cellIn; R.flat = flat;
+    const hb = new Build();
+    const hillCol = rgb(PAL.land), hillCol2 = rgb(0xa9ae90);
+    const vid = new Int32Array(hCount * hCount).fill(-1);
+    const hillPos = [];
+    for (let j = 0; j < cw; j++) {
+      for (let i = 0; i < cw; i++) {
+        if (!cellIn[j * cw + i]) continue;
+        const ks = [j * hCount + i, j * hCount + i + 1, (j + 1) * hCount + i, (j + 1) * hCount + i + 1];
+        for (let q = 0; q < 4; q++) {
+          const k = ks[q];
+          if (vid[k] < 0) {
+            vid[k] = hillPos.length / 3;
+            const vx = hX0 + (k % hCount) * HG, vz = hX0 + Math.floor(k / hCount) * HG;
+            hillPos.push(vx, BASE + flat[k], vz);
+            const t = smooth01(flat[k] / 6);
+            const cc = mixc(hillCol, hillCol2, t * 0.55);
+            hb.c.push(cc[0], cc[1], cc[2]);
+          }
+        }
+        const a = vid[ks[0]], b = vid[ks[1]], c = vid[ks[2]], d = vid[ks[3]];
+        hb.i.push(a, c, b, b, c, d);
+      }
+    }
+    const hillGeo = new THREE.BufferGeometry();
+    hillGeo.setAttribute('position', new THREE.Float32BufferAttribute(hillPos, 3));
+    hillGeo.setAttribute('color', new THREE.Float32BufferAttribute(hb.c, 3));
+    hillGeo.setIndex(hb.i);
+    hillGeo.computeVertexNormals();
+    hillGeo.computeBoundingSphere();
+    const hillMesh = new THREE.Mesh(hillGeo, clayMat);
+    hillMesh.name = 'nyc-hills';
+    root.add(hillMesh);
+
+    // streets: smooth ribbons (bridges lift over the river)
+    const sb = new Build();
+    const roadCol = rgb(PAL.road), walkCol = rgb(PAL.sidewalk);
+    const crossProf = [[-0.5, 0.02], [-0.42, 0.075], [0, 0.095], [0.42, 0.075], [0.5, 0.02]];
+    const walkProf = [[-0.5, 0.0], [-0.4, 0.06], [0, 0.075], [0.4, 0.06], [0.5, 0.0]];
+    function ribbon(bld, pts, width, prof, col, yOff, lift) {
+      const n = pts.length;
+      if (n < 2) return;
+      const ys = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const p = pts[i];
+        ys[i] = inLand(p[0], p[1]) ? worldGroundY(p[0], p[1]) : -1;
+      }
+      let i = 0;
+      while (i < n) {
+        if (ys[i] >= 0) { i++; continue; }
+        let a = i - 1, b = i;
+        while (b < n && ys[b] < 0) b++;
+        const ya = a >= 0 ? ys[a] : BASE, yb = b < n ? ys[b] : BASE;
+        for (let k = i; k < b; k++) {
+          const t = (k - a) / (b - a);
+          ys[k] = lerp(ya, yb, t) + Math.sin(t * Math.PI) * (lift || 1.1);
+        }
+        i = b;
+      }
+      for (let k = 0; k < n - 1; k++) {
+        const p0 = pts[k], p1 = pts[k + 1];
+        let dx = p1[0] - p0[0], dz = p1[1] - p0[1];
+        const l = Math.hypot(dx, dz); if (l < 1e-4) continue;
+        dx /= l; dz /= l;
+        const nx = dz, nz = -dx;
+        for (let q = 0; q < prof.length - 1; q++) {
+          const o0 = prof[q][0] * width, o1 = prof[q + 1][0] * width;
+          const h0 = prof[q][1], h1 = prof[q + 1][1];
+          const a0 = [p0[0] + nx * o0, ys[k] + yOff + h0, p0[1] + nz * o0];
+          const a1 = [p0[0] + nx * o1, ys[k] + yOff + h1, p0[1] + nz * o1];
+          const b0 = [p1[0] + nx * o0, ys[k + 1] + yOff + h0, p1[1] + nz * o0];
+          const b1 = [p1[0] + nx * o1, ys[k + 1] + yOff + h1, p1[1] + nz * o1];
+          for (let t = 0; t < 6; t++) {
+            const vv = t === 0 ? a0 : t === 1 ? b0 : t === 2 ? b1 : t === 3 ? a0 : t === 4 ? b1 : a1;
+            bld.p.push(vv[0], vv[1], vv[2]);
+            bld.n.push(0, 1, 0);
+            bld.c.push(col[0], col[1], col[2]);
+          }
+          const base = bld.v; bld.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); bld.v += 6;
+        }
+      }
+    }
+    rawStreets.forEach(function (st) {
+      const pts = st.pts;
+      if (pts.length < 2) return;
+      let anyLand = false;
+      for (let i = 0; i < pts.length; i++) if (inLand(pts[i][0], pts[i][1])) { anyLand = true; break; }
+      if (!anyLand) return;
+      ribbon(sb, pts, st.w + 1.7, walkProf, walkCol, 0.035, 1.1);
+      ribbon(sb, pts, st.w, crossProf, roadCol, 0.05, 1.1);
+    });
+    const streetMesh = new THREE.Mesh(sb.geo(), clayMat);
+    streetMesh.name = 'nyc-streets';
+    root.add(streetMesh);
+
+    // buildings: smooth oriented clay blocks, colliders for the game
+    const gb = new Build(), db = new Build();
+    const stPts = [];
+    rawStreets.forEach(function (st) {
+      for (let i = 0; i < st.pts.length; i++) stPts.push({ x: st.pts[i][0], z: st.pts[i][1], name: st.name, w: st.w });
+    });
+    function nearestStreet(x, z) {
+      let best = null, bd = 1e9;
+      for (let i = 0; i < stPts.length; i++) {
+        const p = stPts[i], dx = p.x - x, dz = p.z - z, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = p; }
+      }
+      return best ? { x: best.x, z: best.z, name: best.name, w: best.w, d: Math.sqrt(bd) } : null;
+    }
+    R.nearestStreet = nearestStreet;
+    const G2 = geos();
+    rawBuildings.forEach(function (B, bi) {
+      const ring = B.ring, n = ring.length;
+      if (n < 3) return;
+      let cx = 0, cz = 0;
+      for (let i = 0; i < n; i++) { cx += ring[i][0]; cz += ring[i][1]; }
+      cx /= n; cz /= n;
+      if (!inLand(cx, cz)) return;
+      let sxx = 0, sxz = 0, szz = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = ring[i][0] - cx, dz = ring[i][1] - cz;
+        sxx += dx * dx; sxz += dx * dz; szz += dz * dz;
+      }
+      const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+      for (let i = 0; i < n; i++) {
+        const dx = ring[i][0] - cx, dz = ring[i][1] - cz;
+        const lx = dx * ca + dz * sa, lz = -dx * sa + dz * ca;
+        if (lx < minX) minX = lx; if (lx > maxX) maxX = lx;
+        if (lz < minZ) minZ = lz; if (lz > maxZ) maxZ = lz;
+      }
+      const w = Math.max(2.0, maxX - minX), d = Math.max(2.0, maxZ - minZ);
+      const mx = (minX + maxX) / 2, mz = (minZ + maxZ) / 2;
+      const ox = cx + mx * ca - mz * sa, oz = cz + mx * sa + mz * ca;
+      const hReal = B.hft > 3 ? B.hft * 0.3048 : 6 + Math.min(40, Math.sqrt(B.area / GS / GS) * 0.25);
+      const h = clamp(hReal * VS, 3.2, 30);
+      const gy = worldGroundY(ox, oz);
+      const yaw = -ang;
+      const seed = hashStr(Math.round(ox * 13) + ',' + Math.round(oz * 13));
+      const brng = makeRng(seed);
+      const pal = h > 15 ? PAL.high : (h > 7.5 ? PAL.mid : PAL.brick);
+      const col = tone(pal[seed % pal.length], 0.94 + brng() * 0.10);
+      const roofCol = mixc(col, rgb(PAL.roof), 0.55);
+      gb.box(G2.box, ox, gy - 0.45, oz, w, h + 0.45, d, yaw, col, roofCol);
+
+      const ns = nearestStreet(ox, oz);
+      let doorX = ox, doorZ = oz, nx = 0, nz = 0, doorYaw = yaw;
+      if (ns) {
+        const vx = ns.x - ox, vz = ns.z - oz;
+        const lx = vx * ca + vz * sa, lz = -vx * sa + vz * ca;
+        if (Math.abs(lx) / Math.max(w, 1) > Math.abs(lz) / Math.max(d, 1)) {
+          const s = lx >= 0 ? 1 : -1;
+          doorX = ox + (w / 2) * s * ca; doorZ = oz + (w / 2) * s * sa;
+          nx = s * ca; nz = s * sa;
+        } else {
+          const s = lz >= 0 ? 1 : -1;
+          doorX = ox - (d / 2) * s * sa; doorZ = oz + (d / 2) * s * ca;
+          nx = -s * sa; nz = s * ca;
+        }
+        doorYaw = Math.atan2(nx, nz);
+      }
+      const bld = {
+        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: yaw, ground: gy,
+        door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy },
+        name: (ns && ns.name) ? ns.name : '', seed: seed,
+        floors: Math.max(1, Math.round(h / 3.0))
+      };
+      R.buildings.push(bld);
+      // building collider for the game (axis-aligned box around the OBB)
+      const axw = Math.abs(w * Math.cos(yaw)) + Math.abs(d * Math.sin(yaw));
+      const axd = Math.abs(w * Math.sin(yaw)) + Math.abs(d * Math.cos(yaw));
+      addBoxCollider(axw, h, axd, ox, gy + h / 2 - 0.45, oz);
+
+      // door slab, stoop, awning
+      const dcol = rgb(PAL.door), trim = rgb(PAL.trim);
+      db.box(G2.low, doorX + nx * 0.06, gy + 0.02, doorZ + nz * 0.06, 1.25, 2.25, 0.24, doorYaw, dcol);
+      db.box(G2.low, doorX + nx * 0.34, gy - 0.05, doorZ + nz * 0.34, 1.5, 0.22, 0.85, doorYaw, rgb(PAL.sidewalk));
+      if (h < 10 && brng() < 0.42) {
+        const ac = rgb(PAL.awning[seed % PAL.awning.length]);
+        db.box(G2.low, doorX + nx * 0.5, gy + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
+      }
+      if (h > 7 && h < 24 && w > 4 && d > 4 && brng() < 0.3) {
+        const tx = ox + (brng() - 0.5) * w * 0.45, tz = oz + (brng() - 0.5) * d * 0.45;
+        const ty = gy + h, r = 0.55 + brng() * 0.25;
+        db.box(G2.pill, tx, ty + 0.5, tz, r * 2, 1.8, r * 2, 0, rgb(PAL.wood));
+        db.box(G2.low, tx, ty + 2.3, tz, r * 2.2, 0.55, r * 2.2, 0, rgb(PAL.roof));
+        for (let lg = 0; lg < 4; lg++) {
+          db.box(G2.low, tx + (lg % 2 ? 0.32 : -0.32) * r, ty, tz + (lg < 2 ? 0.32 : -0.32) * r, 0.13, 0.6, 0.13, 0, trim);
+        }
+      } else if (h > 9 && brng() < 0.5) {
+        const bx = ox + (brng() - 0.5) * w * 0.4, bz = oz + (brng() - 0.5) * d * 0.4;
+        db.box(G2.low, bx, gy + h, bz, 1.4, 0.9, 1.3, yaw, mixc(col, trim, 0.35));
+      }
+      if (h > 6 && h < 16 && brng() < 0.33 && ns) {
+        for (let fl = 1; fl < Math.min(4, bld.floors); fl++) {
+          const yy = gy + fl * 2.6;
+          db.box(G2.low, doorX + nx * 0.22, yy, doorZ + nz * 0.22, 2.0, 0.12, 0.75, doorYaw, trim);
+        }
+      }
+      R.doorList.push(bld);
+    });
+    const bldMesh = new THREE.Mesh(gb.geo(), clayMat);
+    bldMesh.name = 'nyc-buildings';
+    root.add(bldMesh);
+    const doorMesh = new THREE.Mesh(db.geo(), clayMat);
+    doorMesh.name = 'nyc-doors';
+    root.add(doorMesh);
+
+    // street life: trees, hydrants, lamps, yellow cabs
+    const pb = new Build();
+    const treeCols = PAL.tree.map(rgb), trunkCol = rgb(PAL.trunk);
+    function addTree(x, z, s) {
+      const gy = worldGroundY(x, z);
+      pb.box(G2.pill, x, gy, z, 0.34 * s, 1.3 * s, 0.34 * s, 0, trunkCol);
+      const c1 = treeCols[(Math.abs(Math.round(x * 7 + z * 3)) % treeCols.length)] || treeCols[0];
+      pb.add(G2.ball, x, gy + 2.0 * s, z, 1.0 * s, 1.15 * s, 1.0 * s, 0, c1);
+      pb.add(G2.ball, x + 0.35 * s, gy + 2.6 * s, z + 0.15 * s, 0.65 * s, 0.7 * s, 0.65 * s, 0, c1);
+    }
+    function addHydrant(x, z) {
+      const gy = worldGroundY(x, z), rc = rgb(PAL.hydrant);
+      pb.box(G2.pill, x, gy, z, 0.36, 0.72, 0.36, 0, rc);
+      pb.box(G2.pill, x, gy + 0.68, z, 0.46, 0.2, 0.46, 0, rc);
+      pb.box(G2.pill, x, gy + 0.3, z, 0.7, 0.16, 0.22, 0, rc);
+    }
+    function addLamp(x, z, yaw) {
+      const gy = worldGroundY(x, z), lc = rgb(PAL.lamp);
+      pb.box(G2.pill, x, gy, z, 0.22, 3.4, 0.22, 0, lc);
+      pb.box(G2.pill, x + Math.sin(yaw) * 0.6, gy + 3.35, z + Math.cos(yaw) * 0.6, 0.2, 0.16, 1.2, yaw, lc);
+      pb.box(G2.disc, x + Math.sin(yaw) * 1.0, gy + 3.24, z + Math.cos(yaw) * 1.0, 0.44, 0.16, 0.44, yaw, rgb(PAL.lampWarm));
+    }
+    function addCab(x, z, yaw) {
+      const gy = worldGroundY(x, z);
+      const body = rgb(PAL.cab), dark = rgb(PAL.dark), glass = rgb(PAL.glass);
+      pb.box(G2.box, x, gy + 0.22, z, 1.15, 0.62, 2.5, yaw, body);
+      pb.box(G2.low, x, gy + 0.82, z - Math.cos(yaw) * 0.1, 1.02, 0.52, 1.25, yaw, glass);
+      pb.box(G2.low, x, gy + 1.3, z - Math.cos(yaw) * 0.1, 0.86, 0.14, 1.0, yaw, body);
+      pb.box(G2.low, x, gy + 1.5, z - Math.cos(yaw) * 0.1, 0.5, 0.18, 0.3, yaw, rgb(PAL.lampWarm));
+      for (let q = 0; q < 4; q++) {
+        const sx = (q % 2 ? 0.52 : -0.52), sz = (q < 2 ? 0.78 : -0.78);
+        const wx = x + Math.cos(yaw) * sx + Math.sin(yaw) * sz;
+        const wz = z - Math.sin(yaw) * sx + Math.cos(yaw) * sz;
+        pb.box(G2.pill, wx, gy + 0.05, wz, 0.4, 0.42, 0.4, yaw, dark);
+      }
+    }
+    rawStreets.forEach(function (st, si) {
+      const pts = st.pts;
+      let acc = 0, nextT = 4 + (si % 5) * 2, nextH = 9, nextL = 14, nextC = 16;
+      for (let k = 1; k < pts.length; k++) {
+        const x0 = pts[k - 1][0], z0 = pts[k - 1][1], x1 = pts[k][0], z1 = pts[k][1];
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+        if (l < 1e-4) continue;
+        const ux = dx / l, uz = dz / l, nx = uz, nz = -ux;
+        let t = nextT - acc;
+        while (t < l) {
+          const px = x0 + ux * t, pz = z0 + uz * t;
+          const off = st.w / 2 + 1.15;
+          const side = ((si + Math.floor(t)) % 2) ? 1 : -1;
+          const tx = px + nx * off * side, tz = pz + nz * off * side;
+          if (inLand(tx, tz) && !insideObstacle(tx, tz, 0.5)) addTree(tx, tz, 0.85 + ((si * 7 + Math.floor(t)) % 5) * 0.06);
+          nextT += 9 + ((si + Math.floor(t)) % 4) * 3;
+          t = nextT - acc;
+        }
+        let hl = nextH - acc;
+        while (hl < l) {
+          const px = x0 + ux * hl, pz = z0 + uz * hl;
+          const off = st.w / 2 + 0.7;
+          const side = (si + Math.floor(hl)) % 2 ? 1 : -1;
+          const hx = px + nx * off * side, hz = pz + nz * off * side;
+          if (inLand(hx, hz) && !insideObstacle(hx, hz, 0.4)) addHydrant(hx, hz);
+          nextH += 24 + (si % 3) * 8;
+          hl = nextH - acc;
+        }
+        let ll = nextL - acc;
+        while (ll < l) {
+          const px = x0 + ux * ll, pz = z0 + uz * ll;
+          const off = st.w / 2 + 0.55;
+          const side = (si + Math.floor(ll)) % 2 ? 1 : -1;
+          const lx = px + nx * off * side, lz = pz + nz * off * side;
+          if (inLand(lx, lz)) addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
+          nextL += 21 + (si % 4) * 6;
+          ll = nextL - acc;
+        }
+        let cl = nextC - acc;
+        while (cl < l) {
+          const px = x0 + ux * cl, pz = z0 + uz * cl;
+          const off = st.w / 2 - 0.95;
+          const cx2 = px + nx * off, cz2 = pz + nz * off;
+          if (inLand(cx2, cz2) && st.w > 3.4) addCab(cx2, cz2, Math.atan2(ux, uz));
+          nextC += 26 + (si % 5) * 9;
+          cl = nextC - acc;
+        }
+        acc += l;
+      }
+    });
+    const propMesh = new THREE.Mesh(pb.geo(), clayMat);
+    propMesh.name = 'nyc-street-life';
+    root.add(propMesh);
+
+    // the train station: everyone spawns at it (player + bots)
+    buildStation(root, clayMat, G);
+
+    // invisible boundary walls around the map
+    const wallH = 60, wallY = wallH / 2;
+    addBoxCollider(GAME + 8, wallH, 2, 0, wallY, -HALF - 1);
+    addBoxCollider(GAME + 8, wallH, 2, 0, wallY, HALF + 1);
+    addBoxCollider(2, wallH, GAME + 8, -HALF - 1, wallY, 0);
+    addBoxCollider(2, wallH, GAME + 8, HALF + 1, wallY, 0);
+
+    R.active = true;
+    R.ready = true;
+    // hills near the map edge? clamp support: the game keeps the player on the slab
+    return {
+      spawn: { x: R.station.x, z: R.station.z },
+      botSpawns: botSpawnsAroundStation()
+    };
+  }
+
+  // ---- the train station landmark (everyone spawns at it)
+  function buildStation(root, clayMat, G) {
+    // a clear street point near the middle of the map
+    let best = null, bd = 1e9;
+    const targetX = -40, targetZ = 6;
+    for (let i = 0; i < R.streets.length; i++) {
+      const pts = R.streets[i].pts;
+      for (let k = 0; k < pts.length; k++) {
+        const p = pts[k];
+        if (!inLand(p[0], p[1])) continue;
+        const d = (p[0] - targetX) ** 2 + (p[1] - targetZ) ** 2;
+        if (d < bd && !insideObstacle(p[0], p[1], 1.6)) { bd = d; best = p; }
+      }
+    }
+    if (!best) best = [0, 0];
+    const sx = best[0], sz = best[1];
+    const gy = worldGroundY(sx, sz);
+    R.station = { x: sx, z: sz, y: gy };
+    const sb = new Build();
+    const green = rgb(PAL.station), trim = rgb(PAL.stationTrim), steel = rgb(PAL.steel);
+    // canopy on two posts, a kiosk sign board, stairs down, railings, globe lamp
+    for (const off of [-1.1, 1.1]) {
+      sb.box(G.pill, sx + off, gy, sz + 1.6, 0.16, 2.6, 0.16, 0, trim);
+      sb.box(G.pill, sx + off, gy, sz - 1.6, 0.16, 2.6, 0.16, 0, trim);
+    }
+    sb.box(G.box, sx, gy + 2.6, sz, 2.9, 0.24, 3.9, 0, green);
+    sb.box(G.low, sx, gy + 2.84, sz, 2.2, 0.18, 3.0, 0, trim);
+    sb.box(G.low, sx, gy + 0.02, sz, 2.0, 0.1, 2.8, 0, rgb(PAL.dark));
+    // sign board on the canopy facing south
+    sb.box(G.low, sx, gy + 2.2, sz + 1.95, 2.0, 0.5, 0.12, 0, rgb(PAL.white));
+    sb.box(G.low, sx, gy + 2.2, sz + 2.02, 1.5, 0.26, 0.05, 0, green);
+    // globe lamp
+    sb.box(G.pill, sx + 1.5, gy, sz, 0.12, 2.9, 0.12, 0, steel);
+    sb.add(G.ball, sx + 1.5, gy + 3.1, sz, 0.34, 0.34, 0.34, 0, rgb(0x6fae72));
+    const m = new THREE.Mesh(sb.geo(), clayMat);
+    m.name = 'nyc-train-station';
+    root.add(m);
+    // the canopy edge to show it is not a building: no collider except posts
+    addBoxCollider(0.4, 2.6, 0.4, sx - 1.1, gy + 1.3, sz + 1.6);
+    addBoxCollider(0.4, 2.6, 0.4, sx + 1.1, gy + 1.3, sz + 1.6);
+    addBoxCollider(0.4, 2.6, 0.4, sx - 1.1, gy + 1.3, sz - 1.6);
+    addBoxCollider(0.4, 2.6, 0.4, sx + 1.1, gy + 1.3, sz - 1.6);
+  }
+  function botSpawnsAroundStation() {
+    const out = [];
+    const s = R.station;
+    const tries = [[3.4, 0], [-3.4, 0], [0, 3.6], [0, -3.6], [3.4, 3.6], [-3.4, -3.6], [4.8, 1.6], [-4.8, -1.6]];
+    for (let i = 0; i < tries.length && out.length < 4; i++) {
+      const x = s.x + tries[i][0], z = s.z + tries[i][1];
+      if (!inLand(x, z)) continue;
+      if (insideObstacle(x, z, 0.7)) continue;
+      out.push([x, z]);
+    }
+    if (!out.length) out.push([s.x + 2.5, s.z]);
+    return out;
+  }
+
+  // ---- interiors in the game (hallway / apartment)
+  function disposeInterior() {
+    const I = R.interior;
+    if (!I) return;
+    if (I.group && I.group.parent) I.group.parent.remove(I.group);
+    if (I.group) I.group.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+    R.interior = null;
+  }
+  function openKit(kit, kind, bld, label) {
+    disposeInterior();
+    const g = new THREE.Group();
+    g.position.set(INT_X, 0, INT_Z);
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    g.add(new THREE.Mesh(kit.b.geo(), mat));
+    if (kit.lights.p.length) g.add(new THREE.Mesh(kit.lights.geo(), new THREE.MeshBasicMaterial({ vertexColors: true })));
+    mapWorldGroup.add(g);
+    R.interior = { kind: kind, kit: kit, group: g, ox: INT_X, oz: INT_Z, bld: bld, label: label };
+  }
+  function enterHall(bld, floorNo) {
+    const kit = makeHall(bld, floorNo || 0);
+    openKit(kit, 'hall', bld, 'HALLWAY · FLOOR 1');
+    const sp = kit.spawn;
+    head.position.set(INT_X + sp.x, 0 + EYE, INT_Z + sp.z);
+    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+    R.bldName = bld.name || 'NEW YORK';
+  }
+  function enterApt(bld, label) {
+    const kit = makeApartment(bld, label);
+    openKit(kit, 'apt', bld, label + ' · FURNISHED APARTMENT');
+    const sp = kit.spawn;
+    head.position.set(INT_X + sp.x, 0 + EYE, INT_Z + sp.z);
+    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+  }
+  function exitToStreet() {
+    const I = R.interior;
+    const bld = I && I.bld ? I.bld : null;
+    disposeInterior();
+    R.bldName = '';
+    if (bld) {
+      const dx = bld.door.x + bld.door.nx * 1.6, dz = bld.door.z + bld.door.nz * 1.6;
+      const gy = worldGroundY(dx, dz);
+      head.position.set(dx, gy + EYE, dz);
+      state.yaw = Math.atan2(-bld.door.nx, -bld.door.nz);
+      state.bodyYaw = state.yaw;
+      state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+    }
+  }
+
+  // ---- prompts & interaction
+  function nearestPrompt() {
+    const I = R.interior;
+    if (I) {
+      const lx = head.position.x - I.ox, lz = head.position.z - I.oz;
+      let best = null, bd = 1.7 * 1.7;
+      const doors = I.kit.doors;
+      for (let i = 0; i < doors.length; i++) {
+        const dr = doors[i], dx = dr.x - lx, dz = dr.z - lz, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = dr; }
+      }
+      if (!best) return null;
+      if (best.kind === 'apt') return { label: 'ENTER ' + best.label, run: function () { enterApt(I.bld, best.label); } };
+      if (best.kind === 'exitApt') return { label: 'BACK TO HALLWAY', run: function () { enterHall(I.bld, 0); } };
+      if (best.kind === 'exit') return { label: 'EXIT TO STREET', run: function () { exitToStreet(); } };
+      return null;
+    }
+    // on the street: nearest real building door
+    let bld = null, bd = 1.9 * 1.9;
+    for (let i = 0; i < R.doorList.length; i++) {
+      const b = R.doorList[i], dx = b.door.x - head.position.x, dz = b.door.z - head.position.z;
+      const d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; bld = b; }
+    }
+    if (!bld) return null;
+    return { label: 'ENTER BUILDING', run: function () { enterHall(bld, 0); } };
+  }
+  let promptEl = null, promptBtn = null, promptAction = null;
+  function ensurePrompt() {
+    if (promptEl) return;
+    promptEl = document.getElementById('nyc-prompt');
+    promptBtn = document.getElementById('nyc-prompt-btn');
+    if (promptBtn) {
+      promptBtn.addEventListener('touchstart', function (e) { e.preventDefault(); e.stopPropagation(); interact(); }, { passive: false });
+      promptBtn.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); interact(); });
+    }
+  }
+  function update(dt) {
+    if (!R.active || state.activeMode !== 'role-play') return;
+    ensurePrompt();
+    promptAction = nearestPrompt();
+    if (promptEl) {
+      if (promptAction) {
+        promptEl.style.display = 'block';
+        if (promptBtn) promptBtn.textContent = promptAction.label;
+      } else {
+        promptEl.style.display = 'none';
+      }
+    }
+    // the top label: street name + borough, or the room we are in
+    ctaLabel: {
+      const I = R.interior;
+      let txt = '';
+      if (I) {
+        txt = I.label + (I.bld && I.bld.name ? ' · ' + I.bld.name : '');
+      } else {
+        const ns = R.nearestStreet ? R.nearestStreet(head.position.x, head.position.z) : null;
+        const nm = landNameAt(head.position.x, head.position.z) || 'NEW YORK';
+        txt = (ns && ns.name ? ns.name + ' · ' : '') + nm;
+      }
+      const el = document.getElementById('weapon-label');
+      void el;
+      const top = document.getElementById('nyc-place');
+      if (top) {
+        if (top.textContent !== txt) top.textContent = txt;
+        top.style.display = 'block';
+      }
+    }
+  }
+  function interact() {
+    if (!R.active || state.activeMode !== 'role-play' || state.isPaused) return;
+    const act = promptAction || nearestPrompt();
+    if (act) act.run();
+    promptAction = null;
+  }
+  function reset() {
+    disposeInterior();
+    R.active = false; R.ready = false;
+    R.land = []; R.buildings = []; R.streets = []; R.doorList = [];
+    R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
+    R.bldName = '';
+    ensurePrompt();
+    const top = document.getElementById('nyc-place');
+    if (top) top.style.display = 'none';
+    if (promptEl) promptEl.style.display = 'none';
+    promptAction = null;
+  }
+  function supportY(x, z) {
+    if (!R.active) return null;
+    if (state.activeMode !== 'role-play') return null;
+    if (R.interior) return interiorFloor(x, z);
+    return worldGroundY(x, z);
+  }
+  function blocksAt(x, z, feetY, radius) {
+    if (!R.active || state.activeMode !== 'role-play') return false;
+    const r = radius || 0.42;
+    if (R.interior) return insideHitObstacle(x, z, r);
+    if (!inLand(x, z)) return true;
+    return insideObstacle(x, z, r);
+  }
+
+  global.NYCRolePlay = {
+    build: build, reset: reset, update: update, interact: interact,
+    active: function () { return R.active; },
+    supportY: supportY, blocksAt: blocksAt,
+    state: R,
+    nearestStreetName: function (x, z) { const ns = R.nearestStreet ? R.nearestStreet(x, z) : null; return ns ? ns.name : ''; },
+    landName: function (x, z) { return landNameAt(x, z); }
+  };
+})(window);
