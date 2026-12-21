@@ -421,6 +421,44 @@
     }
     const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
   };
+  // horizontal textured floor quad (normal up), uv in world metres so the tile
+  // size is real and never stretches
+  Build.prototype.uvFloor = function (x0, z0, x1, z1, y, us, col, down) {
+    const c = col || [1, 1, 1];
+    const S = us || 2.0;
+    const P = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    const ord = down ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+    for (let k = 0; k < 6; k++) {
+      const p = P[ord[k]];
+      this.p.push(p[0], y, p[1]);
+      this.n.push(0, down ? -1 : 1, 0);
+      this.c.push(c[0], c[1], c[2]);
+      this.u.push(p[0] / S, p[1] / S);
+    }
+    const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
+  };
+  // vertical textured wall quad from (x0,z0) to (x1,z1), facing (nx,nz)
+  Build.prototype.uvWall = function (x0, z0, x1, z1, y0, y1, us, nx, nz, col) {
+    const c = col || [1, 1, 1];
+    const S = us || 2.6;
+    const ex = x1 - x0, ez = z1 - z0;
+    const len = Math.hypot(ex, ez) || 1;
+    const nl = Math.hypot(nx, nz) || 1;
+    const ux = nx / nl, uz = nz / nl;
+    const flip = (ux * (-ez) + uz * ex) < 0;
+    const u1 = len / S, v0 = y0 / S, v1 = y1 / S;
+    const A = [x0, y0, z0, 0, v0], B = [x1, y0, z1, u1, v0];
+    const C = [x1, y1, z1, u1, v1], D = [x0, y1, z0, 0, v1];
+    const ord = flip ? [A, C, B, A, D, C] : [A, B, C, A, C, D];
+    for (let k = 0; k < 6; k++) {
+      const p = ord[k];
+      this.p.push(p[0], p[1], p[2]);
+      this.n.push(ux, 0, uz);
+      this.c.push(c[0], c[1], c[2]);
+      this.u.push(p[3], p[4]);
+    }
+    const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
+  };
   // a real building footprint extruded straight up: clay prism with a roof and
   // softly shaded walls, so streets and sidewalks are never swallowed by a
   // bounding box around a diagonal or L-shaped building. Walls and roof get
@@ -592,6 +630,9 @@
   function InteriorKit() {
     this.b = new Build();
     this.lights = new Build();
+    // textured surfaces (floors, painted walls, ceilings): each room adds its
+    // own quads here and openKit draws them with the interior textures
+    this.tex = { floor: new Build(), wall: new Build(), ceil: new Build() };
     this.colliders = [];
     this.doors = [];
     this.ramps = [];
@@ -641,6 +682,15 @@
     const wood = rgb(PAL.woodMid);
     const floorC = rgb(PAL.floorTile);
     const W = 3.0, L = 13.6, H = 3.05, T = 0.24;
+    // textured hallway: tile floor, painted plaster walls and a ceiling panel
+    // (apartment interiors are left as they are for now)
+    kit.tex.floor.uvFloor(-W / 2, 0, W / 2, L, 0.004, 1.8, [0.93, 0.92, 0.88]);
+    kit.tex.ceil.uvFloor(-W / 2, 0, W / 2, L, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
+    const hallWallTint = [0.93, 0.91, 0.86];
+    kit.tex.wall.uvWall(-W / 2 + T + 0.006, 0, -W / 2 + T + 0.006, L, 0.02, H, 2.6, 1, 0, hallWallTint);
+    kit.tex.wall.uvWall(W / 2 - T - 0.006, 0, W / 2 - T - 0.006, L, 0.02, H, 2.6, -1, 0, hallWallTint);
+    kit.tex.wall.uvWall(-W / 2, T / 2 + 0.026, W / 2, T / 2 + 0.026, 0.02, H, 2.6, 0, 1, hallWallTint);
+    kit.tex.wall.uvWall(-W / 2, L - T / 2 - 0.006, W / 2, L - T / 2 - 0.006, 0.02, H, 2.6, 0, -1, hallWallTint);
     kit.b.box(geos().low, 0, -0.1, L / 2, W + T * 2, 0.1, L + T * 2, 0, floorC);
     kit.b.box(geos().low, 0, H, L / 2, W + T * 2, 0.12, L + T * 2, 0, rgb(PAL.ceil));
     kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, L, T, H, wallC);
@@ -916,7 +966,15 @@
     const tile1 = rgb(0xe6e2d4), tile2 = rgb(0xc7c2ae);
     const green = rgb(0x2f7a4a), red = rgb(0xb23a34), yellow = rgb(0xd9b23a), blue = rgb(0x2f5f9a);
     const steel = rgb(PAL.steel), glassC = rgb(PAL.glass), dark = rgb(PAL.dark);
-    // checker linoleum floor (0.8 m tiles)
+    // textured tile floor (real tile size), painted plaster walls and ceiling
+    kit.tex.floor.uvFloor(0, 0, W, D, 0.004, 1.6, [0.97, 0.95, 0.9]);
+    kit.tex.ceil.uvFloor(0, 0, W, D, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
+    const wallTint = [0.94, 0.92, 0.86];
+    kit.tex.wall.uvWall(T / 2 + 0.006, 0, T / 2 + 0.006, D, 0.02, H, 2.6, 1, 0, wallTint);
+    kit.tex.wall.uvWall(W - T / 2 - 0.006, 0, W - T / 2 - 0.006, D, 0.02, H, 2.6, -1, 0, wallTint);
+    kit.tex.wall.uvWall(0, T / 2 + 0.006, W, T / 2 + 0.006, 0.02, H, 2.6, 0, 1, wallTint);
+    kit.tex.wall.uvWall(0, D - T / 2 - 0.006, W, D - T / 2 - 0.006, 0.02, H, 2.6, 0, -1, wallTint);
+    // updated checker linoleum floor (0.8 m tiles) under the tile texture seam
     const TS = 0.8;
     for (let i = 0; i < Math.ceil(W / TS); i++) {
       for (let j = 0; j < Math.ceil(D / TS); j++) {
@@ -1122,8 +1180,11 @@
       skinTexture('textures/brick_alt.jpg'),
       skinTexture('textures/tan_brick.jpg'),
       skinTexture('textures/concrete_panels.jpg'),
-      skinTexture('textures/roof.jpg')
-    ]).then(function (t) { t.push(glassCurtainTexture()); t.push(groundDetailTexture()); return t; });
+      skinTexture('textures/roof.jpg'),
+      skinTexture('textures/floor_tiles.jpg'),
+      skinTexture('textures/plaster.jpg'),
+      skinTexture('textures/ceiling.jpg')
+    ]).then(function (t) { t.push(glassCurtainTexture(), groundDetailTexture()); return t; });
     const [land, rawBuildings, rawStreets, texes] = await Promise.all([loadLand(), loadBuildings(), loadStreets(), texP]);
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
@@ -1137,11 +1198,16 @@
     const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[0] || null });
     const walkMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[1] || null });
     // 0 red brick, 1 dark brick, 2 NYCHA tan brick, 3 concrete panels, 4 glass
-    const wallMats = [texes[2], texes[3], texes[4], texes[5], texes[7]].map(function (t) {
+    const wallMats = [texes[2], texes[3], texes[4], texes[5], texes[10]].map(function (t) {
       return new THREE.MeshLambertMaterial({ vertexColors: true, map: t || null });
     });
     const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[6] || null });
-    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[8] || null });
+    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[11] || null });
+    // interior surfaces (bodegas and building hallways only, apartments keep
+    // their own furniture look): floor tiles, painted plaster, ceiling panels
+    R.floorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[7] || null });
+    R.wallMatI = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[8] || null });
+    R.ceilMatI = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[9] || null });
     const signMat = new THREE.MeshBasicMaterial({ map: signAtlasTexture() });
     R.signMat = signMat;
     const glowB = new Build();
@@ -1922,6 +1988,11 @@
     g.position.set(INT_X, 0, INT_Z);
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     g.add(new THREE.Mesh(kit.b.geo(), mat));
+    if (kit.tex) {
+      if (kit.tex.floor && kit.tex.floor.v > 0) g.add(new THREE.Mesh(kit.tex.floor.geo(), R.floorMat || mat));
+      if (kit.tex.wall && kit.tex.wall.v > 0) g.add(new THREE.Mesh(kit.tex.wall.geo(), R.wallMatI || mat));
+      if (kit.tex.ceil && kit.tex.ceil.v > 0) g.add(new THREE.Mesh(kit.tex.ceil.geo(), R.ceilMatI || mat));
+    }
     if (kit.lights.p.length) g.add(new THREE.Mesh(kit.lights.geo(), new THREE.MeshBasicMaterial({ vertexColors: true })));
     mapWorldGroup.add(g);
     R.interior = { kind: kind, kit: kit, group: g, ox: INT_X, oz: INT_Z, bld: bld, label: label };
