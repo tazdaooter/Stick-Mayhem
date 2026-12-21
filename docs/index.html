@@ -7122,14 +7122,14 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
 //  - Euphoria-style ragdoll: buckle, launch, flail, tumble, settle, limp
 // ============================================================================
 const GTA_MOVE = {
-  runSpeed: 5.8,          // GTA / FiveM modes run a little slower and heavier
+  runSpeed: 6.0,          // GTA / FiveM modes run a little slower and heavier
   runCycle: 0.533,        // measured red-hood run cycle (s)
   sprintCycle: 0.46,      // measured sprint cycle (s)
   adsCycle: 0.62,         // measured one-hand aim walk cycle (s)
   crouchCycle: 0.62,
   ankleGroundY: 0.03,     // ankle height above the root floor
-  lift: 0.20,             // swing foot lift
-  strideReach: 0.52,      // how far the foot reaches ahead/behind the hip
+  lift: 0.30,             // swing foot lift (higher knee drive, human stride)
+  strideReach: 0.72,      // how far the foot reaches ahead/behind the hip
   switchDur: 1.9,         // pull-out / weapon switch length (s)
   staggerDur: 0.95,       // non-lethal flinch length (s)
   deathDur: 2.35          // lethal ragdoll length before the body is hidden (s)
@@ -7610,7 +7610,7 @@ function applyGtaModeBody(d, dt) {
     headPitch = -0.03;
   } else if (moving) {
     // running bounce: lowest through mid-stance, highest through the flight
-    pelvisY = 0.88 - 0.045 * speedFactor - 0.026 * runScale * Math.cos(2 * p);
+    pelvisY = 0.88 - 0.06 * speedFactor - 0.03 * runScale * Math.cos(2 * p);
     leanX = 0.05 + 0.12 * speedFactor;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.022, -0.15, 0.15);
     torsoPitch = 0.03 + 0.05 * speedFactor;
@@ -7681,8 +7681,8 @@ function applyGtaModeBody(d, dt) {
     const xR = stepR * moveX;
     // a short flight beat at each stride: both feet clear the floor together
     // instead of the double-support step a walk has
-    const flight = gtaSmooth01((Math.abs(s) - 0.78) / 0.22) * runScale * d.gtaMoveBlend;
-    const flightLift = 0.075 * flight;
+    const flight = gtaSmooth01((Math.abs(s) - 0.75) / 0.25) * runScale * d.gtaMoveBlend;
+    const flightLift = 0.095 * flight;
     const liftL = GTA_MOVE.lift * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend + flightLift;
     const liftR = GTA_MOVE.lift * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend + flightLift;
     gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, kLeg);
