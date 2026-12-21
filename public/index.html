@@ -7743,14 +7743,14 @@ function applyGtaModeBody(d, dt) {
       // firing kick: the muzzle climbs and the gun kicks back toward her
       const kick = d.fireKick || 0;
       if (kick > 0.001) {
-        gtaKickQ.setFromAxisAngle(gtaRightV, -0.085 * kick);
+        gtaKickQ.setFromAxisAngle(gtaRightV, -0.11 * kick);
         d.gunHolder.quaternion.premultiply(gtaKickQ);
       }
       // the trigger grip point sits in the palm
       d.gunHolder.position.copy(gtaHandV).sub(
         gtaGripV.set(0, -0.055, 0.09).applyQuaternion(d.gunHolder.quaternion)
       );
-      if (kick > 0.001) d.gunHolder.position.addScaledVector(gtaDirV, -0.045 * kick);
+      if (kick > 0.001) d.gunHolder.position.addScaledVector(gtaDirV, -0.05 * kick);
     }
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife;
