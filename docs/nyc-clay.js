@@ -1251,6 +1251,7 @@
     try { terrain = await loadTerrain(function (f) { progress('reading the exact hills from the elevation tiles…', 0.25 + 0.35 * f); }); } catch (e) { terrain = null; }
     progress('sculpting the clay city…', 0.68);
     const world = buildWorld(land, rawBuildings, rawStreets, terrain);
+    scene.add(world.root);
 
     const orbit = { yaw: 0.55, pitch: 0.82, dist: 300, target: new THREE.Vector3(0, 3, 0) };
     const HOME = { yaw: 0.55, pitch: 0.82, dist: 300, tx: 0, ty: 3, tz: 0 };
