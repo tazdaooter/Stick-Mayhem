@@ -1534,14 +1534,21 @@
         nearStreet(doorX + nx * 1.5, doorZ + nz * 1.5, 1.5) &&
         (nm.indexOf('125') >= 0 || onAve || (h < 20 && area < 500 && spick < 0.3));
       const shopIdx = isShop ? (seed % SHOP_NAMES.length) : -1;
-      // storefront sign above the door (drawn invent-name board + awning)
+      // storefront sign above the door: sized to the shopfront wall it sits on
+      // (a real shop board spans the storefront, not a tiny plaque)
       if (shopIdx >= 0) {
         const suv = signCellUV(shopIdx);
-        const sy = gy + 3.02;
-        db.box(G2.plain, doorX + nx * 0.03, sy - 0.07, doorZ + nz * 0.03, 3.05, 0.86, 0.1, doorYaw, rgb(PAL.trim));
-        signB.uvQuad(doorX + nx * 0.085, sy, doorZ + nz * 0.085, 2.88, 0.72, doorYaw, [1, 1, 1], suv[0], suv[1], suv[2], suv[3]);
+        let sel = 4.0;
+        if (winEdge >= 0) {
+          const pa = ring[winEdge], pb = ring[(winEdge + 1) % n];
+          sel = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+        }
+        const sw = clamp(sel * 0.55, 3.2, 5.8), sh = sw / 4;
+        const sy = gy + 2.95;
+        db.box(G2.plain, doorX + nx * 0.03, sy - 0.06, doorZ + nz * 0.03, sw + 0.16, sh + 0.12, 0.1, doorYaw, rgb(PAL.trim));
+        signB.uvQuad(doorX + nx * 0.085, sy, doorZ + nz * 0.085, sw, sh, doorYaw, [1, 1, 1], suv[0], suv[1], suv[2], suv[3]);
         if (SHOP_NAMES[shopIdx].style === 'awning') {
-          db.box(G2.low, doorX + nx * 0.62, sy - 0.78, doorZ + nz * 0.62, 2.95, 0.2, 1.2, doorYaw, rgb(PAL.awning[shopIdx % PAL.awning.length]));
+          db.box(G2.low, doorX + nx * 0.78, sy - 0.5, doorZ + nz * 0.78, sw - 0.1, 0.18, 1.3, doorYaw, rgb(PAL.awning[shopIdx % PAL.awning.length]));
         }
       }
       const bld = {

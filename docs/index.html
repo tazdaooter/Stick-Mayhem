@@ -1589,8 +1589,8 @@
     <span id="hud-mode-label" class="score-blue">SHOOTING RANGE</span>
     <span>|</span>
     <span id="weapon-label">M4 CARBINE</span>
-    <span>|</span>
-    <span class="score-red">KILLS: <span id="score-val">0</span></span>
+    <span id="score-sep">|</span>
+    <span class="score-red" id="score-group">KILLS: <span id="score-val">0</span></span>
     <span id="storm-timer" class="score-red" style="display: none;"></span>
   </div>
 
@@ -1972,7 +1972,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=23"></script>
+<script src="nyc-roleplay.js?v=24"></script>
 <script>
 
 let audioCtx = null;
@@ -7729,11 +7729,15 @@ function applyGtaModeBody(d, dt) {
       THREE.MathUtils.clamp((reloadP - 0.50) / 0.16, 0, 1));
   }
 
-  // gun hand (leftArm, -X): low at her side with a small swing, straight out aiming
-  const carryGX = -0.14 + s * 0.13 * swingScale;
-  const carryGY = 0.12;
-  const carryGZ = -0.20;
-  const carryGE = -0.16;
+  // gun hand (leftArm, -X): low at her side with a small swing, straight out
+  // aiming. A long gun (rifle, SMG, shotgun) is carried at the ready across
+  // her hip, so the muzzle never drags the floor while she runs
+  const wIdNow = d.weaponId || '';
+  const longGunNow = /^(m4|p90|ak47|akm|shotgun|sniper|scarh|mp5|m249|awp|svd|spas|db|vector|aug)$/.test(wIdNow);
+  const carryGX = (longGunNow ? -0.46 : -0.14) + s * (longGunNow ? 0.09 : 0.13) * swingScale;
+  const carryGY = longGunNow ? 0.16 : 0.12;
+  const carryGZ = longGunNow ? -0.1 : -0.2;
+  const carryGE = longGunNow ? -0.68 : -0.16;
   // one-handed aim: the arm reaches out at shoulder height and the barrel
   // follows the real aim pitch (elbow and forward lean are canceled out)
   const aimGX = -Math.PI * 0.5 - 0.15 - aimPitch;
@@ -19590,6 +19594,13 @@ function updateHUD() {
     else if (state.activeMode === 'tomahawk-tag') hudScore = 'TAGS ' + (state.score | 0) + '/' + TOMAHAWK_TAG_TO_WIN + ' · HUNT ' + (state.tagHuntScore | 0);
     else if (state.activeMode === 'role-play') hudScore = 'FREE ROAM · NO SCORE';
     document.getElementById('score-val').textContent = hudScore;
+    // Role Play has no score: the top strip hides the kills part so it never
+    // runs under the SCORE / PAUSE buttons on a phone
+    const rpNoScore = state.activeMode === 'role-play';
+    const scoreGrp = document.getElementById('score-group');
+    const scoreSep = document.getElementById('score-sep');
+    if (scoreGrp) scoreGrp.style.display = rpNoScore ? 'none' : '';
+    if (scoreSep) scoreSep.style.display = rpNoScore ? 'none' : '';
   }
   btnReload.classList.toggle('active', state.isReloading);
   if (typeof updateAntibioticUI === 'function') updateAntibioticUI();
