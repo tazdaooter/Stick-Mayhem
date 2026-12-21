@@ -2012,7 +2012,7 @@
      is not there the game falls back to the CDN bundle in SMNet.loadSdk(). -->
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
-<script src="character.js"></script>
+<script src="character.js?v=2"></script>
 <script>
 
 let audioCtx = null;
@@ -6947,6 +6947,7 @@ function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, b
   // the game's own outer watch is kept (skins + grapple anchor); the built-in
   // watch would sit in the same spot.
   if (sc.watch && sc.watch.parent) sc.watch.parent.remove(sc.watch);
+  if (sc.mesh.material) sc.mesh.material.skinning = true; // r128 renderer flag
   if (sc.material && sc.material.userData) sc.material.userData.role = 'body';
   sc.root.position.set(0, -0.90, 0);
   bodyRig.add(sc.root);

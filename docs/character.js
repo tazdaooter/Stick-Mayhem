@@ -326,6 +326,8 @@
     geo.computeBoundingSphere();
 
     const material = new THREE.MeshLambertMaterial({ color });
+    // three.js r128 only skins a mesh when the material asks for it
+    material.skinning = true;
     const mesh = new THREE.SkinnedMesh(geo, material);
     mesh.name = 'stick-body';
     mesh.frustumCulled = false;
