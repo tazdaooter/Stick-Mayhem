@@ -612,9 +612,10 @@ export class MatchRoom extends Room {
       this.state.hostId = this.hostId;
     }
     // fill every empty seat with an AI bot, run by the bot host's client.
-    // A private friends-only room (fillBots false) fills none at all, and the
-    // grapple trial is a race of people: it never fills bots.
-    if ((!this.isPrivate || this.fillBots) && this.mode !== "grapple-trial") {
+    // A private friends-only room (fillBots false) fills none at all, the
+    // grapple trial is a race of people, and role play is real players only:
+    // these modes never fill bots.
+    if ((!this.isPrivate || this.fillBots) && this.mode !== "grapple-trial" && this.mode !== "role-play") {
       for (let slot = 0; slot < this.maxClients; slot++) {
         if (usedSlots.has(slot)) continue;
         this.botCounter++;
