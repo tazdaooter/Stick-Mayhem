@@ -2071,7 +2071,7 @@
         if (l < 0.02) continue;
         const ux = dx / l, uz = dz / l;
         const yaw = Math.atan2(ux, uz);
-        if (rng() < l / 0.045 * 0.6) {
+        if (rng() < l / 0.045 * 0.9) {
           const t = 0.15 + rng() * 0.7;
           const side = rng() < 0.5 ? 1 : -1;
           const off = s.w / 2 - 0.0012;
@@ -2100,7 +2100,14 @@
           const py = world.hAt(px, pz);
           box(world.detail, px, py, pz, 0.00022, 0.0075, 0.00022, 0, poleCol);
           box(world.detail, px, py + 0.0068, pz, 0.0012, 0.00014, 0.00014, yaw + 0.6, poleCol);
+          box(world.detail, px, py + 0.0052, pz, 0.00045, 0.0006, 0.00035, yaw, rgb(0x8f938f)); // transformer drum
+          box(world.detail, px + ux * 0.0006, py + 0.0062, pz + uz * 0.0006, 0.0007, 0.00007, 0.00007, yaw, rgb(0x8f938f)); // streetlight arm
+          box(world.detail, px + ux * 0.0012, py + 0.0059, pz + uz * 0.0012, 0.0003, 0.00012, 0.00016, yaw, rgb(0xd9d4c4)); // lamp head
           world.line.seg(px, py + 0.0072, pz, px + ux * 0.035, py + 0.0060, pz + uz * 0.035);
+          world.line.seg(px, py + 0.0066, pz, px + ux * 0.035, py + 0.0054, pz + uz * 0.035);
+          const off2 = s.w + 0.004;
+          const qx = px - uz * off2 * side, qz = pz + ux * off2 * side;
+          world.line.seg(px, py + 0.0064, pz, qx, world.hAt(qx, qz) + 0.0064, qz);
           poles++;
         }
       }
