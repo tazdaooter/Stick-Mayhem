@@ -7117,6 +7117,7 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
 //  - Euphoria-style ragdoll: buckle, launch, flail, tumble, settle, limp
 // ============================================================================
 const GTA_MOVE = {
+  runSpeed: 6.3,          // GTA / FiveM modes run a little slower and heavier
   runCycle: 0.533,        // measured red-hood run cycle (s)
   sprintCycle: 0.46,      // measured sprint cycle (s)
   adsCycle: 0.62,         // measured one-hand aim walk cycle (s)
@@ -7133,12 +7134,26 @@ const GTA_MOVE = {
 var gtaStateReady = false;
 
 const gtaFootV = new THREE.Vector3();
+const gtaFootU = new THREE.Vector3();
+const gtaPoleV = new THREE.Vector3(0, 0, 1);
+const gtaPoleB = new THREE.Vector3();
+const gtaKneeV = new THREE.Vector3();
+const gtaThighV = new THREE.Vector3();
+const gtaCalfV = new THREE.Vector3();
+const gtaHingeV = new THREE.Vector3();
+const gtaYAxisV = new THREE.Vector3();
+const gtaZAxisV = new THREE.Vector3();
 const gtaInvQ = new THREE.Quaternion();
+const gtaLegQ = new THREE.Quaternion();
+const gtaBasisM = new THREE.Matrix4();
 const gtaHandV = new THREE.Vector3();
 const gtaArmV = new THREE.Vector3();
 const gtaDirV = new THREE.Vector3();
 const gtaGripV = new THREE.Vector3();
-const gtaZAxis = new THREE.Vector3(0, 0, 1);
+const gtaUpV = new THREE.Vector3();
+const gtaRightV = new THREE.Vector3();
+const gtaCarryUpV = new THREE.Vector3(0, 0, 1);
+const gtaAimUpV = new THREE.Vector3(0, 1, 0);
 
 function gtaSmooth01(x) {
   const t = THREE.MathUtils.clamp(x, 0, 1);
@@ -7161,6 +7176,10 @@ function resetGtaCharacterPose(d) {
   d.gtaAimBlend = 0;
   d.gtaPhase = 0;
   d.gtaIdleTime = 0;
+  d.gtaLandT = 0;
+  d.gtaLandPower = 0;
+  d.gtaFallSpeed = 0;
+  d.gtaWasAir = false;
   if (d.bodyRig) {
     d.bodyRig.rotation.set(0, 0, 0);
     d.bodyRig.position.set(0, 0.88, 0);
@@ -7171,13 +7190,16 @@ function resetGtaCharacterPose(d) {
     if (!limb) return;
     limb.rootPivot.rotation.set(0, 0, 0);
     limb.jointPivot.rotation.set(0, 0, 0);
+    limb.rootPivot.quaternion.set(0, 0, 0, 1);
   });
   if (d.leftShoulderJoint) d.leftShoulderJoint.rotation.set(0, 0, 0);
   if (d.rightShoulderJoint) d.rightShoulderJoint.rotation.set(0, 0, 0);
 }
 
-// Planar 2-bone leg IK for the shared rig: puts the ankle on the root's floor
-// in front of / behind the hip. (0.48 + 0.46 m legs, hip at the pelvis.)
+// 3D 2-bone leg IK for the shared rig. The ankle goes exactly where the
+// foot is planted (front/back stride, sideways steps, the floor height) and
+// the knee bends toward the travel direction instead of a stiff side swing.
+// (0.48 + 0.46 m legs, hip at the pelvis.)
 function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
   const S = CHARACTER_SPEC;
   const L1 = S.legUpper, L2 = S.legLower;
@@ -7187,25 +7209,34 @@ function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
   gtaFootV.sub(d.bodyRig.position).applyQuaternion(gtaInvQ.copy(d.bodyRig.quaternion).invert());
   // from the hip pivot to the ankle
   gtaFootV.sub(leg.rootPivot.position);
-  const rawDist = Math.hypot(gtaFootV.y, gtaFootV.z);
-  const dist = THREE.MathUtils.clamp(rawDist, 0.18, L1 + L2 - 0.004);
-  const scale = rawDist > 0.0001 ? dist / rawDist : 0;
-  const ny = gtaFootV.y * scale;
-  const nz = gtaFootV.z * scale;
-  const cosK = THREE.MathUtils.clamp(
-    (dist * dist - L1 * L1 - L2 * L2) / (2 * L1 * L2), -1, 1
-  );
-  const knee = Math.acos(cosK);
-  const alpha = Math.atan2(nz, -ny);
-  const beta = Math.atan2(L2 * Math.sin(knee), L1 + L2 * Math.cos(knee));
-  const hip = alpha + beta;
-  // sideways steps (strafe / backpedal): swing the whole leg out to the side
-  const side = THREE.MathUtils.clamp(
-    Math.atan2(gtaFootV.x, Math.max(0.25, -gtaFootV.y)), -0.85, 0.85
-  );
-  leg.rootPivot.rotation.x = THREE.MathUtils.lerp(leg.rootPivot.rotation.x, -hip, k);
-  leg.rootPivot.rotation.z = THREE.MathUtils.lerp(leg.rootPivot.rotation.z, side + sideSign * 0.04, k);
-  leg.jointPivot.rotation.x = THREE.MathUtils.lerp(leg.jointPivot.rotation.x, knee, k);
+  const rawLen = gtaFootV.length();
+  const len = THREE.MathUtils.clamp(rawLen, 0.18, L1 + L2 - 0.004);
+  if (rawLen > 0.0001) gtaFootV.multiplyScalar(len / rawLen);
+  gtaFootU.copy(gtaFootV).normalize();
+  // position of the knee along the hip-ankle line and its height off the line
+  const along = (L1 * L1 - L2 * L2 + len * len) / (2 * len);
+  const h = Math.sqrt(Math.max(0, L1 * L1 - along * along));
+  // the knee pole (travel direction / forward), projected off the leg line
+  gtaPoleB.copy(gtaPoleV);
+  gtaPoleB.addScaledVector(gtaFootU, -gtaPoleB.dot(gtaFootU));
+  if (gtaPoleB.lengthSq() < 1e-6) {
+    gtaPoleB.set(0, 0, 1).addScaledVector(gtaFootU, -gtaFootU.z);
+    if (gtaPoleB.lengthSq() < 1e-6) gtaPoleB.set(0, 1, 0);
+  }
+  gtaPoleB.normalize();
+  gtaKneeV.copy(gtaFootU).multiplyScalar(along).addScaledVector(gtaPoleB, h);
+  gtaThighV.copy(gtaKneeV).normalize();
+  gtaCalfV.copy(gtaFootV).addScaledVector(gtaKneeV, -1).normalize();
+  const kneeAngle = Math.acos(THREE.MathUtils.clamp(gtaThighV.dot(gtaCalfV), -1, 1));
+  // orthonormal basis: local Y is -thigh, local X is the knee hinge, local Z
+  // points to the knee pole so the skinned foot faces where she is going
+  gtaHingeV.crossVectors(gtaPoleB, gtaFootU).normalize();
+  gtaYAxisV.copy(gtaThighV).multiplyScalar(-1);
+  gtaZAxisV.crossVectors(gtaHingeV, gtaYAxisV).normalize();
+  gtaBasisM.makeBasis(gtaHingeV, gtaYAxisV, gtaZAxisV);
+  gtaLegQ.setFromRotationMatrix(gtaBasisM);
+  leg.rootPivot.quaternion.slerp(gtaLegQ, k);
+  leg.jointPivot.rotation.x = THREE.MathUtils.lerp(leg.jointPivot.rotation.x, kneeAngle, k);
 }
 
 // Work out the ragdoll launch push, from a world direction, in the body's frame.
@@ -7291,41 +7322,41 @@ function updateGtaRagdollPose(d, dt) {
   if (lsj) lsj.rotation.set(0, 0, 0);
   if (rsj) rsj.rotation.set(0, 0, 0);
   if (d.gunHolder) d.gunHolder.visible = false;
+  // soft ragdoll joints: the limbs and torso ease between frames so the flail
+  // never pops, and the impact blends out of whatever pose she was in
+  const rk = 1 - Math.exp(-24 * dt);
 
   R.t += dt;
   const t = R.t;
-  // limbs fling and die out while the body goes limp
-  const flail = Math.sin(t * 21 + R.seed) * Math.exp(-t * 3.4);
-  const flailB = Math.cos(t * 16 + R.seed * 1.3) * Math.exp(-t * 3.7);
+  // flail builds in on the hit and dies away as the body goes limp
+  const flailIn = gtaSmooth01(t / 0.09);
+  const flail = Math.sin(t * 20 + R.seed) * Math.exp(-t * 3.2) * flailIn;
+  const flailB = Math.cos(t * 15 + R.seed * 1.3) * Math.exp(-t * 3.5) * flailIn;
 
   if (!R.lethal) {
     const u = THREE.MathUtils.clamp(t / R.dur, 0, 1);
     const dip = Math.sin(Math.PI * u);
     const buckle = dip * dip;
-    bodyRig.position.set(0, 0.88 - 0.20 * buckle, 0);
-    bodyRig.rotation.set(
-      R.lz * 0.55 * buckle + flail * 0.06,
-      0,
-      -R.lx * 0.55 * buckle + flailB * 0.06
-    );
-    if (torso) torso.rotation.set(0.34 * buckle + flail * 0.10, 0, -R.lx * 0.16 * buckle);
-    if (headP) headP.rotation.set(0.30 * buckle + flail * 0.14, 0, 0);
+    bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, 0.88 - 0.20 * buckle, rk);
+    gtaLerpRot(bodyRig,
+      R.lz * 0.55 * buckle + flail * 0.05, flailB * 0.04,
+      -R.lx * 0.55 * buckle + flailB * 0.05, rk);
+    if (torso) gtaLerpRot(torso, 0.34 * buckle + flail * 0.09, 0, -R.lx * 0.16 * buckle, rk);
+    if (headP) gtaLerpRot(headP, 0.30 * buckle + flail * 0.12, flailB * 0.06, 0, rk);
     // knees give way and the legs fold under her
-    ll.rootPivot.rotation.set(-0.50 * buckle + flail * 0.12, 0, -0.04);
-    rl.rootPivot.rotation.set(-0.50 * buckle - flail * 0.12, 0, 0.04);
-    ll.jointPivot.rotation.set(0.30 + 1.05 * buckle, 0, 0);
-    rl.jointPivot.rotation.set(0.30 + 1.05 * buckle, 0, 0);
+    gtaLerpRot(ll.rootPivot, -0.50 * buckle + flail * 0.10, 0, -0.04, rk);
+    gtaLerpRot(rl.rootPivot, -0.50 * buckle - flail * 0.10, 0, 0.04, rk);
+    gtaLerpRot(ll.jointPivot, 0.30 + 1.05 * buckle, 0, 0, rk);
+    gtaLerpRot(rl.jointPivot, 0.30 + 1.05 * buckle, 0, 0, rk);
     // arms fly out for balance, elbows bent
-    la.rootPivot.rotation.set(-0.25 - 0.55 * buckle + flail * 0.55, 0.15, -0.45 - 0.55 * buckle);
-    la.jointPivot.rotation.set(-0.65 + flail * 0.55, 0, 0);
-    ra.rootPivot.rotation.set(-0.25 - 0.55 * buckle - flail * 0.55, -0.15, 0.45 + 0.55 * buckle);
-    ra.jointPivot.rotation.set(-0.65 - flail * 0.55, 0, 0);
+    gtaLerpRot(la.rootPivot, -0.25 - 0.55 * buckle + flail * 0.48, 0.15, -0.45 - 0.55 * buckle, rk);
+    gtaLerpRot(la.jointPivot, -0.65 + flail * 0.48, 0, 0, rk);
+    gtaLerpRot(ra.rootPivot, -0.25 - 0.55 * buckle - flail * 0.48, -0.15, 0.45 + 0.55 * buckle, rk);
+    gtaLerpRot(ra.jointPivot, -0.65 - flail * 0.48, 0, 0, rk);
     if (u >= 1) {
+      // the normal GTA move driver picks the body up from this recovery pose
       d.gtaRagdoll = null;
-      bodyRig.position.set(0, 0.88, 0);
-      bodyRig.rotation.set(0, 0, 0);
-      if (torso) torso.rotation.set(0, 0, 0);
-      if (headP) headP.rotation.set(0, 0, 0);
+      syncSkinnedCharacter(d);
       return false;
     }
     syncSkinnedCharacter(d);
@@ -7335,33 +7366,29 @@ function updateGtaRagdollPose(d, dt) {
   // Lethal: buckle at the hips and knees, launch, flail, tumble, settle flat.
   const fallK = gtaSmooth01((t - 0.06) / 0.50);
   const bounce = Math.sin(Math.min(1, t / 0.72) * Math.PI) * Math.exp(-t * 1.6);
-  const wobble = Math.sin(t * 12 + R.seed) * Math.exp(-t * 2.2);
-  bodyRig.position.set(0, 0.88 - 0.62 * fallK + bounce * 0.10, 0);
-  bodyRig.rotation.set(
-    R.lz * 1.42 * fallK + wobble * 0.16,
-    0,
-    -R.lx * 1.42 * fallK + wobble * 0.12
-  );
-  if (torso) torso.rotation.set(0.10 + 0.30 * (1 - fallK) + flail * 0.12, flailB * 0.10, 0);
-  if (headP) headP.rotation.set(0.25 * (1 - fallK) + flail * 0.16, 0, 0);
+  const wobble = Math.sin(t * 11 + R.seed) * Math.exp(-t * 2.2);
+  bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, 0.88 - 0.62 * fallK + bounce * 0.10, rk);
+  gtaLerpRot(bodyRig,
+    R.lz * 1.42 * fallK + wobble * 0.14, wobble * 0.32,
+    -R.lx * 1.42 * fallK + wobble * 0.10, rk);
+  if (torso) gtaLerpRot(torso, 0.10 + 0.30 * (1 - fallK) + flail * 0.10, flailB * 0.08, 0, rk);
+  if (headP) gtaLerpRot(headP, 0.25 * (1 - fallK) + flail * 0.13, flailB * 0.10, 0, rk);
   // limp legs: one knee stays folded, the other splays out
-  ll.rootPivot.rotation.set(-0.55 * (1 - fallK) - 0.18 * fallK + flail * 0.30, 0, -0.12);
-  rl.rootPivot.rotation.set(-0.25 * (1 - fallK) + 0.10 * fallK - flail * 0.30, 0, 0.16);
-  ll.jointPivot.rotation.set(0.95 - 0.35 * fallK + flailB * 0.25, 0, 0);
-  rl.jointPivot.rotation.set(0.55 - 0.15 * fallK - flailB * 0.25, 0, 0);
+  gtaLerpRot(ll.rootPivot, -0.55 * (1 - fallK) - 0.18 * fallK + flail * 0.26, 0, -0.12, rk);
+  gtaLerpRot(rl.rootPivot, -0.25 * (1 - fallK) + 0.10 * fallK - flail * 0.26, 0, 0.16, rk);
+  gtaLerpRot(ll.jointPivot, 0.95 - 0.35 * fallK + flailB * 0.22, 0, 0, rk);
+  gtaLerpRot(rl.jointPivot, 0.55 - 0.15 * fallK - flailB * 0.22, 0, 0, rk);
   // arms fling overhead / out, then come to rest spread on the floor
-  la.rootPivot.rotation.set(
-    -0.50 - 0.55 * (1 - fallK) + flail * 0.65,
+  gtaLerpRot(la.rootPivot,
+    -0.50 - 0.55 * (1 - fallK) + flail * 0.55,
     0.25,
-    -0.55 - 0.65 * fallK - flailB * 0.35
-  );
-  la.jointPivot.rotation.set(-0.55 + flailB * 0.55, 0, 0);
-  ra.rootPivot.rotation.set(
-    -0.50 - 0.55 * (1 - fallK) - flail * 0.65,
+    -0.55 - 0.65 * fallK - flailB * 0.30, rk);
+  gtaLerpRot(la.jointPivot, -0.55 + flailB * 0.48, 0, 0, rk);
+  gtaLerpRot(ra.rootPivot,
+    -0.50 - 0.55 * (1 - fallK) - flail * 0.55,
     -0.25,
-    0.55 + 0.65 * fallK + flailB * 0.35
-  );
-  ra.jointPivot.rotation.set(-0.55 - flailB * 0.55, 0, 0);
+    0.55 + 0.65 * fallK + flailB * 0.30, rk);
+  gtaLerpRot(ra.jointPivot, -0.55 - flailB * 0.48, 0, 0, rk);
   if (t >= R.dur) {
     R.settled = true;
     R.hidden = true;
@@ -7394,16 +7421,31 @@ function applyGtaModeBody(d, dt) {
   const la = d.leftArm, ra = d.rightArm, ll = d.leftLeg, rl = d.rightLeg;
   if (!torso || !la || !ra || !ll || !rl) return;
 
-  const k = 1 - Math.exp(-18 * dt);
+  const k = 1 - Math.exp(-15 * dt);
+  const kLeg = 1 - Math.exp(-24 * dt);
   d.gtaIdleTime = (d.gtaIdleTime || 0) + dt;
   if (lsj) lsj.rotation.set(0, 0, 0);
   if (rsj) rsj.rotation.set(0, 0, 0);
 
   // weapon pull-out / switch timer (behind the back -> out to the right -> carry)
   let switchFrac = -1;
+  let swBehind = 0, swOut = 0, swRest = 0;
   if (typeof d.gtaSwitch === 'number' && d.gtaSwitch > 0) {
     d.gtaSwitch = Math.max(0, d.gtaSwitch - dt);
     switchFrac = 1 - d.gtaSwitch / GTA_MOVE.switchDur;
+    if (switchFrac >= 0 && switchFrac < 1) {
+      swBehind = switchFrac < 0.44
+        ? 1
+        : (switchFrac < 0.58 ? 1 - gtaSmooth01((switchFrac - 0.44) / 0.14) : 0);
+      if (switchFrac >= 0.44 && switchFrac < 0.58) {
+        swOut = gtaSmooth01((switchFrac - 0.44) / 0.14);
+      } else if (switchFrac >= 0.58 && switchFrac < 0.80) {
+        swOut = 1;
+      } else if (switchFrac >= 0.80) {
+        swOut = 1 - gtaSmooth01((switchFrac - 0.80) / 0.20);
+      }
+      swRest = Math.max(0, 1 - swBehind - swOut);
+    }
   }
 
   const yaw = root.rotation.y;
@@ -7421,8 +7463,34 @@ function applyGtaModeBody(d, dt) {
   const speedFactor = THREE.MathUtils.clamp(speed / 9.2, 0, 1);
   const moving = grounded && !sliding && speed > 0.35;
 
+  // landing squash after a jump or fall: the knees take the hit smoothly
+  if (air) {
+    d.gtaWasAir = true;
+    d.gtaFallSpeed = Math.max(d.gtaFallSpeed || 0, -(d.velY || 0));
+  } else if (d.gtaWasAir) {
+    d.gtaWasAir = false;
+    d.gtaLandT = 0.22;
+    d.gtaLandPower = THREE.MathUtils.clamp((d.gtaFallSpeed || 4) / 9, 0.25, 1);
+    d.gtaFallSpeed = 0;
+  }
+  let landQ = 0;
+  if ((d.gtaLandT || 0) > 0) {
+    d.gtaLandT = Math.max(0, d.gtaLandT - dt);
+    if (!sliding) {
+      landQ = Math.sin((1 - d.gtaLandT / 0.22) * Math.PI) * (d.gtaLandPower || 0.5);
+    }
+  }
+  // knee pole: knees lead toward the travel direction, never stiffly sideways
+  gtaPoleV.set(
+    moving ? moveX * 0.55 : moveX * 0.25,
+    0,
+    moving ? 0.75 + moveZ * 0.45 : 1
+  );
+  if (gtaPoleV.lengthSq() < 1e-4) gtaPoleV.set(0, 0, 1);
+  gtaPoleV.normalize();
+
   // Cycle is driven from the real ground speed while keeping the GTA timing:
-  // a 0.533 s cycle at our 7.4 m/s run, accelerating as she goes faster.
+  // a 0.533 s cycle at the GTA run speed, speeding up as she goes faster.
   if (d.gtaPhase === undefined) d.gtaPhase = d.animPhase || 0;
   let cycleDur = GTA_MOVE.runCycle;
   if (!moving) {
@@ -7430,7 +7498,7 @@ function applyGtaModeBody(d, dt) {
     d.gtaPhase = THREE.MathUtils.lerp(d.gtaPhase, targetP, Math.min(1, 9 * dt));
   } else {
     cycleDur = THREE.MathUtils.clamp(
-      GTA_MOVE.runCycle * 7.4 / Math.max(speed, 0.6), 0.28, 0.92
+      GTA_MOVE.runCycle * GTA_MOVE.runSpeed / Math.max(speed, 0.6), 0.28, 0.92
     );
     if (ads) cycleDur = Math.max(cycleDur, GTA_MOVE.adsCycle);
     if (crouch) cycleDur = Math.max(cycleDur, GTA_MOVE.crouchCycle);
@@ -7500,6 +7568,12 @@ function applyGtaModeBody(d, dt) {
     headPitch = -0.03 - breathe * 0.006;
     headYaw = Math.sin((d.gtaIdleTime || 0) * 0.7) * 0.03;
   }
+  // landing squash and weapon-draw body language
+  pelvisY -= 0.09 * landQ + 0.014 * (swBehind + swOut * 0.7);
+  torsoPitch += 0.10 * landQ + 0.05 * swBehind;
+  torsoYaw += -0.16 * swBehind - 0.12 * swOut;
+  headYaw += -0.07 * swOut - 0.03 * swBehind;
+  leanX += 0.04 * swBehind;
   bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, pelvisY, k);
   bodyRig.position.x = THREE.MathUtils.lerp(bodyRig.position.x, 0, k);
   bodyRig.position.z = THREE.MathUtils.lerp(bodyRig.position.z, 0, k);
@@ -7507,20 +7581,20 @@ function applyGtaModeBody(d, dt) {
   gtaLerpRot(torso, torsoPitch, torsoYaw, torsoRoll, k);
   if (headP) gtaLerpRot(headP, headPitch, headYaw, 0, k);
 
-  // ---- legs: GTA run cycle with real foot planting ----
+  // ---- legs: GTA run cycle with real foot planting (3D IK) ----
   if (sliding) {
-    gtaLerpRot(ll.rootPivot, -0.70, 0, 0.30, k);
-    gtaLerpRot(ll.jointPivot, 2.05, 0, 0, k);
-    gtaLerpRot(rl.rootPivot, -1.45, 0, -0.10, k);
-    gtaLerpRot(rl.jointPivot, 0.18, 0, 0, k);
+    gtaLerpRot(ll.rootPivot, -0.70, 0, 0.30, kLeg);
+    gtaLerpRot(ll.jointPivot, 2.05, 0, 0, kLeg);
+    gtaLerpRot(rl.rootPivot, -1.45, 0, -0.10, kLeg);
+    gtaLerpRot(rl.jointPivot, 0.18, 0, 0, kLeg);
   } else if (air) {
     const rise = THREE.MathUtils.clamp((d.velY || 0) / 6.5, 0, 1);
     const fall = THREE.MathUtils.clamp(-(d.velY || 0) / 8.0, 0, 1);
     const tuck = THREE.MathUtils.clamp(1 - Math.abs(d.velY || 0) / 6.5, 0, 1);
     gtaPlaceFoot(d, ll, -1, -0.10 * rise + 0.08 * fall,
-      0.08 + 0.22 * rise + 0.06 * tuck, -0.11, k);
+      0.08 + 0.22 * rise + 0.06 * tuck, -0.11, kLeg);
     gtaPlaceFoot(d, rl, 1, 0.14 * rise - 0.04 * fall,
-      0.10 + 0.30 * rise + 0.08 * tuck, 0.11, k);
+      0.10 + 0.30 * rise + 0.08 * tuck, 0.11, kLeg);
   } else if (moving) {
     const pL = p, pR = p + Math.PI;
     // the stride follows the real ground direction (run, backpedal or strafe)
@@ -7536,11 +7610,11 @@ function applyGtaModeBody(d, dt) {
     const flightLift = 0.075 * flight;
     const liftL = GTA_MOVE.lift * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend + flightLift;
     const liftR = GTA_MOVE.lift * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend + flightLift;
-    gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, k);
-    gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11 + xR, k);
+    gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, kLeg);
+    gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11 + xR, kLeg);
   } else {
-    gtaPlaceFoot(d, ll, -1, 0, 0, -0.11, k);
-    gtaPlaceFoot(d, rl, 1, 0, 0, 0.11, k);
+    gtaPlaceFoot(d, ll, -1, 0, 0, -0.11, kLeg);
+    gtaPlaceFoot(d, rl, 1, 0, 0, 0.11, kLeg);
   }
 
   // ---- arms: one-hand carry / off-arm pump / one-hand aim ----
@@ -7575,7 +7649,7 @@ function applyGtaModeBody(d, dt) {
   let oX = -0.08 - s * 0.62 * swingScale * (1 - aimW);
   let oY = -0.16;
   let oZ = 0.16;
-  let oE = -1.02 - Math.max(0, s) * 0.26 * swingScale * (1 - aimW);
+  let oE = -0.98 - (0.5 + 0.5 * s) * 0.32 * swingScale * (1 - aimW);
   oX = THREE.MathUtils.lerp(oX, 0.06, aimW);
   oY = THREE.MathUtils.lerp(oY, -0.30, aimW);
   oZ = THREE.MathUtils.lerp(oZ, 0.22, aimW);
@@ -7596,34 +7670,24 @@ function applyGtaModeBody(d, dt) {
     gX = 0.25; gY = 0.10; gZ = -0.45; gE = -0.15;
     oX = 0.55; oY = -0.20; oZ = 0.75; oE = -0.35;
   }
+  // a little life on the sights while aiming: she breathes with the gun up
+  if (ads) gX += Math.sin((d.gtaIdleTime || 0) * 1.5) * 0.006 * aimW;
 
   // ---- behind-the-back weapon pull-out / switch ----
   if (switchFrac >= 0 && switchFrac < 1) {
-    const behindW = switchFrac < 0.44
-      ? 1
-      : (switchFrac < 0.58 ? 1 - gtaSmooth01((switchFrac - 0.44) / 0.14) : 0);
-    let outW = 0;
-    if (switchFrac >= 0.44 && switchFrac < 0.58) {
-      outW = gtaSmooth01((switchFrac - 0.44) / 0.14);
-    } else if (switchFrac >= 0.58 && switchFrac < 0.80) {
-      outW = 1;
-    } else if (switchFrac >= 0.80) {
-      outW = 1 - gtaSmooth01((switchFrac - 0.80) / 0.20);
-    }
-    const restW = Math.max(0, 1 - behindW - outW);
     // both hands stow behind the lower back, elbows flared out
     const bGX = 0.55, bGY = 0.25, bGZ = 0.35, bGE = 1.65;
     const bOX = 0.55, bOY = -0.25, bOZ = -0.35, bOE = 1.65;
     // the new gun is gripped behind the hip and swept out to her right (-X)
     const oGX = 0.04, oGY = 0.30, oGZ = -1.05, oGE = 0.25;
-    gX = gX * restW + bGX * behindW + oGX * outW;
-    gY = gY * restW + bGY * behindW + oGY * outW;
-    gZ = gZ * restW + bGZ * behindW + oGZ * outW;
-    gE = gE * restW + bGE * behindW + oGE * outW;
-    oX = oX * (1 - behindW) + bOX * behindW;
-    oY = oY * (1 - behindW) + bOY * behindW;
-    oZ = oZ * (1 - behindW) + bOZ * behindW;
-    oE = oE * (1 - behindW) + bOE * behindW;
+    gX = gX * swRest + bGX * swBehind + oGX * swOut;
+    gY = gY * swRest + bGY * swBehind + oGY * swOut;
+    gZ = gZ * swRest + bGZ * swBehind + oGZ * swOut;
+    gE = gE * swRest + bGE * swBehind + oGE * swOut;
+    oX = oX * (1 - swBehind) + bOX * swBehind + 0.10 * swOut;
+    oY = oY * (1 - swBehind) + bOY * swBehind;
+    oZ = oZ * (1 - swBehind) + bOZ * swBehind + 0.26 * swOut;
+    oE = oE * (1 - swBehind) + bOE * swBehind;
   }
 
   gtaLerpRot(la.rootPivot, gX, gY, gZ, k);
@@ -7641,9 +7705,9 @@ function applyGtaModeBody(d, dt) {
   }
 
   // the gun rides in her right hand (leftArm): its grip point sits in the palm
-  // and the barrel follows the forearm
+  // and the barrel follows the forearm with a stable, natural roll
   if (d.gunHolder) {
-    const gunOut = !d.aiUsingKnife && !(switchFrac >= 0 && switchFrac < 0.58);
+    const gunOut = !d.aiUsingKnife && !(switchFrac >= 0.22 && switchFrac < 0.58);
     d.gunHolder.visible = gunOut;
     if (gunOut) {
       gtaHandV.set(0, -S.armLower, 0)
@@ -7655,8 +7719,18 @@ function applyGtaModeBody(d, dt) {
         .applyQuaternion(la.jointPivot.quaternion)
         .applyQuaternion(la.rootPivot.quaternion)
         .normalize();
-      d.gunHolder.quaternion.setFromUnitVectors(gtaZAxis, gtaDirV);
-      // the trigger grip is where the old two-hand hold put the trigger hand
+      // top forward while carried at the side, top up when aiming at the target
+      gtaUpV.copy(gtaCarryUpV).lerp(gtaAimUpV, aimW);
+      gtaUpV.addScaledVector(gtaDirV, -gtaUpV.dot(gtaDirV));
+      if (gtaUpV.lengthSq() < 1e-5) {
+        gtaUpV.copy(gtaAimUpV).addScaledVector(gtaDirV, -gtaDirV.y);
+      }
+      gtaUpV.normalize();
+      gtaRightV.crossVectors(gtaUpV, gtaDirV).normalize();
+      gtaUpV.crossVectors(gtaDirV, gtaRightV).normalize();
+      gtaBasisM.makeBasis(gtaRightV, gtaUpV, gtaDirV);
+      d.gunHolder.quaternion.setFromRotationMatrix(gtaBasisM);
+      // the trigger grip point sits in the palm
       d.gunHolder.position.copy(gtaHandV).sub(
         gtaGripV.set(0, -0.055, 0.09).applyQuaternion(d.gunHolder.quaternion)
       );
@@ -25678,6 +25752,10 @@ function updateBotsArticulationAndAI(dt) {
         d.gtaSwitch = 0;
         d.gtaMoveBlend = 0;
         d.gtaAimBlend = 0;
+        d.gtaLandT = 0;
+        d.gtaLandPower = 0;
+        d.gtaFallSpeed = 0;
+        d.gtaWasAir = false;
         if (d.bodyRig) {
           d.bodyRig.rotation.set(0, 0, 0);
           d.bodyRig.position.set(0, 0.90, 0);
@@ -26041,7 +26119,8 @@ function updateBotsArticulationAndAI(dt) {
       }
     } else {
       if (d.ropeMesh) d.ropeMesh.visible = false;
-      const moveSpeed = d.aiTacSprintTimer > 0 ? 8.6 : (d.aiIsADS ? 4.4 : 6.4);
+      const gtaBotSpeed = isGtaMoveMode(state.activeMode) ? 0.88 : 1;
+      const moveSpeed = (d.aiTacSprintTimer > 0 ? 8.6 : (d.aiIsADS ? 4.4 : 6.4)) * gtaBotSpeed;
       let desiredVx = 0;
       let desiredVz = 0;
       if (aimPos) {
@@ -26546,7 +26625,9 @@ function updatePlayer(dt) {
       }
 
       const speedMult = state.isADS ? 0.58 : (state.isCrouching ? 0.55 : (isTacSprinting ? 1.66 : (isRegularSprinting ? 1.24 : 1.0)));
-      const moveSpeed = 7.4 * speedMult;
+      // GTA / FiveM modes move a little slower and heavier, so the run reads naturally
+      const baseMoveSpeed = isGtaMoveMode(state.activeMode) ? GTA_MOVE.runSpeed : 7.4;
+      const moveSpeed = baseMoveSpeed * speedMult;
       const wishDir = updWish.set(0, 0, 0)
         .addScaledVector(forward, -inputVec.y)
         .addScaledVector(right, inputVec.x);
