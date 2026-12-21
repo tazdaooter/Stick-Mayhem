@@ -134,6 +134,95 @@
     return tex;
   }
 
+  // ---- storefront signs: invented New York shop names (no trademarks), drawn
+  // on a sign atlas in the real colour habits of 125th St and East Harlem
+  const SHOP_NAMES = [
+    { name: 'CASA LUZ DELI GROCERY', bg: '#1f6b45', fg: '#f4f1e4', style: 'awning' },
+    { name: 'EL BARRIO MINI MARKET', bg: '#b2232a', fg: '#fff3d6', style: 'board' },
+    { name: '125 ST DISCOUNT & LOTTO', bg: '#e2b93a', fg: '#1c1b18', style: 'board' },
+    { name: 'LA ESTRELLA BOTANICA', bg: '#2a4a7a', fg: '#f4f1e4', style: 'board' },
+    { name: 'A & J GROCERY DELI', bg: '#ece7d8', fg: '#a3262c', style: 'awning' },
+    { name: 'CASA DELI & GRILL', bg: '#1d5a8a', fg: '#f6e9c6', style: 'board' },
+    { name: 'LUCKY 7 DISCOUNT STORE', bg: '#c9342c', fg: '#fdf6e2', style: 'board' },
+    { name: 'GOLDEN KITCHEN CHINESE', bg: '#8f1f1f', fg: '#f3d16a', style: 'awning' },
+    { name: 'PELUQUERIA UNISEX', bg: '#2a2a2e', fg: '#ead9a6', style: 'board' },
+    { name: 'FARMACIA 125', bg: '#0f6b5c', fg: '#f2f6f0', style: 'awning' },
+    { name: 'BODEGA LA ESQUINA', bg: '#d9a520', fg: '#1f1b14', style: 'awning' },
+    { name: 'JIREH PHONE & REPAIR', bg: '#1b3f8a', fg: '#f4f4f8', style: 'board' },
+    { name: 'HARLEM TAX MULTISERVICE', bg: '#f2efe4', fg: '#1f3f8a', style: 'board' },
+    { name: 'NEIGHBORHOOD COFFEE', bg: '#3a2a20', fg: '#f2e4c8', style: 'awning' },
+    { name: 'AUTO PARTS & TIRES', bg: '#20242a', fg: '#e8c23a', style: 'board' },
+    { name: 'BETANIA GROCERY II', bg: '#2f7a4a', fg: '#f4f1e0', style: 'awning' }
+  ];
+  function signCellUV(i) {
+    const COLS = 2, ROWS = 8;
+    const idx = ((i % SHOP_NAMES.length) + SHOP_NAMES.length) % SHOP_NAMES.length;
+    const c = idx % COLS, r = Math.floor(idx / COLS);
+    return [c / COLS, 1 - (r + 1) / ROWS, (c + 1) / COLS, 1 - r / ROWS];
+  }
+  let SIGN_ATLAS = null;
+  function signAtlasTexture() {
+    if (SIGN_ATLAS) return SIGN_ATLAS;
+    const CW = 512, CH = 128, COLS = 2, ROWS = 8;
+    const cv = document.createElement('canvas');
+    cv.width = CW * COLS; cv.height = CH * ROWS;
+    const ctx = cv.getContext('2d');
+    function tint(hex, f) {
+      const n = parseInt(hex.slice(1), 16);
+      let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      r = Math.max(0, Math.min(255, Math.round(r + (f > 0 ? 255 - r : r) * f)));
+      g = Math.max(0, Math.min(255, Math.round(g + (f > 0 ? 255 - g : g) * f)));
+      b = Math.max(0, Math.min(255, Math.round(b + (f > 0 ? 255 - b : b) * f)));
+      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    }
+    SHOP_NAMES.forEach(function (s, i) {
+      const col = i % COLS, row = Math.floor(i / COLS);
+      const x = col * CW, y = row * CH;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x, y, CW, CH); ctx.clip();
+      ctx.fillStyle = s.bg; ctx.fillRect(x, y, CW, CH);
+      if (s.style === 'awning') {
+        ctx.fillStyle = tint(s.bg, 0.32);
+        for (let k = 0; k < CW; k += 44) ctx.fillRect(x + k, y, 22, CH);
+      }
+      // a little street wear: vertical grime streaks, deterministic
+      let hsh = (2166136261 ^ (i + 1) * 2654435761) >>> 0;
+      function rnd() { hsh ^= hsh << 13; hsh ^= hsh >>> 17; hsh ^= hsh << 5; hsh >>>= 0; return (hsh % 1000) / 1000; }
+      for (let k = 0; k < 14; k++) {
+        ctx.fillStyle = 'rgba(0,0,0,' + (0.03 + rnd() * 0.05).toFixed(3) + ')';
+        ctx.fillRect(x + rnd() * CW, y, 2 + rnd() * 7, CH * (0.3 + rnd() * 0.7));
+      }
+      ctx.strokeStyle = s.fg; ctx.lineWidth = 6;
+      ctx.strokeRect(x + 7, y + 7, CW - 14, CH - 14);
+      // lettering, fitted to the board (two lines if the name is long)
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      function wid(t, sz) { ctx.font = 'bold ' + sz + 'px Arial, Helvetica, sans-serif'; return ctx.measureText(t).width; }
+      const parts = s.name.split(' ');
+      let lines = [s.name], size = 66;
+      if (wid(s.name, size) > CW * 0.86) {
+        const mid = Math.floor(parts.length / 2);
+        const l1 = parts.slice(0, mid).join(' '), l2 = parts.slice(mid).join(' ');
+        if (l1 && l2 && wid(l1, 52) < CW * 0.86 && wid(l2, 52) < CW * 0.86) { lines = [l1, l2]; size = 52; }
+        else { while (size > 26 && wid(s.name, size) > CW * 0.86) size -= 4; }
+      }
+      ctx.font = 'bold ' + size + 'px Arial, Helvetica, sans-serif';
+      ctx.fillStyle = s.fg;
+      if (lines.length === 2) {
+        ctx.fillText(lines[0], x + CW / 2, y + CH * 0.34);
+        ctx.fillText(lines[1], x + CW / 2, y + CH * 0.70);
+      } else {
+        ctx.fillText(lines[0], x + CW / 2, y + CH * 0.52);
+      }
+      ctx.restore();
+    });
+    const tex = new THREE.CanvasTexture(cv);
+    tex.anisotropy = 4;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.LinearEncoding;
+    SIGN_ATLAS = tex;
+    return tex;
+  }
+
   // plain drawn ground grain (no download needed): soft mottling + speckle
   function groundDetailTexture() {
     const S = 256, cv = document.createElement('canvas'); cv.width = S; cv.height = S;
@@ -314,6 +403,23 @@
   };
   Build.prototype.box = function (geo, cx, yBase, cz, w, h, d, yaw, color, colorTop) {
     this.add(geo || geos().box, cx, yBase + h / 2, cz, w / 2, h / 2, d / 2, yaw || 0, color, colorTop);
+  };
+  // a vertical textured panel (a shop sign) facing local +z rotated by yaw;
+  // u0,v0 is the bottom-left of its atlas cell and u1,v1 the top-right
+  Build.prototype.uvQuad = function (cx, yBase, cz, w, h, yaw, col, u0, v0, u1, v1) {
+    const cs = Math.cos(yaw || 0), sn = Math.sin(yaw || 0);
+    const hw = w / 2;
+    const nx = sn, nz = cs;
+    const P = [[-hw, 0, 0.07, u0, v0], [hw, 0, 0.07, u1, v0], [hw, h, 0.07, u1, v1], [-hw, h, 0.07, u0, v1]];
+    const ord = [0, 1, 2, 0, 2, 3];
+    for (let k = 0; k < 6; k++) {
+      const p = P[ord[k]];
+      this.p.push(p[0] * cs + p[2] * sn + cx, yBase + p[1], -p[0] * sn + p[2] * cs + cz);
+      this.n.push(nx, 0, nz);
+      this.c.push(col[0], col[1], col[2]);
+      this.u.push(p[3], p[4]);
+    }
+    const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
   };
   // a real building footprint extruded straight up: clay prism with a roof and
   // softly shaded walls, so streets and sidewalks are never swallowed by a
@@ -795,6 +901,123 @@
     return kit;
   }
 
+  // ---- the corner deli / bodega interior (ground-floor shops): checker
+  // linoleum floor, glass-door drink coolers, grocery shelves, checkout
+  // counter with sneeze guard, register, slicer, steam table, coffee machine,
+  // ATM, chip rack, beer cases, drop ceiling with fluorescent tubes
+  function makeBodega(bld, label, shopIdx) {
+    const kit = new InteriorKit();
+    const G = geos();
+    const b = kit.b;
+    const seed = hashStr(bld.seed + '|deli|' + shopIdx);
+    const rng = makeRng(seed);
+    const H = 3.1, T = 0.22, W = 9.4, D = 12.6;
+    const wallC = rgb(PAL.wall[0]), accent = rgb(0xbcd0d6), ceilC = rgb(0xd9d5c8);
+    const tile1 = rgb(0xe6e2d4), tile2 = rgb(0xc7c2ae);
+    const green = rgb(0x2f7a4a), red = rgb(0xb23a34), yellow = rgb(0xd9b23a), blue = rgb(0x2f5f9a);
+    const steel = rgb(PAL.steel), glassC = rgb(PAL.glass), dark = rgb(PAL.dark);
+    // checker linoleum floor (0.8 m tiles)
+    const TS = 0.8;
+    for (let i = 0; i < Math.ceil(W / TS); i++) {
+      for (let j = 0; j < Math.ceil(D / TS); j++) {
+        const x0 = i * TS, z0 = j * TS;
+        b.box(G.plain, x0 + TS / 2, -0.06, z0 + TS / 2, Math.min(TS, W - x0), 0.06, Math.min(TS, D - z0), 0, (i + j) % 2 ? tile1 : tile2);
+      }
+    }
+    // walls with a tiled wainscot, drop ceiling and fluorescent tubes
+    kit.wallSeg(0, 0, 0, D, T, H, wallC);
+    kit.wallSeg(W, 0, W, D, T, H, wallC);
+    kit.wallSeg(0, 0, W, 0, T, H, wallC);
+    kit.wallSeg(0, D, W, D, T, H, wallC);
+    b.box(G.low, W / 2, 0, T / 2 + 0.01, W - 0.3, 1.2, 0.05, 0, accent);
+    b.box(G.low, T / 2 + 0.01, 0, D / 2, 0.05, 1.2, D - 0.3, 0, accent);
+    b.box(G.low, W - T / 2 - 0.01, 0, D / 2, 0.05, 1.2, D - 0.3, 0, accent);
+    b.box(G.low, W / 2, H, D / 2, W + T, 0.12, D + T, 0, ceilC);
+    for (let z = 2.2; z < D; z += 2.6) b.box(G.plain, W / 2, H - 0.02, z, W - 0.8, 0.04, 0.06, 0, rgb(0x8f8b7e));
+    for (const lz of [2.4, 6.2, 10.0]) {
+      kit.lights.box(G.plain, W / 2 - 0.95, H - 0.1, lz, 1.4, 0.06, 0.16, 0, rgb(0xffffff));
+      kit.lights.box(G.plain, W / 2 + 0.95, H - 0.1, lz, 1.4, 0.06, 0.16, 0, rgb(0xffffff));
+      kit.light(W / 2 - 0.95, H - 0.12, lz, 0.5);
+      kit.light(W / 2 + 0.95, H - 0.12, lz, 0.5);
+    }
+    // back wall: four glass-door drink coolers full of coloured drinks
+    for (let i = 0; i < 4; i++) {
+      const cx = 1.55 + i * 2.05, cz = D - 0.62;
+      b.box(G.box, cx, 0, cz, 1.95, 2.15, 0.9, 0, steel);
+      b.box(G.low, cx, 0.15, cz - 0.42, 1.75, 1.85, 0.04, 0, rgb(0xe9e7dc));
+      for (let r = 0; r < 4; r++) {
+        const yy = 0.3 + r * 0.44;
+        b.box(G.low, cx, yy, cz - 0.38, 1.7, 0.04, 0.14, 0, rgb(0xcac6b8));
+        for (let k = 0; k < 6; k++) {
+          const bc = [red, yellow, green, blue, rgb(0xd9752f), rgb(0x7a3d8f)][(i + r + k) % 6];
+          b.box(G.pill, cx - 0.68 + k * 0.27, yy + 0.04, cz - 0.34, 0.11, 0.3, 0.11, 0, bc);
+        }
+      }
+      b.box(G.low, cx, 0.12, cz - 0.47, 1.72, 1.9, 0.03, 0, glassC);
+      b.box(G.pill, cx + 0.72, 0.85, cz - 0.5, 0.05, 0.5, 0.05, 0, steel);
+      b.box(G.low, cx, 2.15, cz - 0.48, 1.95, 0.16, 0.06, 0, rgb(0xf2efe4));
+      kit.colliders.push({ x: cx, z: cz, hw: 0.98, hd: 0.46, yaw: 0 });
+    }
+    // left wall: grocery shelves stocked with goods
+    for (const sz of [3.0, 6.0, 9.0]) {
+      b.box(G.low, T + 0.3, 0, sz, 0.6, 0.25, 2.5, 0, rgb(0x7a7f7a));
+      b.box(G.low, T + 0.3, 1.85, sz, 0.6, 0.12, 2.5, 0, rgb(0x7a7f7a));
+      for (let r = 0; r < 3; r++) {
+        const yy = 0.3 + r * 0.5;
+        b.box(G.low, T + 0.3, yy, sz, 0.56, 0.05, 2.4, 0, rgb(0xb9b6a8));
+        for (let k = 0; k < 9; k++) {
+          const pc = [red, yellow, green, blue, rgb(0xd9752f), rgb(0xe8e4d6), rgb(0x7a3d8f)][(r * 3 + k + shopIdx) % 7];
+          const ph = 0.22 + ((k + r) % 3) * 0.06;
+          b.box(G.low, T + 0.3, yy + 0.05, sz - 1.05 + k * 0.26, 0.32, ph, 0.2, 0, pc);
+        }
+      }
+      kit.colliders.push({ x: T + 0.3, z: sz, hw: 0.3, hd: 1.25, yaw: 0 });
+    }
+    // checkout counter: striped front, sneeze guard, register, slicer,
+    // steam table and coffee machine
+    const cx0 = 5.3, cx1 = 8.4, czc = 5.0, cw = cx1 - cx0, cd = 0.95;
+    b.box(G.box, (cx0 + cx1) / 2, 0, czc, cw, 0.92, cd, 0, rgb(0xe8e4d6));
+    b.box(G.low, (cx0 + cx1) / 2, 0.9, czc, cw + 0.08, 0.08, cd + 0.08, 0, rgb(0x7a5c42));
+    for (let k = 0; k < 5; k++) b.box(G.plain, cx0 + 0.3 + k * 0.62, 0.12, czc - cd / 2 - 0.02, 0.54, 0.62, 0.03, 0, k % 2 ? yellow : red);
+    for (const px of [cx0 + 0.3, (cx0 + cx1) / 2, cx1 - 0.3]) b.box(G.pill, px, 0.98, czc - cd / 2 + 0.12, 0.05, 0.5, 0.05, 0, steel);
+    b.box(G.low, (cx0 + cx1) / 2, 1.46, czc - cd / 2 + 0.14, cw - 0.5, 0.48, 0.04, 0, rgb(0xbfd5dd));
+    b.box(G.low, cx1 - 0.7, 0.98, czc, 0.5, 0.34, 0.45, 0, dark);
+    b.box(G.low, cx1 - 0.7, 1.28, czc - 0.05, 0.4, 0.16, 0.06, 0, rgb(0x2f6f8a));
+    b.box(G.low, cx1 - 1.35, 0.98, czc, 0.42, 0.3, 0.4, 0, rgb(0x4a4f52));
+    b.box(G.pill, cx0 + 0.85, 0.98, czc + 0.05, 0.34, 0.4, 0.34, 0, steel);
+    b.box(G.low, cx0 + 0.85, 1.34, czc + 0.05, 0.4, 0.12, 0.4, 0, steel);
+    b.box(G.box, cx0 + 2.2, 0.98, czc, 1.2, 0.22, 0.5, 0, steel);
+    for (let k = 0; k < 3; k++) b.box(G.low, cx0 + 1.75 + k * 0.4, 1.02, czc, 0.32, 0.16, 0.4, 0, k === 1 ? rgb(0x8a4a2a) : rgb(0x6f6a62));
+    b.box(G.box, cx0 + 0.32, 0.98, czc + 0.12, 0.44, 0.55, 0.44, 0, rgb(0x3a3d40));
+    b.box(G.pill, cx0 + 0.32, 1.02, czc - 0.12, 0.22, 0.18, 0.2, 0, rgb(0x5a3a22));
+    kit.colliders.push({ x: (cx0 + cx1) / 2, z: czc, hw: cw / 2, hd: cd / 2, yaw: 0 });
+    // ATM by the door, ice-cream freezer, chip rack and beer cases
+    b.box(G.box, W - T - 0.25, 0, 2.2, 0.5, 1.7, 0.62, 0, rgb(0x3a4a5a));
+    b.box(G.low, W - T - 0.53, 1.0, 2.2, 0.04, 0.4, 0.36, 0, rgb(0x9ac4d9));
+    kit.colliders.push({ x: W - T - 0.25, z: 2.2, hw: 0.27, hd: 0.34, yaw: 0 });
+    b.box(G.box, W - 0.75, 0, 8.6, 1.1, 0.86, 1.9, 0, rgb(0xe8e6dc));
+    b.box(G.low, W - 0.75, 0.86, 8.6, 1.0, 0.06, 1.75, 0, rgb(0x8fb4c4));
+    kit.colliders.push({ x: W - 0.75, z: 8.6, hw: 0.6, hd: 1.0, yaw: 0 });
+    b.box(G.pill, 8.2, 0, 6.9, 0.07, 1.85, 0.07, 0, steel);
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) {
+      const bc = [yellow, rgb(0xd9752f), green, red, blue][(r + k) % 5];
+      b.box(G.low, 8.2 - 0.34 + k * 0.34, 0.42 + r * 0.34, 6.9, 0.3, 0.32, 0.12, 0, bc);
+    }
+    kit.colliders.push({ x: 8.2, z: 6.9, hw: 0.44, hd: 0.2, yaw: 0 });
+    for (let k = 0; k < 4; k++) b.box(G.box, 0.8, 0, 11.4, 0.52, k * 0.32, 0.42, k * 0.06, k % 2 ? yellow : red);
+    for (let k = 0; k < 3; k++) b.box(G.low, 1.45, 0, 11.5, 0.5, 0.28, 0.4, k * 0.05, blue);
+    kit.colliders.push({ x: 1.1, z: 11.4, hw: 0.75, hd: 0.35, yaw: 0 });
+    // lottery and poster boards on the back wall
+    for (const p of [[W / 2 - 0.5, 2.52, 0.9, 0.5, red], [W / 2 + 0.5, 2.52, 0.9, 0.5, yellow], [W / 2 + 0.5, 1.98, 0.7, 0.42, blue]]) {
+      b.box(G.plain, p[0], p[1], D - T - 0.02, p[2], p[3], 0.03, 0, p[4]);
+    }
+    // the door to the street
+    kit.door(1.6, 0.12, 0, 'EXIT TO STREET', 'exit', PAL.door);
+    kit.bounds = { minX: 0.3, maxX: W - 0.3, minZ: 0.3, maxZ: D - 0.3 };
+    kit.spawn = { x: 1.6, z: 1.7, yaw: Math.PI };
+    return kit;
+  }
+
   // ---- Role Play runtime state
   const R = {
     active: false, ready: false, land: [], buildings: [], streets: [], terrain: null,
@@ -907,6 +1130,8 @@
     });
     const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[6] || null });
     const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[8] || null });
+    const signMat = new THREE.MeshBasicMaterial({ map: signAtlasTexture() });
+    R.signMat = signMat;
 
     // water
     const water = new THREE.Mesh(new THREE.PlaneGeometry(GAME + 80, GAME + 80), new THREE.MeshLambertMaterial({ color: PAL.water }));
@@ -1140,7 +1365,7 @@
     // buildings: real textured prisms (one mesh per facade family), colliders
     // for the game
     const gbList = [new Build(), new Build(), new Build(), new Build(), new Build()];
-    const gbRoof = new Build(), db = new Build();
+    const gbRoof = new Build(), db = new Build(), signB = new Build();
     const stPts = [];
     rawStreets.forEach(function (st) {
       for (let i = 0; i < st.pts.length; i++) stPts.push({ x: st.pts[i][0], z: st.pts[i][1], name: st.name, w: st.w });
@@ -1245,6 +1470,11 @@
       } else {
         fam = spick < 0.72 ? 0 : 1; wallUs = fam === 0 ? 3.2 : 3.0;
       }
+      // ground-floor shop: a storefront on 125th St or an avenue (or a corner
+      // deli on a side street) gets an invented sign and a deli inside
+      const isShop = fam !== 4 && h >= 10 && area >= 150 && nearStreet(ox, oz, 1.5) &&
+        (nm.indexOf('125') >= 0 || onAve || (h < 20 && area < 500 && spick < 0.3));
+      const shopIdx = isShop ? (seed % SHOP_NAMES.length) : -1;
       // slight per-building tone over the photo texture
       const tv = 0.9 + brng() * 0.12;
       const col = [tv, tv, tv];
@@ -1277,8 +1507,18 @@
           doorYaw = Math.atan2(nx, nz);
         }
       }
+      // storefront sign above the door (drawn invent-name board + awning)
+      if (shopIdx >= 0) {
+        const suv = signCellUV(shopIdx);
+        const sy = gy + 3.02;
+        db.box(G2.plain, doorX + nx * 0.03, sy - 0.07, doorZ + nz * 0.03, 3.05, 0.86, 0.1, doorYaw, rgb(PAL.trim));
+        signB.uvQuad(doorX + nx * 0.085, sy, doorZ + nz * 0.085, 2.88, 0.72, doorYaw, [1, 1, 1], suv[0], suv[1], suv[2], suv[3]);
+        if (SHOP_NAMES[shopIdx].style === 'awning') {
+          db.box(G2.low, doorX + nx * 0.62, sy - 0.78, doorZ + nz * 0.62, 2.95, 0.2, 1.2, doorYaw, rgb(PAL.awning[shopIdx % PAL.awning.length]));
+        }
+      }
       const bld = {
-        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy, fam: fam, year: year,
+        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy, fam: fam, year: year, store: shopIdx,
         ring: ring, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1,
         door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy },
         name: (ns && ns.name) ? ns.name : '', seed: seed,
@@ -1362,6 +1602,9 @@
     const roofMesh = new THREE.Mesh(gbRoof.geo(), roofMat);
     roofMesh.name = 'nyc-roofs';
     root.add(roofMesh);
+    const signMesh = new THREE.Mesh(signB.geo(), signMat);
+    signMesh.name = 'nyc-shop-signs';
+    root.add(signMesh);
     const doorMesh = new THREE.Mesh(db.geo(), clayMat);
     doorMesh.name = 'nyc-doors';
     root.add(doorMesh);
@@ -1616,7 +1859,19 @@
     mapWorldGroup.add(g);
     R.interior = { kind: kind, kit: kit, group: g, ox: INT_X, oz: INT_Z, bld: bld, label: label };
   }
+  function enterStore(bld) {
+    const shopIdx = bld && bld.store >= 0 ? bld.store : 0;
+    const shop = SHOP_NAMES[shopIdx % SHOP_NAMES.length];
+    const kit = makeBodega(bld, shop.name, shopIdx);
+    openKit(kit, 'deli', bld, shop.name);
+    const sp = kit.spawn;
+    head.position.set(INT_X + sp.x, 0 + EYE, INT_Z + sp.z);
+    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+    R.bldName = bld.name || 'NEW YORK';
+  }
   function enterHall(bld, floorNo) {
+    if (bld && bld.store >= 0 && !(floorNo || 0)) { enterStore(bld); return; }
     const kit = makeHall(bld, floorNo || 0);
     openKit(kit, 'hall', bld, 'HALLWAY · FLOOR 1');
     const sp = kit.spawn;
@@ -1673,6 +1928,10 @@
       if (d < bd) { bd = d; bld = b; }
     }
     if (!bld) return null;
+    if (bld.store >= 0) {
+      const sn = SHOP_NAMES[bld.store % SHOP_NAMES.length].name;
+      return { label: 'ENTER ' + sn, run: function () { enterStore(bld); } };
+    }
     return { label: 'ENTER BUILDING', run: function () { enterHall(bld, 0); } };
   }
   let promptEl = null, promptBtn = null, promptAction = null;
