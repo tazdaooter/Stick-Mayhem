@@ -7,10 +7,10 @@
 (function (global) {
   'use strict';
   const THREE = global.THREE;
-  // A real 400 m slice of New York at true human scale: 1 unit = 1 m, so the
-  // streets, sidewalks, buildings and hills are their real-life sizes beside a
-  // 1.8 m person (it feels like walking through New York, not a toy city).
-  const BB = { s: 40.8032, w: -73.9415, n: 40.8068, e: -73.9367 };
+  // A real 1.25 km slice of New York (East Harlem + Mott Haven over the
+  // Harlem River) at true human scale: 1 unit = 1 m, so walking across the
+  // whole map takes over two minutes at a real walking pace.
+  const BB = { s: 40.7980, w: -73.9400, n: 40.8093, e: -73.9250 };
   const CLAT = (BB.s + BB.n) / 2, CLON = (BB.w + BB.e) / 2;
   const MLAT = 111000, MLON = 111320 * Math.cos(CLAT * Math.PI / 180);
   const REALW = (BB.e - BB.w) * MLON, REALH = (BB.n - BB.s) * MLAT;
@@ -21,7 +21,7 @@
   const HALF = GAME / 2;
   const EYE = 1.65;
   const SW = 4.2;             // real sidewalk width each side of the street
-  const HG = 3.0;              // hill grid step (m)
+  const HG = 4.0;               // hill grid step (m)
   const INT_X = 3000, INT_Z = 3000;
   function GX(lon) { return (lon - CLON) * MLON * GS; }
   function GZ(lat) { return -(lat - CLAT) * MLAT * GS; }
@@ -150,6 +150,20 @@
     }
     return inside;
   }
+  // whether a point is inside a ring, and how far it is from the ring's walls
+  function ringInfo(x, z, ring) {
+    let inside = false, best = 1e18;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside;
+      const ex = xi - xj, ez = zi - zj, l2 = ex * ex + ez * ez;
+      const t = l2 > 1e-9 ? clamp(((x - xj) * ex + (z - zj) * ez) / l2, 0, 1) : 0;
+      const px = xj + ex * t, pz = zj + ez * t;
+      const d = (x - px) * (x - px) + (z - pz) * (z - pz);
+      if (d < best) best = d;
+    }
+    return { inside: inside, d: Math.sqrt(best) };
+  }
 
   // ---- smooth clay geometry (superellipsoid soft blocks)
   function sgnpow(v, e) { return v < 0 ? -Math.pow(-v, e) : Math.pow(v, e); }
@@ -214,6 +228,52 @@
   };
   Build.prototype.box = function (geo, cx, yBase, cz, w, h, d, yaw, color, colorTop) {
     this.add(geo || geos().box, cx, yBase + h / 2, cz, w / 2, h / 2, d / 2, yaw || 0, color, colorTop);
+  };
+  // a real building footprint extruded straight up: clay prism with a roof and
+  // softly shaded walls, so streets and sidewalks are never swallowed by a
+  // bounding box around a diagonal or L-shaped building
+  Build.prototype.prism = function (ring, yBase, h, col, roofCol) {
+    const n = ring.length;
+    if (n < 3) return;
+    const contour = ring.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    let faces = [];
+    try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = []; }
+    for (let f = 0; f < faces.length; f++) {
+      const ia = faces[f][0], ib = faces[f][1], ic = faces[f][2];
+      const ax = ring[ia][0], az = ring[ia][1], bx = ring[ib][0], bz = ring[ib][1], cx = ring[ic][0], cz = ring[ic][1];
+      const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+      const ord = ny >= 0 ? [ia, ib, ic] : [ia, ic, ib];
+      for (let q = 0; q < 3; q++) {
+        const p = ring[ord[q]];
+        this.p.push(p[0], yBase + h, p[1]);
+        this.n.push(0, 1, 0);
+        this.c.push(roofCol[0], roofCol[1], roofCol[2]);
+      }
+      const base = this.v; this.i.push(base, base + 1, base + 2); this.v += 3;
+    }
+    const A = signedArea(ring) >= 0 ? 1 : -1;
+    const bot = [col[0] * 0.86, col[1] * 0.86, col[2] * 0.86];
+    const top = [col[0], col[1], col[2]];
+    const y0 = yBase, y1 = yBase + h;
+    for (let e = 0; e < n; e++) {
+      const p = ring[e], q = ring[(e + 1) % n];
+      const dx = q[0] - p[0], dz = q[1] - p[1];
+      const l = Math.hypot(dx, dz);
+      if (l < 1e-4) continue;
+      const nx = dz / l * A, nz = -dx / l * A;
+      const P = A > 0
+        ? [[p[0], y0, p[1], bot], [p[0], y1, p[1], top], [q[0], y1, q[1], top],
+           [p[0], y0, p[1], bot], [q[0], y1, q[1], top], [q[0], y0, q[1], bot]]
+        : [[p[0], y0, p[1], bot], [q[0], y0, q[1], bot], [q[0], y1, q[1], top],
+           [p[0], y0, p[1], bot], [q[0], y1, q[1], top], [p[0], y1, p[1], top]];
+      for (let k = 0; k < 6; k++) {
+        const v = P[k];
+        this.p.push(v[0], v[1], v[2]);
+        this.n.push(nx, 0, nz);
+        this.c.push(v[3][0], v[3][1], v[3][2]);
+      }
+      const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
+    }
   };
   Build.prototype.geo = function () {
     const g = new THREE.BufferGeometry();
@@ -672,15 +732,14 @@
   function worldGroundY(x, z) { return BASE + hillAt(x, z); }
   function elevAt(x, z) { return R.terrain ? Math.max(0, R.terrain.at(lonOf(x), latOf(z))) : 0; }
   function insideObstacle(x, z, r) {
-    // building OBB blocks, kept tight to the clay walls (the soft block is
-    // rounded at the corners) so every sidewalk, alley and yard stays walkable
-    const rr = (r || 0.42) * 0.5;
+    // exact building footprints (no bounding boxes swallowing streets and
+    // sidewalks), with a thin skin so bodies never sink into the clay walls
+    const skin = 0.08 + (r || 0.42) * 0.12;
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
-      const dx = x - b.ox, dz = z - b.oz;
-      const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
-      const lx = dx * c - dz * s, lz = dx * s + dz * c;
-      if (Math.abs(lx) < b.w / 2 - 0.16 + rr && Math.abs(lz) < b.d / 2 - 0.16 + rr) return true;
+      if (x < b.bx0 - skin || x > b.bx1 + skin || z < b.bz0 - skin || z > b.bz1 + skin) continue;
+      const ri = ringInfo(x, z, b.ring);
+      if (ri.inside || ri.d < skin) return true;
     }
     return false;
   }
@@ -786,7 +845,7 @@
     root.add(landMesh);
 
     // exact hills
-    const HG = 3.0, cw = Math.floor(GAME / HG);
+    const HG = R.HG || 4.0, cw = Math.floor(GAME / HG);
     const hCount = cw + 1, hX0 = -HALF;
     R.HG = HG; R.hCount = hCount; R.hX0 = hX0;
     const hillH = new Float32Array(hCount * hCount);
@@ -950,61 +1009,62 @@
       const ring = B.ring, n = ring.length;
       if (n < 3) return;
       let cx = 0, cz = 0;
-      for (let i = 0; i < n; i++) { cx += ring[i][0]; cz += ring[i][1]; }
+      let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+      for (let i = 0; i < n; i++) {
+        const p = ring[i];
+        cx += p[0]; cz += p[1];
+        if (p[0] < bx0) bx0 = p[0]; if (p[0] > bx1) bx1 = p[0];
+        if (p[1] < bz0) bz0 = p[1]; if (p[1] > bz1) bz1 = p[1];
+      }
       cx /= n; cz /= n;
       if (!inLand(cx, cz)) return;
-      let sxx = 0, sxz = 0, szz = 0;
-      for (let i = 0; i < n; i++) {
-        const dx = ring[i][0] - cx, dz = ring[i][1] - cz;
-        sxx += dx * dx; sxz += dx * dz; szz += dz * dz;
-      }
-      const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz);
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
-      for (let i = 0; i < n; i++) {
-        const dx = ring[i][0] - cx, dz = ring[i][1] - cz;
-        const lx = dx * ca + dz * sa, lz = -dx * sa + dz * ca;
-        if (lx < minX) minX = lx; if (lx > maxX) maxX = lx;
-        if (lz < minZ) minZ = lz; if (lz > maxZ) maxZ = lz;
-      }
-      const w = Math.max(2.0, maxX - minX), d = Math.max(2.0, maxZ - minZ);
-      const mx = (minX + maxX) / 2, mz = (minZ + maxZ) / 2;
-      const ox = cx + mx * ca - mz * sa, oz = cz + mx * sa + mz * ca;
+      const ox = (bx0 + bx1) / 2, oz = (bz0 + bz1) / 2;
+      const w = Math.max(2.0, bx1 - bx0), d = Math.max(2.0, bz1 - bz0);
       const hReal = B.hft > 3 ? B.hft * 0.3048 : 9 + Math.min(36, Math.sqrt(B.area / GS / GS) * 0.42);
       const h = clamp(hReal * VS, 3.2, 60);   // real New York heights, tall like GTA
       const gy = worldGroundY(ox, oz);
-      const yaw = -ang;
       const seed = hashStr(Math.round(ox * 13) + ',' + Math.round(oz * 13));
       const brng = makeRng(seed);
       const pal = h > 15 ? PAL.high : (h > 7.5 ? PAL.mid : PAL.brick);
       const col = tone(pal[seed % pal.length], 0.94 + brng() * 0.10);
       const roofCol = mixc(col, rgb(PAL.roof), 0.55);
-      gb.box(G2.box, ox, gy - 0.45, oz, w, h + 0.45, d, yaw, col, roofCol);
+      // the walls are the real footprint: an extruded clay prism, not a box,
+      // so every street and sidewalk around it keeps its true width
+      gb.prism(ring, gy - 0.45, h + 0.45, col, roofCol);
 
+      // door on the wall that faces the nearest street
       const ns = nearestStreet(ox, oz);
-      let doorX = ox, doorZ = oz, nx = 0, nz = 0, doorYaw = yaw;
+      let doorX = cx, doorZ = cz, nx = 0, nz = 0, doorYaw = 0, winEdge = -1, doorT = 0.5;
       if (ns) {
-        const vx = ns.x - ox, vz = ns.z - oz;
-        const lx = vx * ca + vz * sa, lz = -vx * sa + vz * ca;
-        if (Math.abs(lx) / Math.max(w, 1) > Math.abs(lz) / Math.max(d, 1)) {
-          const s = lx >= 0 ? 1 : -1;
-          doorX = ox + (w / 2) * s * ca; doorZ = oz + (w / 2) * s * sa;
-          nx = s * ca; nz = s * sa;
-        } else {
-          const s = lz >= 0 ? 1 : -1;
-          doorX = ox - (d / 2) * s * sa; doorZ = oz + (d / 2) * s * ca;
-          nx = -s * sa; nz = s * ca;
+        let best = 1e9;
+        for (let i = 0; i < n; i++) {
+          const a = ring[i], q = ring[(i + 1) % n];
+          const ex = q[0] - a[0], ez = q[1] - a[1], l2 = ex * ex + ez * ez;
+          if (l2 < 1e-6) continue;
+          const t = clamp(((ns.x - a[0]) * ex + (ns.z - a[1]) * ez) / l2, 0.08, 0.92);
+          const px = a[0] + ex * t, pz = a[1] + ez * t;
+          const dd = (px - ns.x) * (px - ns.x) + (pz - ns.z) * (pz - ns.z);
+          if (dd < best) { best = dd; winEdge = i; doorT = t; }
         }
-        doorYaw = Math.atan2(nx, nz);
+        if (winEdge >= 0) {
+          const a = ring[winEdge], q = ring[(winEdge + 1) % n];
+          const ex = q[0] - a[0], ez = q[1] - a[1], el = Math.hypot(ex, ez) || 1;
+          let enx = ez / el, enz = -ex / el;
+          if ((a[0] + ex * doorT - ox) * enx + (a[1] + ez * doorT - oz) * enz < 0) { enx = -enx; enz = -enz; }
+          doorX = a[0] + ex * doorT; doorZ = a[1] + ez * doorT;
+          nx = enx; nz = enz;
+          doorYaw = Math.atan2(nx, nz);
+        }
       }
       const bld = {
-        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: yaw, ground: gy,
+        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy,
+        ring: ring, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1,
         door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy },
         name: (ns && ns.name) ? ns.name : '', seed: seed,
         floors: Math.min(16, Math.max(1, Math.round(h / 3.1)))
       };
       R.buildings.push(bld);
-      // building collision is handled by the smooth OBB test in blocksAt
+      // building collision is the exact ring test in insideObstacle
 
       // door slab, stoop, awning
       const dcol = rgb(PAL.door), trim = rgb(PAL.trim);
@@ -1014,23 +1074,44 @@
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
         db.box(G2.low, doorX + nx * 0.5, gy + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
       }
-      if (h > 7 && h < 24 && w > 4 && d > 4 && brng() < 0.3) {
-        const tx = ox + (brng() - 0.5) * w * 0.45, tz = oz + (brng() - 0.5) * d * 0.45;
-        const ty = gy + h, r = 0.55 + brng() * 0.25;
-        db.box(G2.pill, tx, ty + 0.5, tz, r * 2, 1.8, r * 2, 0, rgb(PAL.wood));
-        db.box(G2.low, tx, ty + 2.3, tz, r * 2.2, 0.55, r * 2.2, 0, rgb(PAL.roof));
-        for (let lg = 0; lg < 4; lg++) {
-          db.box(G2.low, tx + (lg % 2 ? 0.32 : -0.32) * r, ty, tz + (lg < 2 ? 0.32 : -0.32) * r, 0.13, 0.6, 0.13, 0, trim);
+      // windows down the street wall at real floor spacing (3.1 m)
+      if (winEdge >= 0 && h > 6.2) {
+        const a = ring[winEdge], q = ring[(winEdge + 1) % n];
+        const ex = q[0] - a[0], ez = q[1] - a[1], el = Math.hypot(ex, ez);
+        if (el > 3.2) {
+          const ux = ex / el, uz = ez / el, wyaw = Math.atan2(-uz, ux);
+          const gc = rgb(PAL.glass);
+          for (let fl = 1; fl < Math.min(7, bld.floors); fl++) {
+            const yy = gy + fl * 3.1 + 0.95;
+            for (let s = 1.7; s <= el - 1.7; s += 3.0) {
+              const wx = a[0] + ux * s + nx * 0.04, wz = a[1] + uz * s + nz * 0.04;
+              db.box(G2.low, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
+            }
+          }
+        }
+      }
+      // roof: water tank and bulkhead, only on a spot that is truly on the roof
+      function roofSpot(margin) {
+        for (let k = 0; k < 8; k++) {
+          const tx = ox + (brng() - 0.5) * w * 0.8, tz = oz + (brng() - 0.5) * d * 0.8;
+          const ri = ringInfo(tx, tz, ring);
+          if (ri.inside && ri.d > margin) return [tx, tz];
+        }
+        return null;
+      }
+      if (h > 7 && h < 40 && w > 4 && d > 4 && brng() < 0.3) {
+        const sp = roofSpot(1.0);
+        if (sp) {
+          const tx = sp[0], tz = sp[1], ty = gy + h, r = 0.55 + brng() * 0.25;
+          db.box(G2.pill, tx, ty + 0.5, tz, r * 2, 1.8, r * 2, 0, rgb(PAL.wood));
+          db.box(G2.low, tx, ty + 2.3, tz, r * 2.2, 0.55, r * 2.2, 0, rgb(PAL.roof));
+          for (let lg = 0; lg < 4; lg++) {
+            db.box(G2.low, tx + (lg % 2 ? 0.32 : -0.32) * r, ty, tz + (lg < 2 ? 0.32 : -0.32) * r, 0.13, 0.6, 0.13, 0, trim);
+          }
         }
       } else if (h > 9 && brng() < 0.5) {
-        const bx = ox + (brng() - 0.5) * w * 0.4, bz = oz + (brng() - 0.5) * d * 0.4;
-        db.box(G2.low, bx, gy + h, bz, 1.4, 0.9, 1.3, yaw, mixc(col, trim, 0.35));
-      }
-      if (h > 6 && h < 16 && brng() < 0.33 && ns) {
-        for (let fl = 1; fl < Math.min(4, bld.floors); fl++) {
-          const yy = gy + fl * 3.1;
-          db.box(G2.low, doorX + nx * 0.22, yy, doorZ + nz * 0.22, 2.0, 0.12, 0.75, doorYaw, trim);
-        }
+        const sp = roofSpot(0.8);
+        if (sp) db.box(G2.low, sp[0], gy + h, sp[1], 1.4, 0.9, 1.3, 0, mixc(col, trim, 0.35));
       }
       R.doorList.push(bld);
     });
