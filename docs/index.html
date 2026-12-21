@@ -7611,11 +7611,11 @@ function applyGtaModeBody(d, dt) {
     headPitch = -0.03;
   } else if (moving) {
     // running bounce: lowest through mid-stance, highest through the flight,
-    // with a tiny touch of forward lean once she is up at full run speed
+    // with a little more forward lean once she is up at full run speed
     pelvisY = 0.88 - 0.06 * speedFactor - 0.03 * runScale * Math.cos(2 * p);
-    leanX = 0.05 + 0.12 * speedFactor + 0.035 * runScale;
+    leanX = 0.05 + 0.12 * speedFactor + 0.065 * runScale;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.022, -0.15, 0.15);
-    torsoPitch = 0.03 + 0.05 * speedFactor + 0.015 * runScale;
+    torsoPitch = 0.03 + 0.05 * speedFactor + 0.025 * runScale;
     torsoYaw = s * 0.11 * runScale;
     torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.01, -0.06, 0.06);
     // hips twist one way, shoulders the other, the head stays on the target
@@ -7750,10 +7750,11 @@ function applyGtaModeBody(d, dt) {
   let gEY = 0, gEZ = 0;
 
   // off hand (rightArm, +X): bent-elbow pump while running, free at the side aiming
-  let oX = -0.08 - s * 0.62 * swingScale * (1 - aimW);
+  // the pump grows with the run speed so it balances the longer stride
+  let oX = -0.08 - s * (0.62 + 0.16 * runScale) * swingScale * (1 - aimW);
   let oY = -0.16;
   let oZ = 0.16;
-  let oE = -0.98 - (0.5 + 0.5 * s) * 0.32 * swingScale * (1 - aimW);
+  let oE = -0.98 - 0.04 * runScale - (0.5 + 0.5 * s) * (0.32 + 0.10 * runScale) * swingScale * (1 - aimW);
   oX = THREE.MathUtils.lerp(oX, 0.06, aimW);
   oY = THREE.MathUtils.lerp(oY, -0.30, aimW);
   oZ = THREE.MathUtils.lerp(oZ, 0.22, aimW);
