@@ -1227,6 +1227,7 @@
     world.hotspots.push({ name: 'Brooklyn', lat: 40.66, lon: -73.95, dist: 5.0 });
     world.hotspots.push({ name: 'Queens', lat: 40.73, lon: -73.83, dist: 6.0 });
     world.hotspots.push({ name: 'Yonkers', lat: 40.935, lon: -73.89, dist: 4.0 });
+    world.hotspots.push({ name: 'Beech Street, Yonkers (bottom of the hill)', lat: 40.9289, lon: -73.88983, dist: 0.14 });
 
     // ---- Empire State Building (40.74844, -73.98566) 443 m
     landmark(world, 'Empire State Building', 40.74844, -73.98566, 75, 0.75, function (x, z) {
