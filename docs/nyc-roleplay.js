@@ -7,16 +7,21 @@
 (function (global) {
   'use strict';
   const THREE = global.THREE;
-  const BB = { s: 40.8140, w: -73.9390, n: 40.8257, e: -73.9236 };
+  // A real 400 m slice of New York at true human scale: 1 unit = 1 m, so the
+  // streets, sidewalks, buildings and hills are their real-life sizes beside a
+  // 1.8 m person (it feels like walking through New York, not a toy city).
+  const BB = { s: 40.8178, w: -73.9364, n: 40.8214, e: -73.9316 };
   const CLAT = (BB.s + BB.n) / 2, CLON = (BB.w + BB.e) / 2;
   const MLAT = 111000, MLON = 111320 * Math.cos(CLAT * Math.PI / 180);
   const REALW = (BB.e - BB.w) * MLON, REALH = (BB.n - BB.s) * MLAT;
-  const GAME = 340;
-  const GS = GAME / Math.max(REALW, REALH);
-  const VS = 0.45;
-  const BASE = 0.55;
+  const GS = 1.0;
+  const GAME = Math.max(REALW, REALH);
+  const VS = 0.9;
+  const BASE = 0.25;
   const HALF = GAME / 2;
   const EYE = 1.65;
+  const SW = 4.2;             // real sidewalk width each side of the street
+  const HG = 3.0;              // hill grid step (m)
   const INT_X = 3000, INT_Z = 3000;
   function GX(lon) { return (lon - CLON) * MLON * GS; }
   function GZ(lat) { return -(lat - CLAT) * MLAT * GS; }
@@ -280,7 +285,7 @@
         const pts = simplify(part, 0.000015, false);
         if (pts.length < 2) return;
         const ring = pts.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
-        out.push({ pts: ring, w: clamp(wm * GS * 1.25, 2.6, 7.5), name: (f.full_street_name || '').trim() });
+        out.push({ pts: ring, w: clamp(wm * 1.15, 7, 26), name: (f.full_street_name || '').trim() });
       });
     });
     return out;
@@ -639,7 +644,7 @@
   // ---- Role Play runtime state
   const R = {
     active: false, ready: false, land: [], buildings: [], streets: [], terrain: null,
-    bridges: [],
+    bridges: [], props: [],
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
     hillH: null, hCount: 0, HG: 1.9, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: []
@@ -781,7 +786,7 @@
     root.add(landMesh);
 
     // exact hills
-    const HG = 1.9, cw = Math.floor(GAME / HG);
+    const HG = 3.0, cw = Math.floor(GAME / HG);
     const hCount = cw + 1, hX0 = -HALF;
     R.HG = HG; R.hCount = hCount; R.hX0 = hX0;
     const hillH = new Float32Array(hCount * hCount);
@@ -846,8 +851,8 @@
     // streets: smooth ribbons (bridges lift over the river)
     const sb = new Build();
     const roadCol = rgb(PAL.road), walkCol = rgb(PAL.sidewalk);
-    const crossProf = [[-0.5, 0.02], [-0.42, 0.075], [0, 0.095], [0.42, 0.075], [0.5, 0.02]];
-    const walkProf = [[-0.5, 0.0], [-0.4, 0.06], [0, 0.075], [0.4, 0.06], [0.5, 0.0]];
+    const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
+    const walkProf = [[-0.5, 0.0], [-0.46, 0.12], [0, 0.16], [0.46, 0.12], [0.5, 0.0]];
     function ribbon(bld, pts, width, prof, col, yOff, lift) {
       const n = pts.length;
       if (n < 2) return;
@@ -897,8 +902,8 @@
       let anyLand = false;
       for (let i = 0; i < pts.length; i++) if (inLand(pts[i][0], pts[i][1])) { anyLand = true; break; }
       if (!anyLand) return;
-      ribbon(sb, pts, st.w + 1.7, walkProf, walkCol, 0.035, 1.1);
-      ribbon(sb, pts, st.w, crossProf, roadCol, 0.05, 1.1);
+      ribbon(sb, pts, st.w + SW * 2, walkProf, walkCol, 0.02, 1.4);
+      ribbon(sb, pts, st.w, crossProf, roadCol, 0.04, 1.4);
     });
     const streetMesh = new THREE.Mesh(sb.geo(), clayMat);
     streetMesh.name = 'nyc-streets';
@@ -920,7 +925,7 @@
         const B = b < n ? pts[b] : pts[n - 1];
         const yA = a >= 0 ? ys[a] : BASE;
         const yB = b < n ? ys[b] : BASE;
-        R.bridges.push({ ax: A[0], az: A[1], bx: B[0], bz: B[1], yA: yA, yB: yB, w: st.w + 1.9 });
+        R.bridges.push({ ax: A[0], az: A[1], bx: B[0], bz: B[1], yA: yA, yB: yB, w: st.w + SW * 2 + 0.4, rh: st.w / 2 });
         i = b;
       }
     });
@@ -1040,83 +1045,101 @@
     const pb = new Build();
     const treeCols = PAL.tree.map(rgb), trunkCol = rgb(PAL.trunk);
     function addTree(x, z, s) {
-      const gy = worldGroundY(x, z);
-      pb.box(G2.pill, x, gy, z, 0.34 * s, 1.3 * s, 0.34 * s, 0, trunkCol);
+      const gy = worldGroundY(x, z) + 0.18;
+      pb.box(G2.pill, x, gy - 0.1, z, 0.42 * s, 3.1 * s, 0.42 * s, 0, trunkCol);
       const c1 = treeCols[(Math.abs(Math.round(x * 7 + z * 3)) % treeCols.length)] || treeCols[0];
-      pb.add(G2.ball, x, gy + 2.0 * s, z, 1.0 * s, 1.15 * s, 1.0 * s, 0, c1);
-      pb.add(G2.ball, x + 0.35 * s, gy + 2.6 * s, z + 0.15 * s, 0.65 * s, 0.7 * s, 0.65 * s, 0, c1);
+      pb.add(G2.ball, x, gy + 4.0 * s, z, 1.75 * s, 1.9 * s, 1.75 * s, 0, c1);
+      pb.add(G2.ball, x + 0.6 * s, gy + 5.2 * s, z + 0.25 * s, 1.1 * s, 1.15 * s, 1.1 * s, 0, c1);
+      R.props.push({ x: x, z: z, r: 0.55 * s });
     }
     function addHydrant(x, z) {
-      const gy = worldGroundY(x, z), rc = rgb(PAL.hydrant);
-      pb.box(G2.pill, x, gy, z, 0.36, 0.72, 0.36, 0, rc);
-      pb.box(G2.pill, x, gy + 0.68, z, 0.46, 0.2, 0.46, 0, rc);
-      pb.box(G2.pill, x, gy + 0.3, z, 0.7, 0.16, 0.22, 0, rc);
+      const gy = worldGroundY(x, z) + 0.18, rc = rgb(PAL.hydrant);
+      pb.box(G2.pill, x, gy - 0.05, z, 0.4, 0.85, 0.4, 0, rc);
+      pb.box(G2.pill, x, gy + 0.78, z, 0.52, 0.24, 0.52, 0, rc);
+      pb.box(G2.pill, x, gy + 0.36, z, 0.84, 0.2, 0.26, 0, rc);
+      R.props.push({ x: x, z: z, r: 0.3 });
     }
     function addLamp(x, z, yaw) {
-      const gy = worldGroundY(x, z), lc = rgb(PAL.lamp);
-      pb.box(G2.pill, x, gy, z, 0.22, 3.4, 0.22, 0, lc);
-      pb.box(G2.pill, x + Math.sin(yaw) * 0.6, gy + 3.35, z + Math.cos(yaw) * 0.6, 0.2, 0.16, 1.2, yaw, lc);
-      pb.box(G2.disc, x + Math.sin(yaw) * 1.0, gy + 3.24, z + Math.cos(yaw) * 1.0, 0.44, 0.16, 0.44, yaw, rgb(PAL.lampWarm));
+      const gy = worldGroundY(x, z) + 0.18, lc = rgb(PAL.lamp);
+      pb.box(G2.pill, x, gy - 0.05, z, 0.26, 6.2, 0.26, 0, lc);
+      pb.box(G2.pill, x + Math.sin(yaw) * 1.05, gy + 6.0, z + Math.cos(yaw) * 1.05, 0.22, 0.18, 2.0, yaw, lc);
+      pb.box(G2.disc, x + Math.sin(yaw) * 1.75, gy + 5.86, z + Math.cos(yaw) * 1.75, 0.62, 0.22, 0.62, yaw, rgb(PAL.lampWarm));
+      R.props.push({ x: x, z: z, r: 0.28 });
     }
     function addCab(x, z, yaw) {
-      const gy = worldGroundY(x, z);
+      const gy = worldGroundY(x, z) + 0.12;
       const body = rgb(PAL.cab), dark = rgb(PAL.dark), glass = rgb(PAL.glass);
-      pb.box(G2.box, x, gy + 0.22, z, 1.15, 0.62, 2.5, yaw, body);
-      pb.box(G2.low, x, gy + 0.82, z - Math.cos(yaw) * 0.1, 1.02, 0.52, 1.25, yaw, glass);
-      pb.box(G2.low, x, gy + 1.3, z - Math.cos(yaw) * 0.1, 0.86, 0.14, 1.0, yaw, body);
-      pb.box(G2.low, x, gy + 1.5, z - Math.cos(yaw) * 0.1, 0.5, 0.18, 0.3, yaw, rgb(PAL.lampWarm));
+      pb.box(G2.box, x, gy + 0.4, z, 1.9, 0.86, 4.5, yaw, body);
+      pb.box(G2.low, x, gy + 1.26, z - Math.cos(yaw) * 0.15, 1.72, 0.68, 2.3, yaw, glass);
+      pb.box(G2.low, x, gy + 1.94, z - Math.cos(yaw) * 0.15, 1.5, 0.16, 1.8, yaw, body);
+      pb.box(G2.low, x, gy + 2.18, z - Math.cos(yaw) * 0.15, 0.8, 0.26, 0.4, yaw, rgb(PAL.lampWarm));
       for (let q = 0; q < 4; q++) {
-        const sx = (q % 2 ? 0.52 : -0.52), sz = (q < 2 ? 0.78 : -0.78);
+        const sx = (q % 2 ? 0.9 : -0.9), sz = (q < 2 ? 1.45 : -1.45);
         const wx = x + Math.cos(yaw) * sx + Math.sin(yaw) * sz;
         const wz = z - Math.sin(yaw) * sx + Math.cos(yaw) * sz;
-        pb.box(G2.pill, wx, gy + 0.05, wz, 0.4, 0.42, 0.4, yaw, dark);
+        pb.box(G2.pill, wx, gy + 0.06, wz, 0.68, 0.68, 0.68, yaw, dark);
       }
+      R.props.push({ x: x, z: z, hw: 1.05, hd: 2.35, yaw: yaw });
     }
     rawStreets.forEach(function (st, si) {
       const pts = st.pts;
-      let acc = 0, nextT = 4 + (si % 5) * 2, nextH = 9, nextL = 14, nextC = 16;
+      let acc = 0, nextT = 6 + (si % 5) * 3, nextH = 12, nextL = 18, nextC = 22;
       for (let k = 1; k < pts.length; k++) {
         const x0 = pts[k - 1][0], z0 = pts[k - 1][1], x1 = pts[k][0], z1 = pts[k][1];
         const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
         if (l < 1e-4) continue;
         const ux = dx / l, uz = dz / l, nx = uz, nz = -ux;
+        // sidewalk centre: every prop sits ON the sidewalk, never in the road
+        // and never inside a building (it tries both sides and the curb)
+        function sidewalkSpot(along, wantRoad) {
+          const px = x0 + ux * along, pz = z0 + uz * along;
+          for (let pass = 0; pass < 4; pass++) {
+            const side = ((si + Math.floor(along)) % 2 ? 1 : -1) * (pass % 2 ? -1 : 1);
+            const lane = pass < 2 ? 0.55 : 0.3;
+            const off = wantRoad ? (st.w / 2 - 1.3) : (st.w / 2 + SW * lane);
+            const tx = px + nx * off * side, tz = pz + nz * off * side;
+            if (inLand(tx, tz) && !insideObstacle(tx, tz, 0.9)) return [tx, tz, side];
+          }
+          return null;
+        }
         let t = nextT - acc;
         while (t < l) {
-          const px = x0 + ux * t, pz = z0 + uz * t;
-          const off = st.w / 2 + 1.15;
-          const side = ((si + Math.floor(t)) % 2) ? 1 : -1;
-          const tx = px + nx * off * side, tz = pz + nz * off * side;
-          if (inLand(tx, tz) && !insideObstacle(tx, tz, 0.5)) addTree(tx, tz, 0.85 + ((si * 7 + Math.floor(t)) % 5) * 0.06);
-          nextT += 9 + ((si + Math.floor(t)) % 4) * 3;
+          const sp = sidewalkSpot(t, false);
+          if (sp) addTree(sp[0], sp[1], 0.9 + ((si * 7 + Math.floor(t)) % 5) * 0.07);
+          nextT += 10 + ((si + Math.floor(t)) % 4) * 3;
           t = nextT - acc;
         }
         let hl = nextH - acc;
         while (hl < l) {
-          const px = x0 + ux * hl, pz = z0 + uz * hl;
-          const off = st.w / 2 + 0.7;
-          const side = (si + Math.floor(hl)) % 2 ? 1 : -1;
-          const hx = px + nx * off * side, hz = pz + nz * off * side;
-          if (inLand(hx, hz) && !insideObstacle(hx, hz, 0.4)) addHydrant(hx, hz);
-          nextH += 24 + (si % 3) * 8;
+          const sp = sidewalkSpot(hl, false);
+          if (sp) {
+            const px = x0 + ux * hl, pz = z0 + uz * hl;
+            const side = sp[2];
+            const hx = px + nx * (st.w / 2 + 0.75) * side, hz = pz + nz * (st.w / 2 + 0.75) * side;
+            if (inLand(hx, hz) && !insideObstacle(hx, hz, 0.6)) addHydrant(hx, hz);
+          }
+          nextH += 34 + (si % 3) * 10;
           hl = nextH - acc;
         }
         let ll = nextL - acc;
         while (ll < l) {
-          const px = x0 + ux * ll, pz = z0 + uz * ll;
-          const off = st.w / 2 + 0.55;
-          const side = (si + Math.floor(ll)) % 2 ? 1 : -1;
-          const lx = px + nx * off * side, lz = pz + nz * off * side;
-          if (inLand(lx, lz)) addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
-          nextL += 21 + (si % 4) * 6;
+          const sp = sidewalkSpot(ll, false);
+          if (sp) {
+            const px = x0 + ux * ll, pz = z0 + uz * ll;
+            const side = sp[2];
+            const lx = px + nx * (st.w / 2 + 0.65) * side, lz = pz + nz * (st.w / 2 + 0.65) * side;
+            if (inLand(lx, lz) && !insideObstacle(lx, lz, 0.5)) addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
+          }
+          nextL += 30 + (si % 4) * 8;
           ll = nextL - acc;
         }
         let cl = nextC - acc;
         while (cl < l) {
           const px = x0 + ux * cl, pz = z0 + uz * cl;
-          const off = st.w / 2 - 0.95;
+          const off = st.w / 2 - 1.35;
           const cx2 = px + nx * off, cz2 = pz + nz * off;
-          if (inLand(cx2, cz2) && st.w > 3.4) addCab(cx2, cz2, Math.atan2(ux, uz));
-          nextC += 26 + (si % 5) * 9;
+          if (inLand(cx2, cz2) && st.w > 11) addCab(cx2, cz2, Math.atan2(ux, uz));
+          nextC += 42 + (si % 5) * 12;
           cl = nextC - acc;
         }
         acc += l;
@@ -1147,58 +1170,57 @@
 
   // ---- the train station landmark (everyone spawns at it)
   function buildStation(root, clayMat, G) {
-    // a clear street point near the middle of the map
+    // a clear street point near the middle of the Manhattan side of the slice
     let best = null, bd = 1e9;
-    const targetX = -40, targetZ = 6;
+    const targetX = -HALF * 0.35, targetZ = 0;
     for (let i = 0; i < R.streets.length; i++) {
       const pts = R.streets[i].pts;
       for (let k = 0; k < pts.length; k++) {
         const p = pts[k];
         if (!inLand(p[0], p[1])) continue;
         const d = (p[0] - targetX) ** 2 + (p[1] - targetZ) ** 2;
-        if (d < bd && !insideObstacle(p[0], p[1], 1.6)) { bd = d; best = p; }
+        if (d < bd && !insideObstacle(p[0], p[1], 5.5)) { bd = d; best = p; }
       }
     }
     if (!best) best = [0, 0];
     const sx = best[0], sz = best[1];
-    const gy = worldGroundY(sx, sz);
+    const gy = worldGroundY(sx, sz) + streetTopAt(sx, sz);
     R.station = { x: sx, z: sz, y: gy };
     const sb = new Build();
     const green = rgb(PAL.station), trim = rgb(PAL.stationTrim), steel = rgb(PAL.steel);
-    // canopy on two posts, a kiosk sign board, stairs down, railings, globe lamp
-    for (const off of [-1.1, 1.1]) {
-      sb.box(G.pill, sx + off, gy, sz + 1.6, 0.16, 2.6, 0.16, 0, trim);
-      sb.box(G.pill, sx + off, gy, sz - 1.6, 0.16, 2.6, 0.16, 0, trim);
+    // real-size canopy: about 8 m x 12 m on four posts, 3.6 m high
+    for (const ox2 of [-3.4, 3.4]) for (const oz2 of [-5.2, 5.2]) {
+      sb.box(G.pill, sx + ox2, gy - 0.1, sz + oz2, 0.34, 3.7, 0.34, 0, trim);
+      R.props.push({ x: sx + ox2, z: sz + oz2, r: 0.3 });
     }
-    sb.box(G.box, sx, gy + 2.6, sz, 2.9, 0.24, 3.9, 0, green);
-    sb.box(G.low, sx, gy + 2.84, sz, 2.2, 0.18, 3.0, 0, trim);
-    sb.box(G.low, sx, gy + 0.02, sz, 2.0, 0.1, 2.8, 0, rgb(PAL.dark));
-    // sign board on the canopy facing south
-    sb.box(G.low, sx, gy + 2.2, sz + 1.95, 2.0, 0.5, 0.12, 0, rgb(PAL.white));
-    sb.box(G.low, sx, gy + 2.2, sz + 2.02, 1.5, 0.26, 0.05, 0, green);
+    sb.box(G.box, sx, gy + 3.6, sz, 8.4, 0.36, 12.0, 0, green);
+    sb.box(G.low, sx, gy + 3.98, sz, 7.2, 0.24, 10.6, 0, trim);
+    // the stair mouth under the canopy (dark steps down)
+    sb.box(G.low, sx, gy - 0.06, sz, 5.2, 0.14, 9.0, 0, rgb(PAL.dark));
+    for (let i = 0; i < 6; i++) sb.box(G.low, sx, gy + 0.02, sz - 3.8 + i * 1.2, 5.0, 0.1, 0.5, 0, i % 2 ? green : rgb(PAL.steel));
+    // the sign board on the canopy edge facing the street
+    sb.box(G.low, sx, gy + 3.1, sz + 6.02, 5.4, 1.15, 0.2, 0, rgb(PAL.white));
+    sb.box(G.low, sx, gy + 3.1, sz + 6.16, 4.4, 0.72, 0.1, 0, green);
     // globe lamp
-    sb.box(G.pill, sx + 1.5, gy, sz, 0.12, 2.9, 0.12, 0, steel);
-    sb.add(G.ball, sx + 1.5, gy + 3.1, sz, 0.34, 0.34, 0.34, 0, rgb(0x6fae72));
+    sb.box(G.pill, sx + 4.6, gy, sz + 2.0, 0.18, 4.4, 0.18, 0, steel);
+    sb.add(G.ball, sx + 4.6, gy + 4.6, sz + 2.0, 0.55, 0.55, 0.55, 0, rgb(0x6fae72));
+    R.props.push({ x: sx + 4.6, z: sz + 2.0, r: 0.28 });
     const m = new THREE.Mesh(sb.geo(), clayMat);
     m.name = 'nyc-train-station';
     root.add(m);
-    // the canopy edge to show it is not a building: no collider except posts
-    addBoxCollider(0.4, 2.6, 0.4, sx - 1.1, gy + 1.3, sz + 1.6);
-    addBoxCollider(0.4, 2.6, 0.4, sx + 1.1, gy + 1.3, sz + 1.6);
-    addBoxCollider(0.4, 2.6, 0.4, sx - 1.1, gy + 1.3, sz - 1.6);
-    addBoxCollider(0.4, 2.6, 0.4, sx + 1.1, gy + 1.3, sz - 1.6);
   }
   function botSpawnsAroundStation() {
     const out = [];
     const s = R.station;
-    const tries = [[3.4, 0], [-3.4, 0], [0, 3.6], [0, -3.6], [3.4, 3.6], [-3.4, -3.6], [4.8, 1.6], [-4.8, -1.6]];
+    const tries = [[6.5, 0], [-6.5, 0], [0, 7.5], [0, -7.5], [6.5, 8], [-6.5, -8], [9, 3], [-9, -3]];
     for (let i = 0; i < tries.length && out.length < 4; i++) {
       const x = s.x + tries[i][0], z = s.z + tries[i][1];
       if (!inLand(x, z)) continue;
-      if (insideObstacle(x, z, 0.7)) continue;
+      if (insideObstacle(x, z, 0.8)) continue;
+      if (propBlocked(x, z, 0.4)) continue;
       out.push([x, z]);
     }
-    if (!out.length) out.push([s.x + 2.5, s.z]);
+    if (!out.length) out.push([s.x + 3.5, s.z]);
     return out;
   }
 
@@ -1342,7 +1364,7 @@
   function reset() {
     disposeInterior();
     R.active = false; R.ready = false;
-    R.land = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = [];
+    R.land = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.bldName = '';
     ensurePrompt();
@@ -1363,9 +1385,49 @@
       if (t < 0 || t > 1) continue;
       const px = br.ax + dx * t, pz = br.az + dz * t;
       const off = Math.hypot(x - px, z - pz);
-      if (off <= br.w / 2) return lerp(br.yA, br.yB, t) + Math.sin(t * Math.PI) * 1.1 + 0.12;
+      if (off <= br.w / 2) {
+        const ys = lerp(br.yA, br.yB, t) + Math.sin(t * Math.PI) * 1.4;
+        return ys + (off <= br.rh ? 0.12 : 0.18);
+      }
     }
     return null;
+  }
+  // the street / sidewalk surface height above the hill ground (so her feet
+  // stand ON the pavement, never sunk in it)
+  function streetTopAt(x, z) {
+    const list = R.streets;
+    let bd = 1e9, best = null;
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i], pts = st.pts;
+      for (let k = 1; k < pts.length; k++) {
+        const ax = pts[k - 1][0], az = pts[k - 1][1], bx = pts[k][0], bz = pts[k][1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        if (l2 < 1e-6) continue;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+        const px = ax + dx * t, pz = az + dz * t;
+        const d = Math.hypot(x - px, z - pz);
+        if (d < st.w / 2 + SW && d < bd) { bd = d; best = st; }
+      }
+    }
+    if (!best) return 0;
+    return bd <= best.w / 2 ? 0.12 : 0.18;
+  }
+  function propBlocked(x, z, rr) {
+    const list = R.props;
+    if (!list) return false;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const dx = x - p.x, dz = z - p.z;
+      if (p.r !== undefined) {
+        const rr2 = p.r + rr;
+        if (dx * dx + dz * dz < rr2 * rr2) return true;
+      } else {
+        const cs = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        if (Math.abs(lx) < p.hw + rr && Math.abs(lz) < p.hd + rr) return true;
+      }
+    }
+    return false;
   }
   function supportY(x, z) {
     if (!R.active) return null;
@@ -1373,12 +1435,18 @@
     if (R.interior) return interiorFloor(x, z);
     const br = bridgeAt(x, z);
     if (br !== null) return br;
-    return worldGroundY(x, z);
+    return worldGroundY(x, z) + streetTopAt(x, z);
   }
   function blocksAt(x, z, feetY, radius) {
     if (!R.active || state.activeMode !== 'role-play') return false;
     const r = radius || 0.42;
+    const rr = r * 0.5;
     if (R.interior) return insideHitObstacle(x, z, r);
+    if (propBlocked(x, z, rr)) return true;
+    // a steep hill or bank rising above the feet is a slope to walk around,
+    // never something to phase through (a gentle rise of the hills passes)
+    const sup = supportY(x, z);
+    if (sup !== null && sup > (feetY || 0) + 0.6) return true;
     if (bridgeAt(x, z) !== null) return insideObstacle(x, z, r);
     if (!inLand(x, z)) return true;
     return insideObstacle(x, z, r);
