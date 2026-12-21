@@ -32,6 +32,12 @@
   #load .msg { font-size: 11px; color: #333; line-height: 1.5; max-width: 320px; }
   #load .lbar { width: min(300px, 80vw); height: 12px; border: 2px solid #1a1a1a; background: #f7f4ee; box-shadow: 3px 3px 0 #1a1a1a; }
   #load .lbar > div { height: 100%; width: 0%; background: #1a1a1a; transition: width 0.15s linear; }
+  #game-overlay { position: fixed; inset: 0; z-index: 40; background: #c9c4b8; display: none; }
+  #game-overlay.open { display: block; }
+  #game-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+  #game-close { position: absolute; right: 10px; top: 10px; z-index: 41; font-family: inherit; font-size: 10px;
+    font-weight: bold; padding: 7px 10px; border: 2px solid #1a1a1a; background: #f7f4ee; color: #1a1a1a;
+    box-shadow: 2px 2px 0 #1a1a1a; }
 </style>
 </head>
 <body>
@@ -61,7 +67,11 @@
     <button id="b-turn" type="button">TURN</button>
     <button id="b-reset" type="button">RESET</button>
   </div>
+  <div class="row">
+    <button id="b-game" type="button" style="flex:1">GAME MAP PREVIEW · CLAY NYC</button>
+  </div>
 </div>
+<div id="game-overlay"><iframe id="game-frame" title="NYC clay game map preview"></iframe><button id="game-close" type="button">CLOSE</button></div>
 <div id="hint">DRAG ORBIT · PINCH ZOOM · TWO-FINGER PAN</div>
 <div id="load">
   <div class="big">NEW YORK CITY</div>
@@ -233,6 +243,18 @@
       document.getElementById('b-turn').classList.toggle('on', spin);
     });
     document.getElementById('b-reset').addEventListener('click', resetView);
+    // the shrunken clay game-map preview lives on this same site (not in the game yet)
+    const gameOverlay = document.getElementById('game-overlay');
+    const gameFrame = document.getElementById('game-frame');
+    function openGamePreview() {
+      if (gameFrame && !gameFrame.getAttribute('src')) gameFrame.setAttribute('src', 'nyc-clay.html?v=1');
+      if (gameOverlay) gameOverlay.classList.add('open');
+    }
+    document.getElementById('b-game').addEventListener('click', openGamePreview);
+    document.getElementById('game-close').addEventListener('click', function () {
+      if (gameOverlay) gameOverlay.classList.remove('open');
+    });
+    if (location.search.indexOf('game') >= 0 || location.hash === '#game') openGamePreview();
     document.getElementById('b-obj').addEventListener('click', () => {
       if (!city || !city.exportOBJ) return;
       const txt = city.exportOBJ(orbit.target.x, orbit.target.z, Math.max(0.16, orbit.dist * 2));

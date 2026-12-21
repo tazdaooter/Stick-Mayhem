@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Stick Mayhem — NYC Clay Game Map (preview)</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #c9c4b8; overflow: hidden;
+    font-family: 'Courier New', Courier, monospace; -webkit-user-select: none; user-select: none; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #hudTop { position: fixed; left: 8px; top: 8px; z-index: 5; max-width: calc(100% - 16px);
+    background: rgba(247,244,238,0.92); border: 2px solid #1a1a1a; box-shadow: 3px 3px 0 #1a1a1a;
+    padding: 7px 9px; pointer-events: none; }
+  #hudTop .t { font-weight: bold; font-size: 11px; letter-spacing: 0.6px; }
+  #hudTop .s { font-size: 9.5px; color: #333; line-height: 1.4; margin-top: 3px; }
+  #place { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 6;
+    background: rgba(26,26,26,0.86); color: #f7f4ee; font-size: 11px; font-weight: bold;
+    letter-spacing: 0.7px; padding: 6px 12px; border-radius: 2px; display: none; white-space: nowrap; }
+  #prompt { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 6;
+    display: none; }
+  #prompt button { font-family: inherit; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;
+    padding: 11px 18px; border: 2px solid #f7f4ee; background: #1a1a1a; color: #f7f4ee;
+    box-shadow: 3px 3px 0 rgba(0,0,0,0.35); }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; display: flex; gap: 6px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(201,196,184,0.9) 30%); }
+  #bar button { flex: 1; font-family: inherit; font-size: 11px; font-weight: bold; letter-spacing: 0.4px;
+    padding: 11px 4px; border: 2px solid #1a1a1a; background: #f7f4ee; color: #1a1a1a;
+    box-shadow: 2px 2px 0 #1a1a1a; }
+  #bar button.on { background: #1a1a1a; color: #f7f4ee; }
+  #bar button:disabled { opacity: 0.4; }
+  #joy { position: fixed; left: 18px; bottom: 86px; width: 104px; height: 104px; z-index: 6;
+    border: 2px solid rgba(26,26,26,0.55); border-radius: 50%; background: rgba(247,244,238,0.35);
+    display: none; pointer-events: none; }
+  #joyKnob { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px 0 0 -21px;
+    border-radius: 50%; background: rgba(26,26,26,0.75); }
+  #hint { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 5;
+    font-size: 9px; font-weight: bold; color: #f7f4ee; background: rgba(26,26,26,0.7);
+    padding: 4px 9px; white-space: nowrap; display: none; }
+  #load { position: fixed; inset: 0; z-index: 20; background: #c9c4b8; display: flex;
+    flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+  #load .big { font-weight: bold; font-size: 15px; letter-spacing: 1px; }
+  #load .lbar { width: min(300px, 80vw); height: 12px; border: 2px solid #1a1a1a; background: #f7f4ee;
+    box-shadow: 3px 3px 0 #1a1a1a; }
+  #load .lbar > div { height: 100%; width: 0%; background: #1a1a1a; transition: width 0.15s linear; }
+  #load .msg { font-size: 11px; color: #333; line-height: 1.5; max-width: 320px; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hudTop">
+  <div class="t">NYC · CLAY GAME MAP · PREVIEW</div>
+  <div class="s" id="stats">loading…</div>
+  <div class="s">Manhattan + the Bronx from the city's own public data · shrunk to a Stick Mayhem map · not in the game yet</div>
+</div>
+<div id="place"></div>
+<div id="prompt"><button id="b-act" type="button">ENTER</button></div>
+<div id="joy"><div id="joyKnob"></div></div>
+<div id="hint">DRAG TO LOOK · KNOB TO MOVE</div>
+<div id="bar">
+  <button id="b-view" type="button" class="on">VIEW</button>
+  <button id="b-walk" type="button">WALK</button>
+  <button id="b-reset" type="button">RESET</button>
+</div>
+<div id="load">
+  <div class="big">NYC · CLAY GAME MAP</div>
+  <div class="lbar"><div id="loadFill"></div></div>
+  <div class="msg" id="loadMsg">fetching the real Manhattan + Bronx streets and footprints…</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="nyc-clay.js?v=1"></script>
+<script>
+(function () {
+  'use strict';
+  const loadEl = document.getElementById('load');
+  const fill = document.getElementById('loadFill');
+  const msg = document.getElementById('loadMsg');
+  function progress(text, frac) {
+    if (text) msg.textContent = text;
+    if (frac !== undefined) fill.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+  }
+  window.NycClay.init({
+    canvas: document.getElementById('view'),
+    statsEl: document.getElementById('stats'),
+    placeEl: document.getElementById('place'),
+    promptEl: document.getElementById('prompt'),
+    actBtn: document.getElementById('b-act'),
+    joyEl: document.getElementById('joy'),
+    joyKnob: document.getElementById('joyKnob'),
+    hintEl: document.getElementById('hint'),
+    viewBtn: document.getElementById('b-view'),
+    walkBtn: document.getElementById('b-walk'),
+    resetBtn: document.getElementById('b-reset'),
+    onProgress: progress
+  }).then(function () {
+    loadEl.style.display = 'none';
+  }).catch(function (err) {
+    console.error(err);
+    msg.textContent = 'Could not build the map: ' + (err && err.message ? err.message : err);
+  });
+})();
+</script>
+</body>
+</html>
