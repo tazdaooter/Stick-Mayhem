@@ -1793,7 +1793,7 @@
   // real hills: a height-celled clay mesh over the flat land slab where the ground rises
   function addHills(world) {
     if (!world.terrain) return 0;
-    const step = 0.0026;
+    const step = 0.25; // km (~250 m cells: 1 unit = 1 km)
     const x0 = X(-74.27), x1 = X(-73.69), z0 = Z(40.99), z1 = Z(40.49);
     const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step);
     const H = new Float32Array((nx + 1) * (nz + 1));
