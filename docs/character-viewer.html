@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Stick Mayhem — Character Rig</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #b8b0a4; overflow: hidden;
+    font-family: 'Courier New', Courier, monospace; -webkit-user-select: none; user-select: none; }
+  #view { position: fixed; inset: 0; touch-action: none; }
+  #panel { position: fixed; left: 10px; top: 10px; z-index: 5; width: 210px;
+    background: rgba(247, 244, 238, 0.94); border: 2px solid #1a1a1a;
+    box-shadow: 3px 3px 0 #1a1a1a; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .title { font-weight: bold; font-size: 12px; letter-spacing: 0.6px; }
+  .sub { font-size: 10px; color: #444; line-height: 1.35; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; }
+  button { font-family: inherit; font-size: 10px; font-weight: bold; padding: 5px 7px;
+    border: 2px solid #1a1a1a; background: #f7f4ee; color: #1a1a1a; cursor: pointer; }
+  button.on { background: #1a1a1a; color: #f7f4ee; }
+  label { display: flex; align-items: center; gap: 5px; font-size: 10px; }
+  label span { width: 46px; }
+  input[type=range] { flex: 1; min-width: 0; }
+  #hint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
+    font-size: 10px; color: #1a1a1a; background: rgba(247,244,238,0.8); padding: 4px 8px; z-index: 5; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="panel">
+  <div class="title">STICK CHARACTER RIG</div>
+  <div class="sub" id="stats">building…</div>
+  <div class="row" id="presets"></div>
+  <div class="row">
+    <button id="btn-bones" type="button">BONES</button>
+    <button id="btn-spin" type="button" class="on">TURN</button>
+    <button id="btn-reset" type="button">RESET</button>
+  </div>
+  <label><span>ARM L</span><input id="s-armL" type="range" min="-1.6" max="1.6" step="0.01" value="0"></label>
+  <label><span>ARM R</span><input id="s-armR" type="range" min="-1.6" max="1.6" step="0.01" value="0"></label>
+  <label><span>ELBOW</span><input id="s-fore" type="range" min="0" max="1.8" step="0.01" value="0"></label>
+  <label><span>THIGH</span><input id="s-thigh" type="range" min="-1.2" max="1.2" step="0.01" value="0"></label>
+  <label><span>KNEE</span><input id="s-calf" type="range" min="0" max="2" step="0.01" value="0"></label>
+  <label><span>BEND</span><input id="s-spine" type="range" min="-0.5" max="0.5" step="0.01" value="0"></label>
+</div>
+<div id="hint">DRAG TO ORBIT · PINCH OR WHEEL TO ZOOM</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="character.js"></script>
+<script>
+(function () {
+  'use strict';
+  const canvas = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xb8b0a4);
+
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 60);
+
+  // light: one ambient (hemisphere) and one sun, exactly the game's flat look
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8274, 0.95);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff4e2, 0.75);
+  sun.position.set(2.5, 4.5, 3.2);
+  scene.add(sun);
+
+  // the floor: the sketch ground with a soft shadow blob
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(1.9, 48),
+    new THREE.MeshLambertMaterial({ color: 0xcdc6b8 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.003;
+  scene.add(floor);
+  const grid = new THREE.GridHelper(3.8, 19, 0x8f8a80, 0xa8a196);
+  grid.position.y = 0.002;
+  scene.add(grid);
+  const blobCanvas = document.createElement('canvas');
+  blobCanvas.width = blobCanvas.height = 128;
+  const g2 = blobCanvas.getContext('2d');
+  const grad = g2.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.55)');
+  grad.addColorStop(0.55, 'rgba(0,0,0,0.3)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g2.fillStyle = grad;
+  g2.fillRect(0, 0, 128, 128);
+  const blob = new THREE.Mesh(
+    new THREE.CircleGeometry(0.55, 32),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobCanvas), transparent: true, depthWrite: false })
+  );
+  blob.rotation.x = -Math.PI / 2;
+  blob.position.y = 0.004;
+  scene.add(blob);
+
+  // the character
+  const character = StickCharacter.build({ color: 0x3a3a3a });
+  scene.add(character.root);
+
+  const bonesHelper = new THREE.SkeletonHelper(character.root);
+  bonesHelper.visible = false;
+  scene.add(bonesHelper);
+
+  // stats
+  const geo = character.mesh.geometry;
+  const tris = geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
+  document.getElementById('stats').textContent =
+    'skinned mesh · ' + Math.round(tris) + ' tris · ' + character.list.length +
+    ' bones · one draw call · ' + geo.attributes.position.count + ' verts';
+
+  // camera orbit
+  const orbit = { yaw: 0.55, pitch: 0.12, dist: 3.6, target: new THREE.Vector3(0, 0.95, 0) };
+  function applyCamera() {
+    const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
+    const sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
+    camera.position.set(
+      orbit.target.x + sy * cp * orbit.dist,
+      orbit.target.y + sp * orbit.dist,
+      orbit.target.z + cy * cp * orbit.dist
+    );
+    camera.lookAt(orbit.target);
+  }
+
+  let dragId = null, lastX = 0, lastY = 0;
+  canvas.addEventListener('pointerdown', (e) => {
+    dragId = e.pointerId;
+    lastX = e.clientX; lastY = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (dragId !== e.pointerId) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    orbit.yaw -= dx * 0.008;
+    orbit.pitch = Math.max(-0.5, Math.min(1.2, orbit.pitch + dy * 0.006));
+  });
+  const endDrag = (e) => { if (dragId === e.pointerId) dragId = null; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    orbit.dist = Math.max(1.6, Math.min(7, orbit.dist + (e.deltaY > 0 ? 0.25 : -0.25)));
+  }, { passive: false });
+
+  // presets
+  let presetName = 'idle';
+  let manual = false;
+  const presetRow = document.getElementById('presets');
+  character.presets.forEach((name) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = name.toUpperCase();
+    b.dataset.preset = name;
+    if (name === 'idle') b.classList.add('on');
+    b.addEventListener('click', () => {
+      presetName = name;
+      manual = false;
+      Array.from(presetRow.children).forEach((c) => c.classList.toggle('on', c === b));
+      character.preset(name, 0);
+    });
+    presetRow.appendChild(b);
+  });
+
+  // manual joint sliders
+  const sl = {
+    armL: document.getElementById('s-armL'), armR: document.getElementById('s-armR'),
+    fore: document.getElementById('s-fore'), thigh: document.getElementById('s-thigh'),
+    calf: document.getElementById('s-calf'), spine: document.getElementById('s-spine')
+  };
+  function applyManual() {
+    manual = true;
+    Array.from(presetRow.children).forEach((c) => c.classList.remove('on'));
+    const a = parseFloat(sl.armL.value), b = parseFloat(sl.armR.value);
+    const f = parseFloat(sl.fore.value), t = parseFloat(sl.thigh.value);
+    const k = parseFloat(sl.calf.value), s = parseFloat(sl.spine.value);
+    character.pose({
+      spine1: [s * 0.5, 0, 0], spine2: [s, 0, 0], chest: [s * 0.4, 0, 0], head: [-s * 0.8, 0, 0],
+      armL: [a, 0, 0.06], armR: [b, 0, -0.06],
+      foreL: [f, 0, 0], foreR: [f, 0, 0],
+      thighL: [t, 0, 0], thighR: [-t * 0.0, 0, 0],
+      calfL: [k, 0, 0], calfR: [k, 0, 0]
+    });
+  }
+  Object.keys(sl).forEach((k) => sl[k].addEventListener('input', applyManual));
+
+  // toggles
+  let spin = true;
+  const btnBones = document.getElementById('btn-bones');
+  btnBones.addEventListener('click', () => {
+    bonesHelper.visible = !bonesHelper.visible;
+    btnBones.classList.toggle('on', bonesHelper.visible);
+  });
+  const btnSpin = document.getElementById('btn-spin');
+  btnSpin.addEventListener('click', () => {
+    spin = !spin;
+    btnSpin.classList.toggle('on', spin);
+  });
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    Object.keys(sl).forEach((k) => { sl[k].value = 0; });
+    orbit.yaw = 0.55; orbit.pitch = 0.12; orbit.dist = 3.6;
+    presetName = 'idle'; manual = false;
+    Array.from(presetRow.children).forEach((c) => c.classList.toggle('on', c.dataset.preset === 'idle'));
+    character.preset('idle', 0);
+  });
+
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let prev = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    if (!manual) character.update(dt);
+    if (spin) orbit.yaw += dt * 0.35;
+    applyCamera();
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(frame);
+  window.__character_viewer = { character, orbit, scene, camera, renderer };
+})();
+</script>
+</body>
+</html>
