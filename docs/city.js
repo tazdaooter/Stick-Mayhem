@@ -875,6 +875,7 @@
   // ----------------------------------------------------------------- streets + hydrants
   function addStreets(world, streets) {
     const road = rgb(C.road);
+    const sidewalk = rgb(C.sidewalk);
     const list = [];
     let totalLen = 0;
     for (let i = 0; i < streets.length; i++) {
@@ -904,6 +905,13 @@
           const ux = dx / l, uz = dz / l, px = -uz * hw, pz = ux * hw;
           const ax = x0 - ux * hw, az = z0 - uz * hw, bx = x1 + ux * hw, bz = z1 + uz * hw;
           const ya = world.hAt(ax, az) + 0.0014, yb = world.hAt(bx, bz) + 0.0014;
+          // the sidewalk strips either side of every paved street
+          const swA = ya - 0.0003, swB = yb - 0.0003;
+          const spx = -uz * (hw + 0.0015), spz = ux * (hw + 0.0015);
+          world.plain.quad(
+            [ax + spx, swA, az + spz], [ax - spx, swA, az - spz],
+            [bx - spx, swB, bz - spz], [bx + spx, swB, bz + spz],
+            sidewalk, 0, 1, 0);
           world.plain.quad(
             [ax + px, ya, az + pz], [ax - px, ya, az - pz],
             [bx - px, yb, bz - pz], [bx + px, yb, bz + pz],
@@ -1946,6 +1954,11 @@
       if (hm > 120) hm = 120;
       const b = { ring: ring, area: area, h: hm * 0.001, cx: cx, cz: cz, house: area < 420 && hm < 16 };
       try {
+        if (b.house) {
+          // the green yard around every real house (grass, like the satellite view)
+          const gr = Math.sqrt(area) * 1.15, gy = world.hAt(cx, cz) + 0.0006;
+          world.plain.quad([cx - gr, gy, cz - gr], [cx - gr, gy, cz + gr], [cx + gr, gy, cz + gr], [cx + gr, gy, cz - gr], rgb(C.park), 0, 1, 0);
+        }
         buildOneBuilding(world, b, false);
         built++;
         if (b.house && world.rng() < 0.5) {
