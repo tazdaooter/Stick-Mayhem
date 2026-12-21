@@ -1972,7 +1972,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=22"></script>
+<script src="nyc-roleplay.js?v=23"></script>
 <script>
 
 let audioCtx = null;
@@ -7200,6 +7200,24 @@ function resetGtaCharacterPose(d) {
 // foot is planted (front/back stride, sideways steps, the floor height) and
 // the knee bends toward the travel direction instead of a stiff side swing.
 // (0.48 + 0.46 m legs, hip at the pelvis.)
+// Gait profile for one foot through its cycle (u 0..1). In stance the shoe
+// runs linearly from +stride (contact) to -stride (toe-off) so the planted
+// foot moves through the body at exactly the ground speed; in swing the leg
+// folds up behind the hip, passes under it and whips forward to the contact.
+function gaitLegZ(u, stride, stanceFrac) {
+  u = ((u % 1) + 1) % 1;
+  if (u < stanceFrac) return stride * (1 - 2 * (u / stanceFrac));
+  const k = (u - stanceFrac) / (1 - stanceFrac);
+  return -stride + 2 * stride * gtaSmooth01(k);
+}
+function gaitLegLift(u, liftAmp, stanceFrac) {
+  u = ((u % 1) + 1) % 1;
+  if (u < stanceFrac) return 0;
+  const k = (u - stanceFrac) / (1 - stanceFrac);
+  // the heel kicks up early in the swing and comes down for the contact
+  return liftAmp * Math.sin(Math.PI * Math.pow(k, 0.8)) * (1 - 0.45 * k * k);
+}
+
 function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
   const S = CHARACTER_SPEC;
   const L1 = S.legUpper, L2 = S.legLower;
@@ -7500,32 +7518,53 @@ function applyGtaModeBody(d, dt) {
   if (gtaPoleV.lengthSq() < 1e-4) gtaPoleV.set(0, 0, 1);
   gtaPoleV.normalize();
 
-  // Cycle and stride are driven from the real ground speed: a walk takes
-  // short steps at a walking cadence, a run longer steps at the GTA run timing,
-  // so the planted foot never skates (distance per cycle = 4 x stride).
-  if (d.gtaPhase === undefined) d.gtaPhase = d.animPhase || 0;
-  const strideTarget = THREE.MathUtils.clamp(speed * 0.125, 0.08, GTA_MOVE.strideReach);
-  let cycleDur = 0.5;
+  // forward acceleration and turn rate (start/stop lean and corner lean),
+  // smoothed so they never jitter
+  const prevSpd = d.gtaPrevSpeed === undefined ? speed : d.gtaPrevSpeed;
+  d.gtaAccel = THREE.MathUtils.lerp(d.gtaAccel || 0,
+    THREE.MathUtils.clamp((speed - prevSpd) / Math.max(dt, 1e-3), -12, 12), Math.min(1, 6 * dt));
+  d.gtaPrevSpeed = speed;
+  const prevYaw = d.gtaPrevYaw === undefined ? yaw : d.gtaPrevYaw;
+  let dyawNow = yaw - prevYaw;
+  while (dyawNow > Math.PI) dyawNow -= Math.PI * 2;
+  while (dyawNow < -Math.PI) dyawNow += Math.PI * 2;
+  d.gtaTurnRate = THREE.MathUtils.lerp(d.gtaTurnRate || 0,
+    THREE.MathUtils.clamp(dyawNow / Math.max(dt, 1e-3), -6, 6), Math.min(1, 6 * dt));
+  d.gtaPrevYaw = yaw;
+
+  // ---- real run gait, driven from the ground speed -------------------------
+  // One full cycle is two steps and advances by distance. In a run each foot is
+  // planted for 40 % of the cycle and swings for the rest, which leaves a
+  // short flight beat between steps; a walk keeps 60 % plant with double
+  // support. Through stance the shoe moves straight back through the body at
+  // exactly the ground speed, so the planted foot never skates. The stride
+  // grows with speed (walk short steps, run long) while the cadence stays at
+  // the GTA run timing (about 0.52 s at run speed, 0.43 s at sprint).
+  const runBlend = moving ? gtaSmooth01((speed - 3.2) / 2.2) : 0;
+  const strideTarget = THREE.MathUtils.clamp(speed * (0.17 - 0.065 * runBlend), 0.06, 0.86);
+  let stanceFrac = 0.6 - 0.2 * runBlend;
+  let strideNow = strideTarget;
+  if (ads || crouch) { stanceFrac = 0.58; strideNow = Math.min(strideNow, 0.34); }
+  if (d.gtaPhase === undefined) d.gtaPhase = 0;
+  let cycleDur = 0.6;
   if (!moving) {
     const targetP = Math.round(d.gtaPhase / Math.PI) * Math.PI;
-    d.gtaPhase = THREE.MathUtils.lerp(d.gtaPhase, targetP, Math.min(1, 9 * dt));
+    d.gtaPhase = THREE.MathUtils.lerp(d.gtaPhase, targetP, Math.min(1, 8 * dt));
   } else {
     cycleDur = THREE.MathUtils.clamp(
-      4 * strideTarget / Math.max(speed, 0.6), 0.34, 0.62
+      (2 * strideNow) / (stanceFrac * Math.max(speed, 0.5)), 0.3, 0.95
     );
-    if (ads) cycleDur = Math.max(cycleDur, GTA_MOVE.adsCycle);
-    if (crouch) cycleDur = Math.max(cycleDur, GTA_MOVE.crouchCycle);
     d.gtaPhase += dt * (Math.PI * 2) / cycleDur;
   }
   const p = d.gtaPhase;
   d.animPhase = p;
+  const u = ((p / (Math.PI * 2)) % 1 + 1) % 1;
   const s = Math.sin(p), c = Math.cos(p);
-  const swingScale = moving ? Math.min(1, speed / 3.2) : 0;
+  const swingScale = moving ? Math.min(1, speed / 3.0) : 0;
   const runScale = moving ? Math.min(1, speed / 6.5) : 0;
   d.gtaMoveBlend = THREE.MathUtils.lerp(d.gtaMoveBlend || 0, moving ? 1 : 0, Math.min(1, 10 * dt));
-  const strideAmp = d.gtaMoveBlend * strideTarget;
-  // a short step lifts the foot less: the lift scales with the stride
-  const liftScale = THREE.MathUtils.clamp(strideTarget / GTA_MOVE.strideReach, 0.25, 1);
+  const strideAmp = d.gtaMoveBlend * strideNow;
+  const liftAmp = d.gtaMoveBlend * THREE.MathUtils.clamp(strideNow * 0.38, 0.04, 0.36);
 
   // ---- body core: pelvis drop, forward lean, chest twist ----
   // the legs are 0.48 + 0.46 m with the ankle 0.03 m off the floor and the
@@ -7565,18 +7604,24 @@ function applyGtaModeBody(d, dt) {
     torsoPitch = 0.01;
     headPitch = -0.03;
   } else if (moving) {
-    // running bounce: lowest through mid-stance, highest through the flight,
-    // with a little more forward lean once she is up at full run speed
-    pelvisY = 0.945 - 0.03 * speedFactor - 0.02 * runScale * Math.cos(2 * p);
-    leanX = 0.05 + 0.12 * speedFactor + 0.065 * runScale;
-    leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.022, -0.15, 0.15);
-    torsoPitch = 0.03 + 0.05 * speedFactor + 0.025 * runScale;
-    torsoYaw = s * 0.11 * runScale;
-    torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.01, -0.06, 0.06);
-    // hips twist one way, shoulders the other, the head stays on the target
-    pelvisYaw = -s * 0.055 * runScale;
+    // real run body: the hips dip through mid-stance and rise through the
+    // flight beat (one bounce per step), the torso leans into the speed and
+    // into starts and stops, the shoulders counter-rotate against the hips,
+    // the hips tip on the swing side and the head stays level on the target
+    const bounce = Math.cos(4 * Math.PI * (u - 0.45));
+    const dip = (1 - bounce) * 0.5;
+    pelvisY = 0.945 - dip * (0.045 * speedFactor + 0.01 * runBlend);
+    leanX = 0.04 + 0.10 * speedFactor + 0.04 * runScale +
+      THREE.MathUtils.clamp((d.gtaAccel || 0) * 0.012, -0.09, 0.13);
+    leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.02, -0.14, 0.14) +
+      THREE.MathUtils.clamp((d.gtaTurnRate || 0) * 0.07, -0.12, 0.12);
+    torsoPitch = 0.02 + 0.05 * speedFactor + 0.02 * runScale;
+    torsoYaw = -s * 0.10 * runScale;
+    torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.008, -0.05, 0.05) +
+      Math.sin(2 * Math.PI * u) * 0.03 * runScale;
+    pelvisYaw = s * 0.06 * runScale;
     headYaw = -pelvisYaw * 0.55;
-    headPitch = -(leanX + torsoPitch) * 0.72;
+    headPitch = -(leanX + torsoPitch) * 0.75;
   } else if (grounded && !sliding && !crouch && !ads) {
     // idle breathing: never a frozen statue
     const breathe = Math.sin((d.gtaIdleTime || 0) * 1.8);
@@ -7628,20 +7673,17 @@ function applyGtaModeBody(d, dt) {
     gtaPlaceFoot(d, rl, 1, 0.14 * rise - 0.04 * fall,
       0.10 + 0.30 * rise + 0.08 * tuck, 0.11, kLeg);
   } else if (moving) {
-    const pL = p, pR = p + Math.PI;
-    // the stride follows the real ground direction (run, backpedal or strafe)
-    const stepL = strideAmp * Math.sin(pL);
-    const stepR = strideAmp * Math.sin(pR);
-    const zL = stepL * moveZ;
-    const zR = stepR * moveZ;
-    const xL = stepL * moveX;
-    const xR = stepR * moveX;
-    // a short flight beat at each stride: both feet clear the floor together
-    // instead of the double-support step a walk has
-    const flight = gtaSmooth01((Math.abs(s) - 0.75) / 0.25) * runScale * d.gtaMoveBlend;
-    const flightLift = 0.095 * flight * liftScale;
-    const liftL = GTA_MOVE.lift * liftScale * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend + flightLift;
-    const liftR = GTA_MOVE.lift * liftScale * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend + flightLift;
+    // locked stance + swing: the planted shoe moves straight back through the
+    // body at ground speed (no skate); the swing leg folds up, passes under
+    // the hip and whips forward to the next contact. A run leaves a flight
+    // beat between the two plants, a walk keeps double support.
+    const zL = gaitLegZ(u, strideAmp, stanceFrac) * moveZ;
+    const zR = gaitLegZ(u + 0.5, strideAmp, stanceFrac) * moveZ;
+    const xL = gaitLegZ(u, strideAmp, stanceFrac) * moveX;
+    const xR = gaitLegZ(u + 0.5, strideAmp, stanceFrac) * moveX;
+    const liftShown = liftAmp * (0.4 + 0.6 * swingScale);
+    const liftL = gaitLegLift(u, liftShown, stanceFrac);
+    const liftR = gaitLegLift(u + 0.5, liftShown, stanceFrac);
     gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, kLeg);
     gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11 + xR, kLeg);
   } else {
