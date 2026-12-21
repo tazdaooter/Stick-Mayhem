@@ -77,36 +77,20 @@
     });
   }
 
-  // a downloaded photo texture turned into a neutral detail map (grayscale,
-  // averaged bright): the shader multiplies it over the clay vertex colours,
-  // the way a big game draws surface detail without repainting the world
-  function detailTexture(url, ground) {
+  // a downloaded CC0 photo texture kept in its real colours, tiled by the
+  // mesh UVs (the vertex colour only carries a slight per-building tone)
+  function skinTexture(url, joints) {
     return loadImage(url).then(function (img) {
-      const S = 256;
+      const S = 512;
       const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
       const ctx = cv.getContext('2d');
       ctx.drawImage(img, 0, 0, S, S);
-      const im = ctx.getImageData(0, 0, S, S), d = im.data;
-      const lum = new Float32Array(S * S);
-      let sum = 0;
-      for (let i = 0; i < S * S; i++) {
-        const l = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
-        lum[i] = l; sum += l;
-      }
-      const mean = sum / (S * S) || 1;
-      for (let i = 0; i < S * S; i++) {
-        let v = 0.96 + (lum[i] / mean - 1) * 0.62;
-        v = Math.max(0.6, Math.min(1.34, v));
-        const g = Math.round(v * 255);
-        d[i * 4] = g; d[i * 4 + 1] = g; d[i * 4 + 2] = g; d[i * 4 + 3] = 255;
-      }
-      ctx.putImageData(im, 0, 0);
-      if (ground) {
-        // paving joints drawn on top: a slab grid every tile
+      if (joints) {
+        // drawn paving joints on the concrete slab texture
         ctx.globalCompositeOperation = 'multiply';
-        ctx.fillStyle = 'rgb(150,150,150)';
-        ctx.fillRect(0, 0, S, 3); ctx.fillRect(0, 0, 3, S);
-        ctx.fillRect(0, S / 2 - 1, S, 3); ctx.fillRect(S / 2 - 1, 0, 3, S);
+        ctx.fillStyle = 'rgb(168,168,168)';
+        ctx.fillRect(0, 0, S, 4); ctx.fillRect(0, 0, 4, S);
+        ctx.fillRect(0, S / 2 - 2, S, 4); ctx.fillRect(S / 2 - 2, 0, 4, S);
         ctx.globalCompositeOperation = 'source-over';
       }
       const tex = new THREE.CanvasTexture(cv);
@@ -115,6 +99,39 @@
       if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.LinearEncoding;
       return tex;
     }).catch(function () { return null; });
+  }
+
+  // drawn glass curtain wall for the modern towers: one tile is 4 floors of 4
+  // blue-grey panes with concrete mullions, a few windows lit
+  function glassCurtainTexture() {
+    const S = 256, cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#c2bcae'; ctx.fillRect(0, 0, S, S);
+    for (let fy = 0; fy < 4; fy++) for (let fx = 0; fx < 4; fx++) {
+      const x = fx * S / 4, y = fy * S / 4, w = S / 4, h = S / 4;
+      ctx.fillStyle = '#b0a99b';
+      ctx.fillRect(x, y, w, h * 0.09);
+      ctx.fillRect(x, y, w * 0.07, h);
+      const b = 92 + ((fx * 5 + fy * 3) % 4) * 10;
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, 'rgb(' + (b + 26) + ',' + (b + 44) + ',' + (b + 60) + ')');
+      g.addColorStop(0.55, 'rgb(' + b + ',' + (b + 18) + ',' + (b + 30) + ')');
+      g.addColorStop(1, 'rgb(' + (b - 20) + ',' + (b - 4) + ',' + (b + 10) + ')');
+      ctx.fillStyle = g;
+      ctx.fillRect(x + w * 0.07, y + h * 0.09, w * 0.86, h * 0.77);
+      if ((fx * 7 + fy * 5) % 5 === 0) {
+        ctx.fillStyle = 'rgba(255, 226, 166, 0.32)';
+        ctx.fillRect(x + w * 0.07, y + h * 0.09, w * 0.86, h * 0.77);
+      }
+      ctx.fillStyle = '#8b8779';
+      ctx.fillRect(x + w * 0.485, y + h * 0.09, w * 0.03, h * 0.77);
+    }
+    ctx.fillStyle = '#a8a294'; ctx.fillRect(0, 0, S, 3); ctx.fillRect(0, 0, 3, S);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.LinearEncoding;
+    return tex;
   }
 
   // plain drawn ground grain (no download needed): soft mottling + speckle
@@ -302,11 +319,11 @@
   // softly shaded walls, so streets and sidewalks are never swallowed by a
   // bounding box around a diagonal or L-shaped building. Walls and roof get
   // world-scale UVs so the brick and roof detail textures tile them properly.
-  Build.prototype.prism = function (ring, yBase, h, col, roofCol, roofB) {
+  Build.prototype.prism = function (ring, yBase, h, col, roofCol, roofB, us) {
     const n = ring.length;
     if (n < 3) return;
     const rb = roofB || this;
-    const US = 3.2, RS = 8.0;
+    const US = us || 3.2, RS = 8.0;
     const contour = ring.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
     let faces = [];
     try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = []; }
@@ -860,14 +877,18 @@
   async function build() {
     reset();
     const G = geos();
-    // surface detail maps (CC0 Poly Haven photos turned into neutral tiled
-    // detail, plus a drawn ground grain) load alongside the city data
+    // real surface textures (CC0 Poly Haven photos: asphalt, concrete slabs,
+    // red brick, dark brick, NYCHA tan brick, concrete panels, grey roof), a
+    // drawn glass curtain wall and a drawn ground grain, loaded with the data
     const texP = Promise.all([
-      detailTexture('textures/asphalt.jpg'),
-      detailTexture('textures/sidewalk.jpg', true),
-      detailTexture('textures/brick.jpg'),
-      detailTexture('textures/roof.jpg')
-    ]).then(function (t) { t.push(groundDetailTexture()); return t; });
+      skinTexture('textures/asphalt.jpg'),
+      skinTexture('textures/sidewalk.jpg', true),
+      skinTexture('textures/brick.jpg'),
+      skinTexture('textures/brick_alt.jpg'),
+      skinTexture('textures/tan_brick.jpg'),
+      skinTexture('textures/concrete_panels.jpg'),
+      skinTexture('textures/roof.jpg')
+    ]).then(function (t) { t.push(glassCurtainTexture()); t.push(groundDetailTexture()); return t; });
     const [land, rawBuildings, rawStreets, texes] = await Promise.all([loadLand(), loadBuildings(), loadStreets(), texP]);
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
@@ -880,9 +901,12 @@
     R.clayMat = clayMat;
     const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[0] || null });
     const walkMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[1] || null });
-    const wallMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[2] || null });
-    const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[3] || null });
-    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[4] || null });
+    // 0 red brick, 1 dark brick, 2 NYCHA tan brick, 3 concrete panels, 4 glass
+    const wallMats = [texes[2], texes[3], texes[4], texes[5], texes[7]].map(function (t) {
+      return new THREE.MeshLambertMaterial({ vertexColors: true, map: t || null });
+    });
+    const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[6] || null });
+    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[8] || null });
 
     // water
     const water = new THREE.Mesh(new THREE.PlaneGeometry(GAME + 80, GAME + 80), new THREE.MeshLambertMaterial({ color: PAL.water }));
@@ -1002,7 +1026,8 @@
     // streets: smooth ribbons (bridges lift over the river). Roads, sidewalks
     // and the painted markings are separate meshes, each with the right surface
     const sbWalk = new Build(), sbRoad = new Build(), sbMark = new Build();
-    const roadCol = rgb(PAL.road), walkCol = rgb(PAL.sidewalk);
+    const roadCol = texes[0] ? [0.92, 0.92, 0.92] : rgb(PAL.road);
+    const walkCol = texes[1] ? [0.97, 0.95, 0.93] : rgb(PAL.sidewalk);
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
@@ -1112,8 +1137,10 @@
       }
     });
 
-    // buildings: smooth oriented clay blocks, colliders for the game
-    const gb = new Build(), gbRoof = new Build(), db = new Build();
+    // buildings: real textured prisms (one mesh per facade family), colliders
+    // for the game
+    const gbList = [new Build(), new Build(), new Build(), new Build(), new Build()];
+    const gbRoof = new Build(), db = new Build();
     const stPts = [];
     rawStreets.forEach(function (st) {
       for (let i = 0; i < st.pts.length; i++) stPts.push({ x: st.pts[i][0], z: st.pts[i][1], name: st.name, w: st.w });
@@ -1176,19 +1203,45 @@
       const ox = (bx0 + bx1) / 2, oz = (bz0 + bz1) / 2;
       const w = Math.max(2.0, bx1 - bx0), d = Math.max(2.0, bz1 - bz0);
       const hReal = B.hft > 3 ? B.hft * 0.3048 : 9 + Math.min(36, Math.sqrt(B.area / GS / GS) * 0.42);
-      const h = clamp(hReal * VS, 3.2, 60);   // real New York heights, tall like GTA
+      const h = clamp(hReal * VS, 3.2, 110);   // real New York heights
       const gy = worldGroundY(ox, oz);
       const seed = hashStr(Math.round(ox * 13) + ',' + Math.round(oz * 13));
       const brng = makeRng(seed);
-      const pal = h > 15 ? PAL.high : (h > 7.5 ? PAL.mid : PAL.brick);
-      const col = tone(pal[seed % pal.length], 0.94 + brng() * 0.10);
-      const roofCol = mixc(col, rgb(PAL.roof), 0.55);
-      // the walls are the real footprint: an extruded clay prism, not a box,
-      // so every street and sidewalk around it keeps its true width
-      gb.prism(ring, gy - 0.45, h + 0.45, col, roofCol, gbRoof);
+      // the real street this building fronts, and what actually stands there:
+      // East Harlem and Mott Haven are NYCHA tan-brick public housing towers
+      // (Mitchel, Taft, Wagner, Lehman, Wilson) among red and dark brick
+      // tenements and brownstone rows, with commercial fronts on 125th St
+      const ns = nearestStreet(ox, oz);
+      const nm = ((ns && ns.name) || '').toUpperCase();
+      const onAve = !!(ns && ns.w >= 13);
+      const area = w * d;
+      const borough = landNameAt(ox, oz);
+      let fam = 0, wallUs = 3.2;
+      const spick = brng();
+      if (h >= 28) {
+        if (borough === 'MANHATTAN' && area < 3200 && nm.indexOf('125') < 0 && spick < 0.5) { fam = 4; wallUs = 11.0; }
+        else { fam = 2; wallUs = 1.7; }
+      } else if (h >= 20 && area >= 700) {
+        fam = 2; wallUs = 1.7;
+      } else if (nm.indexOf('125') >= 0 && area >= 400) {
+        fam = 3; wallUs = 2.8;
+      } else if (onAve && area >= 480 && h >= 13) {
+        fam = spick < 0.62 ? 0 : 3; wallUs = fam === 0 ? 3.2 : 2.8;
+      } else if (h < 16 && area < 450) {
+        fam = spick < 0.6 ? 1 : 0; wallUs = fam === 1 ? 3.0 : 3.2;
+      } else {
+        fam = spick < 0.72 ? 0 : 1; wallUs = fam === 0 ? 3.2 : 3.0;
+      }
+      // slight per-building tone over the photo texture
+      const tv = 0.9 + brng() * 0.12;
+      const col = [tv, tv, tv];
+      const rv = 0.82 + brng() * 0.16;
+      const roofCol = [rv, rv, rv];
+      // the walls are the real footprint: an extruded prism textured with the
+      // brick / concrete / glass that belongs on this street
+      gbList[fam].prism(ring, gy - 0.45, h + 0.45, col, roofCol, gbRoof, wallUs);
 
       // door on the wall that faces the nearest street
-      const ns = nearestStreet(ox, oz);
       let doorX = cx, doorZ = cz, nx = 0, nz = 0, doorYaw = 0, winEdge = -1, doorT = 0.5;
       if (ns) {
         let best = 1e9;
@@ -1212,11 +1265,11 @@
         }
       }
       const bld = {
-        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy,
+        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy, fam: fam,
         ring: ring, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1,
         door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy },
         name: (ns && ns.name) ? ns.name : '', seed: seed,
-        floors: Math.min(16, Math.max(1, Math.round(h / 3.1)))
+        floors: Math.min(32, Math.max(1, Math.round(h / 3.1)))
       };
       R.buildings.push(bld);
       // building collision is the exact ring test in insideObstacle
@@ -1229,9 +1282,12 @@
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
         db.box(G2.low, doorX + nx * 0.5, gy + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
       }
-      // windows on every wall that faces a street (party walls stay blank)
-      if (h > 6.2) {
+      // windows on every wall that faces a street (party walls stay blank;
+      // glass towers carry their panes in the curtain-wall texture)
+      if (h > 6.2 && fam !== 4) {
         const gc = rgb(PAL.glass);
+        const maxFl = h >= 28 ? Math.min(12, bld.floors) : Math.min(4, bld.floors);
+        const stepW = h >= 28 ? 4.4 : 3.6;
         for (let e = 0; e < n; e++) {
           const a = ring[e], q = ring[(e + 1) % n];
           const ex = q[0] - a[0], ez = q[1] - a[1], el = Math.hypot(ex, ez);
@@ -1250,10 +1306,10 @@
               db.box(G2.plain, wx, gy + 0.85, wz, 2.6, 2.1, 0.07, wyaw, shopC);
             }
           }
-          for (let fl = 1; fl < Math.min(4, bld.floors); fl++) {
+          for (let fl = 1; fl < maxFl; fl++) {
             const yy = gy + fl * 3.1 + 0.95;
-            for (let s = 1.8; s <= el - 1.8; s += 3.6) {
-              if (brng() < 0.32) continue;
+            for (let s = 1.8; s <= el - 1.8; s += stepW) {
+              if (brng() < 0.3) continue;
               const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
               db.box(G2.plain, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
             }
@@ -1285,9 +1341,11 @@
       }
       R.doorList.push(bld);
     });
-    const bldMesh = new THREE.Mesh(gb.geo(), wallMat);
-    bldMesh.name = 'nyc-buildings';
-    root.add(bldMesh);
+    for (let f = 0; f < 5; f++) {
+      const m = new THREE.Mesh(gbList[f].geo(), wallMats[f]);
+      m.name = 'nyc-buildings-' + f;
+      root.add(m);
+    }
     const roofMesh = new THREE.Mesh(gbRoof.geo(), roofMat);
     roofMesh.name = 'nyc-roofs';
     root.add(roofMesh);
