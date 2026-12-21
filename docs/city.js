@@ -60,12 +60,13 @@
 
   // ------------------------------------------------------------- batch
   // Vertex coloured, sun-baked flat-shaded geometry (no lights needed).
+  // Colours are 8-bit and UVs 16-bit right away, so a million-triangle build stays light in memory.
   function Batch(uvOn) {
     this.uvOn = !!uvOn;
     this.cap = 1 << 15;
     this.pos = new Float32Array(this.cap * 3);
-    this.col = new Float32Array(this.cap * 3);
-    this.uv = this.uvOn ? new Float32Array(this.cap * 2) : null;
+    this.col = new Uint8Array(this.cap * 3);
+    this.uv = this.uvOn ? new Uint16Array(this.cap * 2) : null;
     this.n = 0;
   }
   Batch.prototype.room = function (v) {
@@ -73,15 +74,23 @@
     let cap = this.cap * 2;
     while (cap < this.n + v) cap *= 2;
     const p = new Float32Array(cap * 3); p.set(this.pos.subarray(0, this.n * 3)); this.pos = p;
-    const c = new Float32Array(cap * 3); c.set(this.col.subarray(0, this.n * 3)); this.col = c;
-    if (this.uvOn) { const u = new Float32Array(cap * 2); u.set(this.uv.subarray(0, this.n * 2)); this.uv = u; }
+    const c = new Uint8Array(cap * 3); c.set(this.col.subarray(0, this.n * 3)); this.col = c;
+    if (this.uvOn) { const u = new Uint16Array(cap * 2); u.set(this.uv.subarray(0, this.n * 2)); this.uv = u; }
     this.cap = cap;
   };
   Batch.prototype.vert = function (x, y, z, r, g, b, u, v) {
     const i = this.n++;
-    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
-    this.col[i * 3] = r; this.col[i * 3 + 1] = g; this.col[i * 3 + 2] = b;
-    if (this.uvOn) { this.uv[i * 2] = u; this.uv[i * 2 + 1] = v; }
+    const p = this.pos, c = this.col;
+    p[i * 3] = x; p[i * 3 + 1] = y; p[i * 3 + 2] = z;
+    let rv = r * 255, gv = g * 255, bv = b * 255;
+    c[i * 3] = rv < 0 ? 0 : (rv > 255 ? 255 : rv);
+    c[i * 3 + 1] = gv < 0 ? 0 : (gv > 255 ? 255 : gv);
+    c[i * 3 + 2] = bv < 0 ? 0 : (bv > 255 ? 255 : bv);
+    if (this.uvOn) {
+      const uv = this.uv;
+      uv[i * 2] = u < 0 ? 0 : (u > 65535 ? 65535 : Math.round(u));
+      uv[i * 2 + 1] = v < 0 ? 0 : (v > 65535 ? 65535 : Math.round(v));
+    }
   };
   // triangle with baked light. If ref (rx,ry,rz) is given the winding is flipped so the face points at ref.
   Batch.prototype.tri = function (ax, ay, az, bx, by, bz, cx, cy, cz, color, refx, refy, refz, uvs, shadeMul) {
@@ -115,25 +124,17 @@
   Batch.prototype.geometry = function () {
     const n = this.n;
     const pos = new Float32Array(n * 3); pos.set(this.pos.subarray(0, n * 3));
-    const col = new Uint8Array(n * 3);
-    for (let i = 0; i < n * 3; i++) {
-      let v = this.col[i] * 255; if (v < 0) v = 0; else if (v > 255) v = 255;
-      col[i] = v;
-    }
+    const col = new Uint8Array(n * 3); col.set(this.col.subarray(0, n * 3));
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
     if (this.uvOn) {
-      // integer UVs in a half-size buffer (uv is in bays / floors, so integers fit)
-      const uv = new Uint16Array(n * 2);
-      for (let i = 0; i < n * 2; i++) {
-        let v = this.uv[i];
-        if (v < 0) v = 0; else if (v > 65535) v = 65535;
-        uv[i] = Math.round(v);
-      }
+      const uv = new Uint16Array(n * 2); uv.set(this.uv.subarray(0, n * 2));
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     }
     geo.computeBoundingSphere();
+    // drop the build buffers so half a million vertices are not held twice
+    this.pos = null; this.col = null; this.uv = null;
     return geo;
   };
 
@@ -466,8 +467,8 @@
       queries.push({ box: denseBox + ' AND height_roof > 100', offset: i * 2000, limit: 2000, name: 'manhattan-tall' });
     }
     // plus a spread sample of the low-rise blocks
-    for (let i = 0; i < 8; i++) {
-      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 8), limit: 2000, name: 'manhattan' });
+    for (let i = 0; i < 6; i++) {
+      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 6), limit: 2000, name: 'manhattan' });
     }
     // downtown Brooklyn, Long Island City, downtown Bronx, Jamaica
     const spots = [
@@ -481,8 +482,8 @@
       queries.push({ box: b, offset: 2000, limit: 2000, name: 'spot' });
     });
     // spread through the whole footprint dataset for the rest of the city
-    for (let i = 0; i < 6; i++) {
-      queries.push({ box: null, offset: Math.floor(i * total / 6), limit: 2000, name: 'sample' });
+    for (let i = 0; i < 5; i++) {
+      queries.push({ box: null, offset: Math.floor(i * total / 5), limit: 2000, name: 'sample' });
     }
 
     const results = [];
