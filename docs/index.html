@@ -7694,6 +7694,7 @@ function applyGtaModeBody(d, dt) {
   let gY = THREE.MathUtils.lerp(carryGY, aimGY, aimW);
   let gZ = THREE.MathUtils.lerp(carryGZ, aimGZ, aimW);
   let gE = THREE.MathUtils.lerp(carryGE, aimGE, aimW);
+  let gEY = 0, gEZ = 0;
 
   // off hand (rightArm, +X): bent-elbow pump while running, free at the side aiming
   let oX = -0.08 - s * 0.62 * swingScale * (1 - aimW);
@@ -7742,6 +7743,8 @@ function applyGtaModeBody(d, dt) {
     const bGY = gtaArmIk.rootPivot.rotation.y;
     const bGZ = gtaArmIk.rootPivot.rotation.z;
     const bGE = gtaArmIk.jointPivot.rotation.x;
+    const bGEY = gtaArmIk.jointPivot.rotation.y;
+    const bGEZ = gtaArmIk.jointPivot.rotation.z;
     // the off hand stays ready at her side (no both-hands-behind-back look)
     const bOX = -0.06, bOY = -0.22, bOZ = 0.34, bOE = -0.72;
     // the new gun is pulled out of the waistband and swept out to her right (-X)
@@ -7750,6 +7753,8 @@ function applyGtaModeBody(d, dt) {
     gY = gY * swRest + bGY * swBehind + oGY * swOut;
     gZ = gZ * swRest + bGZ * swBehind + oGZ * swOut;
     gE = gE * swRest + bGE * swBehind + oGE * swOut;
+    gEY = gEY * swRest + bGEY * swBehind;
+    gEZ = gEZ * swRest + bGEZ * swBehind;
     oX = oX * (1 - swBehind) + bOX * swBehind + 0.10 * swOut;
     oY = oY * (1 - swBehind) + bOY * swBehind;
     oZ = oZ * (1 - swBehind) + bOZ * swBehind + 0.26 * swOut;
@@ -7757,7 +7762,7 @@ function applyGtaModeBody(d, dt) {
   }
 
   gtaLerpRot(la.rootPivot, gX, gY, gZ, k);
-  gtaLerpRot(la.jointPivot, gE, 0, 0, k);
+  gtaLerpRot(la.jointPivot, gE, gEY, gEZ, k);
   gtaLerpRot(ra.rootPivot, oX, oY, oZ, k);
   gtaLerpRot(ra.jointPivot, oE, 0, 0, k);
 
