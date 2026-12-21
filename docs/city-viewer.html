@@ -63,7 +63,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=16"></script>
+<script src="city.js?v=17"></script>
 <script>
 (function () {
   'use strict';
@@ -328,7 +328,7 @@
 
   // ---------------------------------------------------------------- loop
   let prev = performance.now();
-  let freedCpu = false;
+  let primed = false;
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - prev) / 1000);
@@ -339,12 +339,22 @@
     if (dirty) {
       applyCamera();
       if (city) {
-        // level of detail: the tiny stuff (doors, stoops, hydrants, trees, interiors) only up close
-        if (city.setDetail) city.setDetail(orbit.dist < 14);
-        renderer.render(scene, camera);
-        if (!freedCpu) {
-          freedCpu = true;
+        if (!primed) {
+          // first frame: draw every mesh once (no culling, details on) so the GPU takes
+          // every buffer, then the CPU copies can be dropped for good
+          primed = true;
+          const list = city.meshes.city.concat(city.meshes.detail, [city.meshes.roofs, city.meshes.lines]);
+          list.forEach(function (m) { m.frustumCulled = false; m.visible = true; });
+          renderer.render(scene, camera);
           try { city.freeCpu(); } catch (e) { /* keep the CPU copies if the GPU has not taken them */ }
+          list.forEach(function (m) { if (m !== city.meshes.lines) m.frustumCulled = true; });
+          city.meshes.roofs.visible = !cutaway;
+          if (city.setDetail) city.setDetail(orbit.dist < 14);
+          renderer.render(scene, camera);
+        } else {
+          // level of detail: the tiny stuff (doors, stoops, hydrants, trees, interiors) only up close
+          if (city.setDetail) city.setDetail(orbit.dist < 14);
+          renderer.render(scene, camera);
         }
       }
       dirty = false;
