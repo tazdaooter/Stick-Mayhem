@@ -7713,7 +7713,7 @@ function applyGtaModeBody(d, dt) {
       d === playerCharacter.userData) {
     firingNow = !!state.isFiring;
   }
-  if (!firingNow && (d.fireKick || 0) > 0.2) firingNow = true;
+  if (!firingNow && (d.netFiring || (d.fireKick || 0) > 0.2)) firingNow = true;
   const hipTarget = (firingNow && !ads) ? 1 : 0;
   d.gtaHipBlend = THREE.MathUtils.clamp(
     (d.gtaHipBlend || 0) + (hipTarget ? 12 : 5) * (hipTarget ? 1 : -1) * dt, 0, 1);
@@ -25942,6 +25942,19 @@ function updateBotsArticulationAndAI(dt) {
       const reloadingNow = (d.netFlags & 64) !== 0;
       if (reloadingNow && !d.prevReloading) playBotReloadSound(bot);
       d.prevReloading = reloadingNow;
+      // reload pose from the flag: the room sends no reload progress, so run
+      // the same beat here at the gun's own reload length
+      if (reloadingNow) {
+        const rspec = WEAPON_CATALOG[d.weaponId];
+        const rdur = Math.max(0.3, getReloadDuration(rspec));
+        d.netReloadT = Math.min(rdur, (d.netReloadT || 0) + dt);
+        d.aiReload = Math.min(0.96, d.netReloadT / rdur);
+      } else {
+        d.netReloadT = 0;
+        d.aiReload = 0;
+      }
+      // firing flag: remote hip-fire raise / firing pose
+      d.netFiring = (d.netFlags & 256) !== 0;
       d.hitFlashTimer = Math.max(0, (d.hitFlashTimer || 0) - dt);
       d.spawnProtectTimer = Math.max(0, (d.spawnProtectTimer || 0) - dt);
       animateBotArticulation(bot, dt);
@@ -26124,6 +26137,9 @@ function updateBotsArticulationAndAI(dt) {
     d.aiGrappleCooldown = Math.max(0, d.aiGrappleCooldown - dt);
     d.aiFireCooldown = Math.max(0, d.aiFireCooldown - dt);
     d.aiReloadTimer = Math.max(0, (d.aiReloadTimer || 0) - dt);
+    // a bot's own reload timer drives the third-person reload pose
+    d.aiReload = (d.aiReloadTimer || 0) > 0
+      ? Math.min(0.96, 1 - d.aiReloadTimer / 1.5) : 0;
     // bot footsteps: you hear them coming, quieter with distance
     const botSpeed = Math.hypot(d.velX || 0, d.velZ || 0);
     if (d.grounded && botSpeed > 1.7) {
@@ -28883,6 +28899,7 @@ const SMNet = {
     if (state.isADS) f |= 16;
     if (state.usingKnife) f |= 32;
     if (state.isReloading) f |= 64;
+    if (state.isFiring) f |= 256;
     // 128: in a menu (pause / loadout): a duel on the server lets no hit
     // through while the menu is open, so the match cannot end under it
     if (state.isPaused || state.isCustomizingHUD) f |= 128;
@@ -28896,6 +28913,8 @@ const SMNet = {
     if (d.aiTacSprintTimer > 0) f |= 8;
     if (d.aiIsADS) f |= 16;
     if (!d.hasFirearm) f |= 32;
+    if ((d.aiReloadTimer || 0) > 0 || (d.aiReload || 0) > 0.001) f |= 64;
+    if ((d.aiFireCooldown || 0) > 0.02 || (d.fireKick || 0) > 0.2) f |= 256;
     return f;
   },
 
