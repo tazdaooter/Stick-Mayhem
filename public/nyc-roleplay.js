@@ -140,19 +140,19 @@
     { name: 'CASA LUZ DELI GROCERY', bg: '#1f6b45', fg: '#f4f1e4', style: 'awning' },
     { name: 'EL BARRIO MINI MARKET', bg: '#b2232a', fg: '#fff3d6', style: 'board' },
     { name: '125 ST DISCOUNT & LOTTO', bg: '#e2b93a', fg: '#1c1b18', style: 'board' },
-    { name: 'LA ESTRELLA BOTANICA', bg: '#2a4a7a', fg: '#f4f1e4', style: 'board' },
+    { name: 'BODEGA LA ESTRELLA', bg: '#2a4a7a', fg: '#f4f1e4', style: 'board' },
     { name: 'A & J GROCERY DELI', bg: '#ece7d8', fg: '#a3262c', style: 'awning' },
     { name: 'CASA DELI & GRILL', bg: '#1d5a8a', fg: '#f6e9c6', style: 'board' },
-    { name: 'LUCKY 7 DISCOUNT STORE', bg: '#c9342c', fg: '#fdf6e2', style: 'board' },
-    { name: 'GOLDEN KITCHEN CHINESE', bg: '#8f1f1f', fg: '#f3d16a', style: 'awning' },
-    { name: 'PELUQUERIA UNISEX', bg: '#2a2a2e', fg: '#ead9a6', style: 'board' },
-    { name: 'FARMACIA 125', bg: '#0f6b5c', fg: '#f2f6f0', style: 'awning' },
-    { name: 'BODEGA LA ESQUINA', bg: '#d9a520', fg: '#1f1b14', style: 'awning' },
-    { name: 'JIREH PHONE & REPAIR', bg: '#1b3f8a', fg: '#f4f4f8', style: 'board' },
-    { name: 'HARLEM TAX MULTISERVICE', bg: '#f2efe4', fg: '#1f3f8a', style: 'board' },
-    { name: 'NEIGHBORHOOD COFFEE', bg: '#3a2a20', fg: '#f2e4c8', style: 'awning' },
-    { name: 'AUTO PARTS & TIRES', bg: '#20242a', fg: '#e8c23a', style: 'board' },
-    { name: 'BETANIA GROCERY II', bg: '#2f7a4a', fg: '#f4f1e0', style: 'awning' }
+    { name: 'LUCKY 7 GROCERY', bg: '#c9342c', fg: '#fdf6e2', style: 'board' },
+    { name: 'LA ESQUINA GROCERY & DELI', bg: '#8f1f1f', fg: '#f3d16a', style: 'awning' },
+    { name: 'DELI & GROCERY LA 121', bg: '#2a2a2e', fg: '#ead9a6', style: 'board' },
+    { name: 'BETANIA GROCERY', bg: '#0f6b5c', fg: '#f2f6f0', style: 'awning' },
+    { name: 'BODEGA EL PROGRESO', bg: '#d9a520', fg: '#1f1b14', style: 'awning' },
+    { name: 'SUPERMERCADO 125', bg: '#1b3f8a', fg: '#f4f4f8', style: 'board' },
+    { name: 'CANDY & GROCERY 3 AVE', bg: '#f2efe4', fg: '#1f3f8a', style: 'board' },
+    { name: 'NEIGHBORHOOD DELI', bg: '#3a2a20', fg: '#f2e4c8', style: 'awning' },
+    { name: 'LA NUEVA BODEGA', bg: '#20242a', fg: '#e8c23a', style: 'board' },
+    { name: 'GROCERY & LOTTO 2 AVE', bg: '#2f7a4a', fg: '#f4f1e0', style: 'awning' }
   ];
   function signCellUV(i) {
     const COLS = 2, ROWS = 8;
@@ -1022,6 +1022,7 @@
   const R = {
     active: false, ready: false, land: [], buildings: [], streets: [], terrain: null,
     bridges: [], props: [],
+    time: 10.5, skyT: -1, day: 1,
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
     hillH: null, hCount: 0, HG: 4.0, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: []
@@ -1132,12 +1133,26 @@
     const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[8] || null });
     const signMat = new THREE.MeshBasicMaterial({ map: signAtlasTexture() });
     R.signMat = signMat;
+    const glowB = new Build();
 
-    // water
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(GAME + 80, GAME + 80), new THREE.MeshLambertMaterial({ color: PAL.water }));
+    // sky dome: a low-poly dome with a drawn gradient between the horizon haze
+    // and the sky; the day/night clock repaints it as the hours pass
+    const skyGeo = new THREE.SphereGeometry(950, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.6);
+    const skyN = skyGeo.attributes.position.count;
+    skyGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(skyN * 3), 3));
+    const skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false });
+    const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    skyMesh.name = 'nyc-sky-dome';
+    skyMesh.renderOrder = -100;
+    root.add(skyMesh);
+    R.skyGeo = skyGeo; R.skyMesh = skyMesh;
+
+    // water reaches the horizon under the fog
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), new THREE.MeshLambertMaterial({ color: PAL.water }));
     water.rotation.x = -Math.PI / 2;
     water.position.y = -0.02;
     root.add(water);
+    R.waterMat = water.material;
 
     // land slabs with smooth banks
     const lb = new Build();
@@ -1470,11 +1485,6 @@
       } else {
         fam = spick < 0.72 ? 0 : 1; wallUs = fam === 0 ? 3.2 : 3.0;
       }
-      // ground-floor shop: a storefront on 125th St or an avenue (or a corner
-      // deli on a side street) gets an invented sign and a deli inside
-      const isShop = fam !== 4 && h >= 10 && area >= 150 && nearStreet(ox, oz, 1.5) &&
-        (nm.indexOf('125') >= 0 || onAve || (h < 20 && area < 500 && spick < 0.3));
-      const shopIdx = isShop ? (seed % SHOP_NAMES.length) : -1;
       // slight per-building tone over the photo texture
       const tv = 0.9 + brng() * 0.12;
       const col = [tv, tv, tv];
@@ -1507,6 +1517,12 @@
           doorYaw = Math.atan2(nx, nz);
         }
       }
+      // ground-floor shop: a storefront on 125th St or an avenue (or a corner
+      // deli on a side street) gets an invented sign and a deli inside
+      const isShop = fam !== 4 && h >= 10 && area >= 150 && ns &&
+        nearStreet(doorX + nx * 1.5, doorZ + nz * 1.5, 1.5) &&
+        (nm.indexOf('125') >= 0 || onAve || (h < 20 && area < 500 && spick < 0.3));
+      const shopIdx = isShop ? (seed % SHOP_NAMES.length) : -1;
       // storefront sign above the door (drawn invent-name board + awning)
       if (shopIdx >= 0) {
         const suv = signCellUV(shopIdx);
@@ -1565,6 +1581,11 @@
               if (brng() < 0.3) continue;
               const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
               db.box(G2.plain, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
+              // some windows show a light at night
+              if (brng() < 0.16) {
+                const lc = brng() < 0.7 ? [1.0, 0.84, 0.54] : [0.74, 0.88, 1.0];
+                glowB.box(G2.plain, wx + enx * 0.05, yy + 0.08, wz + enz * 0.05, 1.0, 1.44, 0.05, wyaw, lc);
+              }
             }
           }
         }
@@ -1632,6 +1653,8 @@
       pb.box(G2.pill, x, gy - 0.05, z, 0.26, 6.2, 0.26, 0, lc);
       pb.box(G2.pill, x + Math.sin(yaw) * 1.05, gy + 6.0, z + Math.cos(yaw) * 1.05, 0.22, 0.18, 2.0, yaw, lc);
       pb.box(G2.disc, x + Math.sin(yaw) * 1.75, gy + 5.86, z + Math.cos(yaw) * 1.75, 0.62, 0.22, 0.62, yaw, rgb(PAL.lampWarm));
+      // the lamp glows at night (a soft warm bulb under the head)
+      glowB.add(G2.ball, x + Math.sin(yaw) * 1.75, gy + 5.8, z + Math.cos(yaw) * 1.75, 0.52, 0.34, 0.52, 0, [1.0, 0.82, 0.5]);
       R.props.push({ x: x, z: z, r: 0.28 });
     }
     function addCab(x, z, yaw) {
@@ -1732,6 +1755,31 @@
     const propMesh = new THREE.Mesh(pb.geo(), clayMat);
     propMesh.name = 'nyc-street-life';
     root.add(propMesh);
+
+    // night lights (street lamps and lit windows), shown after dusk
+    const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
+    const glowMesh = new THREE.Mesh(glowB.geo(), glowMat);
+    glowMesh.name = 'nyc-night-lights';
+    glowMesh.visible = false;
+    root.add(glowMesh);
+    R.glowMat = glowMat; R.glowMesh = glowMesh;
+
+    // the far city beyond the slice: fogged distant blocks so the map edge
+    // reads as the city going on, never a cut-off world
+    const farB = new Build();
+    const farRng = makeRng(hashStr('far-city'));
+    for (let i = 0; i < 240; i++) {
+      const ang = farRng() * Math.PI * 2;
+      const rad = 500 + farRng() * 380;
+      const fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
+      const fw = 14 + farRng() * 28, fd = 14 + farRng() * 28;
+      const fh = 12 + farRng() * farRng() * 95;
+      const tv2 = 0.72 + farRng() * 0.2;
+      farB.box(G2.plain, fx, 1, fz, fw, fh, fd, farRng() * 0.6 - 0.3, [tv2 * 0.6, tv2 * 0.66, tv2 * 0.72]);
+    }
+    const farMesh = new THREE.Mesh(farB.geo(), clayMat);
+    farMesh.name = 'nyc-far-city';
+    root.add(farMesh);
 
     // the train station: everyone spawns at it (player + bots)
     buildStation(root, clayMat, G, onAnyRoad);
@@ -1944,8 +1992,82 @@
       promptBtn.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); interact(); });
     }
   }
+  // ---- the day/night cycle (GTA V's clock: 24 in-game hours in 48 real
+  // minutes, 2 real seconds an in-game minute). Sun, sky dome, fog, water,
+  // signs and the night lights all follow it.
+  function timeClock() {
+    const t = R.time || 0;
+    const hh = Math.floor(t), mm = Math.floor((t - hh) * 60);
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+  function applyTimeOfDay() {
+    if (typeof scene === 'undefined' || !R.skyGeo) return;
+    const sa = ((R.time || 0) - 6) / 24 * Math.PI * 2;
+    const sh = Math.sin(sa);
+    const day = smooth01((sh + 0.08) / 0.28);
+    const warm = Math.max(0, 1 - Math.abs(sh) / 0.35) * (sh > -0.35 ? 1 : 0);
+    const dayTop = [0.58, 0.70, 0.82], dayHor = [0.86, 0.84, 0.79];
+    const setTop = [0.38, 0.34, 0.48], setHor = [0.94, 0.58, 0.34];
+    const ngtTop = [0.06, 0.08, 0.14], ngtHor = [0.14, 0.16, 0.23];
+    let top, hor;
+    if (sh >= 0) {
+      const k = smooth01(Math.min(1, sh / 0.32));
+      top = mixc(setTop, dayTop, k); hor = mixc(setHor, dayHor, k);
+    } else {
+      const k = smooth01(Math.min(1, -sh / 0.28));
+      top = mixc(setTop, ngtTop, k); hor = mixc(setHor, ngtHor, k);
+    }
+    // the sky dome gradient (only repainted when the hour moved)
+    if (Math.abs((R.time || 0) - (R.skyT === undefined ? -99 : R.skyT)) > 0.02) {
+      R.skyT = R.time || 0;
+      const pos = R.skyGeo.attributes.position, col = R.skyGeo.attributes.color;
+      for (let i = 0; i < pos.count; i++) {
+        const t = smooth01(clamp((pos.getY(i) + 80) / 620, 0, 1));
+        const c = mixc(hor, top, t);
+        col.setXYZ(i, c[0], c[1], c[2]);
+      }
+      col.needsUpdate = true;
+    }
+    if (typeof ambientLight !== 'undefined') {
+      ambientLight.intensity = lerp(0.2, 0.85, day);
+      ambientLight.color.setRGB(lerp(0.8, 1, day) + warm * 0.08, lerp(0.84, 1, day), lerp(0.96, 1, day) - warm * 0.06);
+    }
+    if (typeof sun !== 'undefined') {
+      sun.intensity = lerp(0.06, 0.6, day);
+      sun.color.setRGB(1, lerp(0.86, 0.95, day) + warm * 0.04, lerp(0.78, 0.9, day) - warm * 0.14);
+      sun.position.set(Math.cos(sa) * 320, Math.max(14, sh * 420), Math.sin(sa) * 180);
+    }
+    if (scene.fog) {
+      scene.fog.near = lerp(70, 95, day);
+      scene.fog.far = lerp(560, 900, day);
+      scene.fog.color.setRGB(hor[0], hor[1], hor[2]);
+    }
+    if (scene.background && scene.background.isColor) scene.background.setRGB(hor[0], hor[1], hor[2]);
+    if (R.waterMat) {
+      const wc = mixc([0.2, 0.24, 0.3], [0.56, 0.6, 0.61], day);
+      R.waterMat.color.setRGB(wc[0], wc[1], wc[2]);
+    }
+    if (R.signMat) {
+      const s = lerp(1.0, 0.72, day);
+      R.signMat.color.setRGB(s, s, s);
+    }
+    if (R.glowMat && R.glowMesh) {
+      const on = clamp((0.55 - day) / 0.4, 0, 1);
+      R.glowMesh.visible = on > 0.02;
+      R.glowMat.opacity = on;
+    }
+    // the sky dome rides with the camera so the horizon stays unbroken
+    if (typeof camera !== 'undefined' && R.skyMesh) {
+      R.skyMesh.position.set(camera.position.x, camera.position.y - 40, camera.position.z);
+    }
+    R.day = day;
+  }
+
   function update(dt) {
     if (!R.active || state.activeMode !== 'role-play') return;
+    // GTA V day length: 24 hours in 48 real minutes (2 real seconds a minute)
+    R.time = ((R.time === undefined ? 10.5 : R.time) + dt * (24 / 2880)) % 24;
+    applyTimeOfDay();
     ensurePrompt();
     promptAction = nearestPrompt();
     if (promptEl) {
@@ -1977,7 +2099,7 @@
       } else {
         const ns = R.nearestStreet ? R.nearestStreet(head.position.x, head.position.z) : null;
         const nm = landNameAt(head.position.x, head.position.z) || 'NEW YORK';
-        txt = (ns && ns.name ? ns.name + ' · ' : '') + nm;
+        txt = (ns && ns.name ? ns.name + ' · ' : '') + nm + ' · ' + timeClock();
       }
       const el = document.getElementById('weapon-label');
       void el;
@@ -1999,6 +2121,9 @@
     R.active = false; R.ready = false;
     R.land = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
+    R.time = 10.5; R.skyT = -1; R.day = 1;
+    R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
+    R.signMat = null; R.waterMat = null;
     R.bldName = '';
     ensurePrompt();
     const top = document.getElementById('nyc-place');
