@@ -639,6 +639,7 @@
   // ---- Role Play runtime state
   const R = {
     active: false, ready: false, land: [], buildings: [], streets: [], terrain: null,
+    bridges: [],
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
     hillH: null, hCount: 0, HG: 1.9, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: []
@@ -666,13 +667,15 @@
   function worldGroundY(x, z) { return BASE + hillAt(x, z); }
   function elevAt(x, z) { return R.terrain ? Math.max(0, R.terrain.at(lonOf(x), latOf(z))) : 0; }
   function insideObstacle(x, z, r) {
-    // building OBB blocks (slightly smaller than the visual so doorways read)
+    // building OBB blocks, kept tight to the clay walls (the soft block is
+    // rounded at the corners) so every sidewalk, alley and yard stays walkable
+    const rr = (r || 0.42) * 0.5;
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
       const dx = x - b.ox, dz = z - b.oz;
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
       const lx = dx * c - dz * s, lz = dx * s + dz * c;
-      if (Math.abs(lx) < b.w / 2 + r && Math.abs(lz) < b.d / 2 + r) return true;
+      if (Math.abs(lx) < b.w / 2 - 0.16 + rr && Math.abs(lz) < b.d / 2 - 0.16 + rr) return true;
     }
     return false;
   }
@@ -901,6 +904,27 @@
     streetMesh.name = 'nyc-streets';
     root.add(streetMesh);
 
+    // bridges over the Harlem River: the raised deck span from bank to bank is
+    // walkable (the same hump the street ribbon draws), so no bridge is a wall
+    rawStreets.forEach(function (st) {
+      const pts = st.pts, n = pts.length;
+      if (n < 2) return;
+      const ys = new Array(n);
+      for (let i = 0; i < n; i++) ys[i] = inLand(pts[i][0], pts[i][1]) ? worldGroundY(pts[i][0], pts[i][1]) : -1;
+      let i = 0;
+      while (i < n) {
+        if (ys[i] >= 0) { i++; continue; }
+        let a = i - 1, b = i;
+        while (b < n && ys[b] < 0) b++;
+        const A = a >= 0 ? pts[a] : pts[0];
+        const B = b < n ? pts[b] : pts[n - 1];
+        const yA = a >= 0 ? ys[a] : BASE;
+        const yB = b < n ? ys[b] : BASE;
+        R.bridges.push({ ax: A[0], az: A[1], bx: B[0], bz: B[1], yA: yA, yB: yB, w: st.w + 1.9 });
+        i = b;
+      }
+    });
+
     // buildings: smooth oriented clay blocks, colliders for the game
     const gb = new Build(), db = new Build();
     const stPts = [];
@@ -975,10 +999,7 @@
         floors: Math.max(1, Math.round(h / 3.0))
       };
       R.buildings.push(bld);
-      // building collider for the game (axis-aligned box around the OBB)
-      const axw = Math.abs(w * Math.cos(yaw)) + Math.abs(d * Math.sin(yaw));
-      const axd = Math.abs(w * Math.sin(yaw)) + Math.abs(d * Math.cos(yaw));
-      addBoxCollider(axw, h, axd, ox, gy + h / 2 - 0.45, oz);
+      // building collision is handled by the smooth OBB test in blocksAt
 
       // door slab, stoop, awning
       const dcol = rgb(PAL.door), trim = rgb(PAL.trim);
@@ -1280,6 +1301,18 @@
         promptEl.style.display = 'none';
       }
     }
+    // the always-on door button in the HUD: says what the door does right now
+    const be = document.getElementById('btn-enter');
+    if (be) {
+      if (promptAction) {
+        const lb = promptAction.label;
+        be.textContent = lb.indexOf('BACK') === 0 ? 'BACK' : (lb.indexOf('EXIT') === 0 ? 'EXIT' : 'ENTER');
+        be.style.opacity = '1';
+      } else {
+        be.textContent = 'ENTER';
+        be.style.opacity = '0.45';
+      }
+    }
     // the top label: street name + borough, or the room we are in
     ctaLabel: {
       const I = R.interior;
@@ -1309,7 +1342,7 @@
   function reset() {
     disposeInterior();
     R.active = false; R.ready = false;
-    R.land = []; R.buildings = []; R.streets = []; R.doorList = [];
+    R.land = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.bldName = '';
     ensurePrompt();
@@ -1318,16 +1351,35 @@
     if (promptEl) promptEl.style.display = 'none';
     promptAction = null;
   }
+  function bridgeAt(x, z) {
+    const list = R.bridges;
+    if (!list || !list.length) return null;
+    for (let i = 0; i < list.length; i++) {
+      const br = list[i];
+      const dx = br.bx - br.ax, dz = br.bz - br.az;
+      const l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = ((x - br.ax) * dx + (z - br.az) * dz) / l2;
+      if (t < 0 || t > 1) continue;
+      const px = br.ax + dx * t, pz = br.az + dz * t;
+      const off = Math.hypot(x - px, z - pz);
+      if (off <= br.w / 2) return lerp(br.yA, br.yB, t) + Math.sin(t * Math.PI) * 1.1 + 0.12;
+    }
+    return null;
+  }
   function supportY(x, z) {
     if (!R.active) return null;
     if (state.activeMode !== 'role-play') return null;
     if (R.interior) return interiorFloor(x, z);
+    const br = bridgeAt(x, z);
+    if (br !== null) return br;
     return worldGroundY(x, z);
   }
   function blocksAt(x, z, feetY, radius) {
     if (!R.active || state.activeMode !== 'role-play') return false;
     const r = radius || 0.42;
     if (R.interior) return insideHitObstacle(x, z, r);
+    if (bridgeAt(x, z) !== null) return insideObstacle(x, z, r);
     if (!inLand(x, z)) return true;
     return insideObstacle(x, z, r);
   }

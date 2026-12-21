@@ -274,6 +274,7 @@
   #btn-crouch { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(44px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   #btn-swap { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(164px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   body.in-match .rp-hide { display: none !important; }
+  #btn-enter { right: calc(94px + env(safe-area-inset-right, 0px)); bottom: calc(222px + env(safe-area-inset-bottom, 0px)); width: 58px; height: 52px; font-size: 8px; background: #1a1a1a; color: #f7f4ee; }
   #nyc-prompt { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 12; display: none; }
   #nyc-prompt button { font-family: inherit; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;
     padding: 11px 18px; border: 2px solid #f7f4ee; background: #1a1a1a; color: #f7f4ee; }
@@ -1641,6 +1642,7 @@
   <div id="btn-crouch" class="touch-btn hud-movable">DUCK</div>
   <div id="btn-swap" class="touch-btn hud-movable">SWAP</div>
   <div id="btn-inspect" class="touch-btn hud-movable">INSPECT</div>
+  <div id="btn-enter" class="touch-btn hud-movable">ENTER</div>
   <div id="btn-reload" class="touch-btn hud-movable">RLD</div>
   <div id="btn-grapple" class="touch-btn hud-movable">HOOK 2</div>
   <div id="btn-throw" class="touch-btn hud-movable">FRAG 2</div>
@@ -21066,11 +21068,14 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   killCardEl.classList.remove('show');
   killFlashEl.style.opacity = '0';
   btnCrouch.classList.remove('active');
-  // Role Play HUD: no inspect, no melee / tomahawk, no grapple hook, no throw
+  // Role Play HUD: no inspect, no melee / tomahawk, no grapple hook, no throw;
+  // a door button sits in their place while the door prompt stays on screen
   ['btn-inspect', 'btn-grapple', 'btn-throw', 'btn-antibiotic'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('rp-hide', isRolePlay);
   });
+  const enterDoorBtn = document.getElementById('btn-enter');
+  if (enterDoorBtn) enterDoorBtn.classList.toggle('rp-hide', !isRolePlay);
   if (isRolePlay) {
     state.perspective = 'third';
     loadoutState.activeSlot = 'primary';
@@ -21699,7 +21704,7 @@ function cycleEquippedLoadoutSlot(forceSlot = null) {
       const ri = rpOrder.indexOf(loadoutState.activeSlot);
       loadoutState.activeSlot = rpOrder[(ri + 1) % rpOrder.length];
     }
-    applyEquippedWeaponToRig(false, null, true);
+    applyEquippedWeaponToRig(false, null, false);
     updateHUD();
     return;
   }
@@ -25042,6 +25047,16 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
   e.stopPropagation();
   swapWeapon();
 }, { passive: false });
+const btnEnterDoor = document.getElementById('btn-enter');
+if (btnEnterDoor) {
+  btnEnterDoor.addEventListener('touchstart', (e) => {
+    if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+    if (state.activeMode !== 'role-play' || typeof NYCRolePlay === 'undefined') return;
+    e.preventDefault();
+    e.stopPropagation();
+    NYCRolePlay.interact();
+  }, { passive: false });
+}
 document.getElementById('btn-inspect').addEventListener('touchstart', (e) => {
   e.preventDefault();
   e.stopPropagation();
