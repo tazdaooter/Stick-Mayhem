@@ -7100,6 +7100,7 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
     }
   }
 
+  if (isGtaMoveMode(state.activeMode)) resetGtaCharacterPose(botGroup.userData);
   mapWorldGroup.add(botGroup);
   targets.push(botGroup);
   return botGroup;
@@ -7117,7 +7118,7 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
 //  - Euphoria-style ragdoll: buckle, launch, flail, tumble, settle, limp
 // ============================================================================
 const GTA_MOVE = {
-  runSpeed: 6.3,          // GTA / FiveM modes run a little slower and heavier
+  runSpeed: 5.8,          // GTA / FiveM modes run a little slower and heavier
   runCycle: 0.533,        // measured red-hood run cycle (s)
   sprintCycle: 0.46,      // measured sprint cycle (s)
   adsCycle: 0.62,         // measured one-hand aim walk cycle (s)
@@ -7186,11 +7187,16 @@ function resetGtaCharacterPose(d) {
   }
   if (d.torsoMesh) d.torsoMesh.rotation.set(0, 0, 0);
   if (d.headMesh) d.headMesh.rotation.set(0, 0, 0);
-  [d.leftArm, d.rightArm, d.leftLeg, d.rightLeg].forEach((limb) => {
+  [d.leftArm, d.rightArm].forEach((limb) => {
     if (!limb) return;
     limb.rootPivot.rotation.set(0, 0, 0);
     limb.jointPivot.rotation.set(0, 0, 0);
-    limb.rootPivot.quaternion.set(0, 0, 0, 1);
+  });
+  // a relaxed standing knee bend: feet flat on the floor, never sunk into it
+  [d.leftLeg, d.rightLeg].forEach((limb) => {
+    if (!limb) return;
+    limb.rootPivot.rotation.set(-0.38, 0, 0);
+    limb.jointPivot.rotation.set(0.78, 0, 0);
   });
   if (d.leftShoulderJoint) d.leftShoulderJoint.rotation.set(0, 0, 0);
   if (d.rightShoulderJoint) d.rightShoulderJoint.rotation.set(0, 0, 0);
@@ -7324,7 +7330,7 @@ function updateGtaRagdollPose(d, dt) {
   if (d.gunHolder) d.gunHolder.visible = false;
   // soft ragdoll joints: the limbs and torso ease between frames so the flail
   // never pops, and the impact blends out of whatever pose she was in
-  const rk = 1 - Math.exp(-24 * dt);
+  const rk = 1 - Math.exp(-18 * dt);
 
   R.t += dt;
   const t = R.t;
@@ -7343,11 +7349,11 @@ function updateGtaRagdollPose(d, dt) {
       -R.lx * 0.55 * buckle + flailB * 0.05, rk);
     if (torso) gtaLerpRot(torso, 0.34 * buckle + flail * 0.09, 0, -R.lx * 0.16 * buckle, rk);
     if (headP) gtaLerpRot(headP, 0.30 * buckle + flail * 0.12, flailB * 0.06, 0, rk);
-    // knees give way and the legs fold under her
-    gtaLerpRot(ll.rootPivot, -0.50 * buckle + flail * 0.10, 0, -0.04, rk);
-    gtaLerpRot(rl.rootPivot, -0.50 * buckle - flail * 0.10, 0, 0.04, rk);
-    gtaLerpRot(ll.jointPivot, 0.30 + 1.05 * buckle, 0, 0, rk);
-    gtaLerpRot(rl.jointPivot, 0.30 + 1.05 * buckle, 0, 0, rk);
+    // knees give way from her standing bend: they only fold deeper, no snap
+    gtaLerpRot(ll.rootPivot, -0.38 - 0.32 * buckle + flail * 0.10, 0, -0.04, rk);
+    gtaLerpRot(rl.rootPivot, -0.38 - 0.32 * buckle - flail * 0.10, 0, 0.04, rk);
+    gtaLerpRot(ll.jointPivot, 0.78 + 0.55 * buckle, 0, 0, rk);
+    gtaLerpRot(rl.jointPivot, 0.78 + 0.55 * buckle, 0, 0, rk);
     // arms fly out for balance, elbows bent
     gtaLerpRot(la.rootPivot, -0.25 - 0.55 * buckle + flail * 0.48, 0.15, -0.45 - 0.55 * buckle, rk);
     gtaLerpRot(la.jointPivot, -0.65 + flail * 0.48, 0, 0, rk);
@@ -7380,12 +7386,12 @@ function updateGtaRagdollPose(d, dt) {
   gtaLerpRot(rl.jointPivot, 0.55 - 0.15 * fallK - flailB * 0.22, 0, 0, rk);
   // arms fling overhead / out, then come to rest spread on the floor
   gtaLerpRot(la.rootPivot,
-    -0.50 - 0.55 * (1 - fallK) + flail * 0.55,
+    -0.50 - 0.40 * (1 - fallK) + flail * 0.55,
     0.25,
     -0.55 - 0.65 * fallK - flailB * 0.30, rk);
   gtaLerpRot(la.jointPivot, -0.55 + flailB * 0.48, 0, 0, rk);
   gtaLerpRot(ra.rootPivot,
-    -0.50 - 0.55 * (1 - fallK) - flail * 0.55,
+    -0.50 - 0.40 * (1 - fallK) - flail * 0.55,
     -0.25,
     0.55 + 0.65 * fallK + flailB * 0.30, rk);
   gtaLerpRot(ra.jointPivot, -0.55 - flailB * 0.48, 0, 0, rk);
@@ -7466,6 +7472,7 @@ function applyGtaModeBody(d, dt) {
   // landing squash after a jump or fall: the knees take the hit smoothly
   if (air) {
     d.gtaWasAir = true;
+    d.gtaLandT = 0;
     d.gtaFallSpeed = Math.max(d.gtaFallSpeed || 0, -(d.velY || 0));
   } else if (d.gtaWasAir) {
     d.gtaWasAir = false;
@@ -7476,7 +7483,7 @@ function applyGtaModeBody(d, dt) {
   let landQ = 0;
   if ((d.gtaLandT || 0) > 0) {
     d.gtaLandT = Math.max(0, d.gtaLandT - dt);
-    if (!sliding) {
+    if (!sliding && grounded) {
       landQ = Math.sin((1 - d.gtaLandT / 0.22) * Math.PI) * (d.gtaLandPower || 0.5);
     }
   }
@@ -25756,7 +25763,9 @@ function updateBotsArticulationAndAI(dt) {
         d.gtaLandPower = 0;
         d.gtaFallSpeed = 0;
         d.gtaWasAir = false;
-        if (d.bodyRig) {
+        if (isGtaMoveMode(state.activeMode)) {
+          resetGtaCharacterPose(d);
+        } else if (d.bodyRig) {
           d.bodyRig.rotation.set(0, 0, 0);
           d.bodyRig.position.set(0, 0.90, 0);
         }
@@ -26119,7 +26128,7 @@ function updateBotsArticulationAndAI(dt) {
       }
     } else {
       if (d.ropeMesh) d.ropeMesh.visible = false;
-      const gtaBotSpeed = isGtaMoveMode(state.activeMode) ? 0.88 : 1;
+      const gtaBotSpeed = isGtaMoveMode(state.activeMode) ? 0.85 : 1;
       const moveSpeed = (d.aiTacSprintTimer > 0 ? 8.6 : (d.aiIsADS ? 4.4 : 6.4)) * gtaBotSpeed;
       let desiredVx = 0;
       let desiredVz = 0;
