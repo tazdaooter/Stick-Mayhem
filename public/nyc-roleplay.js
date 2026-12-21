@@ -77,6 +77,74 @@
     });
   }
 
+  // a downloaded photo texture turned into a neutral detail map (grayscale,
+  // averaged bright): the shader multiplies it over the clay vertex colours,
+  // the way a big game draws surface detail without repainting the world
+  function detailTexture(url, ground) {
+    return loadImage(url).then(function (img) {
+      const S = 256;
+      const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(img, 0, 0, S, S);
+      const im = ctx.getImageData(0, 0, S, S), d = im.data;
+      const lum = new Float32Array(S * S);
+      let sum = 0;
+      for (let i = 0; i < S * S; i++) {
+        const l = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
+        lum[i] = l; sum += l;
+      }
+      const mean = sum / (S * S) || 1;
+      for (let i = 0; i < S * S; i++) {
+        let v = 0.96 + (lum[i] / mean - 1) * 0.62;
+        v = Math.max(0.6, Math.min(1.34, v));
+        const g = Math.round(v * 255);
+        d[i * 4] = g; d[i * 4 + 1] = g; d[i * 4 + 2] = g; d[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(im, 0, 0);
+      if (ground) {
+        // paving joints drawn on top: a slab grid every tile
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = 'rgb(150,150,150)';
+        ctx.fillRect(0, 0, S, 3); ctx.fillRect(0, 0, 3, S);
+        ctx.fillRect(0, S / 2 - 1, S, 3); ctx.fillRect(S / 2 - 1, 0, 3, S);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.LinearEncoding;
+      return tex;
+    }).catch(function () { return null; });
+  }
+
+  // plain drawn ground grain (no download needed): soft mottling + speckle
+  function groundDetailTexture() {
+    const S = 256, cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+    const ctx = cv.getContext('2d');
+    const im = ctx.createImageData(S, S), d = im.data;
+    let seed = 20240917;
+    function rnd() { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; }
+    const N = 16, grid = [];
+    for (let i = 0; i < N * N; i++) grid.push(rnd());
+    function at(ix, iy) { return grid[(iy & (N - 1)) * N + (ix & (N - 1))]; }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const fx = x / S * N, fy = y / S * N;
+      const ix = Math.floor(fx), iy = Math.floor(fy), ax = fx - ix, ay = fy - iy;
+      const sx = ax * ax * (3 - 2 * ax), sy = ay * ay * (3 - 2 * ay);
+      const v00 = at(ix, iy), v10 = at(ix + 1, iy), v01 = at(ix, iy + 1), v11 = at(ix + 1, iy + 1);
+      let v = (v00 + (v10 - v00) * sx) * (1 - sy) + (v01 + (v11 - v01) * sx) * sy;
+      v = 0.88 + (v - 0.5) * 0.22 + (rnd() - 0.5) * 0.13;
+      v = Math.max(0.6, Math.min(1.25, v));
+      const g = Math.round(v * 255), i = (y * S + x) * 4;
+      d[i] = g; d[i + 1] = g; d[i + 2] = g; d[i + 3] = 255;
+    }
+    ctx.putImageData(im, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
   // ---- rings & clipping (shared with the preview page)
   function clipPoly(ring, w, s, e, n) {
     let pts = ring;
@@ -205,7 +273,7 @@
     };
     return GEO;
   }
-  function Build() { this.p = []; this.n = []; this.c = []; this.i = []; this.v = 0; }
+  function Build() { this.p = []; this.n = []; this.c = []; this.u = []; this.i = []; this.v = 0; }
   Build.prototype.add = function (geo, x, y, z, sx, sy, sz, yaw, color, colorTop) {
     const pos = geo.attributes.position.array, nor = geo.attributes.normal.array, idx = geo.index.array;
     const cs = Math.cos(yaw || 0), sn = Math.sin(yaw || 0);
@@ -232,10 +300,13 @@
   };
   // a real building footprint extruded straight up: clay prism with a roof and
   // softly shaded walls, so streets and sidewalks are never swallowed by a
-  // bounding box around a diagonal or L-shaped building
-  Build.prototype.prism = function (ring, yBase, h, col, roofCol) {
+  // bounding box around a diagonal or L-shaped building. Walls and roof get
+  // world-scale UVs so the brick and roof detail textures tile them properly.
+  Build.prototype.prism = function (ring, yBase, h, col, roofCol, roofB) {
     const n = ring.length;
     if (n < 3) return;
+    const rb = roofB || this;
+    const US = 3.2, RS = 8.0;
     const contour = ring.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
     let faces = [];
     try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = []; }
@@ -246,32 +317,36 @@
       const ord = ny >= 0 ? [ia, ib, ic] : [ia, ic, ib];
       for (let q = 0; q < 3; q++) {
         const p = ring[ord[q]];
-        this.p.push(p[0], yBase + h, p[1]);
-        this.n.push(0, 1, 0);
-        this.c.push(roofCol[0], roofCol[1], roofCol[2]);
+        rb.p.push(p[0], yBase + h, p[1]);
+        rb.n.push(0, 1, 0);
+        rb.c.push(roofCol[0], roofCol[1], roofCol[2]);
+        rb.u.push(p[0] / RS, p[1] / RS);
       }
-      const base = this.v; this.i.push(base, base + 1, base + 2); this.v += 3;
+      const base = rb.v; rb.i.push(base, base + 1, base + 2); rb.v += 3;
     }
     const A = signedArea(ring) >= 0 ? 1 : -1;
     const bot = [col[0] * 0.86, col[1] * 0.86, col[2] * 0.86];
     const top = [col[0], col[1], col[2]];
     const y0 = yBase, y1 = yBase + h;
+    const v0 = y0 / US, v1 = y1 / US;
     for (let e = 0; e < n; e++) {
       const p = ring[e], q = ring[(e + 1) % n];
       const dx = q[0] - p[0], dz = q[1] - p[1];
       const l = Math.hypot(dx, dz);
       if (l < 1e-4) continue;
       const nx = dz / l * A, nz = -dx / l * A;
+      const u1 = l / US;
       const P = A > 0
-        ? [[p[0], y0, p[1], bot], [p[0], y1, p[1], top], [q[0], y1, q[1], top],
-           [p[0], y0, p[1], bot], [q[0], y1, q[1], top], [q[0], y0, q[1], bot]]
-        : [[p[0], y0, p[1], bot], [q[0], y0, q[1], bot], [q[0], y1, q[1], top],
-           [p[0], y0, p[1], bot], [q[0], y1, q[1], top], [p[0], y1, p[1], top]];
+        ? [[p[0], y0, p[1], bot, 0, v0], [p[0], y1, p[1], top, 0, v1], [q[0], y1, q[1], top, u1, v1],
+           [p[0], y0, p[1], bot, 0, v0], [q[0], y1, q[1], top, u1, v1], [q[0], y0, q[1], bot, u1, v0]]
+        : [[p[0], y0, p[1], bot, 0, v0], [q[0], y0, q[1], bot, u1, v0], [q[0], y1, q[1], top, u1, v1],
+           [p[0], y0, p[1], bot, 0, v0], [q[0], y1, q[1], top, u1, v1], [p[0], y1, p[1], top, 0, v1]];
       for (let k = 0; k < 6; k++) {
         const v = P[k];
         this.p.push(v[0], v[1], v[2]);
         this.n.push(nx, 0, nz);
         this.c.push(v[3][0], v[3][1], v[3][2]);
+        this.u.push(v[4], v[5]);
       }
       const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
     }
@@ -281,6 +356,7 @@
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    if (this.u.length === this.v * 2) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setIndex(this.i);
     g.computeBoundingSphere();
     return g;
@@ -784,7 +860,15 @@
   async function build() {
     reset();
     const G = geos();
-    const [land, rawBuildings, rawStreets] = await Promise.all([loadLand(), loadBuildings(), loadStreets()]);
+    // surface detail maps (CC0 Poly Haven photos turned into neutral tiled
+    // detail, plus a drawn ground grain) load alongside the city data
+    const texP = Promise.all([
+      detailTexture('textures/asphalt.jpg'),
+      detailTexture('textures/sidewalk.jpg', true),
+      detailTexture('textures/brick.jpg'),
+      detailTexture('textures/roof.jpg')
+    ]).then(function (t) { t.push(groundDetailTexture()); return t; });
+    const [land, rawBuildings, rawStreets, texes] = await Promise.all([loadLand(), loadBuildings(), loadStreets(), texP]);
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
     R.land = land; R.terrain = terrain; R.streets = rawStreets;
@@ -794,6 +878,11 @@
     R.root = root;
     const clayMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     R.clayMat = clayMat;
+    const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[0] || null });
+    const walkMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[1] || null });
+    const wallMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[2] || null });
+    const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[3] || null });
+    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[4] || null });
 
     // water
     const water = new THREE.Mesh(new THREE.PlaneGeometry(GAME + 80, GAME + 80), new THREE.MeshLambertMaterial({ color: PAL.water }));
@@ -892,6 +981,7 @@
             const t = smooth01(flat[k] / 6);
             const cc = mixc(hillCol, hillCol2, t * 0.55);
             hb.c.push(cc[0], cc[1], cc[2]);
+            hb.u.push(vx / 10, vz / 10);
           }
         }
         const a = vid[ks[0]], b = vid[ks[1]], c = vid[ks[2]], d = vid[ks[3]];
@@ -901,19 +991,23 @@
     const hillGeo = new THREE.BufferGeometry();
     hillGeo.setAttribute('position', new THREE.Float32BufferAttribute(hillPos, 3));
     hillGeo.setAttribute('color', new THREE.Float32BufferAttribute(hb.c, 3));
+    hillGeo.setAttribute('uv', new THREE.Float32BufferAttribute(hb.u, 2));
     hillGeo.setIndex(hb.i);
     hillGeo.computeVertexNormals();
     hillGeo.computeBoundingSphere();
-    const hillMesh = new THREE.Mesh(hillGeo, clayMat);
+    const hillMesh = new THREE.Mesh(hillGeo, groundMat);
     hillMesh.name = 'nyc-hills';
     root.add(hillMesh);
 
-    // streets: smooth ribbons (bridges lift over the river)
-    const sb = new Build();
+    // streets: smooth ribbons (bridges lift over the river). Roads, sidewalks
+    // and the painted markings are separate meshes, each with the right surface
+    const sbWalk = new Build(), sbRoad = new Build(), sbMark = new Build();
     const roadCol = rgb(PAL.road), walkCol = rgb(PAL.sidewalk);
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const walkProf = [[-0.5, 0.0], [-0.46, 0.12], [0, 0.16], [0.46, 0.12], [0.5, 0.0]];
-    function ribbon(bld, pts, width, prof, col, yOff, lift) {
+    const markProf = [[-0.5, 0.0], [0.5, 0.0]];
+    const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
+    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv) {
       const n = pts.length;
       if (n < 2) return;
       const ys = new Array(n);
@@ -951,6 +1045,7 @@
             bld.p.push(vv[0], vv[1], vv[2]);
             bld.n.push(0, 1, 0);
             bld.c.push(col[0], col[1], col[2]);
+            if (uvDiv) bld.u.push(vv[0] / uvDiv, vv[2] / uvDiv);
           }
           const base = bld.v; bld.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); bld.v += 6;
         }
@@ -962,12 +1057,35 @@
       let anyLand = false;
       for (let i = 0; i < pts.length; i++) if (inLand(pts[i][0], pts[i][1])) { anyLand = true; break; }
       if (!anyLand) return;
-      ribbon(sb, pts, st.w + SW * 2, walkProf, walkCol, 0.02, 1.4);
-      ribbon(sb, pts, st.w, crossProf, roadCol, 0.04, 1.4);
+      ribbon(sbWalk, pts, st.w + SW * 2, walkProf, walkCol, 0.02, 1.4, 3.0);
+      ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 1.4, 7.0);
+      // painted road markings: yellow centre line on every street, white
+      // parking-lane lines on the avenues
+      if (st.w >= 8.5) ribbon(sbMark, pts, 0.2, markProf, lineY, 0.132, 1.4, 0);
+      if (st.w >= 13) {
+        for (const side of [1, -1]) {
+          const off = (st.w / 2 - 3.1) * side;
+          const op = [];
+          for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+            let dx = b[0] - a[0], dz = b[1] - a[1];
+            const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+            op.push([p[0] + dz * off, p[1] - dx * off]);
+          }
+          ribbon(sbMark, op, 0.13, markProf, lineW, 0.132, 1.4, 0);
+        }
+      }
     });
-    const streetMesh = new THREE.Mesh(sb.geo(), clayMat);
-    streetMesh.name = 'nyc-streets';
-    root.add(streetMesh);
+    const walkMesh = new THREE.Mesh(sbWalk.geo(), walkMat);
+    walkMesh.name = 'nyc-sidewalks';
+    root.add(walkMesh);
+    const roadMesh = new THREE.Mesh(sbRoad.geo(), roadMat);
+    roadMesh.name = 'nyc-roads';
+    root.add(roadMesh);
+    const markMesh = new THREE.Mesh(sbMark.geo(), clayMat);
+    markMesh.name = 'nyc-road-marks';
+    root.add(markMesh);
 
     // bridges over the Harlem River: the raised deck span from bank to bank is
     // walkable (the same hump the street ribbon draws), so no bridge is a wall
@@ -991,7 +1109,7 @@
     });
 
     // buildings: smooth oriented clay blocks, colliders for the game
-    const gb = new Build(), db = new Build();
+    const gb = new Build(), gbRoof = new Build(), db = new Build();
     const stPts = [];
     rawStreets.forEach(function (st) {
       for (let i = 0; i < st.pts.length; i++) stPts.push({ x: st.pts[i][0], z: st.pts[i][1], name: st.name, w: st.w });
@@ -1063,7 +1181,7 @@
       const roofCol = mixc(col, rgb(PAL.roof), 0.55);
       // the walls are the real footprint: an extruded clay prism, not a box,
       // so every street and sidewalk around it keeps its true width
-      gb.prism(ring, gy - 0.45, h + 0.45, col, roofCol);
+      gb.prism(ring, gy - 0.45, h + 0.45, col, roofCol, gbRoof);
 
       // door on the wall that faces the nearest street
       const ns = nearestStreet(ox, oz);
@@ -1163,9 +1281,12 @@
       }
       R.doorList.push(bld);
     });
-    const bldMesh = new THREE.Mesh(gb.geo(), clayMat);
+    const bldMesh = new THREE.Mesh(gb.geo(), wallMat);
     bldMesh.name = 'nyc-buildings';
     root.add(bldMesh);
+    const roofMesh = new THREE.Mesh(gbRoof.geo(), roofMat);
+    roofMesh.name = 'nyc-roofs';
+    root.add(roofMesh);
     const doorMesh = new THREE.Mesh(db.geo(), clayMat);
     doorMesh.name = 'nyc-doors';
     root.add(doorMesh);
