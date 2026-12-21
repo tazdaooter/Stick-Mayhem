@@ -1240,11 +1240,11 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(PAL.sky);
-    scene.add(new THREE.HemisphereLight(0xfff8ec, 0x8a8272, 0.95));
-    const sunLight = new THREE.DirectionalLight(0xfff2dd, 0.72);
+    scene.add(new THREE.HemisphereLight(0xfff8ec, 0x8a8272, 0.55));
+    const sunLight = new THREE.DirectionalLight(0xfff2dd, 0.42);
     sunLight.position.set(80, 160, 60);
     scene.add(sunLight);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.10));
     const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 900);
 
     function progress(text, frac) { if (ui.onProgress) ui.onProgress(text, frac); }
@@ -1259,8 +1259,8 @@
     const world = buildWorld(land, rawBuildings, rawStreets, terrain);
     scene.add(world.root);
 
-    const orbit = { yaw: 0.55, pitch: 0.82, dist: 300, target: new THREE.Vector3(0, 3, 0) };
-    const HOME = { yaw: 0.55, pitch: 0.82, dist: 300, tx: 0, ty: 3, tz: 0 };
+    const orbit = { yaw: 0.55, pitch: 0.78, dist: 430, target: new THREE.Vector3(0, 4, 0) };
+    const HOME = { yaw: 0.55, pitch: 0.78, dist: 430, tx: 0, ty: 4, tz: 0 };
     let dirty = true;
 
     const state = {
