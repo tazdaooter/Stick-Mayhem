@@ -1004,7 +1004,6 @@
     const sbWalk = new Build(), sbRoad = new Build(), sbMark = new Build();
     const roadCol = rgb(PAL.road), walkCol = rgb(PAL.sidewalk);
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
-    const walkProf = [[-0.5, 0.0], [-0.46, 0.12], [0, 0.16], [0.46, 0.12], [0.5, 0.0]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
     function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv) {
@@ -1057,8 +1056,13 @@
       let anyLand = false;
       for (let i = 0; i < pts.length; i++) if (inLand(pts[i][0], pts[i][1])) { anyLand = true; break; }
       if (!anyLand) return;
-      ribbon(sbWalk, pts, st.w + SW * 2, walkProf, walkCol, 0.02, 1.4, 3.0);
       ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 1.4, 7.0);
+      // sidewalks: two raised kerb strips either side of the carriageway, with
+      // the middle dropped below the road so the asphalt and its paint show
+      const Wtot = st.w + SW * 2, rr = st.w / (2 * Wtot);
+      const walkProfSt = [[-0.5, 0.0], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.16], [-rr, 0.02],
+        [rr, 0.02], [rr, 0.16], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, 0.0]];
+      ribbon(sbWalk, pts, Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0);
       // painted road markings: yellow centre line on every street, white
       // parking-lane lines on the avenues
       if (st.w >= 8.5) ribbon(sbMark, pts, 0.2, markProf, lineY, 0.132, 1.4, 0);
