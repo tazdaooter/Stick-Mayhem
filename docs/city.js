@@ -828,7 +828,7 @@
     // trunk: 4-sided prism
     for (let i = 0; i < 4; i++) {
       const a0 = i / 4 * Math.PI * 2, a1 = (i + 1) / 4 * Math.PI * 2;
-      world.plain.quad(
+      world.detail.quad(
         [x + Math.cos(a0) * 0.0004, 0, z + Math.sin(a0) * 0.0004],
         [x + Math.cos(a1) * 0.0004, 0, z + Math.sin(a1) * 0.0004],
         [x + Math.cos(a1) * 0.0003, th, z + Math.sin(a1) * 0.0003],
@@ -836,7 +836,7 @@
         trunk, Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)
       );
     }
-    lowSphere(world.plain, x, th + r * 0.75, z, r, leaf, 2, 5);
+    lowSphere(world.detail, x, th + r * 0.75, z, r, leaf, 2, 5);
   }
 
   function addTrees(world) {
@@ -918,8 +918,8 @@
           const side = world.rng() < 0.5 ? 1 : -1;
           const off = (st.w / 2 + 0.0006) * side;
           const hx = x0 + dx * t - uz * off, hz = z0 + dz * t + ux * off;
-          revolve(world.plain, hx, 0, hz, 0.00026, 0.00023, 0.0006, 4, bodyCol);
-          revolve(world.plain, hx, 0.0006, hz, 0.0003, 0.00011, 0.00022, 4, capCol);
+          revolve(world.detail, hx, 0, hz, 0.00026, 0.00023, 0.0006, 4, bodyCol);
+          revolve(world.detail, hx, 0.0006, hz, 0.0003, 0.00011, 0.00022, 4, capCol);
           placed++;
           next += spacing;
         }
@@ -951,12 +951,12 @@
     const cw = Math.max(0.0018, Math.min(0.005, (maxX - minX) * 0.22));
     const cd = Math.max(0.0018, Math.min(0.005, (maxZ - minZ) * 0.22));
     // the lift / stair core
-    box(world.plain, cx + 0.0003, 0, cz + 0.0003, cw, h - 0.0004, cd, 0, core);
+    box(world.detail, cx + 0.0003, 0, cz + 0.0003, cw, h - 0.0004, cd, 0, core);
     for (let k = 1; k < floors; k++) {
       const y = k * fh;
       for (let i = 0; i < faces.length; i++) {
         const a = inner[faces[i][0]], bb = inner[faces[i][1]], c = inner[faces[i][2]];
-        world.plain.tri(a[0], y, a[1], bb[0], y, bb[1], c[0], y, c[1], floorCol, 0, 1, 0);
+        world.detail.tri(a[0], y, a[1], bb[0], y, bb[1], c[0], y, c[1], floorCol, 0, 1, 0);
       }
       const pieces = 1 + (rng() < 0.4 ? 1 : 0);
       for (let j = 0; j < pieces; j++) {
@@ -967,18 +967,18 @@
           if (pointInRing(fx, fz, inner) && Math.hypot(fx - cx, fz - cz) > Math.max(cw, cd) * 0.85) ok = true;
         }
         if (!ok) continue;
-        box(world.plain, fx, y, fz, 0.0012 + rng() * 0.0012, 0.0006 + rng() * 0.0004, 0.0007 + rng() * 0.0008, rng() * Math.PI, rng() < 0.5 ? f1 : f2);
+        box(world.detail, fx, y, fz, 0.0012 + rng() * 0.0012, 0.0006 + rng() * 0.0004, 0.0007 + rng() * 0.0008, rng() * Math.PI, rng() < 0.5 ? f1 : f2);
       }
       if (rng() < 0.35) {
         const px = cx + (rng() - 0.5) * (maxX - minX) * 0.5, pz = cz + (rng() - 0.5) * (maxZ - minZ) * 0.5;
-        if (pointInRing(px, pz, inner)) box(world.plain, px, y, pz, 0.0005, fh - 0.0002, 0.0005, 0, core);
+        if (pointInRing(px, pz, inner)) box(world.detail, px, y, pz, 0.0005, fh - 0.0002, 0.0005, 0, core);
       }
     }
     // lobby columns
     for (let i = 0; i < 4; i++) {
       const px = cx + (i % 2 === 0 ? -1 : 1) * Math.max(0.0011, (maxX - minX) * 0.17);
       const pz = cz + (i < 2 ? -1 : 1) * Math.max(0.0011, (maxZ - minZ) * 0.17);
-      if (pointInRing(px, pz, inner)) box(world.plain, px, 0.0002, pz, 0.0006, Math.min(fh, 0.0028), 0.0006, 0, core);
+      if (pointInRing(px, pz, inner)) box(world.detail, px, 0.0002, pz, 0.0006, Math.min(fh, 0.0028), 0.0006, 0, core);
     }
   }
 
@@ -1024,7 +1024,7 @@
 
     if (hollow || (b.area > 110 && rng() < 0.5 && bestL > 0.008)) {
       const dw = 0.0011, dh = Math.min(0.0022, h * 0.85), o = 0.00035;
-      world.plain.quad(
+      world.detail.quad(
         [mx - ux * dw / 2 + nx * o, 0.0002, mz - uz * dw / 2 + nz * o],
         [mx + ux * dw / 2 + nx * o, 0.0002, mz + uz * dw / 2 + nz * o],
         [mx + ux * dw / 2 + nx * o, dh, mz + uz * dw / 2 + nz * o],
@@ -1035,14 +1035,14 @@
       const ow2 = dw / 2 + 0.0003, stepH = 0.00045, stepD = 0.0008;
       const sp = function (s, oo, y) { return [mx + ux * s + nx * (0.0001 + oo), y, mz + uz * s + nz * (0.0001 + oo)]; };
       const stopCol = rgb(C.stoop);
-      world.plain.quad(sp(-ow2, 0, stepH), sp(ow2, 0, stepH), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, 0, 1, 0);
-      world.plain.quad(sp(-ow2, stepD, 0), sp(ow2, stepD, 0), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, nx, 0, nz);
+      world.detail.quad(sp(-ow2, 0, stepH), sp(ow2, 0, stepH), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, 0, 1, 0);
+      world.detail.quad(sp(-ow2, stepD, 0), sp(ow2, stepD, 0), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, nx, 0, nz);
       const l0 = sp(-ow2, 0, 0), l1 = sp(-ow2, stepD, 0), l2 = sp(-ow2, stepD, stepH), l3 = sp(-ow2, 0, stepH);
-      world.plain.tri(l0[0], l0[1], l0[2], l1[0], l1[1], l1[2], l2[0], l2[1], l2[2], stopCol, -ux, 0, -uz);
-      world.plain.tri(l0[0], l0[1], l0[2], l2[0], l2[1], l2[2], l3[0], l3[1], l3[2], stopCol, -ux, 0, -uz);
+      world.detail.tri(l0[0], l0[1], l0[2], l1[0], l1[1], l1[2], l2[0], l2[1], l2[2], stopCol, -ux, 0, -uz);
+      world.detail.tri(l0[0], l0[1], l0[2], l2[0], l2[1], l2[2], l3[0], l3[1], l3[2], stopCol, -ux, 0, -uz);
       const r0 = sp(ow2, 0, 0), r1 = sp(ow2, stepD, 0), r2 = sp(ow2, stepD, stepH), r3 = sp(ow2, 0, stepH);
-      world.plain.tri(r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], r2[0], r2[1], r2[2], stopCol, ux, 0, uz);
-      world.plain.tri(r0[0], r0[1], r0[2], r2[0], r2[1], r2[2], r3[0], r3[1], r3[2], stopCol, ux, 0, uz);
+      world.detail.tri(r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], r2[0], r2[1], r2[2], stopCol, ux, 0, uz);
+      world.detail.tri(r0[0], r0[1], r0[2], r2[0], r2[1], r2[2], r3[0], r3[1], r3[2], stopCol, ux, 0, uz);
     }
     if (hollow) addInterior(world, b, rng);
     // rooftop water tank on some roofs (the classic NYC silhouette)
@@ -1054,8 +1054,8 @@
         if (pointInRing(px2, pz2, ring)) { tx = px2; tz = pz2; break; }
       }
       const r = 0.0018 + rng() * 0.0008;
-      revolve(world.plain, tx, h + 0.0006, tz, r, r * 0.92, 0.0034, 6, rgb(C.tank));
-      revolve(world.plain, tx, h + 0.004, tz, r * 1.1, 0, 0.0016, 6, rgb(C.tankRoof));
+      revolve(world.detail, tx, h + 0.0006, tz, r, r * 0.92, 0.0034, 6, rgb(C.tank));
+      revolve(world.detail, tx, h + 0.004, tz, r * 1.1, 0, 0.0016, 6, rgb(C.tankRoof));
     }
     // parapet edge around the roof of the cutaway buildings
     if (hollow) {
@@ -1664,12 +1664,68 @@
     addBridge(world, [40.8465, -73.9460], [40.8525, -73.9700], 36, 0.065, 184, 'steel', 'George Washington Bridge');
   }
 
+  // ----------------------------------------------------------------- tiling for frustum culling
+  // The city is one static build, cut into fixed 6 km tiles only so three.js can skip the
+  // tiles that are off screen (and the phone draws a handful instead of the whole map at once).
+  const TILE = 6, TILE_X0 = -14, TILE_Z0 = -40, TILE_NX = 9, TILE_NZ = 11;
+  function makeTileMeshes(batch, material, name) {
+    const tris = Math.round(batch.n / 3);
+    const nx = TILE_NX, nz = TILE_NZ;
+    const counts = new Int32Array(nx * nz);
+    const tileOf = new Uint16Array(tris);
+    const pos = batch.pos, uvOn = !!batch.uv;
+    for (let t = 0; t < tris; t++) {
+      const i = t * 9;
+      const cx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3;
+      const cz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3;
+      let ix = Math.floor((cx - TILE_X0) / TILE);
+      let iz = Math.floor((cz - TILE_Z0) / TILE);
+      if (ix < 0) ix = 0; else if (ix >= nx) ix = nx - 1;
+      if (iz < 0) iz = 0; else if (iz >= nz) iz = nz - 1;
+      const k = iz * nx + ix;
+      tileOf[t] = k;
+      counts[k]++;
+    }
+    const meshes = [];
+    const indexOfTile = new Int32Array(nx * nz).fill(-1);
+    for (let k = 0; k < nx * nz; k++) {
+      const c = counts[k];
+      if (!c) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c * 9), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(c * 9), 3, true));
+      if (uvOn) geo.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(c * 6), 2));
+      indexOfTile[k] = meshes.length;
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.matrixAutoUpdate = false;
+      mesh.name = name + '-' + k;
+      meshes.push(mesh);
+    }
+    const cursors = new Int32Array(nx * nz);
+    const col = batch.col, uv = batch.uv;
+    for (let t = 0; t < tris; t++) {
+      const k = tileOf[t];
+      const mesh = meshes[indexOfTile[k]];
+      const g = mesh.geometry;
+      const cur = cursors[k]++;
+      const src = t * 9, dst = cur * 9;
+      const tp = g.attributes.position.array, tc = g.attributes.color.array;
+      for (let j = 0; j < 9; j++) { tp[dst + j] = pos[src + j]; tc[dst + j] = col[src + j]; }
+      if (uvOn) {
+        const tu = g.attributes.uv.array, s6 = t * 6, d6 = cur * 6;
+        for (let j = 0; j < 6; j++) tu[d6 + j] = uv[s6 + j];
+      }
+    }
+    for (let i = 0; i < meshes.length; i++) meshes[i].geometry.computeBoundingSphere();
+    return meshes;
+  }
+
   // ----------------------------------------------------------------- build everything
   async function buildCity(opts) {
     opts = opts || {};
     const report = opts.onProgress || function () {};
     const world = {
-      plain: new Batch(true), roof: new Batch(true),
+      plain: new Batch(true), detail: new Batch(true), roof: new Batch(true),
       line: new LineBuf(), hotspots: [], keepOut: [], parkRings: [], rng: makeRng(0x5eed1234)
     };
     report('shorelines', 0.05);
@@ -1724,44 +1780,50 @@
       world.error = (world.error ? world.error + ' · ' : '') + 'buildings: ' + (e && e.message ? e.message : e);
     }
     report('meshes', 0.2);
-    // the whole city is merged into ONE static mesh, plus the street/cable line layer
-    // (and the little roof layer the cutaway button shows/hides)
     const cityTex = makeFacadeTexture();
     const cityMat = new THREE.MeshBasicMaterial({ vertexColors: true, map: cityTex });
     const lineMat = new THREE.LineBasicMaterial({ color: C.line });
     const root = new THREE.Group();
     root.name = 'New York City';
-    const plain = new THREE.Mesh(world.plain.geometry(), cityMat); plain.frustumCulled = false; plain.name = 'New York City';
+    root.matrixAutoUpdate = false;
+    // one static city split into fixed 6 km tiles so three.js culls off-screen ones
+    const tiles = makeTileMeshes(world.plain, cityMat, 'city');
+    world.plain.pos = null; world.plain.col = null; world.plain.uv = null;
+    // doors, stoops, hydrants, trees, water tanks and interiors: only drawn up close
+    const detail = makeTileMeshes(world.detail, cityMat, 'detail');
+    world.detail.pos = null; world.detail.col = null; world.detail.uv = null;
     const roofs = new THREE.Mesh(world.roof.geometry(), cityMat); roofs.frustumCulled = false; roofs.name = 'cutaway-roofs';
     const lines = new THREE.LineSegments(world.line.geometry(), lineMat); lines.frustumCulled = false; lines.name = 'streets';
-    plain.matrixAutoUpdate = false; roofs.matrixAutoUpdate = false; lines.matrixAutoUpdate = false;
-    root.matrixAutoUpdate = false;
-    root.add(plain, roofs, lines);
-    const tris = Math.round((world.plain.n + world.roof.n) / 3);
+    roofs.matrixAutoUpdate = false; lines.matrixAutoUpdate = false;
+    tiles.forEach(function (m) { root.add(m); });
+    detail.forEach(function (m) { root.add(m); });
+    root.add(roofs, lines);
+    const tris = Math.round((world.plain.n + world.detail.n + world.roof.n) / 3);
     const stats = {
       tris: tris, buildings: bInfo.built, hollow: bInfo.hollow, trees: trees,
       hydrants: st.hydrants, streets: streets.length + yStreets.length,
       roadKm: Math.round(st.length), hotspots: world.hotspots.length, land: land.length,
-      yonkersHouses: yHouses,
+      yonkersHouses: yHouses, tiles: tiles.length, detailTiles: detail.length,
       error: world.error || ''
     };
     report('meshes', 1);
     return {
-      root: root, meshes: { plain: plain, city: plain, roofs: roofs, lines: lines },
+      root: root, meshes: { city: tiles, detail: detail, roofs: roofs, lines: lines },
       materials: { city: cityMat, line: lineMat },
       textures: [cityTex], hotspots: world.hotspots, stats: stats,
       bErr: world.bErr || '',
       setCutaway: function (on) { roofs.visible = !on; },
+      setDetail: function (on) { detail.forEach(function (m) { m.visible = !!on; }); },
       // after the first render the GPU owns the buffers: drop the CPU copies to halve memory
       freeCpu: function () {
-        [plain, roofs, lines].forEach(function (m) {
+        tiles.concat(detail).concat([roofs, lines]).forEach(function (m) {
           const g = m.geometry;
           if (!g || !g.attributes) return;
           Object.keys(g.attributes).forEach(function (k) { g.attributes[k].array = null; });
         });
       },
       dispose: function () {
-        [plain, roofs, lines].forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
+        tiles.concat(detail).concat([roofs, lines]).forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
         [cityMat, lineMat].forEach(function (m) { m.dispose(); });
         cityTex.dispose();
       }

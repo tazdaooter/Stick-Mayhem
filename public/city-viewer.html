@@ -63,7 +63,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=15"></script>
+<script src="city.js?v=16"></script>
 <script>
 (function () {
   'use strict';
@@ -79,6 +79,19 @@
   const orbit = { yaw: 0.05, pitch: 1.05, dist: 80, target: new THREE.Vector3(8, 0, -7) };
   const HOME = { yaw: 0.05, pitch: 1.05, dist: 80, tx: 8, ty: 0, tz: -7 };
   let dirty = true; // camera moved
+
+  // dynamic resolution: drag/zoom at a lower pixel ratio, then settle back to full sharpness
+  let lowRes = false, hiTimer = 0;
+  function applyPixelRatio() {
+    const pr = Math.min(window.devicePixelRatio || 1, lowRes ? 1.25 : 2);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+  }
+  function useLowRes() {
+    if (!lowRes) { lowRes = true; applyPixelRatio(); }
+    clearTimeout(hiTimer);
+    hiTimer = setTimeout(function () { lowRes = false; applyPixelRatio(); dirty = true; }, 220);
+  }
 
   function applyCamera() {
     const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
@@ -143,6 +156,7 @@
       if (lastMid) panBy(mid.x - lastMid.x, mid.y - lastMid.y);
       lastPinch = d; lastMid = mid;
     }
+    useLowRes();
   });
   function release(e) {
     pointers.delete(e.pointerId);
@@ -154,6 +168,7 @@
     e.preventDefault();
     orbit.dist = Math.max(0.05, Math.min(140, orbit.dist * (e.deltaY > 0 ? 1.12 : 0.89)));
     dirty = true;
+    useLowRes();
   }, { passive: false });
 
   const keys = new Set();
@@ -184,7 +199,7 @@
     if (keys.has('KeyE')) { orbit.yaw -= dt * 0.9; moved = true; }
     if (keys.has('KeyZ') || keys.has('Equal')) { orbit.dist = Math.max(0.05, orbit.dist * Math.exp(-dt * 1.6)); moved = true; }
     if (keys.has('KeyX') || keys.has('Minus')) { orbit.dist = Math.min(140, orbit.dist * Math.exp(dt * 1.6)); moved = true; }
-    if (moved) dirty = true;
+    if (moved) { dirty = true; useLowRes(); }
   }
 
   // ---------------------------------------------------------------- UI
@@ -319,11 +334,13 @@
     const dt = Math.min(0.05, (now - prev) / 1000);
     prev = now;
     handleKeys(dt);
-    if (spin) { orbit.yaw += dt * 0.12; dirty = true; }
+    if (spin) { orbit.yaw += dt * 0.12; dirty = true; useLowRes(); }
     // render only when the view or the scene actually changed (long battery on a phone)
     if (dirty) {
       applyCamera();
       if (city) {
+        // level of detail: the tiny stuff (doors, stoops, hydrants, trees, interiors) only up close
+        if (city.setDetail) city.setDetail(orbit.dist < 14);
         renderer.render(scene, camera);
         if (!freedCpu) {
           freedCpu = true;
