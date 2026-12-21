@@ -937,21 +937,23 @@
     for (const lz of [2.4, 6.2, 10.0]) {
       kit.lights.box(G.plain, W / 2 - 0.95, H - 0.1, lz, 1.4, 0.06, 0.16, 0, rgb(0xffffff));
       kit.lights.box(G.plain, W / 2 + 0.95, H - 0.1, lz, 1.4, 0.06, 0.16, 0, rgb(0xffffff));
-      kit.light(W / 2 - 0.95, H - 0.12, lz, 0.5);
-      kit.light(W / 2 + 0.95, H - 0.12, lz, 0.5);
+      kit.light(W / 2 - 0.95, H - 0.16, lz, 0.2);
+      kit.light(W / 2 + 0.95, H - 0.16, lz, 0.2);
     }
     // back wall: four glass-door drink coolers full of coloured drinks
     for (let i = 0; i < 4; i++) {
       const cx = 1.55 + i * 2.05, cz = D - 0.62;
       b.box(G.box, cx, 0, cz, 1.95, 2.15, 0.9, 0, steel);
-      b.box(G.low, cx, 0.15, cz - 0.42, 1.75, 1.85, 0.04, 0, rgb(0xe9e7dc));
+      // the lit back panel sits behind the drinks (never in front of them)
+      b.box(G.low, cx, 0.15, cz + 0.4, 1.75, 1.85, 0.04, 0, rgb(0xeceadf));
       for (let r = 0; r < 4; r++) {
         const yy = 0.3 + r * 0.44;
-        b.box(G.low, cx, yy, cz - 0.38, 1.7, 0.04, 0.14, 0, rgb(0xcac6b8));
+        b.box(G.low, cx, yy, cz - 0.02, 1.7, 0.04, 0.38, 0, rgb(0xcac6b8));
         for (let k = 0; k < 6; k++) {
           const bc = [red, yellow, green, blue, rgb(0xd9752f), rgb(0x7a3d8f)][(i + r + k) % 6];
-          b.box(G.pill, cx - 0.68 + k * 0.27, yy + 0.04, cz - 0.34, 0.11, 0.3, 0.11, 0, bc);
+          b.box(G.pill, cx - 0.68 + k * 0.27, yy + 0.04, cz - 0.02, 0.13, 0.34, 0.13, 0, bc);
         }
+        b.box(G.plain, cx, yy + 0.1, cz - 0.22, 1.55, 0.05, 0.02, 0, rgb(0xf4f1e6));
       }
       // glass door frame (thin mullions, so the coloured drinks show through)
       b.box(G.low, cx - 0.86, 0.12, cz - 0.47, 0.07, 1.9, 0.05, 0, steel);
