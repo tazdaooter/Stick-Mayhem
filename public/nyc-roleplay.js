@@ -1128,10 +1128,10 @@
               db.box(G2.plain, wx, gy + 0.85, wz, 2.6, 2.1, 0.07, wyaw, shopC);
             }
           }
-          for (let fl = 1; fl < Math.min(5, bld.floors); fl++) {
+          for (let fl = 1; fl < Math.min(4, bld.floors); fl++) {
             const yy = gy + fl * 3.1 + 0.95;
-            for (let s = 1.8; s <= el - 1.8; s += 3.4) {
-              if (brng() < 0.28) continue;
+            for (let s = 1.8; s <= el - 1.8; s += 3.6) {
+              if (brng() < 0.32) continue;
               const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
               db.box(G2.plain, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
             }
@@ -1206,7 +1206,7 @@
         const sx = (q % 2 ? 0.9 : -0.9), sz = (q < 2 ? 1.45 : -1.45);
         const wx = x + Math.cos(yaw) * sx + Math.sin(yaw) * sz;
         const wz = z - Math.sin(yaw) * sx + Math.cos(yaw) * sz;
-        pb.box(G2.pill, wx, gy + 0.06, wz, 0.68, 0.68, 0.68, yaw, dark);
+        pb.box(G2.low, wx, gy + 0.06, wz, 0.68, 0.68, 0.68, yaw, dark);
       }
       R.props.push({ x: x, z: z, hw: 1.05, hd: 2.35, yaw: yaw });
     }
