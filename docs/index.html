@@ -7602,7 +7602,9 @@ function applyGtaModeBody(d, dt) {
     const gunOut = !d.aiUsingKnife && !(switchFrac >= 0 && switchFrac < 0.58);
     d.gunHolder.visible = gunOut;
     if (gunOut) {
-      gtaHandV.set(0, -S.armLower, 0).applyQuaternion(la.jointPivot.quaternion);
+      gtaHandV.set(0, -S.armLower, 0)
+        .applyQuaternion(la.jointPivot.quaternion)
+        .applyQuaternion(la.rootPivot.quaternion);
       gtaHandV.add(gtaArmV.set(0, -S.armUpper, 0).applyQuaternion(la.rootPivot.quaternion));
       if (lsj) gtaHandV.add(lsj.position);
       gtaDirV.set(0, -1, 0)
