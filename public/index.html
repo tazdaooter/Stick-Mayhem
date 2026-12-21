@@ -7220,6 +7220,9 @@ function resetGtaCharacterPose(d) {
   d.gtaLandPower = 0;
   d.gtaFallSpeed = 0;
   d.gtaWasAir = false;
+  d.gtaFlinch = 0;
+  d.gtaFlinchDirX = 0;
+  d.gtaFlinchDirZ = 0;
   d.fireKick = 0;
   if (d.bodyRig) {
     d.bodyRig.rotation.set(0, 0, 0);
@@ -7480,7 +7483,14 @@ function applyGtaModeBody(d, dt) {
   let switchFrac = -1;
   let swBehind = 0, swOut = 0, swRest = 0;
   if (typeof d.gtaSwitch === 'number' && d.gtaSwitch > 0) {
-    d.gtaSwitch = Math.max(0, d.gtaSwitch - dt);
+    // aiming or firing while drawing finishes the pull-out fast so the gun
+    // comes up to the sights without waiting out the whole switch beat
+    let fastDraw = !!d.aiIsADS;
+    if (!fastDraw && gtaStateReady && typeof playerCharacter !== 'undefined' &&
+        playerCharacter && d === playerCharacter.userData) {
+      fastDraw = !!(state.isADS || state.isFiring || state.isReloading);
+    }
+    d.gtaSwitch = Math.max(0, d.gtaSwitch - dt * (fastDraw ? 4.5 : 1));
     switchFrac = 1 - d.gtaSwitch / GTA_MOVE.switchDur;
     if (switchFrac >= 0 && switchFrac < 1) {
       swBehind = switchFrac < 0.44
@@ -7618,6 +7628,21 @@ function applyGtaModeBody(d, dt) {
     headPitch = -0.03 - breathe * 0.006;
     headYaw = Math.sin((d.gtaIdleTime || 0) * 0.7) * 0.03;
   }
+  // light hit reaction: a quick torso/head twitch that never touches the gun
+  // hand or the aim pose — no ragdoll flail while running or aiming
+  if ((d.gtaFlinch || 0) > 0) {
+    d.gtaFlinch = Math.max(0, d.gtaFlinch - dt);
+    const fl = Math.sin((1 - d.gtaFlinch / 0.22) * Math.PI);
+    const flZ = d.gtaFlinchDirZ || 0;
+    const flX = d.gtaFlinchDirX || 0;
+    leanX += 0.055 * fl * flZ;
+    leanZ -= 0.055 * fl * flX;
+    torsoPitch += 0.06 * fl * flZ;
+    torsoRoll -= 0.06 * fl * flX;
+    headPitch += 0.05 * fl;
+    pelvisY -= 0.022 * fl;
+  }
+
   // landing squash and weapon-draw body language
   pelvisY -= 0.09 * landQ + 0.014 * (swBehind + swOut * 0.7);
   torsoPitch += 0.10 * landQ + 0.05 * swBehind;
@@ -19550,8 +19575,12 @@ function damagePlayer(dmg, killerName, killerIsBot) {
       state.gtaPlayerRagdoll = 0;
       triggerGtaRagdoll(playerCharacter, gtaD, gdx, gdz, true);
     } else {
-      state.gtaPlayerRagdoll = GTA_MOVE.staggerDur;
-      triggerGtaRagdoll(playerCharacter, gtaD, gdx, gdz, false);
+      // a light hit reaction: she keeps her feet, her gun and her aim
+      state.gtaPlayerRagdoll = 0.22;
+      const gtaFl = gtaLocalDir(playerCharacter, gdx, gdz);
+      gtaD.gtaFlinch = 0.22;
+      gtaD.gtaFlinchDirX = gtaFl.lx;
+      gtaD.gtaFlinchDirZ = gtaFl.lz;
     }
   }
   if (state.hp <= 0) {
@@ -25740,6 +25769,9 @@ function damagePlayerFromBot(botGroup, dmg) {
   if (typeof isDuelMode === 'function' && isDuelMode() && botGroup &&
       botGroup.userData && botGroup.userData.team === duelMyTeam()) return;
   if (typeof SMNet !== 'undefined' && SMNet.playerDamagedByBot(botGroup, dmg)) return;
+  // Role Play is a free-roam playground: the bots still fire, but they hit
+  // softly so running around and testing moves is not cut short by a respawn
+  if (state.activeMode === 'role-play') dmg *= 0.45;
   const botName = botGroup && botGroup.userData && botGroup.userData.name ? botGroup.userData.name : '';
   damagePlayer(dmg, botName, true);
 }
