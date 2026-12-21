@@ -2768,82 +2768,7 @@ function getStickMat(hex) {
   return stickMatCache[hex];
 }
 
-// A true capsule: the cylinder and its spherical end caps share the exact same
-// radius and endpoint centers. There is no overlap offset, so joints read as one
-// continuous sculpted surface instead of stacked balls or tubes.
-function makeStickSegment(parent, radius, length, x, y, z, col, rx = 0, ry = 0, rz = 0, options = {}) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  group.rotation.set(rx, ry, rz);
-
-  const mat = getStickMat(col);
-  const safeLen = Math.max(0.01, length);
-
-  const cylGeo = new THREE.CylinderGeometry(radius, radius, safeLen, 20, 1);
-  const cyl = new THREE.Mesh(cylGeo, mat);
-  group.add(cyl);
-
-  const capGeo = new THREE.SphereGeometry(radius, 20, 14);
-  const topCap = new THREE.Mesh(capGeo, mat);
-  topCap.position.set(0, safeLen * 0.5, 0);
-  group.add(topCap);
-
-  const botCap = new THREE.Mesh(capGeo, mat);
-  botCap.position.set(0, -safeLen * 0.5, 0);
-  group.add(botCap);
-
-  if (options.hittable) {
-    [cyl, topCap, botCap].forEach((part) => {
-      part.userData.hittable = true;
-      part.userData.hitZone = options.hitZone || 'body';
-      part.userData.botGroup = options.botGroup || null;
-      hittableBotMeshes.push(part);
-    });
-  }
-
-  parent.add(group);
-  return group;
-}
-
-// Tapered capsule for the torso and shirt: wider at the hips/chest, narrower
-// toward the neck so the body flows into the shoulders instead of ending in a
-// wide cylinder. End cap spheres use the exact top/bottom radii.
-function makeTaperedStickSegment(parent, topRadius, bottomRadius, length, x, y, z, col, rx = 0, ry = 0, rz = 0, options = {}) {
-  const group = new THREE.Group();
-  group.position.set(x, y, z);
-  group.rotation.set(rx, ry, rz);
-
-  const mat = options.material || getStickMat(col);
-  const safeLen = Math.max(0.01, length);
-
-  const cylGeo = new THREE.CylinderGeometry(topRadius, bottomRadius, safeLen, 24, 1);
-  const cyl = new THREE.Mesh(cylGeo, mat);
-  group.add(cyl);
-
-  const topCap = new THREE.Mesh(new THREE.SphereGeometry(topRadius, 20, 14), mat);
-  topCap.position.set(0, safeLen * 0.5, 0);
-  group.add(topCap);
-
-  const botCap = new THREE.Mesh(new THREE.SphereGeometry(bottomRadius, 20, 14), mat);
-  botCap.position.set(0, -safeLen * 0.5, 0);
-  group.add(botCap);
-
-  if (options.hittable) {
-    [cyl, topCap, botCap].forEach((part) => {
-      part.userData.hittable = true;
-      part.userData.hitZone = options.hitZone || 'body';
-      part.userData.botGroup = options.botGroup || null;
-      hittableBotMeshes.push(part);
-    });
-  }
-
-  parent.add(group);
-  return group;
-}
-
-// One continuous sculpted torso shell from pelvis to neck. The shoulder area is
-// built into the same mesh and form as the chest, so there is no yoke seam,
-// no horizontal shoulder tube, and no separate shoulder balls to pop through.
+// One continuous sculpted torso shell from pelvis to neck.
 function makeSmoothTorsoShell(parent, col, options = {}) {
   const off = options.offset || 0;
   const controls = [
@@ -2919,23 +2844,6 @@ function makeSmoothTorsoShell(parent, col, options = {}) {
   geo.computeVertexNormals();
 
   const mesh = new THREE.Mesh(geo, options.material || getStickMat(col));
-  if (options.hittable) {
-    mesh.userData.hittable = true;
-    mesh.userData.hitZone = options.hitZone || 'body';
-    mesh.userData.botGroup = options.botGroup || null;
-    hittableBotMeshes.push(mesh);
-  }
-  parent.add(mesh);
-  return mesh;
-}
-
-function makeStickJointSphere(parent, radius, x, y, z, col, options = {}) {
-  // Tiny invisible hit pivots only — never drawn (photo has zero visible nodes)
-  const geo = new THREE.SphereGeometry(Math.max(0.02, radius * 0.35), 8, 6);
-  const mesh = new THREE.Mesh(geo, getStickMat(col));
-  mesh.position.set(x, y, z);
-  mesh.visible = false;
-  mesh.userData.isJointNode = true;
   if (options.hittable) {
     mesh.userData.hittable = true;
     mesh.userData.hitZone = options.hitZone || 'body';
@@ -6756,106 +6664,8 @@ function setWeaponAttach(weaponId, cat, optId) {
   }
 }
 
-function createRoundedStickLimb(parent, x, y, z, upperLen, lowerLen, radius, col, trimCol, isArm, opts) {
-  // Continuous capsule chain:
-  //  - invisible pivots at shoulder/hip + elbow/knee
-  //  - exact-length capsules whose spherical ends share the pivots
-  //  - hand/foot spheres sit on the same end centers, so there are no gaps,
-  //    no double caps and no stacked balls at a joint.
-  const rootPivot = new THREE.Group();
-  rootPivot.position.set(x, y, z);
-  parent.add(rootPivot);
-
-  // Invisible root pivot (hit only)
-  makeStickJointSphere(rootPivot, radius, 0, 0, 0, col, opts);
-
-  // Upper capsule — top cap at the shoulder/hip, bottom cap exactly at the elbow/knee
-  makeStickSegment(
-    rootPivot,
-    radius,
-    upperLen,
-    0,
-    -(upperLen * 0.5),
-    0,
-    col, 0, 0, 0, opts
-  );
-
-  const jointPivot = new THREE.Group();
-  jointPivot.position.set(0, -upperLen, 0);
-  rootPivot.add(jointPivot);
-
-  // Invisible elbow / knee pivot
-  makeStickJointSphere(jointPivot, radius, 0, 0, 0, col, opts);
-
-  // Lower capsule — top cap exactly at the elbow/knee, bottom cap at the wrist/ankle
-  makeStickSegment(
-    jointPivot,
-    radius,
-    lowerLen,
-    0,
-    -(lowerLen * 0.5),
-    0,
-    col, 0, 0, 0, opts
-  );
-
-  if (isArm) {
-    // Rounded hand that continues smoothly from the forearm cap
-    const hand = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 16, 12),
-      getStickMat(col)
-    );
-    hand.scale.set(0.98, 0.84, 1.12);
-    hand.position.set(0, -lowerLen - radius * 0.02, 0.008);
-    if (opts && opts.hittable) {
-      hand.userData.hittable = true;
-      hand.userData.hitZone = opts.hitZone || 'body';
-      hand.userData.botGroup = opts.botGroup || null;
-      hittableBotMeshes.push(hand);
-    }
-    jointPivot.add(hand);
-  } else {
-    // Rounded foot — centered on the ankle so the leg flows into the foot
-    const foot = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.03, 16, 12),
-      getStickMat(col)
-    );
-    foot.scale.set(1.0, 0.72, 1.36);
-    foot.position.set(0, -lowerLen - radius * 0.03, 0.06);
-    if (opts && opts.hittable) {
-      foot.userData.hittable = true;
-      foot.userData.hitZone = opts.hitZone || 'legs';
-      foot.userData.botGroup = opts.botGroup || null;
-      hittableBotMeshes.push(foot);
-    }
-    jointPivot.add(foot);
-  }
-
-  return { rootPivot, jointPivot };
-}
-
-function createConnectedShoulderNode(torsoGroup, sideSign, col, trimCol, opts) {
-  // Invisible shoulder pivot only. The visible shoulder transition is sculpted
-  // into the continuous torso shell, so no bridge tube or ball is needed here.
-  const socketX = sideSign * 0.12;
-  const shoulderX = sideSign * 0.24;
-  const shoulderY = 0.14;
-  const r = CHARACTER_SPEC.armRadius;
-
-  const shoulderNode = new THREE.Group();
-  shoulderNode.position.set(shoulderX, shoulderY, 0.0);
-  torsoGroup.add(shoulderNode);
-
-  makeStickJointSphere(torsoGroup, r, socketX, shoulderY, 0.0, col, opts);
-  makeStickJointSphere(shoulderNode, r, 0, 0, 0, col, opts);
-
-  // The shoulder itself is now part of the continuous torso shell, so there is
-  // no horizontal bridge tube here to poke through or cast a seam.
-  return shoulderNode;
-}
-
 // ============================================================================
-// SHARED CHARACTER RIG — bots, your body, and future online players
-// ============================================================================
+// SHARED CHARACTER RIG
 const CHARACTER_SPEC = {
   // Smooth sculpted stickman proportions — one continuous capsule body
   torsoRadius: 0.138, torsoLength: 0.50,
@@ -6869,110 +6679,80 @@ const CHARACTER_SKINS = {
   default: { body: 0x3a3a3a, trim: 0x3a3a3a }
 };
 
-function buildLegacyCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, botGroup = null } = {}) {
-  const S = CHARACTER_SPEC;
-  const botCol = skin.body;
-  const trimCol = skin.trim;
+// ---------------------------------------------------------------------------
+// Invisible rig hit volumes — same shapes and zones the game always used, so
+// aim, hit zones, damage and elimination work unchanged.
+// ---------------------------------------------------------------------------
+const RIG_HIT_MAT = new THREE.MeshBasicMaterial({ visible: false });
 
-  const bodyRig = new THREE.Group();
-  bodyRig.position.set(0, 0.90, 0);
-
-  const opts = { hittable, botGroup };
-  const body = { ...opts, hitZone: 'body' };
-
-  // Pelvis is a slim horizontal capsule tucked into the torso and hip caps.
-  // It is no wider than the legs, so it never reads as an oversized ball.
-  const pelvis = makeStickSegment(bodyRig, 0.09, 0.12, 0, 0.05, 0, botCol, 0, 0, Math.PI * 0.5, body);
-
-  // Invisible hip pivots only
-  makeStickJointSphere(bodyRig, S.legRadius, -0.11, 0.0, 0, botCol, body);
-  makeStickJointSphere(bodyRig, S.legRadius,  0.11, 0.0, 0, botCol, body);
-
-  // One continuous torso shell — chest, shoulders and taper into the neck are
-  // sculpted into the same mesh. This removes the yoke seam and the shoulder
-  // bridge bulge completely.
-  const torso = new THREE.Group();
-  torso.position.set(0, 0.34, 0);
-  bodyRig.add(torso);
-  const torsoShell = makeSmoothTorsoShell(torso, botCol, body);
-
-  // Short neck sleeve hidden between the torso top and the head bottom.
-  makeStickSegment(bodyRig, 0.065, 0.12, 0, 0.61, 0, botCol, 0, 0, 0, body);
-
-  const headPart = new THREE.Mesh(new THREE.SphereGeometry(S.headRadius, 28, 22), getStickMat(botCol));
-  headPart.position.set(0, 0.82, 0);
-  if (hittable) {
-    headPart.userData.hittable = true;
-    headPart.userData.hitZone = 'head';
-    headPart.userData.botGroup = botGroup;
-    hittableBotMeshes.push(headPart);
+function rigHitMesh(parent, geo, x, y, z, rx, ry, rz, opts, zone) {
+  const mesh = new THREE.Mesh(geo, RIG_HIT_MAT);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx || 0, ry || 0, rz || 0);
+  mesh.visible = false;
+  if (opts && opts.hittable) {
+    mesh.userData.hittable = true;
+    mesh.userData.hitZone = opts.hitZone || zone || 'body';
+    mesh.userData.botGroup = opts.botGroup || null;
+    hittableBotMeshes.push(mesh);
   }
-  bodyRig.add(headPart);
+  parent.add(mesh);
+  return mesh;
+}
 
-  const leftShoulderJoint = createConnectedShoulderNode(torso, -1, botCol, trimCol, body);
-  const rightShoulderJoint = createConnectedShoulderNode(torso,  1, botCol, trimCol, body);
-  const leftArm = createRoundedStickLimb(leftShoulderJoint, 0, 0, 0, S.armUpper, S.armLower, S.armRadius, botCol, trimCol, true, body);
-  const rightArm = createRoundedStickLimb(rightShoulderJoint, 0, 0, 0, S.armUpper, S.armLower, S.armRadius, botCol, trimCol, true, body);
+function rigHitJoint(parent, radius, x, y, z, opts) {
+  return rigHitMesh(parent, new THREE.SphereGeometry(Math.max(0.02, radius * 0.35), 8, 6),
+    x, y, z, 0, 0, 0, opts, 'body');
+}
 
-  // Small outer-perspective watch band, aligned with the arm. The face is
-  // built on the watch's -Z, so turn the whole watch round to the character's
-  // front (+Z), the same way the rig faces.
-  const wristGrapple = buildOuterWristWatchModel();
-  wristGrapple.position.set(0, -S.armLower + 0.02, 0);
-  wristGrapple.rotation.y = Math.PI;
-  leftArm.jointPivot.add(wristGrapple);
+function rigHitSegment(parent, radius, length, x, y, z, rx, ry, rz, opts) {
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+  group.rotation.set(rx || 0, ry || 0, rz || 0);
+  const len = Math.max(0.01, length);
+  rigHitMesh(group, new THREE.CylinderGeometry(radius, radius, len, 20, 1), 0, 0, 0, 0, 0, 0, opts, 'body');
+  rigHitMesh(group, new THREE.SphereGeometry(radius, 20, 14), 0, len * 0.5, 0, 0, 0, 0, opts, 'body');
+  rigHitMesh(group, new THREE.SphereGeometry(radius, 20, 14), 0, -len * 0.5, 0, 0, 0, 0, opts, 'body');
+  parent.add(group);
+  return group;
+}
 
-  const legs = { ...opts, hitZone: 'legs' };
-  const leftLeg = createRoundedStickLimb(bodyRig, -0.11, 0.02, 0, S.legUpper, S.legLower, S.legRadius, botCol, trimCol, false, legs);
-  const rightLeg = createRoundedStickLimb(bodyRig, 0.11, 0.02, 0, S.legUpper, S.legLower, S.legRadius, botCol, trimCol, false, legs);
-
-  // Each character gets its own materials, so a hit flash or a skin
-  // on one character never changes another.
-  const ownMats = new Map();
-  bodyRig.traverse((o) => {
-    if (!o.isMesh) return;
-    if (o.userData && o.userData.isJointNode) {
-      o.visible = false;
-      return;
+// Pivot chain + hidden hit volumes for an arm or a leg.
+function rigBuildLimb(parent, x, y, z, upperLen, lowerLen, radius, isArm, opts) {
+  const rootPivot = new THREE.Group();
+  rootPivot.position.set(x, y, z);
+  parent.add(rootPivot);
+  if (opts.hittable) {
+    rigHitJoint(rootPivot, radius, 0, 0, 0, opts);
+    rigHitSegment(rootPivot, radius, upperLen, 0, -upperLen * 0.5, 0, 0, 0, 0, opts);
+  }
+  const jointPivot = new THREE.Group();
+  jointPivot.position.set(0, -upperLen, 0);
+  rootPivot.add(jointPivot);
+  if (opts.hittable) {
+    rigHitJoint(jointPivot, radius, 0, 0, 0, opts);
+    rigHitSegment(jointPivot, radius, lowerLen, 0, -lowerLen * 0.5, 0, 0, 0, 0, opts);
+    if (isArm) {
+      const hand = rigHitMesh(jointPivot, new THREE.SphereGeometry(radius, 16, 12),
+        0, -lowerLen - radius * 0.02, 0.008, 0, 0, 0, opts, 'body');
+      hand.scale.set(0.98, 0.84, 1.12);
+    } else {
+      const foot = rigHitMesh(jointPivot, new THREE.SphereGeometry(radius * 1.03, 16, 12),
+        0, -lowerLen - radius * 0.03, 0.06, 0, 0, 0, opts, 'legs');
+      foot.scale.set(1.0, 0.72, 1.36);
     }
-    if (o.userData && o.userData.isWristPart) {
-      // Watch materials are unique to this watch. Leave them alone so watch
-      // skins only recolor the watch, never the character body.
-      return;
-    }
-    if (!ownMats.has(o.material)) {
-      const copy = o.material.clone();
-      if (o.userData && o.userData.isWristPart) {
-        copy.userData = {};
-      } else {
-        copy.userData = { role: o.material === getStickMat(botCol) ? 'body' : 'trim' };
-      }
-      ownMats.set(o.material, copy);
-    }
-    o.material = ownMats.get(o.material);
-  });
-
-  return { bodyRig, pelvis, torso, torsoShell, headPart, leftShoulderJoint, rightShoulderJoint, leftArm, rightArm, leftLeg, rightLeg };
+  }
+  return { rootPivot, jointPivot };
 }
 
 // ============================================================================
-// SKINNED RIG ADAPTER — the new 24-bone StickCharacter (public/character.js)
+// SHARED CHARACTER RIG — the 24-bone skinned StickCharacter (public/character.js)
 // ----------------------------------------------------------------------------
-// Everything else in the game (poses, presets, clothes, weapons, hit zones,
-// snapshots, third-person body, bots) keeps using the old pivot names. The old
-// rig still builds those pivots and the hit volumes, but its visible body
-// meshes are hidden (material.visible = false). The new skinned rig lives in
-// the same bodyRig and follows the old pivots every frame: the 24 bones are
-// set from the old torso / shoulder / elbow / hip / knee / head matrices, so
-// the skinned body, the clothes and the hit boxes always line up.
-// ?rig=old (or window.RIG_USE_SKINNED = false before this script) shows the
-// old rig; everything else is identical.
+// The game still poses the old pivot names (bodyRig, torso, head, shoulders,
+// elbows, hips, knees) and attaches clothes, weapons, the watch and the hit
+// volumes to them. The visible body is the new skinned mesh: every frame its
+// bones are set from those pivots, so the body, clothes and hit boxes line up.
 // ============================================================================
-const CHARACTER_RIG_SKINNED = !(
-  typeof location !== 'undefined' && /[?&]rig=old(?:&|$)/.test(location.search || '')
-) && !(typeof window !== 'undefined' && window.RIG_USE_SKINNED === false)
-  && typeof StickCharacter === 'object' && !!StickCharacter && typeof StickCharacter.build === 'function';
-
 const RIG_BONE_BIND_Y = {};
 if (typeof StickCharacter === 'object' && StickCharacter && StickCharacter.BIND) {
   StickCharacter.BIND.forEach((b) => { RIG_BONE_BIND_Y[b[0]] = b[3]; });
@@ -7034,7 +6814,7 @@ function syncSkinnedCharacter(d) {
 
   const S = CHARACTER_SPEC;
 
-  // Torso (hips, spine1, spine2, chest): rigid with the old torso pivot at
+  // Torso (hips, spine1, spine2, chest): rigid with the torso pivot at
   // y = 1.24, so the skinned torso shell and every shirt/backpack match.
   ['hips', 'spine1', 'spine2', 'chest'].forEach((name) => {
     const yb = RIG_BONE_BIND_Y[name];
@@ -7096,34 +6876,91 @@ function syncSkinnedCharacter(d) {
   setSkinnedBoneLocal(bones.footR, rigBoneL.calfR, rigBoneL.footR);
 }
 
-function buildSkinnedCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, botGroup = null } = {}) {
-  // The old rig still builds the pivots, lengths, hit volumes and the game's
-  // outer wrist watch, but its own visible body meshes are hidden.
-  const rig = buildLegacyCharacterRig({ skin, hittable, botGroup });
-  rig.bodyRig.traverse((o) => {
-    if (!o.isMesh) return;
-    if (o.userData && o.userData.isWristPart) return; // the watch stays visible
-    if (o.material && o.material.visible !== false) o.material.visible = false;
-  });
+function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, botGroup = null } = {}) {
+  const S = CHARACTER_SPEC;
+  const bodyRig = new THREE.Group();
+  bodyRig.position.set(0, 0.90, 0);
 
+  const opts = { hittable, botGroup };
+  const body = { ...opts, hitZone: 'body' };
+  const legs = { ...opts, hitZone: 'legs' };
+
+  const pelvis = new THREE.Group();
+  pelvis.position.set(0, 0.05, 0);
+  bodyRig.add(pelvis);
+  if (hittable) {
+    rigHitSegment(pelvis, 0.09, 0.12, 0, 0, 0, 0, 0, Math.PI * 0.5, body);
+    rigHitJoint(bodyRig, S.legRadius, -0.11, 0, 0, body);
+    rigHitJoint(bodyRig, S.legRadius, 0.11, 0, 0, body);
+  }
+
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.34, 0);
+  bodyRig.add(torso);
+  let torsoShell = null;
+  if (hittable) {
+    torsoShell = makeSmoothTorsoShell(torso, skin.body, {
+      ...body, material: RIG_HIT_MAT, hittable: true, hitZone: 'body', botGroup
+    });
+    torsoShell.visible = false;
+    rigHitSegment(bodyRig, 0.065, 0.12, 0, 0.61, 0, 0, 0, 0, body);
+  }
+
+  const headPart = new THREE.Group();
+  headPart.position.set(0, 0.82, 0);
+  bodyRig.add(headPart);
+  if (hittable) {
+    rigHitMesh(headPart, new THREE.SphereGeometry(S.headRadius, 28, 22), 0, 0, 0, 0, 0, 0,
+      { ...opts, hitZone: 'head' }, 'head');
+  }
+
+  function shoulderNode(sideSign) {
+    const socketX = sideSign * 0.12;
+    const shoulderX = sideSign * 0.24;
+    const shoulderY = 0.14;
+    const node = new THREE.Group();
+    node.position.set(shoulderX, shoulderY, 0);
+    torso.add(node);
+    if (hittable) {
+      rigHitJoint(torso, S.armRadius, socketX, shoulderY, 0, body);
+      rigHitJoint(node, S.armRadius, 0, 0, 0, body);
+    }
+    return node;
+  }
+  const leftShoulderJoint = shoulderNode(-1);
+  const rightShoulderJoint = shoulderNode(1);
+  const leftArm = rigBuildLimb(leftShoulderJoint, 0, 0, 0, S.armUpper, S.armLower, S.armRadius, true, body);
+  const rightArm = rigBuildLimb(rightShoulderJoint, 0, 0, 0, S.armUpper, S.armLower, S.armRadius, true, body);
+
+  // The game's outer wrist watch (watch skins + grapple anchor), on the forearm.
+  const wristGrapple = buildOuterWristWatchModel();
+  wristGrapple.position.set(0, -S.armLower + 0.02, 0);
+  wristGrapple.rotation.y = Math.PI;
+  leftArm.jointPivot.add(wristGrapple);
+
+  const leftLeg = rigBuildLimb(bodyRig, -0.11, 0.02, 0, S.legUpper, S.legLower, S.legRadius, false, legs);
+  const rightLeg = rigBuildLimb(bodyRig, 0.11, 0.02, 0, S.legUpper, S.legLower, S.legRadius, false, legs);
+
+  // The visible body is the new 24-bone skinned StickCharacter.
   const sc = StickCharacter.build({ color: skin.body, face: true });
-  sc.pose(); // start from the bind pose, not the preview preset
-  // the game's own outer watch (with its watch skins and grapple anchor) is
-  // kept; the new rig's built-in watch would sit in the same spot.
+  sc.pose(); // bind pose, not the viewer preset
+  // the game's own outer watch is kept (skins + grapple anchor); the built-in
+  // watch would sit in the same spot.
   if (sc.watch && sc.watch.parent) sc.watch.parent.remove(sc.watch);
   if (sc.material && sc.material.userData) sc.material.userData.role = 'body';
   sc.root.position.set(0, -0.90, 0);
-  rig.bodyRig.add(sc.root);
+  bodyRig.add(sc.root);
 
-  rig.bodyRig.userData.skinnedRig = { char: sc };
-  rig.skinnedRig = rig.bodyRig.userData.skinnedRig;
+  const adapter = { char: sc };
+  bodyRig.userData.skinnedRig = adapter;
+
+  const rig = {
+    bodyRig, pelvis, torso, torsoShell, headPart,
+    leftShoulderJoint, rightShoulderJoint, leftArm, rightArm, leftLeg, rightLeg,
+    skinnedRig: adapter
+  };
   syncSkinnedCharacter(rig);
   return rig;
-}
-
-function buildCharacterRig(options) {
-  if (CHARACTER_RIG_SKINNED) return buildSkinnedCharacterRig(options || {});
-  return buildLegacyCharacterRig(options || {});
 }
 
 function spawnTarget(x, z, mode = 'static', options = {}) {
