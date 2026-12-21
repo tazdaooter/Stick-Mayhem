@@ -1972,7 +1972,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=6"></script>
+<script src="nyc-roleplay.js?v=7"></script>
 <script>
 
 let audioCtx = null;
@@ -12973,8 +12973,8 @@ function buildRolePlayTownBlock() {
 // enterable with a hallway and a furnished apartment).
 async function buildRolePlayMap() {
   clearCurrentMap();
-  scene.fog.near = 55;
-  scene.fog.far = 420;
+  scene.fog.near = 90;
+  scene.fog.far = 720;
   scene.fog.color.setHex(0xc7cdc9);
   scene.background = new THREE.Color(0xc7cdc9);
   ambientLight.intensity = 0.85;
@@ -12983,7 +12983,7 @@ async function buildRolePlayMap() {
   sun.color.setHex(0xfff2dc);
   const res = await NYCRolePlay.build();
   FFA_SPAWN_POINTS['roleplay'] = res.botSpawns;
-  camera.far = 800;
+  camera.far = 1200;
   camera.near = 0.05;
   camera.updateProjectionMatrix();
   return res;

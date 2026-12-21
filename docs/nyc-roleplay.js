@@ -1004,6 +1004,38 @@
       }
       return best ? { x: best.x, z: best.z, name: best.name, w: best.w, d: Math.sqrt(bd) } : null;
     }
+    // street proximity grid (a street point every 5 m) so a wall only gets
+    // windows when a real street actually runs along it
+    const stGrid = new Map(), SGRID = 24;
+    function stKey(cx, cz) { return cx * 100003 + cz; }
+    rawStreets.forEach(function (st) {
+      const pts = st.pts;
+      for (let k = 1; k < pts.length; k++) {
+        const a = pts[k - 1], b = pts[k];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        if (l < 0.5) continue;
+        const cnt = Math.max(1, Math.ceil(l / 5));
+        for (let i = 0; i <= cnt; i++) {
+          const x = a[0] + dx * i / cnt, z = a[1] + dz * i / cnt;
+          const kk = stKey(Math.floor(x / SGRID), Math.floor(z / SGRID));
+          let cell = stGrid.get(kk);
+          if (!cell) { cell = []; stGrid.set(kk, cell); }
+          cell.push({ x: x, z: z, w: st.w });
+        }
+      }
+    });
+    function nearStreet(x, z, pad) {
+      const cx = Math.floor(x / SGRID), cz = Math.floor(z / SGRID);
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const cell = stGrid.get(stKey(cx + i, cz + j));
+        if (!cell) continue;
+        for (let k = 0; k < cell.length; k++) {
+          const p = cell[k];
+          if (Math.hypot(x - p.x, z - p.z) < p.w / 2 + SW + (pad || 3.0)) return true;
+        }
+      }
+      return false;
+    }
     R.nearestStreet = nearestStreet;
     const G2 = geos();
     rawBuildings.forEach(function (B, bi) {
@@ -1075,18 +1107,23 @@
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
         db.box(G2.low, doorX + nx * 0.5, gy + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
       }
-      // windows down the street wall at real floor spacing (3.1 m)
-      if (winEdge >= 0 && h > 6.2) {
-        const a = ring[winEdge], q = ring[(winEdge + 1) % n];
-        const ex = q[0] - a[0], ez = q[1] - a[1], el = Math.hypot(ex, ez);
-        if (el > 3.2) {
+      // windows on every wall that faces a street (party walls stay blank)
+      if (h > 6.2) {
+        const gc = rgb(PAL.glass);
+        for (let e = 0; e < n; e++) {
+          const a = ring[e], q = ring[(e + 1) % n];
+          const ex = q[0] - a[0], ez = q[1] - a[1], el = Math.hypot(ex, ez);
+          if (el < 4.0) continue;
+          const mx2 = a[0] + ex * 0.5, mz2 = a[1] + ez * 0.5;
+          let enx = ez / el, enz = -ex / el;
+          if (pointInRing(mx2 + enx * 0.2, mz2 + enz * 0.2, ring)) { enx = -enx; enz = -enz; }
+          if (!nearStreet(mx2 + enx * 3.0, mz2 + enz * 3.0, 3.0)) continue;
           const ux = ex / el, uz = ez / el, wyaw = Math.atan2(-uz, ux);
-          const gc = rgb(PAL.glass);
           for (let fl = 1; fl < Math.min(5, bld.floors); fl++) {
             const yy = gy + fl * 3.1 + 0.95;
-            for (let s = 1.8; s <= el - 1.8; s += 3.3) {
-              if (brng() < 0.25) continue;
-              const wx = a[0] + ux * s + nx * 0.04, wz = a[1] + uz * s + nz * 0.04;
+            for (let s = 1.8; s <= el - 1.8; s += 3.4) {
+              if (brng() < 0.28) continue;
+              const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
               db.box(G2.plain, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
             }
           }
