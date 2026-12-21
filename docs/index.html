@@ -8696,8 +8696,9 @@ const FFA_SPAWN_POINTS = {
   'ferry': [[-11, -12], [11, -12], [-11, 0], [11, 0], [-11, 11], [11, 11], [0, -12], [0, 3]],
   'greenhouse': [[-11, -12], [11, -12], [-11, 12], [11, 12], [-11, 0], [11, 0], [0, 11], [0, -11]],
   'subway': [[-4.6, -8], [4.6, 8], [-4.6, 8], [4.6, -8], [0, 8.5], [0, -8.5], [-4.6, 0], [4.6, 0]],
-  // Role Play: the clear lane and cross street of the small town block
-  'roleplay': [[0, 12], [0, -12], [-3.0, 0], [3.2, -1.0], [-2.5, -7], [2.8, 6]]
+  // Role Play: the clear lane and cross street of the small town block; no
+  // bot spawns on the player's own start point at [0, 12]
+  'roleplay': [[-3.0, 0], [3.2, -1.0], [-2.5, -7], [2.8, 6], [0, -12], [4.6, 3.2]]
 };
 
 // Battle royale spawn slots for the Projects district, computed from the
