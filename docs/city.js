@@ -2036,6 +2036,49 @@
     return placed;
   }
 
+  // street life from the Street View reference: parked cars, utility poles and overhead wires
+  function addStreetLife(world, streets) {
+    const rng = world.rng;
+    const carCols = [0x6c7075, 0x8d99a6, 0x7c5f52, 0x9aa0a0, 0x4f5458, 0xb9b3a6];
+    const poleCol = rgb(0x6f6355);
+    let cars = 0, poles = 0;
+    for (let i = 0; i < streets.length; i++) {
+      const s = streets[i];
+      if (s.w > 0.016 || s.pts.length < 2) continue;
+      for (let k = 1; k < s.pts.length; k++) {
+        const a = s.pts[k - 1], b = s.pts[k];
+        const x0 = X(a[0]), z0 = Z(a[1]), x1 = X(b[0]), z1 = Z(b[1]);
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+        if (l < 0.02) continue;
+        const ux = dx / l, uz = dz / l;
+        const yaw = Math.atan2(ux, uz);
+        if (rng() < l / 0.045 * 0.6) {
+          const t = 0.15 + rng() * 0.7;
+          const side = rng() < 0.5 ? 1 : -1;
+          const off = s.w / 2 - 0.0012;
+          const cx = x0 + dx * t - uz * off * side, cz = z0 + dz * t + ux * off * side;
+          const cy = world.hAt(cx, cz) + 0.0001;
+          const col = rgb(carCols[Math.floor(rng() * carCols.length)]);
+          box(world.detail, cx, cy, cz, 0.0018, 0.0012, 0.0044, yaw, col, col);
+          box(world.detail, cx, cy + 0.0012, cz, 0.0016, 0.0006, 0.0023, yaw, mul(col, 0.8), mul(col, 0.92));
+          cars++;
+        }
+        if (rng() < l / 0.035) {
+          const t = 0.3 + rng() * 0.4;
+          const side = rng() < 0.5 ? 1 : -1;
+          const off = s.w / 2 + 0.0018;
+          const px = x0 + dx * t - uz * off * side, pz = z0 + dz * t + ux * off * side;
+          const py = world.hAt(px, pz);
+          box(world.detail, px, py, pz, 0.00022, 0.0075, 0.00022, 0, poleCol);
+          box(world.detail, px, py + 0.0068, pz, 0.0012, 0.00014, 0.00014, yaw + 0.6, poleCol);
+          world.line.seg(px, py + 0.0072, pz, px + ux * 0.035, py + 0.0060, pz + uz * 0.035);
+          poles++;
+        }
+      }
+    }
+    return { cars: cars, poles: poles };
+  }
+
   // ----------------------------------------------------------------- build everything
   async function buildCity(opts) {
     opts = opts || {};
@@ -2112,6 +2155,7 @@
     else yHouses = addYonkersHouses(world, yStreets);
     let streetFill = 0;
     try { streetFill = addStreetFill(world, streets); } catch (e) { streetFill = 0; }
+    try { addStreetLife(world, streets.concat(yStreets)); } catch (e) { /* street life optional */ }
     report('hydrants', 1);
     let bInfo = { built: 0, hollow: 0 };
     try {
