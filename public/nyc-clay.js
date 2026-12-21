@@ -1224,7 +1224,7 @@
     col(0.5, 2.4, 0.35, 0.6);           // entry bench
     col(2.85, 0.55, 0.2, 0.3);           // coat rack
     kit.bounds = { minX: 0.2, maxX: W - 0.2, minZ: 0.2, maxZ: D - 0.2 };
-    kit.spawn = { x: 2.3, z: 2.2, yaw: -Math.PI / 2 };
+    kit.spawn = { x: 1.5, z: 1.65, yaw: -Math.PI / 2 };
 
     // a second bedroom is toggled by the seed: the den can be closed off
     void rng;
