@@ -43,7 +43,7 @@ export const NetPlayer = schema({
 }, "NetPlayer");
 
 export const MatchState = schema({
-  mode: t.string().default("battle-royale"),
+  mode: t.string().default("free-for-all"),
   map: t.string().default("projects"),
   // lobby -> loading -> playing -> ended
   phase: t.string().default("lobby"),

@@ -47,7 +47,7 @@ const server = defineServer({
         ok: true,
         game: "stick-mayhem",
         room: "stick_mayhem",
-        modes: ["battle-royale", "free-for-all", "duel", "gun-game", "one-chamber", "quick-draw", "juggernaut", "kill-confirmed", "grapple-trial", "gun-roulette", "tomahawk-tag"],
+        modes: ["free-for-all", "duel", "gun-game", "one-chamber", "quick-draw", "juggernaut", "gun-roulette", "tomahawk-tag", "role-play"],
         maxWaitSeconds: LOBBY_MAX_WAIT,
         gamePage: "/",
       });

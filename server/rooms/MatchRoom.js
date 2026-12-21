@@ -16,7 +16,6 @@ import { MatchState, NetPlayer } from "./MatchState.js";
 import { accounts } from "../accounts.js";
 
 const MODE_LIMITS = {
-  "battle-royale": { maxClients: 25, minHumans: 2 },
   "free-for-all": { maxClients: 7, minHumans: 2 },
   // gun game: the nine-weapon ladder, first to clear all nine wins
   "gun-game": { maxClients: 7, minHumans: 2 },
@@ -26,14 +25,12 @@ const MODE_LIMITS = {
   "quick-draw": { maxClients: 2, minHumans: 1 },
   // juggernaut: one player wears the heavy suit, first to 15 kills wins
   "juggernaut": { maxClients: 7, minHumans: 2 },
-  // kill confirmed: tags are grabbed to score, first to 15 confirmed kills
-  "kill-confirmed": { maxClients: 7, minHumans: 2 },
   // tomahawk tag: no guns in hand, one axe to throw, first to 15 tags wins
   "tomahawk-tag": { maxClients: 7, minHumans: 2 },
-  // grapple trial: a rooftop checkpoint race (no bots, no clock)
-  "grapple-trial": { maxClients: 6, minHumans: 1 },
   // gun roulette: a new random gun every 8 seconds, first to 15 kills wins
   "gun-roulette": { maxClients: 7, minHumans: 2 },
+  // role play: clay New York free roam, no score
+  "role-play": { maxClients: 7, minHumans: 1 },
   // duel: maxClients = teamSize * 2, filled in onCreate
   "duel": { maxClients: 6, minHumans: 1 },
 };
@@ -99,7 +96,7 @@ const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 // The Projects district is a 380 m square: its opening ring holds the whole
 // square (corners too), then closes in (same shape as the client's storm).
 const STORM_RINGS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
-const MAP_HALF = { projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24, bazaar: 24, vault: 22, dockyard: 24, railyard: 24, station: 22, courtyard: 22, dojo: 18, alley: 19,
+const MAP_HALF = { roleplay: 170, projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24, bazaar: 24, vault: 22, dockyard: 24, railyard: 24, station: 22, courtyard: 22, dojo: 18, alley: 19,
   rooftop: 18, warehouse: 20, motel: 20, ferry: 16, greenhouse: 17, subway: 13 };
 
 function stormRingsFor(mapKey) {
@@ -147,24 +144,23 @@ export class MatchRoom extends Room {
 
   onCreate(options) {
     const opts = options || {};
-    let mode = "battle-royale";
+    let mode = "free-for-all";
     if (opts.mode === "free-for-all") mode = "free-for-all";
     else if (opts.mode === "duel") mode = "duel";
     else if (opts.mode === "gun-game") mode = "gun-game";
     else if (opts.mode === "one-chamber") mode = "one-chamber";
     else if (opts.mode === "quick-draw") mode = "quick-draw";
     else if (opts.mode === "juggernaut") mode = "juggernaut";
-    else if (opts.mode === "kill-confirmed") mode = "kill-confirmed";
-    else if (opts.mode === "grapple-trial") mode = "grapple-trial";
     else if (opts.mode === "gun-roulette") mode = "gun-roulette";
     else if (opts.mode === "tomahawk-tag") mode = "tomahawk-tag";
-    let map = typeof opts.map === "string" ? opts.map : "projects";
+    else if (opts.mode === "role-play") mode = "role-play";
+    let map = typeof opts.map === "string" ? opts.map : "overhaul";
     // Sakura and the six themed arenas play in the arena modes; every other
     // mode keeps its own maps
     const wantsArena = typeof opts.map === "string" && ARENA_POOL_MAPS.indexOf(opts.map) >= 0;
     const arenaMode = mode === "free-for-all" || mode === "gun-game" || mode === "one-chamber" ||
       mode === "duel" || mode === "quick-draw" || mode === "juggernaut" ||
-      mode === "kill-confirmed" || mode === "gun-roulette" || mode === "tomahawk-tag";
+      mode === "gun-roulette" || mode === "tomahawk-tag";
     if (wantsArena && arenaMode) map = opts.map;
     else {
       if (mode === "free-for-all") map = "overhaul";
@@ -177,10 +173,8 @@ export class MatchRoom extends Room {
       // each of the new modes owns its own map
       if (mode === "quick-draw") map = "dustline";
       if (mode === "juggernaut") map = "foundry";
-      if (mode === "kill-confirmed") map = "skyline";
-      if (mode === "grapple-trial") map = "vertical";
+      if (mode === "role-play") map = "roleplay";
     }
-    if (mode === "battle-royale" && map !== "harbor" && map !== "overhaul") map = "projects";
     const limits = MODE_LIMITS[mode];
     const duelLike = mode === "duel" || mode === "quick-draw";
     const teamSize = mode === "quick-draw" ? 1 : (mode === "duel" ? clamp(Math.floor(Number(opts.teamSize) || 1), 1, 3) : 0);

@@ -7863,7 +7863,7 @@ function applyGtaModeBody(d, dt) {
     ra.jointPivot.rotation.y = THREE.MathUtils.lerp(ra.jointPivot.rotation.y, ikEY, reloadReach);
     ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, ikEZ, reloadReach);
   }
-  if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife;
+  if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife && !d.rpHands;
 
   // her own actions read on top of the carry: throw and knife slash
   if (d.aiThrow > 0.001) applyThirdPersonThrowPose(d);
@@ -19215,7 +19215,9 @@ function getPlayerSnapshot() {
         ? 0.34 + 0.66 * (1 - state.throwAnimTimer /
           Math.max(0.01, throwAnimDuration(state.throwKind || 'frag') * 0.66))
         : 0),
-    look: { ...equippedLook }
+    look: { ...equippedLook },
+    // Role Play: the third slot is her empty hands (no knife mesh, no axe)
+    rpHands: state.activeMode === 'role-play' && !!state.rpHands
   };
 }
 
@@ -19256,6 +19258,7 @@ function applyCharacterSnapshot(character, snap, dt) {
   d.aiSlashAnim = Math.max(0, Math.min(0.2, snap.slash));
   d.aiStrafeDir = snap.lean;
   d.aiReload = snap.reload || 0;
+  d.rpHands = !!snap.rpHands;
   d.aiThrow = snap.throwPose || 0;
   animateBotArticulation(character, dt); // the exact animation bots use
   // a throw puts the gun and knife away like the first-person throw does, so
