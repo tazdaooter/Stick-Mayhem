@@ -315,7 +315,7 @@
     boroughs: 'https://data.cityofnewyork.us/resource/gthc-hcne.geojson',
     yonkers: 'https://nominatim.openstreetmap.org/search?q=Yonkers%2C%20New%20York&format=json&polygon_geojson=1&limit=1',
     yonkersStreets: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/',
-    streets: 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth,boroughcode',
+    streets: 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth,boroughcode,full_street_name',
     buildings: 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof',
     footprintCount: 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=count(*)'
   };
@@ -408,7 +408,7 @@
           if (mid[1] < 40.612 && mid[0] > -73.945) return; // no Rockaways
           const pts = simplifyLine(part, 0.000012);
           if (pts.length < 2) return;
-          lines.push({ pts: pts, w: w });
+          lines.push({ pts: pts, w: w, name: f.full_street_name || '' });
         });
       });
     });
