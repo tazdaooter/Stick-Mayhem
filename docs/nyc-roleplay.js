@@ -1633,6 +1633,24 @@
       }
       R.doorList.push(bld);
     });
+    // the far city beyond the slice: real textured blocks (faint in the haze)
+    // so the map edge reads as the city going on, never a cut-off world
+    const farRng = makeRng(hashStr('far-city'));
+    for (let i = 0; i < 150; i++) {
+      const ang = farRng() * Math.PI * 2;
+      const rad = 700 + farRng() * 380;
+      const fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
+      const fw = 16 + farRng() * 22, fd = 16 + farRng() * 22;
+      const fh = 18 + farRng() * farRng() * 95;
+      const rot = farRng() * 1.2 - 0.6;
+      const ca = Math.cos(rot), sa = Math.sin(rot);
+      const fRing = [[-fw / 2, -fd / 2], [fw / 2, -fd / 2], [fw / 2, fd / 2], [-fw / 2, fd / 2]].map(function (p) {
+        return [fx + p[0] * ca - p[1] * sa, fz + p[0] * sa + p[1] * ca];
+      });
+      const ffam = farRng() < 0.6 ? 0 : 2;
+      const ftv = 0.55 + farRng() * 0.12;
+      gbList[ffam].prism(fRing, -1, fh, [ftv, ftv, ftv], [ftv * 0.55, ftv * 0.58, ftv * 0.62], gbRoof, ffam === 2 ? 1.7 : 3.2);
+    }
     for (let f = 0; f < 5; f++) {
       const m = new THREE.Mesh(gbList[f].geo(), wallMats[f]);
       m.name = 'nyc-buildings-' + f;
@@ -1781,23 +1799,6 @@
     glowMesh.visible = false;
     root.add(glowMesh);
     R.glowMat = glowMat; R.glowMesh = glowMesh;
-
-    // the far city beyond the slice: fogged distant blocks so the map edge
-    // reads as the city going on, never a cut-off world
-    const farB = new Build();
-    const farRng = makeRng(hashStr('far-city'));
-    for (let i = 0; i < 240; i++) {
-      const ang = farRng() * Math.PI * 2;
-      const rad = 500 + farRng() * 380;
-      const fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
-      const fw = 14 + farRng() * 28, fd = 14 + farRng() * 28;
-      const fh = 12 + farRng() * farRng() * 95;
-      const tv2 = 0.72 + farRng() * 0.2;
-      farB.box(G2.plain, fx, 1, fz, fw, fh, fd, farRng() * 0.6 - 0.3, [tv2 * 0.6, tv2 * 0.66, tv2 * 0.72]);
-    }
-    const farMesh = new THREE.Mesh(farB.geo(), clayMat);
-    farMesh.name = 'nyc-far-city';
-    root.add(farMesh);
 
     // the train station: everyone spawns at it (player + bots)
     buildStation(root, clayMat, G, onAnyRoad);
@@ -2057,7 +2058,7 @@
     }
     if (scene.fog) {
       scene.fog.near = lerp(70, 95, day);
-      scene.fog.far = lerp(560, 900, day);
+      scene.fog.far = lerp(620, 1050, day);
       scene.fog.color.setRGB(hor[0], hor[1], hor[2]);
     }
     if (scene.background && scene.background.isColor) scene.background.setRGB(hor[0], hor[1], hor[2]);
