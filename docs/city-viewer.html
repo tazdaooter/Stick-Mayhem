@@ -20,6 +20,8 @@
   button.on { background: #1a1a1a; color: #f7f4ee; }
   select { font-family: inherit; font-size: 10px; font-weight: bold; padding: 5px 4px; flex: 1; min-width: 0;
     border: 2px solid #1a1a1a; background: #f7f4ee; color: #1a1a1a; }
+  input[type=search] { font-family: inherit; font-size: 10px; font-weight: bold; padding: 5px 4px; flex: 1; min-width: 0;
+    border: 2px solid #1a1a1a; background: #f7f4ee; color: #1a1a1a; -webkit-user-select: text; user-select: text; }
   #bar { height: 8px; border: 2px solid #1a1a1a; background: #f7f4ee; }
   #barFill { height: 100%; width: 0%; background: #1a1a1a; transition: width 0.15s linear; }
   #hint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
@@ -50,6 +52,10 @@
     <button id="b-go" type="button">GO</button>
   </div>
   <div class="row">
+    <input id="addr" type="search" placeholder="your address…" autocomplete="off">
+    <button id="b-addr" type="button">TAKE ME</button>
+  </div>
+  <div class="row">
     <button id="b-cutaway" type="button">CUTAWAY</button>
     <button id="b-turn" type="button">TURN</button>
     <button id="b-reset" type="button">RESET</button>
@@ -63,7 +69,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=20"></script>
+<script src="city.js?v=21"></script>
 <script>
 (function () {
   'use strict';
@@ -251,6 +257,23 @@
       if (!city) return;
       focusOn(city.hotspots[parseInt(spots.value, 10)]);
     });
+    // "that's my house": type any NYC address and fly right to it
+    const addr = document.getElementById('addr');
+    async function goAddress() {
+      const q = addr.value.trim();
+      if (!q) return;
+      addr.blur();
+      try {
+        let j = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&bounded=1&viewbox=-74.30,40.45,-73.65,41.02&q=' + encodeURIComponent(q))).json();
+        if (!j || !j.length) j = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q))).json();
+        if (!j || !j.length) { addr.placeholder = 'address not found'; return; }
+        const lat = parseFloat(j[0].lat), lon = parseFloat(j[0].lon);
+        focusOn({ lat: lat, lon: lon, dist: 0.16 });
+        orbit.pitch = 0.72; orbit.dist = 0.16;
+      } catch (e) { addr.placeholder = 'lookup failed'; }
+    }
+    document.getElementById('b-addr').addEventListener('click', goAddress);
+    addr.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); goAddress(); } });
     window.__fillSpots = fillSpots;
   }
 
