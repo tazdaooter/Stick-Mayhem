@@ -200,7 +200,8 @@
       low: makeSoftGeo(4, 6, 0.34, 0.34),
       pill: makeSoftGeo(4, 8, 0.55, 0.85),
       ball: makeSoftGeo(5, 8, 0.92, 0.92),
-      disc: makeSoftGeo(4, 8, 0.85, 0.85)
+      disc: makeSoftGeo(4, 8, 0.85, 0.85),
+      plain: new THREE.BoxGeometry(1, 1, 1)
     };
     return GEO;
   }
@@ -706,7 +707,7 @@
     active: false, ready: false, land: [], buildings: [], streets: [], terrain: null,
     bridges: [], props: [],
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
-    hillH: null, hCount: 0, HG: 1.9, hX0: -HALF, cellIn: null, flat: null,
+    hillH: null, hCount: 0, HG: 4.0, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: []
   };
   function inLand(x, z) {
@@ -1081,11 +1082,12 @@
         if (el > 3.2) {
           const ux = ex / el, uz = ez / el, wyaw = Math.atan2(-uz, ux);
           const gc = rgb(PAL.glass);
-          for (let fl = 1; fl < Math.min(7, bld.floors); fl++) {
+          for (let fl = 1; fl < Math.min(5, bld.floors); fl++) {
             const yy = gy + fl * 3.1 + 0.95;
-            for (let s = 1.7; s <= el - 1.7; s += 3.0) {
+            for (let s = 1.8; s <= el - 1.8; s += 3.3) {
+              if (brng() < 0.25) continue;
               const wx = a[0] + ux * s + nx * 0.04, wz = a[1] + uz * s + nz * 0.04;
-              db.box(G2.low, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
+              db.box(G2.plain, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
             }
           }
         }
@@ -1162,9 +1164,25 @@
       }
       R.props.push({ x: x, z: z, hw: 1.05, hd: 2.35, yaw: yaw });
     }
+    // a spot is on a road when it lies inside ANY street's carriageway, so a
+    // prop on one street's sidewalk never stands in a crossing street's road
+    function onAnyRoad(x, z, pad) {
+      for (let i = 0; i < rawStreets.length; i++) {
+        const st = rawStreets[i], pts = st.pts;
+        for (let k = 1; k < pts.length; k++) {
+          const a = pts[k - 1], b = pts[k];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+          if (l2 < 1e-6) continue;
+          const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1);
+          const px = a[0] + dx * t, pz = a[1] + dz * t;
+          if (Math.hypot(x - px, z - pz) < st.w / 2 + (pad || 0.35)) return true;
+        }
+      }
+      return false;
+    }
     rawStreets.forEach(function (st, si) {
       const pts = st.pts;
-      let acc = 0, nextT = 6 + (si % 5) * 3, nextH = 12, nextL = 18, nextC = 22;
+      let acc = 0, nextT = 10 + (si % 5) * 5, nextH = 20, nextL = 30, nextC = 40;
       for (let k = 1; k < pts.length; k++) {
         const x0 = pts[k - 1][0], z0 = pts[k - 1][1], x1 = pts[k][0], z1 = pts[k][1];
         const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
@@ -1179,7 +1197,7 @@
             const lane = pass < 2 ? 0.55 : 0.3;
             const off = wantRoad ? (st.w / 2 - 1.3) : (st.w / 2 + SW * lane);
             const tx = px + nx * off * side, tz = pz + nz * off * side;
-            if (inLand(tx, tz) && !insideObstacle(tx, tz, 0.9)) return [tx, tz, side];
+            if (inLand(tx, tz) && !insideObstacle(tx, tz, 0.9) && !onAnyRoad(tx, tz, 0.35)) return [tx, tz, side];
           }
           return null;
         }
@@ -1187,7 +1205,7 @@
         while (t < l) {
           const sp = sidewalkSpot(t, false);
           if (sp) addTree(sp[0], sp[1], 0.9 + ((si * 7 + Math.floor(t)) % 5) * 0.07);
-          nextT += 10 + ((si + Math.floor(t)) % 4) * 3;
+          nextT += 22 + ((si + Math.floor(t)) % 4) * 8;
           t = nextT - acc;
         }
         let hl = nextH - acc;
@@ -1197,9 +1215,9 @@
             const px = x0 + ux * hl, pz = z0 + uz * hl;
             const side = sp[2];
             const hx = px + nx * (st.w / 2 + 0.75) * side, hz = pz + nz * (st.w / 2 + 0.75) * side;
-            if (inLand(hx, hz) && !insideObstacle(hx, hz, 0.6)) addHydrant(hx, hz);
+            if (inLand(hx, hz) && !insideObstacle(hx, hz, 0.6) && !onAnyRoad(hx, hz, 0.35)) addHydrant(hx, hz);
           }
-          nextH += 34 + (si % 3) * 10;
+          nextH += 80 + (si % 3) * 30;
           hl = nextH - acc;
         }
         let ll = nextL - acc;
@@ -1209,9 +1227,9 @@
             const px = x0 + ux * ll, pz = z0 + uz * ll;
             const side = sp[2];
             const lx = px + nx * (st.w / 2 + 0.65) * side, lz = pz + nz * (st.w / 2 + 0.65) * side;
-            if (inLand(lx, lz) && !insideObstacle(lx, lz, 0.5)) addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
+            if (inLand(lx, lz) && !insideObstacle(lx, lz, 0.5) && !onAnyRoad(lx, lz, 0.35)) addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
           }
-          nextL += 30 + (si % 4) * 8;
+          nextL += 70 + (si % 4) * 20;
           ll = nextL - acc;
         }
         let cl = nextC - acc;
@@ -1220,7 +1238,7 @@
           const off = st.w / 2 - 1.35;
           const cx2 = px + nx * off, cz2 = pz + nz * off;
           if (inLand(cx2, cz2) && st.w > 11) addCab(cx2, cz2, Math.atan2(ux, uz));
-          nextC += 42 + (si % 5) * 12;
+          nextC += 100 + (si % 5) * 30;
           cl = nextC - acc;
         }
         acc += l;
