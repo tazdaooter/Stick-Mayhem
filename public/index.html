@@ -2011,6 +2011,8 @@
 <!-- Colyseus browser SDK (served next to this page by the game server). If it
      is not there the game falls back to the CDN bundle in SMNet.loadSdk(). -->
 <script src="vendor/colyseus.js"></script>
+<!-- the 24-bone skinned character rig (StickCharacter.build) -->
+<script src="character.js"></script>
 <script>
 
 let audioCtx = null;
@@ -6867,7 +6869,7 @@ const CHARACTER_SKINS = {
   default: { body: 0x3a3a3a, trim: 0x3a3a3a }
 };
 
-function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, botGroup = null } = {}) {
+function buildLegacyCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, botGroup = null } = {}) {
   const S = CHARACTER_SPEC;
   const botCol = skin.body;
   const trimCol = skin.trim;
@@ -6951,6 +6953,177 @@ function buildCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, b
   });
 
   return { bodyRig, pelvis, torso, torsoShell, headPart, leftShoulderJoint, rightShoulderJoint, leftArm, rightArm, leftLeg, rightLeg };
+}
+
+// ============================================================================
+// SKINNED RIG ADAPTER — the new 24-bone StickCharacter (public/character.js)
+// ----------------------------------------------------------------------------
+// Everything else in the game (poses, presets, clothes, weapons, hit zones,
+// snapshots, third-person body, bots) keeps using the old pivot names. The old
+// rig still builds those pivots and the hit volumes, but its visible body
+// meshes are hidden (material.visible = false). The new skinned rig lives in
+// the same bodyRig and follows the old pivots every frame: the 24 bones are
+// set from the old torso / shoulder / elbow / hip / knee / head matrices, so
+// the skinned body, the clothes and the hit boxes always line up.
+// ?rig=old (or window.RIG_USE_SKINNED = false before this script) shows the
+// old rig; everything else is identical.
+// ============================================================================
+const CHARACTER_RIG_SKINNED = !(
+  typeof location !== 'undefined' && /[?&]rig=old(?:&|$)/.test(location.search || '')
+) && !(typeof window !== 'undefined' && window.RIG_USE_SKINNED === false)
+  && typeof StickCharacter === 'object' && !!StickCharacter && typeof StickCharacter.build === 'function';
+
+const RIG_BONE_BIND_Y = {};
+if (typeof StickCharacter === 'object' && StickCharacter && StickCharacter.BIND) {
+  StickCharacter.BIND.forEach((b) => { RIG_BONE_BIND_Y[b[0]] = b[3]; });
+}
+
+// Scratch matrices for the per-frame bone sync (allocated once).
+const rigT0 = new THREE.Matrix4().makeTranslation(0, 0.90, 0);
+const rigTorsoRigid = new THREE.Matrix4();
+const rigTmpV = new THREE.Vector3();
+const rigTmpP = new THREE.Vector3();
+const rigTmpQ = new THREE.Quaternion();
+const rigTmpS = new THREE.Vector3();
+const rigTmpA = new THREE.Matrix4();
+const rigTmpB = new THREE.Matrix4();
+const rigTmpInv = new THREE.Matrix4();
+const rigTmpLocal = new THREE.Matrix4();
+const rigTmpHand = new THREE.Matrix4();
+const rigBoneL = {};
+['hips', 'spine1', 'spine2', 'chest', 'neck', 'head',
+  'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR',
+  'thighL', 'calfL', 'footL', 'thighR', 'calfR', 'footR'].forEach((n) => {
+  rigBoneL[n] = new THREE.Matrix4();
+});
+
+function setSkinnedBoneLocal(bone, parentMat, desiredMat) {
+  if (!bone) return;
+  if (parentMat) {
+    rigTmpInv.copy(parentMat).invert();
+    rigTmpLocal.multiplyMatrices(rigTmpInv, desiredMat);
+  } else {
+    rigTmpLocal.copy(desiredMat);
+  }
+  rigTmpLocal.decompose(rigTmpP, rigTmpQ, rigTmpS);
+  bone.position.copy(rigTmpP);
+  bone.quaternion.copy(rigTmpQ);
+  bone.scale.copy(rigTmpS);
+}
+
+function syncSkinnedCharacter(d) {
+  const bodyRig = d && d.bodyRig;
+  const adapter = bodyRig && bodyRig.userData && bodyRig.userData.skinnedRig;
+  if (!adapter) return;
+  const sc = adapter.char;
+  const bones = sc.bones;
+  const torso = d.torsoMesh || d.torso;
+  const headProxy = d.headMesh || d.headPart;
+  const lsj = d.leftShoulderJoint, rsj = d.rightShoulderJoint;
+  const lt = d.leftArm, rt = d.rightArm, ll = d.leftLeg, rl = d.rightLeg;
+  if (!torso || !headProxy || !lsj || !rsj || !lt || !rt || !ll || !rl) return;
+
+  // The pivots are the source of truth; bring their local matrices up to date.
+  torso.updateMatrix();
+  headProxy.updateMatrix();
+  lsj.updateMatrix(); rsj.updateMatrix();
+  lt.rootPivot.updateMatrix(); lt.jointPivot.updateMatrix();
+  rt.rootPivot.updateMatrix(); rt.jointPivot.updateMatrix();
+  ll.rootPivot.updateMatrix(); ll.jointPivot.updateMatrix();
+  rl.rootPivot.updateMatrix(); rl.jointPivot.updateMatrix();
+
+  const S = CHARACTER_SPEC;
+
+  // Torso (hips, spine1, spine2, chest): rigid with the old torso pivot at
+  // y = 1.24, so the skinned torso shell and every shirt/backpack match.
+  ['hips', 'spine1', 'spine2', 'chest'].forEach((name) => {
+    const yb = RIG_BONE_BIND_Y[name];
+    rigTorsoRigid.makeRotationFromQuaternion(torso.quaternion);
+    rigTmpV.set(0, yb - 1.24, 0).applyQuaternion(torso.quaternion);
+    rigTorsoRigid.setPosition(rigTmpV.x, 1.24 + rigTmpV.y, rigTmpV.z);
+    rigBoneL[name].copy(rigTorsoRigid);
+  });
+
+  // Neck: the old neck sleeve stayed upright with the bodyRig.
+  rigBoneL.neck.identity().setPosition(0, RIG_BONE_BIND_Y.neck, 0);
+
+  // Head: rigid with the old head pivot at bodyRig (0, 0.82, 0).
+  rigBoneL.head.copy(rigT0).multiply(headProxy.matrix);
+
+  // Arms: shoulder pivot in the torso, shoulder rotation, elbow, hand.
+  function armChain(suffix, shoulderProxy, arm) {
+    rigTmpA.multiplyMatrices(torso.matrix, shoulderProxy.matrix);   // shoulder in bodyRig
+    rigTmpB.multiplyMatrices(rigTmpA, arm.rootPivot.matrix);          // shoulder pivot
+    rigBoneL['arm' + suffix].copy(rigT0).multiply(rigTmpB);
+    rigTmpA.multiplyMatrices(rigTmpB, arm.jointPivot.matrix);         // elbow
+    rigBoneL['fore' + suffix].copy(rigT0).multiply(rigTmpA);
+    rigTmpHand.makeTranslation(0, -S.armLower, 0);                     // hand at the wrist
+    rigBoneL['hand' + suffix].multiplyMatrices(rigBoneL['fore' + suffix], rigTmpHand);
+  }
+  armChain('L', lsj, lt);
+  armChain('R', rsj, rt);
+
+  // Legs: hip pivot on bodyRig, then knee, then ankle.
+  function legChain(suffix, leg) {
+    rigTmpB.copy(leg.rootPivot.matrix);                               // hip in bodyRig
+    rigBoneL['thigh' + suffix].copy(rigT0).multiply(rigTmpB);
+    rigTmpA.multiplyMatrices(rigTmpB, leg.jointPivot.matrix);         // knee
+    rigBoneL['calf' + suffix].copy(rigT0).multiply(rigTmpA);
+    rigTmpHand.makeTranslation(0, -S.legLower, 0);                     // ankle
+    rigBoneL['foot' + suffix].multiplyMatrices(rigBoneL['calf' + suffix], rigTmpHand);
+  }
+  legChain('L', ll);
+  legChain('R', rl);
+
+  // Convert the desired character-space transforms into local bone matrices.
+  setSkinnedBoneLocal(bones.hips, null, rigBoneL.hips);
+  setSkinnedBoneLocal(bones.spine1, rigBoneL.hips, rigBoneL.spine1);
+  setSkinnedBoneLocal(bones.spine2, rigBoneL.spine1, rigBoneL.spine2);
+  setSkinnedBoneLocal(bones.chest, rigBoneL.spine2, rigBoneL.chest);
+  setSkinnedBoneLocal(bones.neck, rigBoneL.chest, rigBoneL.neck);
+  setSkinnedBoneLocal(bones.head, rigBoneL.neck, rigBoneL.head);
+  setSkinnedBoneLocal(bones.armL, rigBoneL.chest, rigBoneL.armL);
+  setSkinnedBoneLocal(bones.armR, rigBoneL.chest, rigBoneL.armR);
+  setSkinnedBoneLocal(bones.foreL, rigBoneL.armL, rigBoneL.foreL);
+  setSkinnedBoneLocal(bones.foreR, rigBoneL.armR, rigBoneL.foreR);
+  setSkinnedBoneLocal(bones.handL, rigBoneL.foreL, rigBoneL.handL);
+  setSkinnedBoneLocal(bones.handR, rigBoneL.foreR, rigBoneL.handR);
+  setSkinnedBoneLocal(bones.thighL, rigBoneL.hips, rigBoneL.thighL);
+  setSkinnedBoneLocal(bones.thighR, rigBoneL.hips, rigBoneL.thighR);
+  setSkinnedBoneLocal(bones.calfL, rigBoneL.thighL, rigBoneL.calfL);
+  setSkinnedBoneLocal(bones.calfR, rigBoneL.thighR, rigBoneL.calfR);
+  setSkinnedBoneLocal(bones.footL, rigBoneL.calfL, rigBoneL.footL);
+  setSkinnedBoneLocal(bones.footR, rigBoneL.calfR, rigBoneL.footR);
+}
+
+function buildSkinnedCharacterRig({ skin = CHARACTER_SKINS.default, hittable = false, botGroup = null } = {}) {
+  // The old rig still builds the pivots, lengths, hit volumes and the game's
+  // outer wrist watch, but its own visible body meshes are hidden.
+  const rig = buildLegacyCharacterRig({ skin, hittable, botGroup });
+  rig.bodyRig.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.userData && o.userData.isWristPart) return; // the watch stays visible
+    if (o.material && o.material.visible !== false) o.material.visible = false;
+  });
+
+  const sc = StickCharacter.build({ color: skin.body, face: true });
+  sc.pose(); // start from the bind pose, not the preview preset
+  // the game's own outer watch (with its watch skins and grapple anchor) is
+  // kept; the new rig's built-in watch would sit in the same spot.
+  if (sc.watch && sc.watch.parent) sc.watch.parent.remove(sc.watch);
+  if (sc.material && sc.material.userData) sc.material.userData.role = 'body';
+  sc.root.position.set(0, -0.90, 0);
+  rig.bodyRig.add(sc.root);
+
+  rig.bodyRig.userData.skinnedRig = { char: sc };
+  rig.skinnedRig = rig.bodyRig.userData.skinnedRig;
+  syncSkinnedCharacter(rig);
+  return rig;
+}
+
+function buildCharacterRig(options) {
+  if (CHARACTER_RIG_SKINNED) return buildSkinnedCharacterRig(options || {});
+  return buildLegacyCharacterRig(options || {});
 }
 
 function spawnTarget(x, z, mode = 'static', options = {}) {
@@ -7386,6 +7559,9 @@ function animateBotArticulation(botGroup, dt) {
     d.rightArm.jointPivot.rotation.x += 1.1 * wind - 0.8 * cut;
     if (d.torsoMesh) d.torsoMesh.rotation.y += 0.2 * wind - 0.45 * cut;
   }
+
+  // Drive the skinned 24-bone rig from the pivots just posed this frame.
+  syncSkinnedCharacter(d);
 }
 
 
