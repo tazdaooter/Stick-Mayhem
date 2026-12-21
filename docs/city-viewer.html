@@ -69,7 +69,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=21"></script>
+<script src="city.js?v=22"></script>
 <script>
 (function () {
   'use strict';
@@ -114,7 +114,9 @@
 
   function focusOn(h) {
     if (!h) return;
-    orbit.target.set(SH.X(h.lon), 0, SH.Z(h.lat));
+    const hx = SH.X(h.lon), hz = SH.Z(h.lat);
+    const hy = city && city.heightAt ? city.heightAt(hx, hz) : 0;
+    orbit.target.set(hx, hy, hz);
     orbit.dist = Math.max(0.06, h.dist || 0.8);
     orbit.pitch = 0.52;
     dirty = true;

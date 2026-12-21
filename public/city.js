@@ -1959,6 +1959,7 @@
       root: root, meshes: { city: tiles, detail: detail, roofs: roofs, lines: lines },
       materials: { city: cityMat, line: lineMat },
       textures: [cityTex], hotspots: world.hotspots, stats: stats,
+      heightAt: function (x, z) { return world.hAt ? world.hAt(x, z) : 0; },
       bErr: world.bErr || '',
       setCutaway: function (on) { roofs.visible = !on; },
       setDetail: function (on) { detail.forEach(function (m) { m.visible = !!on; }); },
