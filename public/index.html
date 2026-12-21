@@ -1866,6 +1866,10 @@
           </div>
         </div>
         <div class="category-desc" id="persp-desc">First person looks from her eyes. Third person puts the camera behind her shoulder — it works in every mode, every match.</div>
+        <div class="sens-row">
+          <div class="sens-header"><span>FIELD OF VIEW</span><span id="val-fov">78</span></div>
+          <input id="slider-fov" class="sens-slider" type="range" min="60" max="110" step="1" value="78" />
+        </div>
       </div>
 
       <div class="settings-category">
@@ -7156,6 +7160,40 @@ const gtaUpV = new THREE.Vector3();
 const gtaRightV = new THREE.Vector3();
 const gtaCarryUpV = new THREE.Vector3(0, 0, 1);
 const gtaAimUpV = new THREE.Vector3(0, 1, 0);
+// the tucked gun at the back of the pants (FiveM-style waistband stow)
+const gtaTuckGripB = new THREE.Vector3(-0.075, 0.115, -0.13);
+const gtaTuckDirB = new THREE.Vector3(0, -0.93, -0.36);
+const gtaTuckUpB = new THREE.Vector3(0, 0.28, -0.96);
+const gtaTuckZ = new THREE.Vector3();
+const gtaTuckX = new THREE.Vector3();
+const gtaTuckY = new THREE.Vector3();
+const gtaTuckQ = new THREE.Quaternion();
+const gtaTuckPosB = new THREE.Vector3();
+const gtaTuckPosT = new THREE.Vector3();
+const gtaTuckGripT = new THREE.Vector3();
+const gtaTuckTorsoQ = new THREE.Quaternion();
+const gtaInvTorsoQ = new THREE.Quaternion();
+const gtaHandQ = new THREE.Quaternion();
+const gtaArmIk = { rootPivot: new THREE.Object3D(), jointPivot: new THREE.Object3D() };
+const gtaIkTarget = new THREE.Vector3();
+
+// Put the current gun tucked in the back of her pants (bodyRig -> torso space).
+// Grip sits at the waistband; barrel points down/back and the top faces out.
+function gtaTuckInPants(d, torso) {
+  if (!torso) return;
+  gtaTuckZ.copy(gtaTuckDirB).normalize();
+  gtaTuckX.crossVectors(gtaTuckUpB, gtaTuckZ).normalize();
+  gtaTuckY.crossVectors(gtaTuckZ, gtaTuckX).normalize();
+  gtaBasisM.makeBasis(gtaTuckX, gtaTuckY, gtaTuckZ);
+  gtaTuckQ.setFromRotationMatrix(gtaBasisM);
+  gtaTuckPosB.copy(gtaTuckGripB).sub(
+    gtaGripV.set(0, -0.055, 0.09).applyQuaternion(gtaTuckQ)
+  );
+  gtaInvTorsoQ.copy(torso.quaternion).invert();
+  gtaTuckPosT.copy(gtaTuckPosB).sub(torso.position).applyQuaternion(gtaInvTorsoQ);
+  gtaTuckGripT.copy(gtaTuckGripB).sub(torso.position).applyQuaternion(gtaInvTorsoQ);
+  gtaTuckTorsoQ.copy(gtaInvTorsoQ).multiply(gtaTuckQ);
+}
 
 function gtaSmooth01(x) {
   const t = THREE.MathUtils.clamp(x, 0, 1);
@@ -7432,7 +7470,9 @@ function applyGtaModeBody(d, dt) {
   const k = 1 - Math.exp(-15 * dt);
   const kLeg = 1 - Math.exp(-24 * dt);
   d.gtaIdleTime = (d.gtaIdleTime || 0) + dt;
-  d.fireKick = Math.max(0, (d.fireKick || 0) - dt * 9);
+  // the kick set on the shot frame is used at full strength before it decays
+  const fireKickNow = d.fireKick || 0;
+  d.fireKick = Math.max(0, fireKickNow - dt * 9);
   if (lsj) lsj.rotation.set(0, 0, 0);
   if (rsj) rsj.rotation.set(0, 0, 0);
 
@@ -7684,11 +7724,27 @@ function applyGtaModeBody(d, dt) {
   if (ads) gX += Math.sin((d.gtaIdleTime || 0) * 1.5) * 0.006 * aimW;
 
   // ---- behind-the-back weapon pull-out / switch ----
+  // the gun stows in the back of her pants while the gun hand reaches for it
+  let tuckW = 0;
   if (switchFrac >= 0 && switchFrac < 1) {
-    // both hands stow behind the lower back, elbows flared out
-    const bGX = 0.55, bGY = 0.25, bGZ = 0.35, bGE = 1.65;
-    const bOX = 0.55, bOY = -0.25, bOZ = -0.35, bOE = 1.65;
-    // the new gun is gripped behind the hip and swept out to her right (-X)
+    gtaTuckInPants(d, torso);
+    if (switchFrac < 0.18) tuckW = 0;
+    else if (switchFrac < 0.28) tuckW = gtaSmooth01((switchFrac - 0.18) / 0.10);
+    else if (switchFrac < 0.44) tuckW = 1;
+    else if (switchFrac < 0.50) tuckW = 1 - gtaSmooth01((switchFrac - 0.44) / 0.06);
+    else tuckW = 0;
+  }
+  if (switchFrac >= 0 && switchFrac < 1) {
+    // the gun hand reaches down to the gun tucked in the back of her pants
+    gtaIkTarget.copy(gtaTuckGripT).sub(lsj.position);
+    solveArm(gtaArmIk, gtaIkTarget, -1);
+    const bGX = gtaArmIk.rootPivot.rotation.x;
+    const bGY = gtaArmIk.rootPivot.rotation.y;
+    const bGZ = gtaArmIk.rootPivot.rotation.z;
+    const bGE = gtaArmIk.jointPivot.rotation.x;
+    // the off hand stays ready at her side (no both-hands-behind-back look)
+    const bOX = -0.06, bOY = -0.22, bOZ = 0.34, bOE = -0.72;
+    // the new gun is pulled out of the waistband and swept out to her right (-X)
     const oGX = 0.04, oGY = 0.30, oGZ = -1.05, oGE = 0.25;
     gX = gX * swRest + bGX * swBehind + oGX * swOut;
     gY = gY * swRest + bGY * swBehind + oGY * swOut;
@@ -7715,9 +7771,11 @@ function applyGtaModeBody(d, dt) {
   }
 
   // the gun rides in her right hand (leftArm): its grip point sits in the palm
-  // and the barrel follows the forearm with a stable, natural roll
+  // and the barrel follows the forearm with a stable, natural roll. During a
+  // switch it starts tucked in the back of her pants and is pulled out from
+  // there — never vanished or floating behind her.
   if (d.gunHolder) {
-    const gunOut = !d.aiUsingKnife && !(switchFrac >= 0.22 && switchFrac < 0.58);
+    const gunOut = !d.aiUsingKnife;
     d.gunHolder.visible = gunOut;
     if (gunOut) {
       gtaHandV.set(0, -S.armLower, 0)
@@ -7739,9 +7797,10 @@ function applyGtaModeBody(d, dt) {
       gtaRightV.crossVectors(gtaUpV, gtaDirV).normalize();
       gtaUpV.crossVectors(gtaDirV, gtaRightV).normalize();
       gtaBasisM.makeBasis(gtaRightV, gtaUpV, gtaDirV);
-      d.gunHolder.quaternion.setFromRotationMatrix(gtaBasisM);
+      gtaHandQ.setFromRotationMatrix(gtaBasisM);
+      d.gunHolder.quaternion.copy(gtaHandQ);
       // firing kick: the muzzle climbs and the gun kicks back toward her
-      const kick = d.fireKick || 0;
+      const kick = fireKickNow;
       if (kick > 0.001) {
         gtaKickQ.setFromAxisAngle(gtaRightV, -0.11 * kick);
         d.gunHolder.quaternion.premultiply(gtaKickQ);
@@ -7751,6 +7810,11 @@ function applyGtaModeBody(d, dt) {
         gtaGripV.set(0, -0.055, 0.09).applyQuaternion(d.gunHolder.quaternion)
       );
       if (kick > 0.001) d.gunHolder.position.addScaledVector(gtaDirV, -0.05 * kick);
+      // switching: blend into the waistband stow at the back of the pants
+      if (tuckW > 0) {
+        d.gunHolder.quaternion.slerp(gtaTuckTorsoQ, tuckW);
+        d.gunHolder.position.lerp(gtaTuckPosT, tuckW);
+      }
     }
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife;
@@ -19042,7 +19106,8 @@ function getPlayerSnapshot() {
     alive: !!state.activeMode && (!state.playerDead ||
       (isGtaMoveMode(state.activeMode) && state.perspective === 'third')),
     x, y, z,
-    yaw: state.yaw,
+    // the body turns to her own travel/aim facing, never locked to the camera
+    yaw: state.bodyYaw,
     velX: state.velX, velY: state.velY, velZ: state.velZ,
     grounded: state.grounded,
     sliding: state.isSliding,
@@ -19166,6 +19231,10 @@ const state = {
   playerDead: false,
   playerRespawnTimer: 0,
   yaw: 0, pitch: 0,
+  // the third-person body's own facing: independent of the camera yaw so she
+  // turns to where she moves and the camera can orbit around her like GTA
+  bodyYaw: 0,
+  fov: 78,
   velY: 0, velX: 0, velZ: 0,
   grounded: true, adsJumpBoost: false,
   wallKickActive: false, wallPushTimer: 0,
@@ -19223,7 +19292,7 @@ const state = {
   reloadMagOutSoundPlayed: false,
   reloadMagInSoundPlayed: false,
   wristWatchAdsBlend: 0,
-  recoilZ: 0, recoilPitch: 0, slashTimer: 0, inspectTimer: 0, inspectVariant: 0, pendingMelee: null, muzzleFlashTimer: 0,
+  recoilZ: 0, recoilPitch: 0, fpRecoilZApplied: 0, fpRecoilPApplied: 0, slashTimer: 0, inspectTimer: 0, inspectVariant: 0, pendingMelee: null, muzzleFlashTimer: 0,
   bobTimer: 0, swayX: 0, swayY: 0,
   ammo: MAG_SIZE, score: 0, fireCooldown: 0,
   // Battle Royale
@@ -19648,6 +19717,10 @@ function respawnPlayerInFFA() {
     // face the district from the sidewalk you respawn on
     state.yaw = Math.atan2(pick[0], pick[1]);
   }
+  // she wakes up facing the same way the camera looks, then turns to travel on her own
+  state.bodyYaw = state.yaw;
+  state.fpRecoilZApplied = 0;
+  state.fpRecoilPApplied = 0;
   // 5 seconds of spawn protection after every spawn and respawn (none in
   // Quick Draw: the draw is the only thing that decides a round)
   state.spawnProtectTimer = state.activeMode === 'quick-draw' ? 0 : SPAWN_PROTECT_TIME;
@@ -19909,6 +19982,39 @@ if (sliderDrawDistance) {
   sliderDrawDistance.addEventListener('change', onDistance);
 }
 try { loadDrawDistance(); } catch (_) {}
+
+// Field of view: one slider scales the whole camera FOV table (78 = default).
+const FOV_STORAGE_KEY = 'sketch_fps_fov_v1';
+const FOV_DEFAULT = 78;
+const FOV_MIN = 60;
+const FOV_MAX = 110;
+const sliderFov = document.getElementById('slider-fov');
+const valFov = document.getElementById('val-fov');
+function syncFovUI() {
+  const fov = Math.round(THREE.MathUtils.clamp(state.fov || FOV_DEFAULT, FOV_MIN, FOV_MAX));
+  state.fov = fov;
+  if (sliderFov) sliderFov.value = String(fov);
+  if (valFov) valFov.textContent = String(fov);
+}
+function saveFov() {
+  try { localStorage.setItem(FOV_STORAGE_KEY, String(state.fov || FOV_DEFAULT)); } catch (_) {}
+}
+function loadFov() {
+  let raw = NaN;
+  try { raw = parseFloat(localStorage.getItem(FOV_STORAGE_KEY) || ''); } catch (_) {}
+  if (!Number.isNaN(raw)) state.fov = THREE.MathUtils.clamp(raw, FOV_MIN, FOV_MAX);
+  syncFovUI();
+}
+if (sliderFov) {
+  const onFov = () => {
+    state.fov = THREE.MathUtils.clamp(parseFloat(sliderFov.value) || FOV_DEFAULT, FOV_MIN, FOV_MAX);
+    syncFovUI();
+    saveFov();
+  };
+  sliderFov.addEventListener('input', onFov);
+  sliderFov.addEventListener('change', onFov);
+}
+try { loadFov(); } catch (_) {}
 loadAdsMode();
 loadPerspective();
 loadAdsFire();
@@ -20187,6 +20293,7 @@ function showTitleScreen() {
   state.screen = 'title';
   state.activeMode = null;
   state.activeMap = null;
+  state.bodyYaw = state.yaw || 0;
   // the Role Play third-person lock ends with the match: put the saved camera back
   try { if (typeof loadPerspective === 'function') loadPerspective(); } catch (_) {}
   state.gtaSwitchTimer = 0;
@@ -21101,6 +21208,10 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     duel.kills[0] = 0;
     duel.kills[1] = 0;
   }
+  // she wakes up facing the same way the camera looks, then turns to travel on her own
+  state.bodyYaw = state.yaw;
+  state.fpRecoilZApplied = 0;
+  state.fpRecoilPApplied = 0;
   state.spawnProtectTimer = state.activeMode === 'quick-draw' ? 0 : SPAWN_PROTECT_TIME;
   const duelOverlay = document.getElementById('duel-screen');
   if (duelOverlay) duelOverlay.classList.remove('open');
@@ -26808,7 +26919,9 @@ function updatePlayer(dt) {
   }
 
   // third person keeps a readable, open view when aiming: no sniper black-out
-  const baseFov = state.isSliding ? 84 : (state.isADS ? (spec.adsFov || (spec.scoped ? 24 : 56)) : (isTacSprinting ? 87 : (isRegularSprinting ? 82 : 78)));
+  const fovScale = THREE.MathUtils.clamp(state.fov || FOV_DEFAULT, FOV_MIN, FOV_MAX) / FOV_DEFAULT;
+  const baseFovRaw = state.isSliding ? 84 : (state.isADS ? (spec.adsFov || (spec.scoped ? 24 : 56)) : (isTacSprinting ? 87 : (isRegularSprinting ? 82 : 78)));
+  const baseFov = THREE.MathUtils.clamp(baseFovRaw * fovScale, 15, 120);
   const targetFov = isThirdPerson() ? Math.max(60, baseFov) : baseFov;
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, 14 * dt));
   camera.updateProjectionMatrix();
@@ -26827,6 +26940,27 @@ function updatePlayer(dt) {
   state.throwRollKick = THREE.MathUtils.lerp(state.throwRollKick || 0, 0, Math.min(1, 10.0 * dt));
   state.wallKickRoll = THREE.MathUtils.lerp(state.wallKickRoll, 0, Math.min(1, 9.0 * dt));
   camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, targetRoll, Math.min(1, 12 * dt));
+
+  // ---- GTA / FiveM body facing: she turns to where she actually travels,
+  // while the camera orbits around her freely; aiming or firing squares her
+  // up toward the camera aim instead ----
+  let wantBodyYaw = state.bodyYaw || 0;
+  const facingSpeed = Math.hypot(state.velX, state.velZ);
+  const facingAim = state.isADS || state.isFiring || state.isReloading;
+  if (facingAim) {
+    wantBodyYaw = state.yaw;
+  } else if (facingSpeed > 0.35) {
+    wantBodyYaw = Math.atan2(-state.velX, -state.velZ);
+  }
+  let bodyYawDiff = wantBodyYaw - state.bodyYaw;
+  while (bodyYawDiff > Math.PI) bodyYawDiff -= Math.PI * 2;
+  while (bodyYawDiff < -Math.PI) bodyYawDiff += Math.PI * 2;
+  const bodyTurnStep = THREE.MathUtils.clamp(
+    bodyYawDiff * Math.min(1, 12 * dt), -10 * dt, 10 * dt
+  );
+  state.bodyYaw += bodyTurnStep;
+  if (state.bodyYaw > Math.PI) state.bodyYaw -= Math.PI * 2;
+  else if (state.bodyYaw < -Math.PI) state.bodyYaw += Math.PI * 2;
 
   // the view seat: her eyes in first person, behind her shoulder in third
   updatePerspectiveCamera(dt);
@@ -26873,6 +27007,12 @@ function updatePlayer(dt) {
   const bobX = Math.cos(state.bobTimer * 0.5) * bobAmp;
   const bobY = Math.abs(Math.sin(state.bobTimer)) * bobAmp;
 
+  // take last frame's recoil offset back out so the base pose can ease
+  // normally; the fresh recoil is snapped on right after the pose branch
+  weaponPivot.position.z -= state.fpRecoilZApplied || 0;
+  weaponPivot.rotation.x -= state.fpRecoilPApplied || 0;
+  state.fpRecoilZApplied = 0;
+  state.fpRecoilPApplied = 0;
   const blendRate = Math.min(1, 16 * dt);
   if (state.isReloading) {
     setHandGripPose(spRifleLeftArm, 'open');
@@ -26881,7 +27021,7 @@ function updatePlayer(dt) {
       new THREE.Vector3(
         reloadPos.x + bobX * 0.35 + state.swayX * 0.4,
         reloadPos.y - bobY * 0.35 + state.swayY * 0.4,
-        reloadPos.z + state.recoilZ * 0.4
+        reloadPos.z
       ),
       blendRate
     );
@@ -26895,7 +27035,7 @@ function updatePlayer(dt) {
       new THREE.Vector3(
         slidePos.x + state.swayX * 0.35,
         slidePos.y + state.swayY * 0.35,
-        slidePos.z + state.recoilZ * 0.5
+        slidePos.z
       ),
       blendRate
     );
@@ -26949,14 +27089,21 @@ function updatePlayer(dt) {
       new THREE.Vector3(
         base.x + bobX + state.swayX * swayMult,
         base.y - bobY + state.swayY * swayMult,
-        base.z + state.recoilZ
+        base.z
       ),
       posLerp
     );
-    weaponPivot.rotation.x = THREE.MathUtils.lerp(weaponPivot.rotation.x, state.recoilPitch * (state.isADS ? 0.35 : 1.0), posLerp);
+    weaponPivot.rotation.x = THREE.MathUtils.lerp(weaponPivot.rotation.x, 0, posLerp);
     weaponPivot.rotation.y = THREE.MathUtils.lerp(weaponPivot.rotation.y, 0, posLerp);
     weaponPivot.rotation.z = THREE.MathUtils.lerp(weaponPivot.rotation.z, 0, posLerp);
   }
+  // the recoil lift lands on the shot frame itself — never eased in late
+  const recoilRotNow = state.recoilPitch * (state.isADS ? 0.35 : 1.0);
+  const recoilZNow = state.recoilZ || 0;
+  weaponPivot.position.z += recoilZNow;
+  weaponPivot.rotation.x += recoilRotNow;
+  state.fpRecoilZApplied = recoilZNow;
+  state.fpRecoilPApplied = recoilRotNow;
 
   if (state.isReloading) {
     const prog = Math.max(0, Math.min(1, 1 - state.reloadTimer / state.reloadDuration));
@@ -29404,7 +29551,9 @@ const SMNet = {
       const feetY = head.position.y - getEyeHeightForCurrentPose();
       // The camera looks down -Z at state.yaw, but a character rig faces +Z at
       // rotation 0, so the body is turned half a turn from the camera yaw.
-      let bodyYaw = state.yaw + Math.PI;
+      // The body's own facing (state.bodyYaw) is what the other players see,
+      // so she turns to her travel direction for them too.
+      let bodyYaw = (state.bodyYaw || state.yaw) + Math.PI;
       while (bodyYaw > Math.PI) bodyYaw -= Math.PI * 2;
       while (bodyYaw < -Math.PI) bodyYaw += Math.PI * 2;
       this.room.send('s', [
