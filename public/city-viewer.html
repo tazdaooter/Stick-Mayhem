@@ -62,7 +62,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=2"></script>
+<script src="city.js?v=4"></script>
 <script>
 (function () {
   'use strict';
@@ -287,7 +287,8 @@
     statsEl.textContent =
       s.tris.toLocaleString() + ' tris · ' + s.buildings.toLocaleString() + ' buildings (' + s.hollow + ' with interiors) · ' +
       s.streets.toLocaleString() + ' street segments (' + s.roadKm.toLocaleString() + ' km) · ' +
-      s.trees.toLocaleString() + ' trees · ' + s.hydrants.toLocaleString() + ' hydrants';
+      s.trees.toLocaleString() + ' trees · ' + s.hydrants.toLocaleString() + ' hydrants' +
+      (s.error ? ' · ! ' + s.error : '');
     window.__fillSpots();
     loadEl.style.display = 'none';
     window.__city_viewer = {

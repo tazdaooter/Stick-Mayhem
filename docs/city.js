@@ -447,18 +447,25 @@
     }
 
     const results = [];
+    const failures = [];
     let done = 0;
-    const CONC = 5;
+    const CONC = 4;
     let qi = 0;
     async function worker() {
       while (qi < queries.length) {
         const q = queries[qi++];
         let url = SRC.buildings + '&$limit=' + q.limit + '&$offset=' + q.offset;
         if (q.box) url += '&$where=' + encodeURIComponent(q.box);
-        try {
-          const j = await getJSON(url);
-          if (j && j.length) results.push(j);
-        } catch (e) { /* skip failed page */ }
+        let ok = false;
+        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+          try {
+            const j = await getJSON(url);
+            if (j && j.length) { results.push(j); ok = true; }
+          } catch (e) {
+            if (attempt === 0) await new Promise(function (res) { setTimeout(res, 700); });
+          }
+        }
+        if (!ok) failures.push(q.box ? 'box' : 'sample');
         done++;
         if (report) report('buildings', done / queries.length);
       }
@@ -466,6 +473,8 @@
     const workers = [];
     for (let i = 0; i < CONC; i++) workers.push(worker());
     await Promise.all(workers);
+    results.failures = failures;
+    results.requested = queries.length;
     return results;
   }
 
@@ -981,10 +990,12 @@
       const stopCol = rgb(C.stoop);
       world.plain.quad(sp(-ow2, 0, stepH), sp(ow2, 0, stepH), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, 0, 1, 0);
       world.plain.quad(sp(-ow2, stepD, 0), sp(ow2, stepD, 0), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, nx, 0, nz);
-      world.plain.tri(sp(-ow2, 0, 0), sp(-ow2, stepD, 0), sp(-ow2, stepD, stepH), stopCol, -ux, 0, -uz);
-      world.plain.tri(sp(-ow2, 0, 0), sp(-ow2, stepD, stepH), sp(-ow2, 0, stepH), stopCol, -ux, 0, -uz);
-      world.plain.tri(sp(ow2, 0, 0), sp(ow2, stepD, 0), sp(ow2, stepD, stepH), stopCol, ux, 0, uz);
-      world.plain.tri(sp(ow2, 0, 0), sp(ow2, stepD, stepH), sp(ow2, 0, stepH), stopCol, ux, 0, uz);
+      const l0 = sp(-ow2, 0, 0), l1 = sp(-ow2, stepD, 0), l2 = sp(-ow2, stepD, stepH), l3 = sp(-ow2, 0, stepH);
+      world.plain.tri(l0[0], l0[1], l0[2], l1[0], l1[1], l1[2], l2[0], l2[1], l2[2], stopCol, -ux, 0, -uz);
+      world.plain.tri(l0[0], l0[1], l0[2], l2[0], l2[1], l2[2], l3[0], l3[1], l3[2], stopCol, -ux, 0, -uz);
+      const r0 = sp(ow2, 0, 0), r1 = sp(ow2, stepD, 0), r2 = sp(ow2, stepD, stepH), r3 = sp(ow2, 0, stepH);
+      world.plain.tri(r0[0], r0[1], r0[2], r1[0], r1[1], r1[2], r2[0], r2[1], r2[2], stopCol, ux, 0, uz);
+      world.plain.tri(r0[0], r0[1], r0[2], r2[0], r2[1], r2[2], r3[0], r3[1], r3[2], stopCol, ux, 0, uz);
     }
     if (hollow) addInterior(world, b, rng);
     // rooftop water tank on some roofs
@@ -1577,7 +1588,10 @@
     try {
       const pages = await loadBuildings(function (k, f) { report('buildings', f); });
       bInfo = addBuildings(world, pages);
-    } catch (e) { world.error = (world.error ? world.error + ' · ' : '') + 'buildings: ' + e.message; }
+      if (pages.failures && pages.failures.length) world.error = (world.error ? world.error + ' · ' : '') + 'building pages failed: ' + pages.failures.length + '/' + pages.requested;
+    } catch (e) {
+      world.error = (world.error ? world.error + ' · ' : '') + 'buildings: ' + (e && e.message ? e.message : e);
+    }
     report('meshes', 0.2);
     const facadeTex = makeFacadeTexture();
     const glassTex = makeGlassTexture();
@@ -1597,7 +1611,8 @@
     const stats = {
       tris: tris, buildings: bInfo.built, hollow: bInfo.hollow, trees: trees,
       hydrants: st.hydrants, streets: streets.length + yStreets.length,
-      roadKm: Math.round(st.length), hotspots: world.hotspots.length, land: land.length
+      roadKm: Math.round(st.length), hotspots: world.hotspots.length, land: land.length,
+      error: world.error || ''
     };
     report('meshes', 1);
     return {
