@@ -10,13 +10,13 @@
   // A real 400 m slice of New York at true human scale: 1 unit = 1 m, so the
   // streets, sidewalks, buildings and hills are their real-life sizes beside a
   // 1.8 m person (it feels like walking through New York, not a toy city).
-  const BB = { s: 40.8178, w: -73.9364, n: 40.8214, e: -73.9316 };
+  const BB = { s: 40.8032, w: -73.9415, n: 40.8068, e: -73.9367 };
   const CLAT = (BB.s + BB.n) / 2, CLON = (BB.w + BB.e) / 2;
   const MLAT = 111000, MLON = 111320 * Math.cos(CLAT * Math.PI / 180);
   const REALW = (BB.e - BB.w) * MLON, REALH = (BB.n - BB.s) * MLAT;
   const GS = 1.0;
   const GAME = Math.max(REALW, REALH);
-  const VS = 0.9;
+  const VS = 1.0;               // vertical scale: real building + hill heights
   const BASE = 0.25;
   const HALF = GAME / 2;
   const EYE = 1.65;
@@ -285,7 +285,7 @@
         const pts = simplify(part, 0.000015, false);
         if (pts.length < 2) return;
         const ring = pts.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
-        out.push({ pts: ring, w: clamp(wm * 1.15, 7, 26), name: (f.full_street_name || '').trim() });
+        out.push({ pts: ring, w: clamp(wm, 7, 30), name: (f.full_street_name || '').trim() });
       });
     });
     return out;
@@ -970,8 +970,8 @@
       const w = Math.max(2.0, maxX - minX), d = Math.max(2.0, maxZ - minZ);
       const mx = (minX + maxX) / 2, mz = (minZ + maxZ) / 2;
       const ox = cx + mx * ca - mz * sa, oz = cz + mx * sa + mz * ca;
-      const hReal = B.hft > 3 ? B.hft * 0.3048 : 6 + Math.min(40, Math.sqrt(B.area / GS / GS) * 0.25);
-      const h = clamp(hReal * VS, 3.2, 30);
+      const hReal = B.hft > 3 ? B.hft * 0.3048 : 9 + Math.min(36, Math.sqrt(B.area / GS / GS) * 0.42);
+      const h = clamp(hReal * VS, 3.2, 60);   // real New York heights, tall like GTA
       const gy = worldGroundY(ox, oz);
       const yaw = -ang;
       const seed = hashStr(Math.round(ox * 13) + ',' + Math.round(oz * 13));
@@ -1001,7 +1001,7 @@
         id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: yaw, ground: gy,
         door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy },
         name: (ns && ns.name) ? ns.name : '', seed: seed,
-        floors: Math.max(1, Math.round(h / 3.0))
+        floors: Math.min(16, Math.max(1, Math.round(h / 3.1)))
       };
       R.buildings.push(bld);
       // building collision is handled by the smooth OBB test in blocksAt
@@ -1028,7 +1028,7 @@
       }
       if (h > 6 && h < 16 && brng() < 0.33 && ns) {
         for (let fl = 1; fl < Math.min(4, bld.floors); fl++) {
-          const yy = gy + fl * 2.6;
+          const yy = gy + fl * 3.1;
           db.box(G2.low, doorX + nx * 0.22, yy, doorZ + nz * 0.22, 2.0, 0.12, 0.75, doorYaw, trim);
         }
       }
