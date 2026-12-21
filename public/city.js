@@ -71,8 +71,8 @@
   }
   Batch.prototype.room = function (v) {
     if (this.n + v <= this.cap) return;
-    let cap = this.cap * 2;
-    while (cap < this.n + v) cap *= 2;
+    let cap = Math.floor(this.cap * 1.35) + 1024;
+    if (cap < this.n + v) cap = this.n + v + 1024;
     const p = new Float32Array(cap * 3); p.set(this.pos.subarray(0, this.n * 3)); this.pos = p;
     const c = new Uint8Array(cap * 3); c.set(this.col.subarray(0, this.n * 3)); this.col = c;
     if (this.uvOn) { const u = new Uint16Array(cap * 2); u.set(this.uv.subarray(0, this.n * 2)); this.uv = u; }
@@ -124,17 +124,18 @@
   Batch.prototype.geometry = function () {
     const n = this.n;
     const pos = new Float32Array(n * 3); pos.set(this.pos.subarray(0, n * 3));
+    this.pos = null;
     const col = new Uint8Array(n * 3); col.set(this.col.subarray(0, n * 3));
+    this.col = null;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
     if (this.uvOn) {
       const uv = new Uint16Array(n * 2); uv.set(this.uv.subarray(0, n * 2));
+      this.uv = null;
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     }
     geo.computeBoundingSphere();
-    // drop the build buffers so half a million vertices are not held twice
-    this.pos = null; this.col = null; this.uv = null;
     return geo;
   };
 
@@ -482,8 +483,8 @@
       queries.push({ box: b, offset: 2000, limit: 2000, name: 'spot' });
     });
     // spread through the whole footprint dataset for the rest of the city
-    for (let i = 0; i < 5; i++) {
-      queries.push({ box: null, offset: Math.floor(i * total / 5), limit: 2000, name: 'sample' });
+    for (let i = 0; i < 4; i++) {
+      queries.push({ box: null, offset: Math.floor(i * total / 4), limit: 2000, name: 'sample' });
     }
 
     const results = [];
@@ -558,6 +559,10 @@
     g.fillRect(61, 26, 6, 66);
     g.fillRect(28, 57, 72, 4);
     g.fillStyle = '#f1ede3'; g.fillRect(20, 98, 88, 6);
+    // pure white corners: untextured geometry (uv 0,0) samples here and keeps its own colour
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 10, 10); g.fillRect(118, 0, 10, 10);
+    g.fillRect(0, 118, 10, 10); g.fillRect(118, 118, 10, 10);
     const t = new THREE.CanvasTexture(cv);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 4;
@@ -591,7 +596,7 @@
   }
   function addTower(world, x, z, w, d, y0, h, yaw, colorHex, opts) {
     opts = opts || {};
-    const batch = opts.glass ? world.glass : world.wall;
+    const batch = world.plain;
     const color = Array.isArray(colorHex) ? colorHex : rgb(colorHex);
     const bay = opts.bay || 0.0031, floorH = opts.floorH || 0.0034;
     const c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
@@ -620,7 +625,7 @@
   }
   function addRoundTower(world, x, z, y0, r0, r1, h, sides, colorHex, opts) {
     opts = opts || {};
-    const batch = opts.glass ? world.glass : world.wall;
+    const batch = world.plain;
     const color = Array.isArray(colorHex) ? colorHex : rgb(colorHex);
     const bay = opts.bay || 0.0031, floorH = opts.floorH || 0.0034;
     const floors = Math.max(1, Math.round(h / floorH));
@@ -647,7 +652,7 @@
   }
   function addPrism(world, ring, y0, y1, colorHex, opts) {
     opts = opts || {};
-    const batch = opts.glass ? world.glass : world.wall;
+    const batch = world.plain;
     const color = Array.isArray(colorHex) ? colorHex : rgb(colorHex);
     const bay = opts.bay || 0.0031, floorH = opts.floorH || 0.0034;
     const A = signedArea(ring);
@@ -844,7 +849,7 @@
         if (p[1] < minZ) minZ = p[1]; if (p[1] > maxZ) maxZ = p[1];
       });
       let placed = 0, tries = 0;
-      const treeGoal = Math.max(6, Math.round(pk.trees * 0.65));
+      const treeGoal = Math.max(6, Math.round(pk.trees * 0.5));
       while (placed < treeGoal && tries < treeGoal * 30) {
         tries++;
         const x = minX + world.rng() * (maxX - minX), z = minZ + world.rng() * (maxZ - minZ);
@@ -878,7 +883,7 @@
       for (let k = 1; k < pts.length; k++) {
         world.line.seg(xs[(k - 1) * 2], 0.0022, xs[(k - 1) * 2 + 1], xs[k * 2], 0.0022, xs[k * 2 + 1]);
       }
-      if (s.w >= 0.012) {
+      if (s.w >= 0.014) {
         const hw = s.w / 2;
         for (let k = 1; k < pts.length; k++) {
           const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
@@ -894,8 +899,8 @@
         }
       }
     }
-    // hydrants spread evenly across every street (target 8,000)
-    const HYDRANTS = 8000;
+    // hydrants spread evenly across every street (target 6,000)
+    const HYDRANTS = 6000;
     const spacing = totalLen / HYDRANTS;
     let acc = 0, next = spacing * 0.5, placed = 0;
     const bodyCol = rgb(C.hydrant), capCol = rgb(C.hydrantCap);
@@ -994,7 +999,7 @@
       const l = Math.hypot(dx, dz); if (l < 1e-6) continue;
       let nx = dz / l, nz = -dx / l;
       if (A < 0) { nx = -nx; nz = -nz; }
-      addWall(world.wall, p[0], p[1], q[0], q[1], 0, h, nx, nz, color, bay, floorH);
+      addWall(world.plain, p[0], p[1], q[0], q[1], 0, h, nx, nz, color, bay, floorH);
     }
     const faces = ringToShape(ring);
     const roofBatch = hollow ? world.roof : world.plain;
@@ -1112,7 +1117,7 @@
     });
     const hollowSet = new Set();
     const chosen = [];
-    for (let i = 0; i < order.length && chosen.length < 160; i++) {
+    for (let i = 0; i < order.length && chosen.length < 110; i++) {
       const b = order[i];
       if (b.h < 0.026 || b.area < 300) continue;
       let ok = true;
@@ -1261,7 +1266,7 @@
       function face(p1, p2, apex) {
         const midx = (p1[0] + p2[0]) / 2 - x, midz = (p1[1] + p2[1]) / 2 - z;
         const bays = Math.max(1, Math.round(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 0.004));
-        world.glass.tri(p1[0], y0, p1[1], p2[0], y0, p2[1], apex[0], y1, apex[1], glassT,
+        world.plain.tri(p1[0], y0, p1[1], p2[0], y0, p2[1], apex[0], y1, apex[1], glassT,
           midx, 0, midz, [0, 0, bays, 0, Math.round(bays / 2), floors]);
       }
       for (let i = 0; i < 4; i++) {
@@ -1664,7 +1669,7 @@
     opts = opts || {};
     const report = opts.onProgress || function () {};
     const world = {
-      plain: new Batch(false), wall: new Batch(true), glass: new Batch(true), roof: new Batch(false),
+      plain: new Batch(true), roof: new Batch(true),
       line: new LineBuf(), hotspots: [], keepOut: [], parkRings: [], rng: makeRng(0x5eed1234)
     };
     report('shorelines', 0.05);
@@ -1719,21 +1724,20 @@
       world.error = (world.error ? world.error + ' · ' : '') + 'buildings: ' + (e && e.message ? e.message : e);
     }
     report('meshes', 0.2);
-    const facadeTex = makeFacadeTexture();
-    const glassTex = makeGlassTexture();
-    const plainMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-    const wallMat = new THREE.MeshBasicMaterial({ vertexColors: true, map: facadeTex });
-    const glassMat = new THREE.MeshBasicMaterial({ vertexColors: true, map: glassTex });
+    // the whole city is merged into ONE static mesh, plus the street/cable line layer
+    // (and the little roof layer the cutaway button shows/hides)
+    const cityTex = makeFacadeTexture();
+    const cityMat = new THREE.MeshBasicMaterial({ vertexColors: true, map: cityTex });
     const lineMat = new THREE.LineBasicMaterial({ color: C.line });
     const root = new THREE.Group();
     root.name = 'New York City';
-    const plain = new THREE.Mesh(world.plain.geometry(), plainMat); plain.frustumCulled = false; plain.name = 'city';
-    const walls = new THREE.Mesh(world.wall.geometry(), wallMat); walls.frustumCulled = false; walls.name = 'windows';
-    const glass = new THREE.Mesh(world.glass.geometry(), glassMat); glass.frustumCulled = false; glass.name = 'glass';
-    const roofs = new THREE.Mesh(world.roof.geometry(), plainMat); roofs.frustumCulled = false; roofs.name = 'roofs';
+    const plain = new THREE.Mesh(world.plain.geometry(), cityMat); plain.frustumCulled = false; plain.name = 'New York City';
+    const roofs = new THREE.Mesh(world.roof.geometry(), cityMat); roofs.frustumCulled = false; roofs.name = 'cutaway-roofs';
     const lines = new THREE.LineSegments(world.line.geometry(), lineMat); lines.frustumCulled = false; lines.name = 'streets';
-    root.add(plain, walls, glass, roofs, lines);
-    const tris = Math.round((world.plain.n + world.wall.n + world.glass.n + world.roof.n) / 3);
+    plain.matrixAutoUpdate = false; roofs.matrixAutoUpdate = false; lines.matrixAutoUpdate = false;
+    root.matrixAutoUpdate = false;
+    root.add(plain, roofs, lines);
+    const tris = Math.round((world.plain.n + world.roof.n) / 3);
     const stats = {
       tris: tris, buildings: bInfo.built, hollow: bInfo.hollow, trees: trees,
       hydrants: st.hydrants, streets: streets.length + yStreets.length,
@@ -1743,15 +1747,15 @@
     };
     report('meshes', 1);
     return {
-      root: root, meshes: { plain: plain, walls: walls, glass: glass, roofs: roofs, lines: lines },
-      materials: { plain: plainMat, wall: wallMat, glass: glassMat, line: lineMat },
-      textures: [facadeTex, glassTex], hotspots: world.hotspots, stats: stats,
+      root: root, meshes: { plain: plain, city: plain, roofs: roofs, lines: lines },
+      materials: { city: cityMat, line: lineMat },
+      textures: [cityTex], hotspots: world.hotspots, stats: stats,
       bErr: world.bErr || '',
       setCutaway: function (on) { roofs.visible = !on; },
       dispose: function () {
-        [plain, walls, glass, roofs, lines].forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
-        [plainMat, wallMat, glassMat, lineMat].forEach(function (m) { m.dispose(); });
-        facadeTex.dispose(); glassTex.dispose();
+        [plain, roofs, lines].forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
+        [cityMat, lineMat].forEach(function (m) { m.dispose(); });
+        cityTex.dispose();
       }
     };
   }
