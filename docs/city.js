@@ -1958,6 +1958,13 @@
           // the green yard around every real house (grass, like the satellite view)
           const gr = Math.sqrt(area) * 0.00115, gy = world.hAt(cx, cz) + 0.0006;
           world.plain.quad([cx - gr, gy, cz - gr], [cx - gr, gy, cz + gr], [cx + gr, gy, cz + gr], [cx + gr, gy, cz - gr], rgb(C.park), 0, 1, 0);
+          // street-level dressing from the Street View reference
+          const rg = world.rng, ang0 = rg() * Math.PI * 2, dxx = Math.cos(ang0), dzz = Math.sin(ang0);
+          if (rg() < 0.55) box(world.detail, cx + (rg() - 0.5) * gr, gy + b.h, cz + (rg() - 0.5) * gr, 0.00045, 0.0011, 0.00045, 0, rgb(0xa67f6d)); // chimney
+          box(world.detail, cx + dxx * gr * 0.78, gy, cz + dzz * gr * 0.78, 0.0022, 0.0008, 0.0012, ang0, rgb(0x9d9689)); // porch step
+          box(world.detail, cx - dxx * gr * 0.95, gy, cz - dzz * gr * 0.95, 0.0012, 0.0010, Math.max(0.004, gr * 1.3), ang0, rgb(C.treeLeaf)); // hedge
+          if (rg() < 0.5) box(world.detail, cx + Math.cos(ang0 + 1.57) * gr, gy, cz + Math.sin(ang0 + 1.57) * gr, gr * 1.8, 0.0009, 0.00018, ang0 + 1.57, rgb(0xd8d2c4)); // picket fence
+          if (rg() < 0.4) box(world.detail, cx + dxx * gr * 1.1, gy, cz + dzz * gr * 1.1, 0.0018, 0.00035, gr * 1.1, ang0, rgb(0xb9b3a6)); // driveway
         }
         buildOneBuilding(world, b, false);
         built++;
