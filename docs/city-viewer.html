@@ -70,7 +70,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=38"></script>
+<script src="city.js?v=39"></script>
 <script>
 (function () {
   'use strict';
@@ -305,6 +305,15 @@
   const loadFill = document.getElementById('loadFill');
   const loadMsg = document.getElementById('loadMsg');
   const statsEl = document.getElementById('stats');
+  let statsBase = '';
+  // the extra real footprints arrive per map cell while you explore: show how many
+  function onStream(info) {
+    dirty = true;
+    if (!statsBase) return;
+    if (!info || !info.cells) { statsEl.textContent = statsBase; return; }
+    statsEl.textContent = statsBase + ' · +' + (info.buildings || 0).toLocaleString() +
+      ' real footprints streamed (' + info.cells + ' tiles' + (info.queued ? ', loading ' + info.queued : '') + ')';
+  }
   let lastPct = 0;
   function progress(stage, frac) {
     let base = 0, span = 1;
@@ -335,7 +344,7 @@
   }
 
   bindUI();
-  window.StickCity.buildCity({ onProgress: progress }).then(function (c) {
+  window.StickCity.buildCity({ onProgress: progress, onStream: onStream }).then(function (c) {
     city = c;
     scene.add(c.root);
     const s = c.stats;
@@ -344,6 +353,7 @@
       s.streets.toLocaleString() + ' street segments (' + s.roadKm.toLocaleString() + ' km) · ' +
       s.trees.toLocaleString() + ' trees · ' + s.hydrants.toLocaleString() + ' hydrants' +
       (s.error ? ' · ! ' + s.error : '');
+    statsBase = statsEl.textContent;
     window.__fillSpots();
     loadEl.style.display = 'none';
     dirty = true;
@@ -374,6 +384,8 @@
     if (dirty) {
       applyCamera();
       if (city) {
+        // real footprints for the area in view load on demand (cached in IndexedDB)
+        if (city.streamAt) city.streamAt(orbit.target.x, orbit.target.z, orbit.dist);
         if (!primed) {
           // first frame: draw every mesh once (no culling, details on) so the GPU takes
           // every buffer, then the CPU copies can be dropped for good

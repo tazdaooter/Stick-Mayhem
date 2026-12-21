@@ -1178,6 +1178,7 @@
       }
       if (hollow) hollowBuilt++;
     }
+    world.staticKeys = seen;
     return { built: raw.length, hollow: hollowBuilt };
   }
 
@@ -1763,6 +1764,124 @@
     return meshes;
   }
 
+  // ------------------------------------------- on-demand footprints (the other 94% of NYC)
+  // A footprint cell is 1.5 km x 1.5 km. Each cell is fetched from the city's OpenData
+  // (5zhs-2jue) with a within_box query only when the view needs it, kept in IndexedDB so a
+  // revisit is instant, and built into clay meshes only while it is near the camera (roof
+  // silhouettes when far, real walls up close). The 66k boot-time footprints stay as the
+  // instant placeholder, so the map is never blank while a cell loads.
+  const FP_CELL = 1.5;                          // km
+  const FP_X0 = TILE_X0, FP_Z0 = TILE_Z0;       // same origin as the 6 km tiles
+  const FP_NX = Math.round(TILE_NX * TILE / FP_CELL);
+  const FP_NZ = Math.round(TILE_NZ * TILE / FP_CELL);
+  const FP_PAGE = 2000, FP_MAX_PAGES = 4, FP_MAX_CELLS = 16, FP_STORE_MAX = 200;
+  let fpDBP = null, fpPuts = 0;
+  function fpOpen() {
+    if (fpDBP) return fpDBP;
+    fpDBP = new Promise(function (resolve) {
+      try {
+        if (!global.indexedDB) { resolve(null); return; }
+        const q = global.indexedDB.open('stickcity-fp', 1);
+        q.onupgradeneeded = function () {
+          const db = q.result;
+          if (!db.objectStoreNames.contains('cells')) db.createObjectStore('cells');
+        };
+        q.onsuccess = function () { resolve(q.result); };
+        q.onerror = function () { resolve(null); };
+        q.onblocked = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return fpDBP;
+  }
+  function fpGet(key) {
+    return fpOpen().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve) {
+        try {
+          const q = db.transaction('cells', 'readonly').objectStore('cells').get(key);
+          q.onsuccess = function () {
+            const v = q.result;
+            resolve(v && v.f ? v.f : null);
+          };
+          q.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    });
+  }
+  function fpPrune(db) {
+    try {
+      const tx = db.transaction('cells', 'readwrite');
+      const st = tx.objectStore('cells');
+      const all = [];
+      const cur = st.openCursor();
+      cur.onsuccess = function () {
+        const c = cur.result;
+        if (c) { all.push({ k: c.key, t: (c.value && c.value.t) || 0 }); c.continue(); return; }
+        if (all.length <= FP_STORE_MAX) return;
+        all.sort(function (a, b) { return a.t - b.t; });
+        for (let i = 0; i < all.length - FP_STORE_MAX; i++) st.delete(all[i].k);
+      };
+    } catch (e) { /* pruning is optional */ }
+  }
+  function fpPut(key, val) {
+    return fpOpen().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve) {
+        try {
+          const tx = db.transaction('cells', 'readwrite');
+          tx.objectStore('cells').put({ t: Date.now(), f: val }, key);
+          tx.oncomplete = function () {
+            if ((++fpPuts % 30) === 0) fpPrune(db);
+            resolve();
+          };
+          tx.onerror = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    });
+  }
+  function fpCellBox(ix, iz) {
+    const x0 = FP_X0 + ix * FP_CELL, z0 = FP_Z0 + iz * FP_CELL;
+    return {
+      w: LON0 + x0 / KMLON, e: LON0 + (x0 + FP_CELL) / KMLON,
+      n: LAT0 - z0 / KMLAT, s: LAT0 - (z0 + FP_CELL) / KMLAT
+    };
+  }
+  // slim a footprint page down to [height_ft, simplified ring] pairs for the IndexedDB cache
+  function fpCompact(features) {
+    const out = [];
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i], g = f && f.the_geom; if (!g) continue;
+      const polys = g.type === 'MultiPolygon' ? g.coordinates : (g.type === 'Polygon' ? [g.coordinates] : []);
+      const h = parseFloat(f.height_roof) || 0;
+      for (let pi = 0; pi < polys.length; pi++) {
+        const outer = polys[pi] && polys[pi][0];
+        if (!outer || outer.length < 4) continue;
+        let ringLL = outer;
+        const f0 = ringLL[0], fl = ringLL[ringLL.length - 1];
+        if (f0[0] === fl[0] && f0[1] === fl[1]) ringLL = ringLL.slice(0, ringLL.length - 1);
+        if (ringLL.length < 3) continue;
+        const simp = simplifyRing(ringLL, 0.000012);
+        if (simp.length < 3) continue;
+        out.push([h, simp]);
+      }
+    }
+    return out;
+  }
+  async function fpFetchCell(ix, iz) {
+    const b = fpCellBox(ix, iz);
+    const where = 'within_box(the_geom,' + b.s.toFixed(5) + ',' + b.w.toFixed(5) + ',' + b.n.toFixed(5) + ',' + b.e.toFixed(5) + ')';
+    const base = SRC.buildings + '&$where=' + encodeURIComponent(where) +
+      '&$order=' + encodeURIComponent('height_roof DESC') + '&$limit=' + FP_PAGE;
+    const feats = [];
+    for (let p = 0; p < FP_MAX_PAGES; p++) {
+      const j = await getJSON(base + '&$offset=' + (p * FP_PAGE));
+      if (!j || !j.length) break;
+      for (let k = 0; k < j.length; k++) feats.push(j[k]);
+      if (j.length < FP_PAGE) break;
+    }
+    return fpCompact(feats);
+  }
+
   // ------------------------------------------------- terrain: Terrarium PNG tiles (global elevation)
   function lonToTileX(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
   function latToTileY(lat, z) {
@@ -2219,6 +2338,242 @@
     tiles.forEach(function (m) { root.add(m); });
     detail.forEach(function (m) { root.add(m); });
     root.add(roofs, lines);
+    // ------------------------------------------- stream the rest of the footprints on demand
+    const streamGroup = new THREE.Group();
+    streamGroup.name = 'streamed-footprints';
+    root.add(streamGroup);
+    const cells = new Map();
+    const wanted = new Set();
+    const queued = new Set();
+    const failedAt = new Map();
+    const jobs = [];
+    let jobsBusy = 0, cutawayNow = false, streamLast = '';
+    let streamCenter = { x: 0, z: 0, r: 0, nearR: 0 };
+
+    function cellDist(ix, iz, x, z) {
+      const ax = FP_X0 + ix * FP_CELL, az = FP_Z0 + iz * FP_CELL;
+      const dx = Math.max(ax - x, 0, x - (ax + FP_CELL));
+      const dz = Math.max(az - z, 0, z - (az + FP_CELL));
+      return Math.hypot(dx, dz);
+    }
+    function cellMesh(batch, name) {
+      if (!batch.n) return null;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(batch.pos.slice(0, batch.n * 3), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(batch.col.slice(0, batch.n * 3), 3, true));
+      if (batch.uvOn) g.setAttribute('uv', new THREE.BufferAttribute(batch.uv.slice(0, batch.n * 2), 2));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, cityMat);
+      m.matrixAutoUpdate = false;
+      m.name = name;
+      return m;
+    }
+    function buildCell(ix, iz, items, near) {
+      const w2 = {
+        plain: new Batch(true), detail: new Batch(true), roof: new Batch(true),
+        hAt: world.hAt, keepOut: world.keepOut, rng: makeRng(hashStr('cell:' + ix + '_' + iz))
+      };
+      const raw = [];
+      const seen = new Set();
+      const staticKeys = world.staticKeys || new Set();
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const simp = it && it[1];
+        if (!simp || simp.length < 3) continue;
+        const area = ringAreaM2(simp);
+        if (area < 30) continue;
+        let clon = 0, clat = 0;
+        for (let si = 0; si < simp.length; si++) { clon += simp[si][0]; clat += simp[si][1]; }
+        clon /= simp.length; clat /= simp.length;
+        if (clat < 40.612 && clon > -73.945) continue; // no Rockaways
+        if (clon < -74.04 && clat < 40.65) continue;   // no Staten Island
+        const ring = simp.map(function (p) { return [X(p[0]), Z(p[1])]; });
+        let bx = 0, bz = 0;
+        ring.forEach(function (p) { bx += p[0]; bz += p[1]; });
+        bx /= ring.length; bz /= ring.length;
+        // every footprint belongs to the cell its centre falls in, so tiles never double-build
+        const oix = Math.floor((bx - FP_X0) / FP_CELL), oiz = Math.floor((bz - FP_Z0) / FP_CELL);
+        if (oix !== ix || oiz !== iz) continue;
+        const key = Math.round(bx * 1200) + '_' + Math.round(bz * 1200);
+        if (seen.has(key) || staticKeys.has(key)) continue; // already in the boot-time mesh
+        let skip = false;
+        for (let k = 0; k < world.keepOut.length; k++) {
+          const ko = world.keepOut[k]; const dx = bx - ko.x, dz = bz - ko.z;
+          if (dx * dx + dz * dz < ko.r * ko.r) { skip = true; break; }
+        }
+        if (skip) continue;
+        seen.add(key);
+        let hm = (it[0] || 0) * 0.3048;
+        if (!hm || hm < 3) hm = 6 + Math.min(40, Math.sqrt(area) * 0.25);
+        hm = Math.min(hm, 300);
+        raw.push({ ring: ring, area: area, h: hm * 0.001, cx: bx, cz: bz });
+      }
+      const hollowSet = new Set();
+      if (near) {
+        const order = raw.slice().sort(function (a, b) {
+          return b.h * Math.sqrt(b.area) - a.h * Math.sqrt(a.area);
+        });
+        const chosen = [];
+        for (let i = 0; i < order.length && chosen.length < 8; i++) {
+          const b = order[i];
+          if (b.h < 0.026 || b.area < 300) continue;
+          let ok = true;
+          for (let k = 0; k < chosen.length; k++) {
+            const dx = b.cx - chosen[k].cx, dz = b.cz - chosen[k].cz;
+            if (dx * dx + dz * dz < 0.0009) { ok = false; break; }
+          }
+          if (!ok) continue;
+          chosen.push(b);
+          hollowSet.add(b);
+        }
+      }
+      let hollowBuilt = 0;
+      for (let i = 0; i < raw.length; i++) {
+        const b = raw[i];
+        try {
+          if (!near) {
+            // far tiles: roof silhouettes only, cheap on the phone
+            const seed = hashStr(Math.round(b.cx * 10000) + ',' + Math.round(b.cz * 10000));
+            const rng = makeRng(seed);
+            const color = mul(rgb(WALL_TONES[seed % WALL_TONES.length]), 0.93 + rng() * 0.14);
+            const roofColor = mul(color, 0.72);
+            const h0 = world.hAt(b.cx, b.cz);
+            const faces = ringToShape(b.ring);
+            for (let f = 0; f < faces.length; f++) {
+              const a = b.ring[faces[f][0]], bb = b.ring[faces[f][1]], c = b.ring[faces[f][2]];
+              w2.plain.tri(a[0], h0 + b.h, a[1], bb[0], h0 + b.h, bb[1], c[0], h0 + b.h, c[1], roofColor, 0, 1, 0);
+            }
+          } else {
+            const hollow = hollowSet.has(b);
+            buildOneBuilding(w2, b, hollow);
+            if (hollow) hollowBuilt++;
+          }
+        } catch (e) { /* one bad footprint must not stop the tile */ }
+      }
+      const main = cellMesh(w2.plain, 'fp-' + ix + '-' + iz);
+      const det = near ? cellMesh(w2.detail, 'fp-detail-' + ix + '-' + iz) : null;
+      const rf = near ? cellMesh(w2.roof, 'fp-roof-' + ix + '-' + iz) : null;
+      if (det) det.visible = false;
+      if (rf) rf.visible = !cutawayNow;
+      const group = new THREE.Group();
+      group.name = 'fp-cell-' + ix + '-' + iz;
+      if (main) group.add(main);
+      if (det) group.add(det);
+      if (rf) group.add(rf);
+      const tris = Math.round((w2.plain.n + w2.detail.n + w2.roof.n) / 3);
+      [w2.plain, w2.detail, w2.roof].forEach(function (b) { b.pos = null; b.col = null; b.uv = null; });
+      return {
+        group: group, tris: tris, buildings: raw.length, hollow: hollowBuilt,
+        detail: det ? [det] : [], roof: rf,
+        meshes: (main ? [main] : []).concat(det ? [det] : [], rf ? [rf] : [])
+      };
+    }
+    function disposeCell(c) {
+      if (!c) return;
+      if (c.group && c.group.parent) c.group.parent.remove(c.group);
+      c.meshes.forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
+    }
+    function streamInfo() {
+      let built = 0, loaded = 0, tris = 0;
+      cells.forEach(function (c) {
+        if (c.meshes.length) { loaded++; built += c.buildings || 0; tris += c.tris || 0; }
+      });
+      return { cells: loaded, buildings: built, queued: jobs.length + jobsBusy, tris: tris };
+    }
+    function emitStream() { if (opts.onStream) opts.onStream(streamInfo()); }
+    function queueCell(ix, iz, key) {
+      if (!key) return;
+      if (queued.has(key)) return;
+      const c = cells.get(key);
+      const f = failedAt.get(key);
+      if (f && Date.now() - f < 15000) return;
+      queued.add(key);
+      jobs.push({ ix: ix, iz: iz, key: key, had: !!c });
+      pumpJobs();
+    }
+    function pumpJobs() {
+      while (jobsBusy < 2 && jobs.length) {
+        const job = jobs.shift();
+        if (!wanted.has(job.key)) { queued.delete(job.key); continue; }
+        jobsBusy++;
+        (function (j) {
+          function fin() { jobsBusy--; queued.delete(j.key); pumpJobs(); }
+          loadCell(j).then(fin, fin);
+        })(job);
+      }
+    }
+    async function loadCell(job) {
+      const key = job.key;
+      let items = null;
+      try { items = await fpGet(key); } catch (e) { items = null; }
+      if (!items) {
+        try {
+          items = await fpFetchCell(job.ix, job.iz);
+          failedAt.delete(key);
+        } catch (e) {
+          failedAt.set(key, Date.now());
+          setTimeout(function () {
+            failedAt.delete(key);
+            if (wanted.has(key) && !cells.has(key)) queueCell(job.ix, job.iz, key);
+          }, 16000);
+          return;
+        }
+        await fpPut(key, items);
+      }
+      if (!wanted.has(key)) return;
+      const near = streamCenter.nearR > 0 && cellDist(job.ix, job.iz, streamCenter.x, streamCenter.z) <= streamCenter.nearR;
+      const old = cells.get(key);
+      if (old && old.near === near) return;
+      if (old) disposeCell(old);
+      const built = buildCell(job.ix, job.iz, items, near);
+      const rec = {
+        ix: job.ix, iz: job.iz, near: near, group: built.group,
+        meshes: built.meshes, detail: built.detail, roof: built.roof,
+        tris: built.tris, buildings: built.buildings
+      };
+      cells.set(key, rec);
+      if (built.meshes.length) streamGroup.add(built.group);
+      emitStream();
+    }
+    function scheduleStream(x, z, dist) {
+      if (typeof x !== 'number' || typeof z !== 'number') return false;
+      if (typeof dist !== 'number' || !(dist > 0.01)) dist = 1;
+      const r = Math.max(0.8, Math.min(9, dist * 1.2));
+      const nearR = dist < 8 ? Math.max(1.2, Math.min(2.5, dist * 0.8)) : 0;
+      const sig = Math.round(x * 2) + ',' + Math.round(z * 2) + ',' + Math.round(r * 2) + ',' + Math.round(nearR * 2);
+      if (sig === streamLast) return false;
+      streamLast = sig;
+      streamCenter = { x: x, z: z, r: r, nearR: nearR };
+      const list = [];
+      const ix0 = Math.max(0, Math.floor((x - r - FP_X0) / FP_CELL));
+      const ix1 = Math.min(FP_NX - 1, Math.floor((x + r - FP_X0) / FP_CELL));
+      const iz0 = Math.max(0, Math.floor((z - r - FP_Z0) / FP_CELL));
+      const iz1 = Math.min(FP_NZ - 1, Math.floor((z + r - FP_Z0) / FP_CELL));
+      for (let iz = iz0; iz <= iz1; iz++) {
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const d = cellDist(ix, iz, x, z);
+          if (d > r) continue;
+          list.push({ ix: ix, iz: iz, d: d });
+        }
+      }
+      list.sort(function (a, b) { return a.d - b.d; });
+      if (list.length > FP_MAX_CELLS) list.length = FP_MAX_CELLS;
+      wanted.clear();
+      for (let i = 0; i < list.length; i++) {
+        const key = list[i].ix + '_' + list[i].iz;
+        wanted.add(key);
+        const near = nearR > 0 && list[i].d <= nearR;
+        const c = cells.get(key);
+        if (!c || c.near !== near) queueCell(list[i].ix, list[i].iz, key);
+      }
+      // drop cells that left the view: keeps the phone's memory flat
+      let dropped = false;
+      cells.forEach(function (c, k) {
+        if (!wanted.has(k)) { disposeCell(c); cells.delete(k); dropped = true; }
+      });
+      if (dropped) emitStream();
+      return true;
+    }
     const tris = Math.round((world.plain.n + world.detail.n + world.roof.n) / 3);
     const stats = {
       tris: tris, buildings: bInfo.built, hollow: bInfo.hollow, trees: trees,
@@ -2234,12 +2589,20 @@
       textures: [cityTex], hotspots: world.hotspots, stats: stats,
       heightAt: function (x, z) { return world.hAt ? world.hAt(x, z) : 0; },
       bErr: world.bErr || '',
-      setCutaway: function (on) { roofs.visible = !on; },
+      setCutaway: function (on) {
+        cutawayNow = !!on;
+        roofs.visible = !cutawayNow;
+        cells.forEach(function (c) { if (c.roof) c.roof.visible = !cutawayNow; });
+      },
+      // stream the real footprints for the area around (x, z); dist is the orbit distance in km
+      streamAt: function (x, z, dist) { return scheduleStream(x, z, dist); },
+      streamInfo: streamInfo,
       // export the district around (x, z) as an OBJ (metres, vertex colours) for SculptGL / Mixos
       exportOBJ: function (x, z, r) {
         const out = ['o clay_city'];
         let base = 1;
         const all = tiles.concat(detail, [roofs]);
+        cells.forEach(function (c) { for (let i = 0; i < c.meshes.length; i++) all.push(c.meshes[i]); });
         for (let ti = 0; ti < all.length; ti++) {
           const g = all[ti].geometry, pa = g.attributes.position && g.attributes.position.array, ca = g.attributes.color && g.attributes.color.array;
           if (!pa || !ca) continue;
@@ -2259,7 +2622,10 @@
         }
         return out.join('\n');
       },
-      setDetail: function (on) { detail.forEach(function (m) { m.visible = !!on; }); },
+      setDetail: function (on) {
+        detail.forEach(function (m) { m.visible = !!on; });
+        cells.forEach(function (c) { c.detail.forEach(function (m) { m.visible = !!on; }); });
+      },
       // after the first render the GPU owns the buffers: drop the CPU copies to halve memory
       freeCpu: function () {
         tiles.concat(detail).concat([roofs, lines]).forEach(function (m) {
@@ -2267,9 +2633,18 @@
           if (!g || !g.attributes) return;
           Object.keys(g.attributes).forEach(function (k) { g.attributes[k].array = null; });
         });
+        cells.forEach(function (c) {
+          c.meshes.forEach(function (m) {
+            const g = m.geometry;
+            if (!g || !g.attributes) return;
+            Object.keys(g.attributes).forEach(function (k) { g.attributes[k].array = null; });
+          });
+        });
       },
       dispose: function () {
         tiles.concat(detail).concat([roofs, lines]).forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
+        cells.forEach(function (c) { disposeCell(c); });
+        cells.clear();
         [cityMat, lineMat].forEach(function (m) { m.dispose(); });
         cityTex.dispose();
       }
