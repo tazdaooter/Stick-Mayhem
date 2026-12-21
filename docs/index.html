@@ -1972,7 +1972,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=19"></script>
+<script src="nyc-roleplay.js?v=20"></script>
 <script>
 
 let audioCtx = null;
@@ -7500,16 +7500,18 @@ function applyGtaModeBody(d, dt) {
   if (gtaPoleV.lengthSq() < 1e-4) gtaPoleV.set(0, 0, 1);
   gtaPoleV.normalize();
 
-  // Cycle is driven from the real ground speed while keeping the GTA timing:
-  // a 0.533 s cycle at the GTA run speed, speeding up as she goes faster.
+  // Cycle and stride are driven from the real ground speed: a walk takes
+  // short steps at a walking cadence, a run longer steps at the GTA run timing,
+  // so the planted foot never skates (distance per cycle = 4 x stride).
   if (d.gtaPhase === undefined) d.gtaPhase = d.animPhase || 0;
-  let cycleDur = GTA_MOVE.runCycle;
+  const strideTarget = THREE.MathUtils.clamp(speed * 0.125, 0.08, GTA_MOVE.strideReach);
+  let cycleDur = 0.5;
   if (!moving) {
     const targetP = Math.round(d.gtaPhase / Math.PI) * Math.PI;
     d.gtaPhase = THREE.MathUtils.lerp(d.gtaPhase, targetP, Math.min(1, 9 * dt));
   } else {
     cycleDur = THREE.MathUtils.clamp(
-      GTA_MOVE.runCycle * GTA_MOVE.runSpeed / Math.max(speed, 0.6), 0.28, 0.92
+      4 * strideTarget / Math.max(speed, 0.6), 0.34, 0.62
     );
     if (ads) cycleDur = Math.max(cycleDur, GTA_MOVE.adsCycle);
     if (crouch) cycleDur = Math.max(cycleDur, GTA_MOVE.crouchCycle);
@@ -7521,9 +7523,9 @@ function applyGtaModeBody(d, dt) {
   const swingScale = moving ? Math.min(1, speed / 3.2) : 0;
   const runScale = moving ? Math.min(1, speed / 6.5) : 0;
   d.gtaMoveBlend = THREE.MathUtils.lerp(d.gtaMoveBlend || 0, moving ? 1 : 0, Math.min(1, 10 * dt));
-  const strideAmp = d.gtaMoveBlend * THREE.MathUtils.clamp(
-    speed * cycleDur * 0.25, 0.14, GTA_MOVE.strideReach
-  );
+  const strideAmp = d.gtaMoveBlend * strideTarget;
+  // a short step lifts the foot less: the lift scales with the stride
+  const liftScale = THREE.MathUtils.clamp(strideTarget / GTA_MOVE.strideReach, 0.25, 1);
 
   // ---- body core: pelvis drop, forward lean, chest twist ----
   // the legs are 0.48 + 0.46 m with the ankle 0.03 m off the floor and the
@@ -7637,9 +7639,9 @@ function applyGtaModeBody(d, dt) {
     // a short flight beat at each stride: both feet clear the floor together
     // instead of the double-support step a walk has
     const flight = gtaSmooth01((Math.abs(s) - 0.75) / 0.25) * runScale * d.gtaMoveBlend;
-    const flightLift = 0.095 * flight;
-    const liftL = GTA_MOVE.lift * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend + flightLift;
-    const liftR = GTA_MOVE.lift * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend + flightLift;
+    const flightLift = 0.095 * flight * liftScale;
+    const liftL = GTA_MOVE.lift * liftScale * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend + flightLift;
+    const liftR = GTA_MOVE.lift * liftScale * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend + flightLift;
     gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, kLeg);
     gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11 + xR, kLeg);
   } else {
