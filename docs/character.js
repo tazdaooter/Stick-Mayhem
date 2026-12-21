@@ -387,9 +387,19 @@
       eyes.push(eye);
       eyes.push(pupil);
     });
+    // the mouth: a dark slit that stretches open into a jaw drop,
+    // with a tongue that shows once it opens (jaw(0..1))
+    const mouthGroup = new THREE.Group();
+    mouthGroup.name = 'mouth';
+    mouthGroup.position.set(0, -0.062, 0.185);
     const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, 0.02), faceDark);
-    mouth.position.set(0, -0.062, 0.185);
-    faceGroup.add(mouth);
+    mouthGroup.add(mouth);
+    const tongueMat = new THREE.MeshBasicMaterial({ color: 0xc4565a });
+    const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.03, 0.016), tongueMat);
+    tongue.position.set(0, -0.012, -0.004);
+    tongue.visible = false;
+    mouthGroup.add(tongue);
+    faceGroup.add(mouthGroup);
     bones.head.add(faceGroup);
     if (opts.face === false) faceGroup.visible = false;
 
@@ -400,6 +410,16 @@
       eyes.forEach((e) => { e.scale.y = (e.geometry.parameters.radius > 0.03 ? 1.05 : 1.1) * sy; });
     }
     function blink() { blinkLeft = 0.11; }
+    function jaw(amount) {
+      const a = Math.max(0, Math.min(1, amount || 0));
+      mouth.scale.set(1 + a * 0.1, 1 + a * 2.6, 1);
+      mouth.position.y = -a * 0.02;
+      tongue.visible = a > 0.15;
+      if (a > 0.15) {
+        tongue.scale.y = Math.min(1, (a - 0.15) / 0.5);
+        tongue.position.y = -0.02 - a * 0.014;
+      }
+    }
 
     // ------------------------------------------------------------- the poses
     // Every bone is a plain quaternion; a pose is an XY Z (radians) per bone.
@@ -568,7 +588,7 @@
 
     return {
       root, mesh, skeleton, bones, list, material, watch, face: faceGroup, eyes,
-      pose, preset, update, presets: Object.keys(PRESETS), grip, toeRoll, blink,
+      pose, preset, update, presets: Object.keys(PRESETS), grip, toeRoll, blink, jaw,
       SPEC, BIND
     };
   }

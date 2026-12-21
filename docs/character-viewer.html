@@ -34,8 +34,10 @@
   <div class="row">
     <button id="btn-bones" type="button">BONES</button>
     <button id="btn-spin" type="button" class="on">TURN</button>
+    <button id="btn-blink" type="button">BLINK</button>
     <button id="btn-reset" type="button">RESET</button>
   </div>
+  <label><span>MOUTH</span><input id="s-mouth" type="range" min="0" max="1" step="0.01" value="0"></label>
   <label><span>ARM L</span><input id="s-armL" type="range" min="-1.6" max="1.6" step="0.01" value="0"></label>
   <label><span>ARM R</span><input id="s-armR" type="range" min="-1.6" max="1.6" step="0.01" value="0"></label>
   <label><span>ELBOW</span><input id="s-fore" type="range" min="0" max="1.8" step="0.01" value="0"></label>
@@ -46,7 +48,7 @@
 <div id="hint">DRAG TO ORBIT · PINCH OR WHEEL TO ZOOM</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="character.js?v=3"></script>
+<script src="character.js?v=4"></script>
 <script>
 (function () {
   'use strict';
@@ -184,6 +186,21 @@
   }
   Object.keys(sl).forEach((k) => sl[k].addEventListener('input', applyManual));
 
+  // the face: blink on demand and open the mouth with the slider
+  document.getElementById('btn-blink').addEventListener('click', () => {
+    character.blink();
+    const b = document.getElementById('btn-blink');
+    b.classList.add('on');
+    setTimeout(() => b.classList.remove('on'), 150);
+    if (manual) {
+      // let the blink play for a moment, then put the manual pose back
+      manual = false;
+      setTimeout(() => { if (manual === false) { manual = true; applyManual(); } }, 200);
+    }
+  });
+  const sMouth = document.getElementById('s-mouth');
+  sMouth.addEventListener('input', () => character.jaw(parseFloat(sMouth.value)));
+
   // toggles
   let spin = true;
   const btnBones = document.getElementById('btn-bones');
@@ -198,6 +215,8 @@
   });
   document.getElementById('btn-reset').addEventListener('click', () => {
     Object.keys(sl).forEach((k) => { sl[k].value = 0; });
+    sMouth.value = 0;
+    character.jaw(0);
     orbit.yaw = 0.55; orbit.pitch = 0.12; orbit.dist = 3.6;
     presetName = 'idle'; manual = false;
     Array.from(presetRow.children).forEach((c) => c.classList.toggle('on', c.dataset.preset === 'idle'));
