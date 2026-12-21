@@ -1416,7 +1416,7 @@
     root.add(propMesh);
 
     // the train station: everyone spawns at it (player + bots)
-    buildStation(root, clayMat, G);
+    buildStation(root, clayMat, G, onAnyRoad);
 
     // invisible boundary walls around the map
     const wallH = 60, wallY = wallH / 2;
@@ -1434,43 +1434,72 @@
     };
   }
 
-  // ---- the train station landmark (everyone spawns at it)
-  function buildStation(root, clayMat, G) {
-    // a clear street point near the middle of the Manhattan side of the slice
-    let best = null, bd = 1e9;
+  // ---- the train station landmark (everyone spawns at it): a real-size
+  // subway entrance canopy on the sidewalk beside the street, along the
+  // block, so the road itself stays clear to walk and drive
+  function buildStation(root, clayMat, G, onAnyRoad) {
     const targetX = -HALF * 0.35, targetZ = 0;
+    let best = null, bd = 1e9;
+    const HALFW = 1.8, HALFL = 4.4;
     for (let i = 0; i < R.streets.length; i++) {
-      const pts = R.streets[i].pts;
-      for (let k = 0; k < pts.length; k++) {
-        const p = pts[k];
-        if (!inLand(p[0], p[1])) continue;
-        const d = (p[0] - targetX) ** 2 + (p[1] - targetZ) ** 2;
-        if (d < bd && !insideObstacle(p[0], p[1], 5.5)) { bd = d; best = p; }
+      const st = R.streets[i], pts = st.pts;
+      for (let k = 1; k < pts.length; k++) {
+        const a = pts[k - 1], b = pts[k];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        if (l < 8) continue;
+        const ux = dx / l, uz = dz / l, nx = uz, nz = -ux;
+        const px = a[0] + dx * 0.5, pz = a[1] + dz * 0.5;
+        for (const side of [1, -1]) {
+          const off = st.w / 2 + SW * 0.5;
+          const sx = px + nx * off * side, sz = pz + nz * off * side;
+          const d = (sx - targetX) ** 2 + (sz - targetZ) ** 2;
+          if (d >= bd) continue;
+          let ok = true;
+          for (let t = -HALFL; t <= HALFL && ok; t += HALFL / 2) {
+            for (let c = -HALFW; c <= HALFW && ok; c += HALFW) {
+              const tx = sx + ux * t + nx * c, tz = sz + uz * t + nz * c;
+              if (!inLand(tx, tz)) ok = false;
+              else if (insideObstacle(tx, tz, 1.0)) ok = false;
+              else if (onAnyRoad && onAnyRoad(tx, tz, 0.05)) ok = false;
+            }
+          }
+          if (!ok) continue;
+          bd = d;
+          best = { x: sx, z: sz, yaw: Math.atan2(ux, uz), ux: ux, uz: uz, rx: -nx * side, rz: -nz * side };
+        }
       }
     }
-    if (!best) best = [0, 0];
-    const sx = best[0], sz = best[1];
+    if (!best) best = { x: 0, z: 0, yaw: 0, ux: 0, uz: 1, rx: 1, rz: 0 };
+    const sx = best.x, sz = best.z, yaw = best.yaw;
+    const ux = best.ux, uz = best.uz, rx = best.rx, rz = best.rz;
+    function at(acr, alo) { return [sx + rx * acr + ux * alo, sz + rz * acr + uz * alo]; }
     const gy = worldGroundY(sx, sz) + streetTopAt(sx, sz);
-    R.station = { x: sx, z: sz, y: gy };
+    R.station = { x: sx, z: sz, y: gy, yaw: yaw };
     const sb = new Build();
     const green = rgb(PAL.station), trim = rgb(PAL.stationTrim), steel = rgb(PAL.steel);
-    // real-size canopy: about 8 m x 12 m on four posts, 3.6 m high
-    for (const ox2 of [-3.4, 3.4]) for (const oz2 of [-5.2, 5.2]) {
-      sb.box(G.pill, sx + ox2, gy - 0.1, sz + oz2, 0.34, 3.7, 0.34, 0, trim);
-      R.props.push({ x: sx + ox2, z: sz + oz2, r: 0.3 });
+    // real-size sidewalk entrance: 3.9 m x 9.2 m canopy on four slim posts, 3 m high
+    for (const acr of [-1.5, 1.5]) for (const alo of [-4.0, 4.0]) {
+      const p = at(acr, alo);
+      sb.box(G.pill, p[0], gy - 0.1, p[1], 0.22, 3.1, 0.22, 0, trim);
+      R.props.push({ x: p[0], z: p[1], r: 0.22 });
     }
-    sb.box(G.box, sx, gy + 3.6, sz, 8.4, 0.36, 12.0, 0, green);
-    sb.box(G.low, sx, gy + 3.98, sz, 7.2, 0.24, 10.6, 0, trim);
+    sb.box(G.box, sx, gy + 3.0, sz, 3.9, 0.26, 9.2, yaw, green);
+    sb.box(G.low, sx, gy + 3.26, sz, 3.4, 0.16, 8.4, yaw, trim);
     // the stair mouth under the canopy (dark steps down)
-    sb.box(G.low, sx, gy - 0.06, sz, 5.2, 0.14, 9.0, 0, rgb(PAL.dark));
-    for (let i = 0; i < 6; i++) sb.box(G.low, sx, gy + 0.02, sz - 3.8 + i * 1.2, 5.0, 0.1, 0.5, 0, i % 2 ? green : rgb(PAL.steel));
-    // the sign board on the canopy edge facing the street
-    sb.box(G.low, sx, gy + 3.1, sz + 6.02, 5.4, 1.15, 0.2, 0, rgb(PAL.white));
-    sb.box(G.low, sx, gy + 3.1, sz + 6.16, 4.4, 0.72, 0.1, 0, green);
-    // globe lamp
-    sb.box(G.pill, sx + 4.6, gy, sz + 2.0, 0.18, 4.4, 0.18, 0, steel);
-    sb.add(G.ball, sx + 4.6, gy + 4.6, sz + 2.0, 0.55, 0.55, 0.55, 0, rgb(0x6fae72));
-    R.props.push({ x: sx + 4.6, z: sz + 2.0, r: 0.28 });
+    sb.box(G.low, sx, gy - 0.05, sz, 2.4, 0.12, 5.6, yaw, rgb(PAL.dark));
+    for (let i = 0; i < 6; i++) {
+      const p = at(0, -2.2 + i * 0.9);
+      sb.box(G.low, p[0], gy + 0.01, p[1], 2.3, 0.08, 0.42, yaw, i % 2 ? green : rgb(PAL.steel));
+    }
+    // the sign board on the canopy edge facing the road
+    const sg = at(1.98, 0), sg2 = at(2.12, 0);
+    sb.box(G.low, sg[0], gy + 2.55, sg[1], 2.9, 0.86, 0.14, yaw, rgb(PAL.white));
+    sb.box(G.low, sg2[0], gy + 2.62, sg2[1], 2.4, 0.56, 0.08, yaw, green);
+    // globe lamp at the street corner of the canopy
+    const gp = at(1.7, 4.6);
+    sb.box(G.pill, gp[0], gy, gp[1], 0.16, 3.6, 0.16, 0, steel);
+    sb.add(G.ball, gp[0], gy + 3.8, gp[1], 0.5, 0.5, 0.5, 0, rgb(0x6fae72));
+    R.props.push({ x: gp[0], z: gp[1], r: 0.25 });
     const m = new THREE.Mesh(sb.geo(), clayMat);
     m.name = 'nyc-train-station';
     root.add(m);
@@ -1478,15 +1507,19 @@
   function botSpawnsAroundStation() {
     const out = [];
     const s = R.station;
-    const tries = [[6.5, 0], [-6.5, 0], [0, 7.5], [0, -7.5], [6.5, 8], [-6.5, -8], [9, 3], [-9, -3]];
+    const yaw = s.yaw || 0;
+    const ux = Math.sin(yaw), uz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    // spots on the same sidewalk at either end of the station, never in the road
+    const tries = [[0, 5.4], [0, -5.4], [0, 6.6], [0, -6.6], [0.5, 5.4], [-0.5, -5.4], [0, 8.2], [0, -8.2]];
     for (let i = 0; i < tries.length && out.length < 4; i++) {
-      const x = s.x + tries[i][0], z = s.z + tries[i][1];
+      const acr = tries[i][0], alo = tries[i][1];
+      const x = s.x + rx * acr + ux * alo, z = s.z + rz * acr + uz * alo;
       if (!inLand(x, z)) continue;
       if (insideObstacle(x, z, 0.8)) continue;
       if (propBlocked(x, z, 0.4)) continue;
       out.push([x, z]);
     }
-    if (!out.length) out.push([s.x + 3.5, s.z]);
+    if (!out.length) out.push([s.x, s.z]);
     return out;
   }
 
