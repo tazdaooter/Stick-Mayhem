@@ -7369,6 +7369,7 @@ function applyGtaModeBody(d, dt) {
   if (!torso || !la || !ra || !ll || !rl) return;
 
   const k = 1 - Math.exp(-18 * dt);
+  d.gtaIdleTime = (d.gtaIdleTime || 0) + dt;
   if (lsj) lsj.rotation.set(0, 0, 0);
   if (rsj) rsj.rotation.set(0, 0, 0);
 
@@ -7426,6 +7427,8 @@ function applyGtaModeBody(d, dt) {
   let torsoPitch = 0.02;
   let torsoYaw = 0;
   let torsoRoll = 0;
+  let pelvisYaw = 0;
+  let headYaw = 0;
   let headPitch = -0.03;
   if (sliding) {
     pelvisY = 0.44;
@@ -7452,20 +7455,31 @@ function applyGtaModeBody(d, dt) {
     torsoPitch = 0.01;
     headPitch = -0.03;
   } else if (moving) {
-    pelvisY = 0.88 - 0.055 * speedFactor + Math.abs(c) * 0.03 * runScale;
+    // running bounce: lowest through mid-stance, highest through the flight
+    pelvisY = 0.88 - 0.045 * speedFactor - 0.026 * runScale * Math.cos(2 * p);
     leanX = 0.05 + 0.12 * speedFactor;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.022, -0.15, 0.15);
     torsoPitch = 0.03 + 0.05 * speedFactor;
-    torsoYaw = s * 0.07 * runScale;
+    torsoYaw = s * 0.11 * runScale;
     torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.01, -0.06, 0.06);
+    // hips twist one way, shoulders the other, the head stays on the target
+    pelvisYaw = -s * 0.055 * runScale;
+    headYaw = -pelvisYaw * 0.55;
     headPitch = -(leanX + torsoPitch) * 0.72;
+  } else if (grounded && !sliding && !crouch && !ads) {
+    // idle breathing: never a frozen statue
+    const breathe = Math.sin((d.gtaIdleTime || 0) * 1.8);
+    pelvisY = 0.88 + breathe * 0.004;
+    torsoPitch = 0.02 + breathe * 0.008;
+    headPitch = -0.03 - breathe * 0.006;
+    headYaw = Math.sin((d.gtaIdleTime || 0) * 0.7) * 0.03;
   }
   bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, pelvisY, k);
   bodyRig.position.x = THREE.MathUtils.lerp(bodyRig.position.x, 0, k);
   bodyRig.position.z = THREE.MathUtils.lerp(bodyRig.position.z, 0, k);
-  gtaLerpRot(bodyRig, leanX, 0, leanZ, k);
+  gtaLerpRot(bodyRig, leanX, pelvisYaw, leanZ, k);
   gtaLerpRot(torso, torsoPitch, torsoYaw, torsoRoll, k);
-  if (headP) gtaLerpRot(headP, headPitch, 0, 0, k);
+  if (headP) gtaLerpRot(headP, headPitch, headYaw, 0, k);
 
   // ---- legs: GTA run cycle with real foot planting ----
   if (sliding) {
@@ -7490,8 +7504,12 @@ function applyGtaModeBody(d, dt) {
     const zR = stepR * moveZ;
     const xL = stepL * moveX;
     const xR = stepR * moveX;
-    const liftL = GTA_MOVE.lift * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend;
-    const liftR = GTA_MOVE.lift * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend;
+    // a short flight beat at each stride: both feet clear the floor together
+    // instead of the double-support step a walk has
+    const flight = gtaSmooth01((Math.abs(s) - 0.78) / 0.22) * runScale * d.gtaMoveBlend;
+    const flightLift = 0.075 * flight;
+    const liftL = GTA_MOVE.lift * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend + flightLift;
+    const liftR = GTA_MOVE.lift * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend + flightLift;
     gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, k);
     gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11 + xR, k);
   } else {
