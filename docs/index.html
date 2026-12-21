@@ -7146,6 +7146,7 @@ const gtaYAxisV = new THREE.Vector3();
 const gtaZAxisV = new THREE.Vector3();
 const gtaInvQ = new THREE.Quaternion();
 const gtaLegQ = new THREE.Quaternion();
+const gtaKickQ = new THREE.Quaternion();
 const gtaBasisM = new THREE.Matrix4();
 const gtaHandV = new THREE.Vector3();
 const gtaArmV = new THREE.Vector3();
@@ -7181,6 +7182,7 @@ function resetGtaCharacterPose(d) {
   d.gtaLandPower = 0;
   d.gtaFallSpeed = 0;
   d.gtaWasAir = false;
+  d.fireKick = 0;
   if (d.bodyRig) {
     d.bodyRig.rotation.set(0, 0, 0);
     d.bodyRig.position.set(0, 0.88, 0);
@@ -7430,6 +7432,7 @@ function applyGtaModeBody(d, dt) {
   const k = 1 - Math.exp(-15 * dt);
   const kLeg = 1 - Math.exp(-24 * dt);
   d.gtaIdleTime = (d.gtaIdleTime || 0) + dt;
+  d.fireKick = Math.max(0, (d.fireKick || 0) - dt * 9);
   if (lsj) lsj.rotation.set(0, 0, 0);
   if (rsj) rsj.rotation.set(0, 0, 0);
 
@@ -7629,7 +7632,7 @@ function applyGtaModeBody(d, dt) {
   // from behind in third person it is the one on the right of the screen. The
   // gun belongs in that hand; the +X arm (rightArm) is the free off hand.
   const aimTarget = ads ? 1 : 0;
-  const aimRate = ads ? 11.0 : 2.0; // up in ~0.1 s, lower over ~0.5 s
+  const aimRate = ads ? 9.0 : 2.0; // up in ~0.11 s, lower over ~0.5 s
   d.gtaAimBlend = THREE.MathUtils.clamp(
     (d.gtaAimBlend || 0) + (aimTarget ? 1 : -1) * aimRate * dt, 0, 1
   );
@@ -7737,10 +7740,17 @@ function applyGtaModeBody(d, dt) {
       gtaUpV.crossVectors(gtaDirV, gtaRightV).normalize();
       gtaBasisM.makeBasis(gtaRightV, gtaUpV, gtaDirV);
       d.gunHolder.quaternion.setFromRotationMatrix(gtaBasisM);
+      // firing kick: the muzzle climbs and the gun kicks back toward her
+      const kick = d.fireKick || 0;
+      if (kick > 0.001) {
+        gtaKickQ.setFromAxisAngle(gtaRightV, -0.085 * kick);
+        d.gunHolder.quaternion.premultiply(gtaKickQ);
+      }
       // the trigger grip point sits in the palm
       d.gunHolder.position.copy(gtaHandV).sub(
         gtaGripV.set(0, -0.055, 0.09).applyQuaternion(d.gunHolder.quaternion)
       );
+      if (kick > 0.001) d.gunHolder.position.addScaledVector(gtaDirV, -0.045 * kick);
     }
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife;
