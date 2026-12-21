@@ -7214,6 +7214,7 @@ function resetGtaCharacterPose(d) {
   d.gtaSwitch = 0;
   d.gtaMoveBlend = 0;
   d.gtaAimBlend = 0;
+  d.gtaHipBlend = 0;
   d.gtaPhase = 0;
   d.gtaIdleTime = 0;
   d.gtaLandT = 0;
@@ -7705,6 +7706,19 @@ function applyGtaModeBody(d, dt) {
   const aimW = gtaSmooth01(d.gtaAimBlend);
   const aimPitch = THREE.MathUtils.clamp(d.aimPitch || 0, -0.7, 0.7);
 
+  // hip-fire: shooting without the sights brings the gun up to a low forward
+  // ready pose instead of leaving it down at her side
+  let firingNow = false;
+  if (gtaStateReady && typeof playerCharacter !== 'undefined' && playerCharacter &&
+      d === playerCharacter.userData) {
+    firingNow = !!state.isFiring;
+  }
+  if (!firingNow && (d.fireKick || 0) > 0.2) firingNow = true;
+  const hipTarget = (firingNow && !ads) ? 1 : 0;
+  d.gtaHipBlend = THREE.MathUtils.clamp(
+    (d.gtaHipBlend || 0) + (hipTarget ? 12 : 5) * (hipTarget ? 1 : -1) * dt, 0, 1);
+  const hipW = gtaSmooth01(d.gtaHipBlend) * (1 - aimW);
+
   // reload: the gun comes in front of her body, the off hand works the
   // magazine (pull it out and seat it again) and the gun cants toward it
   const reloadP = THREE.MathUtils.clamp(d.aiReload || 0, 0, 1);
@@ -7762,6 +7776,15 @@ function applyGtaModeBody(d, dt) {
   }
   // a little life on the sights while aiming: she breathes with the gun up
   if (ads) gX += Math.sin((d.gtaIdleTime || 0) * 1.5) * 0.006 * aimW;
+
+  // hip-fire ready pose: gun up in front of her chest, barrel on the aim pitch
+  if (hipW > 0) {
+    const hx = aimGX + 0.45;
+    gX = THREE.MathUtils.lerp(gX, hx, hipW);
+    gY = THREE.MathUtils.lerp(gY, 0.0, hipW);
+    gZ = THREE.MathUtils.lerp(gZ, 0.12, hipW);
+    gE = THREE.MathUtils.lerp(gE, -0.18, hipW);
+  }
 
   // ---- behind-the-back weapon pull-out / switch ----
   // the gun stows in the back of her pants while the gun hand reaches for it
@@ -7834,8 +7857,8 @@ function applyGtaModeBody(d, dt) {
         .applyQuaternion(la.rootPivot.quaternion)
         .normalize();
       // top forward while carried at the side, top up when aiming at the target
-      // (and while reloading, so the magazine can be worked from the side)
-      gtaUpV.copy(gtaCarryUpV).lerp(gtaAimUpV, Math.max(aimW, reloadW));
+      // (while reloading and hip-firing too, so the gun stays upright)
+      gtaUpV.copy(gtaCarryUpV).lerp(gtaAimUpV, Math.max(aimW, reloadW, hipW));
       gtaUpV.addScaledVector(gtaDirV, -gtaUpV.dot(gtaDirV));
       if (gtaUpV.lengthSq() < 1e-5) {
         gtaUpV.copy(gtaAimUpV).addScaledVector(gtaDirV, -gtaDirV.y);
