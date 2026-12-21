@@ -1232,7 +1232,7 @@
         if (h < 22 && area < 700) { fam = 1; wallUs = 3.0; }
         else { fam = 0; wallUs = 3.2; }
       } else if (h >= 28) {
-        if (borough === 'MANHATTAN' && area < 3200 && nm.indexOf('125') < 0 && spick < 0.5) { fam = 4; wallUs = 12.0; }
+        if (landNameAt(ox, oz) === 'MANHATTAN' && area < 3200 && nm.indexOf('125') < 0 && spick < 0.5) { fam = 4; wallUs = 12.0; }
         else { fam = 2; wallUs = 1.7; }
       } else if (h >= 20 && area >= 700) {
         fam = 2; wallUs = 1.7;
