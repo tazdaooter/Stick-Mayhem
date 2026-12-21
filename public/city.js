@@ -2235,6 +2235,30 @@
       heightAt: function (x, z) { return world.hAt ? world.hAt(x, z) : 0; },
       bErr: world.bErr || '',
       setCutaway: function (on) { roofs.visible = !on; },
+      // export the district around (x, z) as an OBJ (metres, vertex colours) for SculptGL / Mixos
+      exportOBJ: function (x, z, r) {
+        const out = ['o clay_city'];
+        let base = 1;
+        const all = tiles.concat(detail, [roofs]);
+        for (let ti = 0; ti < all.length; ti++) {
+          const g = all[ti].geometry, pa = g.attributes.position && g.attributes.position.array, ca = g.attributes.color && g.attributes.color.array;
+          if (!pa || !ca) continue;
+          const bs = g.boundingSphere;
+          if (bs && Math.hypot(bs.center.x - x, bs.center.z - z) > r + bs.radius) continue;
+          for (let i = 0; i < pa.length; i += 9) {
+            const mx = (pa[i] + pa[i + 3] + pa[i + 6]) / 3, mz = (pa[i + 2] + pa[i + 5] + pa[i + 8]) / 3;
+            if (Math.hypot(mx - x, mz - z) > r) continue;
+            for (let v = 0; v < 3; v++) {
+              const o = i + v * 3;
+              out.push('v ' + (pa[o] * 1000).toFixed(2) + ' ' + (pa[o + 1] * 1000).toFixed(2) + ' ' + (pa[o + 2] * 1000).toFixed(2) +
+                ' ' + (ca[o] / 255).toFixed(3) + ' ' + (ca[o + 1] / 255).toFixed(3) + ' ' + (ca[o + 2] / 255).toFixed(3));
+            }
+            out.push('f ' + base + ' ' + (base + 1) + ' ' + (base + 2));
+            base += 3;
+          }
+        }
+        return out.join('\n');
+      },
       setDetail: function (on) { detail.forEach(function (m) { m.visible = !!on; }); },
       // after the first render the GPU owns the buffers: drop the CPU copies to halve memory
       freeCpu: function () {

@@ -57,6 +57,7 @@
   </div>
   <div class="row">
     <button id="b-cutaway" type="button">CUTAWAY</button>
+    <button id="b-obj" type="button">SAVE OBJ</button>
     <button id="b-turn" type="button">TURN</button>
     <button id="b-reset" type="button">RESET</button>
   </div>
@@ -69,7 +70,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=36"></script>
+<script src="city.js?v=37"></script>
 <script>
 (function () {
   'use strict';
@@ -232,6 +233,15 @@
       document.getElementById('b-turn').classList.toggle('on', spin);
     });
     document.getElementById('b-reset').addEventListener('click', resetView);
+    document.getElementById('b-obj').addEventListener('click', () => {
+      if (!city || !city.exportOBJ) return;
+      const txt = city.exportOBJ(orbit.target.x, orbit.target.z, Math.max(0.16, orbit.dist * 2));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
+      a.download = 'clay-district.obj';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    });
     const jump = { manhattan: [40.758, -73.978, 5.5], bronx: [40.845, -73.87, 5.0], brooklyn: [40.66, -73.95, 5.0], queens: [40.73, -73.83, 6.0], yonkers: [40.935, -73.89, 4.0] };
     Object.keys(jump).forEach(function (k) {
       document.getElementById('b-' + k).addEventListener('click', function () {
@@ -371,7 +381,8 @@
           const list = city.meshes.city.concat(city.meshes.detail, [city.meshes.roofs, city.meshes.lines]);
           list.forEach(function (m) { m.frustumCulled = false; m.visible = true; });
           renderer.render(scene, camera);
-          try { city.freeCpu(); } catch (e) { /* keep the CPU copies if the GPU has not taken them */ }
+          // keep the CPU copies so SAVE OBJ can serialise the district (exportOBJ)
+          void 0;
           list.forEach(function (m) { if (m !== city.meshes.lines) m.frustumCulled = true; });
           city.meshes.roofs.visible = !cutaway;
           if (city.setDetail) city.setDetail(orbit.dist < 14);
