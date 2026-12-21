@@ -953,7 +953,12 @@
           b.box(G.pill, cx - 0.68 + k * 0.27, yy + 0.04, cz - 0.34, 0.11, 0.3, 0.11, 0, bc);
         }
       }
-      b.box(G.low, cx, 0.12, cz - 0.47, 1.72, 1.9, 0.03, 0, glassC);
+      // glass door frame (thin mullions, so the coloured drinks show through)
+      b.box(G.low, cx - 0.86, 0.12, cz - 0.47, 0.07, 1.9, 0.05, 0, steel);
+      b.box(G.low, cx + 0.86, 0.12, cz - 0.47, 0.07, 1.9, 0.05, 0, steel);
+      b.box(G.low, cx, 0.12, cz - 0.47, 0.05, 1.9, 0.05, 0, steel);
+      b.box(G.low, cx, 0.12, cz - 0.47, 1.79, 0.08, 0.05, 0, steel);
+      b.box(G.low, cx, 1.94, cz - 0.47, 1.79, 0.08, 0.05, 0, steel);
       b.box(G.pill, cx + 0.72, 0.85, cz - 0.5, 0.05, 0.5, 0.05, 0, steel);
       b.box(G.low, cx, 2.15, cz - 0.48, 1.95, 0.16, 0.06, 0, rgb(0xf2efe4));
       kit.colliders.push({ x: cx, z: cz, hw: 0.98, hd: 0.46, yaw: 0 });
