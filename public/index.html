@@ -1972,7 +1972,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=26"></script>
+<script src="nyc-roleplay.js?v=27"></script>
 <script>
 
 let audioCtx = null;
@@ -7541,10 +7541,17 @@ function applyGtaModeBody(d, dt) {
   // grows with speed (walk short steps, run long) while the cadence stays at
   // the GTA run timing (about 0.52 s at run speed, 0.43 s at sprint).
   const runBlend = moving ? gtaSmooth01((speed - 3.2) / 2.2) : 0;
-  const strideTarget = THREE.MathUtils.clamp(speed * (0.17 - 0.065 * runBlend), 0.06, 0.86);
+  // sideways steps exist only while aiming (the body faces the camera there);
+  // free movement always walks forward in the travel direction
+  const lateralOnly = moving && Math.abs(moveX) > 0.55 && Math.abs(moveZ) < 0.6;
+  // GTA full stride: a long run stride (up to 0.98 m half step) at the GTA
+  // cadence (0.53 s run, 0.46 s sprint); a walk keeps short steps
+  const strideTarget = THREE.MathUtils.clamp(speed * (0.17 - 0.06 * runBlend), 0.06, 0.98);
   let stanceFrac = 0.6 - 0.2 * runBlend;
   let strideNow = strideTarget;
-  if (ads || crouch) { stanceFrac = 0.58; strideNow = Math.min(strideNow, 0.34); }
+  if (ads || crouch) { stanceFrac = 0.58; strideNow = Math.min(strideNow, 0.42); }
+  // a sideways shuffle takes short steps so the legs never scissor
+  if (lateralOnly) strideNow = Math.min(strideNow, 0.19);
   if (d.gtaPhase === undefined) d.gtaPhase = 0;
   let cycleDur = 0.6;
   if (!moving) {
@@ -7679,8 +7686,12 @@ function applyGtaModeBody(d, dt) {
     // beat between the two plants, a walk keeps double support.
     const zL = gaitLegZ(u, strideAmp, stanceFrac) * moveZ;
     const zR = gaitLegZ(u + 0.5, strideAmp, stanceFrac) * moveZ;
-    const xL = gaitLegZ(u, strideAmp, stanceFrac) * moveX;
-    const xR = gaitLegZ(u + 0.5, strideAmp, stanceFrac) * moveX;
+    let xL = gaitLegZ(u, strideAmp, stanceFrac) * moveX;
+    let xR = gaitLegZ(u + 0.5, strideAmp, stanceFrac) * moveX;
+    // legs never cross: the left shoe stays left of centre and the right one
+    // right of centre in every gait (strafe, turn, aim walk, backpedal)
+    xL = Math.max(-0.3, Math.min(0.08, xL));
+    xR = Math.max(-0.08, Math.min(0.3, xR));
     const liftShown = liftAmp * (0.4 + 0.6 * swingScale);
     const liftL = gaitLegLift(u, liftShown, stanceFrac);
     const liftR = gaitLegLift(u + 0.5, liftShown, stanceFrac);
@@ -7730,14 +7741,14 @@ function applyGtaModeBody(d, dt) {
   }
 
   // gun hand (leftArm, -X): low at her side with a small swing, straight out
-  // aiming. A long gun (rifle, SMG, shotgun) is carried at the ready across
-  // her hip, so the muzzle never drags the floor while she runs
+  // aiming. Primaries are held exactly at the pistol's level (same one-hand
+  // carry pose at her side), the user's reference for the running hold
   const wIdNow = d.weaponId || '';
   const longGunNow = /^(m4|p90|ak47|akm|shotgun|sniper|scarh|mp5|m249|awp|svd|spas|db|vector|aug)$/.test(wIdNow);
-  const carryGX = (longGunNow ? -0.46 : -0.14) + s * (longGunNow ? 0.09 : 0.13) * swingScale;
-  const carryGY = longGunNow ? 0.16 : 0.12;
-  const carryGZ = longGunNow ? -0.1 : -0.2;
-  const carryGE = longGunNow ? -0.68 : -0.16;
+  const carryGX = -0.14 + s * 0.13 * swingScale;
+  const carryGY = 0.12;
+  const carryGZ = -0.20;
+  const carryGE = -0.16;
   // one-handed aim: the arm reaches out at shoulder height and the barrel
   // follows the real aim pitch (elbow and forward lean are canceled out)
   const aimGX = -Math.PI * 0.5 - 0.15 - aimPitch;
@@ -7915,6 +7926,25 @@ function applyGtaModeBody(d, dt) {
     ra.jointPivot.rotation.x = THREE.MathUtils.lerp(ra.jointPivot.rotation.x, ikEX, reloadReach);
     ra.jointPivot.rotation.y = THREE.MathUtils.lerp(ra.jointPivot.rotation.y, ikEY, reloadReach);
     ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, ikEZ, reloadReach);
+  }
+  // primaries are held two-handed whenever they are aimed or fired: the off
+  // hand grips the foregrip/handguard (same IK the reload uses), and lowers
+  // back to the one-hand carry at her side when the gun drops
+  if (longGunNow && !d.aiUsingKnife && d.gunHolder && rsj && reloadReach <= 0.001) {
+    const twoHandW = Math.max(aimW, hipW, firingNow ? 1 : 0);
+    if (twoHandW > 0.02) {
+      gtaFootV.set(0, -0.05, 0.26)
+        .applyQuaternion(d.gunHolder.quaternion)
+        .add(d.gunHolder.position);
+      gtaIkTarget.copy(gtaFootV).sub(rsj.position);
+      solveArm(gtaArmIk, gtaIkTarget, 1);
+      ra.rootPivot.rotation.x = THREE.MathUtils.lerp(ra.rootPivot.rotation.x, gtaArmIk.rootPivot.rotation.x, twoHandW);
+      ra.rootPivot.rotation.y = THREE.MathUtils.lerp(ra.rootPivot.rotation.y, gtaArmIk.rootPivot.rotation.y, twoHandW);
+      ra.rootPivot.rotation.z = THREE.MathUtils.lerp(ra.rootPivot.rotation.z, gtaArmIk.rootPivot.rotation.z, twoHandW);
+      ra.jointPivot.rotation.x = THREE.MathUtils.lerp(ra.jointPivot.rotation.x, gtaArmIk.jointPivot.rotation.x, twoHandW);
+      ra.jointPivot.rotation.y = THREE.MathUtils.lerp(ra.jointPivot.rotation.y, gtaArmIk.jointPivot.rotation.y, twoHandW);
+      ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, gtaArmIk.jointPivot.rotation.z, twoHandW);
+    }
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife && !d.rpHands;
 
@@ -26426,7 +26456,7 @@ function updateBotsArticulationAndAI(dt) {
     } else {
       if (d.ropeMesh) d.ropeMesh.visible = false;
       const gtaBotSpeed = isGtaMoveMode(state.activeMode) ? 0.85 : 1;
-      const moveSpeed = (d.aiTacSprintTimer > 0 ? 8.6 : (d.aiIsADS ? 4.4 : 6.4)) * gtaBotSpeed;
+      const moveSpeed = (d.aiTacSprintTimer > 0 ? 10.2 : (d.aiIsADS ? 4.4 : 7.1)) * gtaBotSpeed;
       let desiredVx = 0;
       let desiredVz = 0;
       if (aimPos) {
@@ -26930,7 +26960,7 @@ function updatePlayer(dt) {
         }
       }
 
-      const speedMult = state.isADS ? 0.58 : (state.isCrouching ? 0.55 : (isTacSprinting ? 1.66 : (isRegularSprinting ? 1.24 : 1.0)));
+      const speedMult = state.isADS ? 0.58 : (state.isCrouching ? 0.55 : (isTacSprinting ? 1.82 : (isRegularSprinting ? 1.40 : 1.0)));
       // GTA / FiveM modes move a little slower and heavier, so the run reads naturally
       const baseMoveSpeed = isGtaMoveMode(state.activeMode) ? GTA_MOVE.runSpeed : 7.4;
       const moveSpeed = baseMoveSpeed * speedMult;
