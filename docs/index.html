@@ -7094,6 +7094,8 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
       holder.visible = false;
     } else {
       setCharacterWeapon(botGroup.userData, cust.gunId, cust.skinId, cust.attachCode);
+      // a spawn starts with the gun already out (no pull-out at match start)
+      botGroup.userData.gtaSwitch = 0;
       botGroup.userData.hasFirearm = true;
     }
   }
@@ -8234,8 +8236,11 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   d.skinId = resolvedSkin;
   d.hasFirearm = true;
   d.aiUsingKnife = false;
-  // GTA / FiveM modes: a weapon change pulls the new gun out from behind
-  if (gtaStateReady && isGtaMoveMode(state.activeMode) && d.bodyRig) {
+  // GTA / FiveM modes: a weapon change pulls the new gun out from behind.
+  // The local player's switch is started by applyEquippedWeaponToRig instead,
+  // so a spawn snapshot that re-syncs the same gun never starts a pull-out.
+  if (gtaStateReady && isGtaMoveMode(state.activeMode) && d.bodyRig &&
+      !(typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData)) {
     d.gtaSwitch = GTA_MOVE.switchDur;
   }
   if (d.knifeMesh) d.knifeMesh.visible = false;
@@ -19498,6 +19503,8 @@ function respawnPlayerInFFA() {
     gtaD.gtaRagdoll = null;
     gtaD.gtaSwitch = 0;
     gtaD.gtaMoveBlend = 0;
+    gtaD.gtaAimBlend = 0;
+    gtaD.gtaPhase = 0;
     if (gtaD.bodyRig) {
       gtaD.bodyRig.rotation.set(0, 0, 0);
       gtaD.bodyRig.position.set(0, 0.88, 0);
@@ -19512,7 +19519,7 @@ function respawnPlayerInFFA() {
   state.brHeals = 1;
   state.grenades = getThrowableMax();
   updateThrowButtonUI();
-  applyEquippedWeaponToRig(true);
+  applyEquippedWeaponToRig(true, null, true);
   state.ammo = getMagCapacity(spec);
   state.velX = 0;
   state.velY = 0;
@@ -20083,6 +20090,11 @@ function showTitleScreen() {
   if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
     playerCharacter.userData.gtaRagdoll = null;
     playerCharacter.userData.gtaMove = null;
+    playerCharacter.userData.gtaSwitch = 0;
+    playerCharacter.userData.gtaMoveBlend = 0;
+    playerCharacter.userData.gtaAimBlend = 0;
+    playerCharacter.userData.gtaPhase = 0;
+    playerCharacter.userData.gtaIdleTime = 0;
     if (playerCharacter.userData.bodyRig) {
       playerCharacter.userData.bodyRig.rotation.set(0, 0, 0);
       playerCharacter.userData.bodyRig.position.set(0, 0.88, 0);
@@ -20763,6 +20775,11 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
     playerCharacter.userData.gtaRagdoll = null;
     playerCharacter.userData.gtaMove = null;
+    playerCharacter.userData.gtaSwitch = 0;
+    playerCharacter.userData.gtaMoveBlend = 0;
+    playerCharacter.userData.gtaAimBlend = 0;
+    playerCharacter.userData.gtaPhase = 0;
+    playerCharacter.userData.gtaIdleTime = 0;
     if (playerCharacter.userData.bodyRig) {
       playerCharacter.userData.bodyRig.rotation.set(0, 0, 0);
       playerCharacter.userData.bodyRig.position.set(0, 0.88, 0);
@@ -20975,11 +20992,11 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     loadoutState.secondary = 'magnum';
     loadoutState.activeSlot = 'secondary';
   }
-  applyEquippedWeaponToRig(true);
+  applyEquippedWeaponToRig(true, null, true);
   if (isBR) {
     // force knife view
     loadoutState.activeSlot = 'melee';
-    applyEquippedWeaponToRig(true);
+    applyEquippedWeaponToRig(true, null, true);
     state.ammo = 0;
   }
   // Online: the spawn point is the street slot the server handed out.
@@ -21280,10 +21297,11 @@ const PISTOL_GRIP_LOCAL = {
   deagle: { y: -0.088, z: -0.04 }
 };
 
-function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
+function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGtaDraw = false) {
   cancelReload();
   // GTA / FiveM modes: a weapon switch pulls the new gun out from behind her
-  if (isGtaMoveMode(state.activeMode) && typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
+  // (not on a spawn or respawn: the gun is already in her hand then)
+  if (!skipGtaDraw && isGtaMoveMode(state.activeMode) && typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
     playerCharacter.userData.gtaSwitch = GTA_MOVE.switchDur;
     state.gtaSwitchTimer = GTA_MOVE.switchDur;
     state.gtaSwitchDur = GTA_MOVE.switchDur;
@@ -25662,6 +25680,7 @@ function updateBotsArticulationAndAI(dt) {
         d.gtaRagdoll = null;
         d.gtaSwitch = 0;
         d.gtaMoveBlend = 0;
+        d.gtaAimBlend = 0;
         if (d.bodyRig) {
           d.bodyRig.rotation.set(0, 0, 0);
           d.bodyRig.position.set(0, 0.90, 0);
