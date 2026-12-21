@@ -1457,6 +1457,13 @@
       </div>
       <div class="mode-card-sub">No guns in anyone's hands: one axe to throw. Tag a runner and they come back with an axe of their own and join the hunt. First to 15 tags wins.</div>
     </button>
+    <button id="btn-mode-role-play" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>ROLE PLAY</span>
+        <span class="mode-card-tag">FREE ROAM · THIRD PERSON</span>
+      </div>
+      <div class="mode-card-sub">A small town block to free-roam: walk, run, pull your gun and test ragdolls. No score, no win — third person only.</div>
+    </button>
     <button id="btn-mode-grapple-trial" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>GRAPPLE TRIAL</span>
@@ -1584,6 +1591,13 @@
           <span class="mode-card-tag">GRAPPLE TRIAL</span>
         </div>
         <div class="mode-card-sub">A rooftop climbing course: six checkpoints stacked up towers and cranes, cleared with the grapple hook.</div>
+      </button>
+      <button id="btn-map-roleplay" class="mode-card-btn" type="button" style="display: none;">
+        <div class="mode-card-top">
+          <span>ROLE PLAY</span>
+          <span class="mode-card-tag">TOWN BLOCK</span>
+        </div>
+        <div class="mode-card-sub">A small town block: one street, low buildings, a yard and an alley, built for the Role Play free roam.</div>
       </button>
     </div>
     <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
@@ -7089,9 +7103,515 @@ function spawnTarget(x, z, mode = 'static', options = {}) {
   return botGroup;
 }
 
+// ============================================================================
+// GTA / FIVEM-STYLE MOVES — DUEL and ROLE PLAY only
+// ----------------------------------------------------------------------------
+// Gated by isGtaMoveMode(): every other mode keeps the rig it always had.
+//  - ground-speed driven run cycle (GTA timing: 0.533 s run, 0.46 s sprint)
+//    with 2-bone leg IK so the feet reach the floor they stand on
+//  - one-handed gun carry (gun arm low with a small swing, off arm pumps)
+//  - behind-the-back weapon pull-out / switch
+//  - one-handed aim (arm straight out at shoulder height, lowers in ~0.5 s)
+//  - Euphoria-style ragdoll: buckle, launch, flail, tumble, settle, limp
+// ============================================================================
+const GTA_MOVE = {
+  runCycle: 0.533,        // measured red-hood run cycle (s)
+  sprintCycle: 0.46,      // measured sprint cycle (s)
+  adsCycle: 0.62,         // measured one-hand aim walk cycle (s)
+  crouchCycle: 0.62,
+  ankleGroundY: 0.03,     // ankle height above the root floor
+  lift: 0.20,             // swing foot lift
+  strideReach: 0.52,      // how far the foot reaches ahead/behind the hip
+  switchDur: 1.9,         // pull-out / weapon switch length (s)
+  staggerDur: 0.95,       // non-lethal flinch length (s)
+  deathDur: 2.35          // lethal ragdoll length before the body is hidden (s)
+};
+
+const gtaFootV = new THREE.Vector3();
+const gtaInvQ = new THREE.Quaternion();
+const gtaHandV = new THREE.Vector3();
+const gtaArmV = new THREE.Vector3();
+const gtaDirV = new THREE.Vector3();
+const gtaZAxis = new THREE.Vector3(0, 0, 1);
+
+function gtaSmooth01(x) {
+  const t = THREE.MathUtils.clamp(x, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function gtaLerpRot(obj, x, y, z, k) {
+  if (!obj) return;
+  obj.rotation.x = THREE.MathUtils.lerp(obj.rotation.x, x, k);
+  obj.rotation.y = THREE.MathUtils.lerp(obj.rotation.y, y, k);
+  obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, z, k);
+}
+
+// Planar 2-bone leg IK for the shared rig: puts the ankle on the root's floor
+// in front of / behind the hip. (0.48 + 0.46 m legs, hip at the pelvis.)
+function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
+  const S = CHARACTER_SPEC;
+  const L1 = S.legUpper, L2 = S.legLower;
+  // target in the root's own space (the floor is root y = 0)
+  gtaFootV.set(lateral, GTA_MOVE.ankleGroundY + liftY, zLocal);
+  // undo the pelvis lean / pelvis drop so the target is in bodyRig space
+  gtaFootV.sub(d.bodyRig.position).applyQuaternion(gtaInvQ.copy(d.bodyRig.quaternion).invert());
+  // from the hip pivot to the ankle
+  gtaFootV.sub(leg.rootPivot.position);
+  const rawDist = Math.hypot(gtaFootV.y, gtaFootV.z);
+  const dist = THREE.MathUtils.clamp(rawDist, 0.18, L1 + L2 - 0.004);
+  const scale = rawDist > 0.0001 ? dist / rawDist : 0;
+  const ny = gtaFootV.y * scale;
+  const nz = gtaFootV.z * scale;
+  const cosK = THREE.MathUtils.clamp(
+    (dist * dist - L1 * L1 - L2 * L2) / (2 * L1 * L2), -1, 1
+  );
+  const knee = Math.acos(cosK);
+  const alpha = Math.atan2(nz, -ny);
+  const beta = Math.atan2(L2 * Math.sin(knee), L1 + L2 * Math.cos(knee));
+  const hip = alpha + beta;
+  leg.rootPivot.rotation.x = THREE.MathUtils.lerp(leg.rootPivot.rotation.x, -hip, k);
+  leg.rootPivot.rotation.z = THREE.MathUtils.lerp(leg.rootPivot.rotation.z, sideSign * 0.04, k);
+  leg.jointPivot.rotation.x = THREE.MathUtils.lerp(leg.jointPivot.rotation.x, knee, k);
+}
+
+// Work out the ragdoll launch push, from a world direction, in the body's frame.
+function gtaLocalDir(root, dx, dz) {
+  const yaw = root.rotation.y;
+  return {
+    lx: dx * Math.cos(yaw) - dz * Math.sin(yaw),
+    lz: dx * Math.sin(yaw) + dz * Math.cos(yaw)
+  };
+}
+
+function triggerGtaRagdoll(root, d, dx, dz, lethal) {
+  if (!isGtaMoveMode(state.activeMode)) return false;
+  if (!root || !d || !d.bodyRig) return false;
+  let len = Math.hypot(dx, dz);
+  if (len < 0.001) {
+    // no direction: fall straight backward from where the body faces
+    dx = -Math.sin(root.rotation.y);
+    dz = -Math.cos(root.rotation.y);
+    len = 1;
+  }
+  dx /= len; dz /= len;
+  const old = d.gtaRagdoll;
+  if (old && old.active && old.lethal && !lethal) return false; // the dead stay down
+  const local = gtaLocalDir(root, dx, dz);
+  let floorY = root.position.y;
+  if (d.grounded === false) {
+    floorY = getSupportHeightAtPoint(root.position.x, root.position.z, root.position.y + 0.4);
+  }
+  const push = lethal ? 3.3 : 1.5;
+  d.gtaRagdoll = {
+    active: true,
+    lethal: !!lethal,
+    t: 0,
+    dur: lethal ? GTA_MOVE.deathDur : GTA_MOVE.staggerDur,
+    lx: local.lx,
+    lz: local.lz,
+    vx: dx * push,
+    vy: lethal ? 2.2 : 0.7,
+    vz: dz * push,
+    floorY,
+    seed: Math.random() * Math.PI * 2,
+    settled: false,
+    hidden: false
+  };
+  d.gtaSwitch = 0;
+  return true;
+}
+
+// The knocked-back body slides and bounces on the floor (bots only; the
+// local player's third-person body is placed by the snapshot each frame).
+function updateGtaRagdollRoot(root, d, dt) {
+  const R = d.gtaRagdoll;
+  if (!R || !R.active || !R.lethal || R.settled) return;
+  R.vy -= 18 * dt;
+  root.position.x += R.vx * dt;
+  root.position.z += R.vz * dt;
+  root.position.y += R.vy * dt;
+  if (root.position.y <= R.floorY) {
+    root.position.y = R.floorY;
+    if (R.vy < -1.5) R.vy = -R.vy * 0.22;
+    else R.vy = 0;
+    R.vx *= Math.exp(-7 * dt);
+    R.vz *= Math.exp(-7 * dt);
+  }
+}
+
+// Euphoria-style flail. Runs on the pivot rig so the skinned body and every
+// weapon line up exactly as they do for the other poses.
+function updateGtaRagdollPose(d, dt) {
+  const R = d.gtaRagdoll;
+  const bodyRig = d.bodyRig;
+  if (!R || !bodyRig) return false;
+  if (R.settled) {
+    syncSkinnedCharacter(d);
+    return true;
+  }
+  const torso = d.torsoMesh || d.torso;
+  const headP = d.headMesh;
+  const la = d.leftArm, ra = d.rightArm, ll = d.leftLeg, rl = d.rightLeg;
+  const lsj = d.leftShoulderJoint, rsj = d.rightShoulderJoint;
+  if (!la || !ra || !ll || !rl) return false;
+  if (lsj) lsj.rotation.set(0, 0, 0);
+  if (rsj) rsj.rotation.set(0, 0, 0);
+  if (d.gunHolder) d.gunHolder.visible = false;
+
+  R.t += dt;
+  const t = R.t;
+  // limbs fling and die out while the body goes limp
+  const flail = Math.sin(t * 21 + R.seed) * Math.exp(-t * 3.4);
+  const flailB = Math.cos(t * 16 + R.seed * 1.3) * Math.exp(-t * 3.7);
+
+  if (!R.lethal) {
+    const u = THREE.MathUtils.clamp(t / R.dur, 0, 1);
+    const dip = Math.sin(Math.PI * u);
+    const buckle = dip * dip;
+    bodyRig.position.set(0, 0.88 - 0.20 * buckle, 0);
+    bodyRig.rotation.set(
+      R.lz * 0.55 * buckle + flail * 0.06,
+      0,
+      -R.lx * 0.55 * buckle + flailB * 0.06
+    );
+    if (torso) torso.rotation.set(0.34 * buckle + flail * 0.10, 0, -R.lx * 0.16 * buckle);
+    if (headP) headP.rotation.set(0.30 * buckle + flail * 0.14, 0, 0);
+    // knees give way and the legs fold under her
+    ll.rootPivot.rotation.set(-0.50 * buckle + flail * 0.12, 0, -0.04);
+    rl.rootPivot.rotation.set(-0.50 * buckle - flail * 0.12, 0, 0.04);
+    ll.jointPivot.rotation.set(0.30 + 1.05 * buckle, 0, 0);
+    rl.jointPivot.rotation.set(0.30 + 1.05 * buckle, 0, 0);
+    // arms fly out for balance, elbows bent
+    la.rootPivot.rotation.set(-0.25 - 0.55 * buckle + flail * 0.55, 0.15, -0.45 - 0.55 * buckle);
+    la.jointPivot.rotation.set(-0.65 + flail * 0.55, 0, 0);
+    ra.rootPivot.rotation.set(-0.25 - 0.55 * buckle - flail * 0.55, -0.15, 0.45 + 0.55 * buckle);
+    ra.jointPivot.rotation.set(-0.65 - flail * 0.55, 0, 0);
+    if (u >= 1) {
+      d.gtaRagdoll = null;
+      bodyRig.position.set(0, 0.88, 0);
+      bodyRig.rotation.set(0, 0, 0);
+      if (torso) torso.rotation.set(0, 0, 0);
+      if (headP) headP.rotation.set(0, 0, 0);
+      return false;
+    }
+    syncSkinnedCharacter(d);
+    return true;
+  }
+
+  // Lethal: buckle at the hips and knees, launch, flail, tumble, settle flat.
+  const fallK = gtaSmooth01((t - 0.06) / 0.50);
+  const bounce = Math.sin(Math.min(1, t / 0.72) * Math.PI) * Math.exp(-t * 1.6);
+  const wobble = Math.sin(t * 12 + R.seed) * Math.exp(-t * 2.2);
+  bodyRig.position.set(0, 0.88 - 0.62 * fallK + bounce * 0.10, 0);
+  bodyRig.rotation.set(
+    R.lz * 1.42 * fallK + wobble * 0.16,
+    0,
+    -R.lx * 1.42 * fallK + wobble * 0.12
+  );
+  if (torso) torso.rotation.set(0.10 + 0.30 * (1 - fallK) + flail * 0.12, flailB * 0.10, 0);
+  if (headP) headP.rotation.set(0.25 * (1 - fallK) + flail * 0.16, 0, 0);
+  // limp legs: one knee stays folded, the other splays out
+  ll.rootPivot.rotation.set(-0.55 * (1 - fallK) - 0.18 * fallK + flail * 0.30, 0, -0.12);
+  rl.rootPivot.rotation.set(-0.25 * (1 - fallK) + 0.10 * fallK - flail * 0.30, 0, 0.16);
+  ll.jointPivot.rotation.set(0.95 - 0.35 * fallK + flailB * 0.25, 0, 0);
+  rl.jointPivot.rotation.set(0.55 - 0.15 * fallK - flailB * 0.25, 0, 0);
+  // arms fling overhead / out, then come to rest spread on the floor
+  la.rootPivot.rotation.set(
+    -0.50 - 0.55 * (1 - fallK) + flail * 0.65,
+    0.25,
+    -0.55 - 0.65 * fallK - flailB * 0.35
+  );
+  la.jointPivot.rotation.set(-0.55 + flailB * 0.55, 0, 0);
+  ra.rootPivot.rotation.set(
+    -0.50 - 0.55 * (1 - fallK) - flail * 0.65,
+    -0.25,
+    0.55 + 0.65 * fallK + flailB * 0.35
+  );
+  ra.jointPivot.rotation.set(-0.55 - flailB * 0.55, 0, 0);
+  if (t >= R.dur) {
+    R.settled = true;
+    R.hidden = true;
+    const root = bodyRig.parent;
+    if (root && !(typeof playerCharacter !== 'undefined' && root === playerCharacter)) {
+      root.visible = false;
+    }
+  }
+  syncSkinnedCharacter(d);
+  return true;
+}
+
+// One frame of the GTA / FiveM move set for a body whose mode is Duel or
+// Role Play. Bot and local player third-person body share this exact driver.
+function applyGtaModeBody(d, dt) {
+  const S = CHARACTER_SPEC;
+  const bodyRig = d.bodyRig;
+  if (!bodyRig) return;
+  const root = bodyRig.parent;
+  if (!root) return;
+
+  if (d.gtaRagdoll && d.gtaRagdoll.active) {
+    updateGtaRagdollPose(d, dt);
+    return;
+  }
+
+  const torso = d.torsoMesh || d.torso;
+  const headP = d.headMesh;
+  const lsj = d.leftShoulderJoint, rsj = d.rightShoulderJoint;
+  const la = d.leftArm, ra = d.rightArm, ll = d.leftLeg, rl = d.rightLeg;
+  if (!torso || !la || !ra || !ll || !rl) return;
+
+  const k = 1 - Math.exp(-18 * dt);
+  if (lsj) lsj.rotation.set(0, 0, 0);
+  if (rsj) rsj.rotation.set(0, 0, 0);
+
+  // weapon pull-out / switch timer (behind the back -> out to the right -> carry)
+  let switchFrac = -1;
+  if (typeof d.gtaSwitch === 'number' && d.gtaSwitch > 0) {
+    d.gtaSwitch = Math.max(0, d.gtaSwitch - dt);
+    switchFrac = 1 - d.gtaSwitch / GTA_MOVE.switchDur;
+  }
+
+  const yaw = root.rotation.y;
+  const vx = d.velX || 0, vz = d.velZ || 0;
+  const speed = Math.hypot(vx, vz);
+  const sideSpeed = vx * Math.cos(yaw) - vz * Math.sin(yaw);
+  const grounded = d.grounded !== false;
+  const sliding = (d.aiSlideTimer || 0) > 0;
+  const crouch = !sliding && !!d.aiIsCrouching;
+  const ads = !sliding && !crouch && !!d.aiIsADS && !d.aiUsingKnife;
+  const air = !grounded && !sliding;
+  const speedFactor = THREE.MathUtils.clamp(speed / 9.2, 0, 1);
+  const moving = grounded && !sliding && speed > 0.35;
+
+  // Cycle is driven from the real ground speed while keeping the GTA timing:
+  // a 0.533 s cycle at our 7.4 m/s run, accelerating as she goes faster.
+  if (d.gtaPhase === undefined) d.gtaPhase = d.animPhase || 0;
+  let cycleDur = GTA_MOVE.runCycle;
+  if (!moving) {
+    const targetP = Math.round(d.gtaPhase / Math.PI) * Math.PI;
+    d.gtaPhase = THREE.MathUtils.lerp(d.gtaPhase, targetP, Math.min(1, 9 * dt));
+  } else {
+    cycleDur = THREE.MathUtils.clamp(
+      GTA_MOVE.runCycle * 7.4 / Math.max(speed, 0.6), 0.28, 0.92
+    );
+    if (ads) cycleDur = Math.max(cycleDur, GTA_MOVE.adsCycle);
+    if (crouch) cycleDur = Math.max(cycleDur, GTA_MOVE.crouchCycle);
+    d.gtaPhase += dt * (Math.PI * 2) / cycleDur;
+  }
+  const p = d.gtaPhase;
+  d.animPhase = p;
+  const s = Math.sin(p), c = Math.cos(p);
+  const swingScale = moving ? Math.min(1, speed / 3.2) : 0;
+  const runScale = moving ? Math.min(1, speed / 6.5) : 0;
+  d.gtaMoveBlend = THREE.MathUtils.lerp(d.gtaMoveBlend || 0, moving ? 1 : 0, Math.min(1, 10 * dt));
+  const strideAmp = d.gtaMoveBlend * THREE.MathUtils.clamp(
+    speed * cycleDur * 0.25, 0.14, GTA_MOVE.strideReach
+  );
+
+  // ---- body core: pelvis drop, forward lean, chest twist ----
+  let pelvisY = 0.88;
+  let leanX = 0.03;
+  let leanZ = 0;
+  let torsoPitch = 0.02;
+  let torsoYaw = 0;
+  let torsoRoll = 0;
+  let headPitch = -0.03;
+  if (sliding) {
+    pelvisY = 0.44;
+    leanX = -0.20;
+    leanZ = (d.aiStrafeDir || 1) * 0.08;
+    torsoPitch = -0.30;
+    headPitch = 0.32;
+  } else if (air) {
+    const rise = THREE.MathUtils.clamp((d.velY || 0) / 6.5, 0, 1);
+    const fall = THREE.MathUtils.clamp(-(d.velY || 0) / 8.0, 0, 1);
+    pelvisY = 0.90;
+    leanX = 0.16 * rise - 0.04 * fall;
+    leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.012, -0.12, 0.12);
+    torsoPitch = 0.12 * rise;
+    headPitch = 0.14 * fall - 0.10 * rise;
+  } else if (crouch) {
+    pelvisY = 0.62;
+    leanX = 0.15;
+    torsoPitch = 0.10;
+    headPitch = -0.18;
+  } else if (ads) {
+    pelvisY = 0.87;
+    leanX = 0.035;
+    torsoPitch = 0.01;
+    headPitch = -0.03;
+  } else if (moving) {
+    pelvisY = 0.88 - 0.055 * speedFactor + Math.abs(c) * 0.03 * runScale;
+    leanX = 0.05 + 0.12 * speedFactor;
+    leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.022, -0.15, 0.15);
+    torsoPitch = 0.03 + 0.05 * speedFactor;
+    torsoYaw = s * 0.07 * runScale;
+    torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.01, -0.06, 0.06);
+    headPitch = -(leanX + torsoPitch) * 0.72;
+  }
+  bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, pelvisY, k);
+  bodyRig.position.x = THREE.MathUtils.lerp(bodyRig.position.x, 0, k);
+  bodyRig.position.z = THREE.MathUtils.lerp(bodyRig.position.z, 0, k);
+  gtaLerpRot(bodyRig, leanX, 0, leanZ, k);
+  gtaLerpRot(torso, torsoPitch, torsoYaw, torsoRoll, k);
+  if (headP) gtaLerpRot(headP, headPitch, 0, 0, k);
+
+  // ---- legs: GTA run cycle with real foot planting ----
+  if (sliding) {
+    gtaLerpRot(ll.rootPivot, -0.70, 0, 0.30, k);
+    gtaLerpRot(ll.jointPivot, 2.05, 0, 0, k);
+    gtaLerpRot(rl.rootPivot, -1.45, 0, -0.10, k);
+    gtaLerpRot(rl.jointPivot, 0.18, 0, 0, k);
+  } else if (air) {
+    const rise = THREE.MathUtils.clamp((d.velY || 0) / 6.5, 0, 1);
+    const fall = THREE.MathUtils.clamp(-(d.velY || 0) / 8.0, 0, 1);
+    const tuck = THREE.MathUtils.clamp(1 - Math.abs(d.velY || 0) / 6.5, 0, 1);
+    gtaPlaceFoot(d, ll, -1, -0.10 * rise + 0.08 * fall,
+      0.08 + 0.22 * rise + 0.06 * tuck, -0.11, k);
+    gtaPlaceFoot(d, rl, 1, 0.14 * rise - 0.04 * fall,
+      0.10 + 0.30 * rise + 0.08 * tuck, 0.11, k);
+  } else if (moving) {
+    const pL = p, pR = p + Math.PI;
+    const zL = strideAmp * Math.sin(pL);
+    const zR = strideAmp * Math.sin(pR);
+    const liftL = GTA_MOVE.lift * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend;
+    const liftR = GTA_MOVE.lift * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend;
+    gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11, k);
+    gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11, k);
+  } else {
+    gtaPlaceFoot(d, ll, -1, 0, 0, -0.11, k);
+    gtaPlaceFoot(d, rl, 1, 0, 0, 0.11, k);
+  }
+
+  // ---- arms: one-hand carry / off-arm pump / one-hand aim ----
+  const aimTarget = ads ? 1 : 0;
+  const aimRate = ads ? 11.0 : 2.0; // up in ~0.1 s, lower over ~0.5 s
+  d.gtaAimBlend = THREE.MathUtils.clamp(
+    (d.gtaAimBlend || 0) + (aimTarget ? 1 : -1) * aimRate * dt, 0, 1
+  );
+  const aimW = gtaSmooth01(d.gtaAimBlend);
+  const aimPitch = THREE.MathUtils.clamp(d.aimPitch || 0, -0.7, 0.7);
+
+  // right (gun) arm: low at her side with a small swing, straight out when aiming
+  const carryRX = -0.14 - s * 0.13 * swingScale;
+  const carryRY = -0.12;
+  const carryRZ = 0.20;
+  const carryRE = -0.16;
+  const aimRX = -1.46 - aimPitch * 0.70;
+  const aimRY = -0.05;
+  const aimRZ = 0.12;
+  const aimRE = 0.12;
+  let rX = THREE.MathUtils.lerp(carryRX, aimRX, aimW);
+  let rY = THREE.MathUtils.lerp(carryRY, aimRY, aimW);
+  let rZ = THREE.MathUtils.lerp(carryRZ, aimRZ, aimW);
+  let rE = THREE.MathUtils.lerp(carryRE, aimRE, aimW);
+
+  // left (off) arm: bent-elbow pump while running, free arm at the side aiming
+  let lX = -0.08 + s * 0.62 * swingScale * (1 - aimW);
+  let lY = 0.16;
+  let lZ = -0.16;
+  let lE = -1.02 - Math.max(0, -s) * 0.26 * swingScale * (1 - aimW);
+  lX = THREE.MathUtils.lerp(lX, 0.06, aimW);
+  lY = THREE.MathUtils.lerp(lY, 0.30, aimW);
+  lZ = THREE.MathUtils.lerp(lZ, -0.22, aimW);
+  lE = THREE.MathUtils.lerp(lE, -0.35, aimW);
+
+  if (air) {
+    const rise = THREE.MathUtils.clamp((d.velY || 0) / 6.5, 0, 1);
+    const fall = THREE.MathUtils.clamp(-(d.velY || 0) / 8.0, 0, 1);
+    rX = -0.25 - 0.45 * rise;
+    rY = -0.10;
+    rZ = 0.35 + 0.25 * fall;
+    rE = -0.30;
+    lX = -0.35 - 0.60 * rise;
+    lY = 0.25;
+    lZ = -0.55 - 0.40 * fall;
+    lE = -0.55 - 0.30 * rise;
+  } else if (sliding) {
+    rX = 0.25; rY = -0.10; rZ = 0.45; rE = -0.15;
+    lX = 0.55; lY = 0.20; lZ = -0.75; lE = -0.35;
+  }
+
+  // ---- behind-the-back weapon pull-out / switch ----
+  if (switchFrac >= 0 && switchFrac < 1) {
+    const behindW = switchFrac < 0.44
+      ? 1
+      : (switchFrac < 0.58 ? 1 - gtaSmooth01((switchFrac - 0.44) / 0.14) : 0);
+    let outW = 0;
+    if (switchFrac >= 0.44 && switchFrac < 0.58) {
+      outW = gtaSmooth01((switchFrac - 0.44) / 0.14);
+    } else if (switchFrac >= 0.58 && switchFrac < 0.80) {
+      outW = 1;
+    } else if (switchFrac >= 0.80) {
+      outW = 1 - gtaSmooth01((switchFrac - 0.80) / 0.20);
+    }
+    const restW = Math.max(0, 1 - behindW - outW);
+    // both hands stow behind the lower back, elbows flared out
+    const bRX = 0.55, bRY = -0.25, bRZ = -0.35, bRE = 1.65;
+    const bLX = 0.55, bLY = 0.25, bLZ = 0.35, bLE = 1.65;
+    // the new gun is gripped behind the hip and swept out to the right
+    const oRX = 0.04, oRY = -0.30, oRZ = 1.05, oRE = 0.25;
+    rX = rX * restW + bRX * behindW + oRX * outW;
+    rY = rY * restW + bRY * behindW + oRY * outW;
+    rZ = rZ * restW + bRZ * behindW + oRZ * outW;
+    rE = rE * restW + bRE * behindW + oRE * outW;
+    lX = lX * (1 - behindW) + bLX * behindW;
+    lY = lY * (1 - behindW) + bLY * behindW;
+    lZ = lZ * (1 - behindW) + bLZ * behindW;
+    lE = lE * (1 - behindW) + bLE * behindW;
+  }
+
+  gtaLerpRot(la.rootPivot, lX, lY, lZ, k);
+  gtaLerpRot(la.jointPivot, lE, 0, 0, k);
+  gtaLerpRot(ra.rootPivot, rX, rY, rZ, k);
+  gtaLerpRot(ra.jointPivot, rE, 0, 0, k);
+
+  // reloading dips the gun hand before the gun is put in it
+  if (d.aiReload > 0.001) {
+    const dip = Math.sin(Math.min(1, d.aiReload) * Math.PI);
+    ra.rootPivot.rotation.x -= dip * 0.32;
+    la.rootPivot.rotation.x += dip * 0.5;
+    la.jointPivot.rotation.x += dip * 0.95;
+    la.rootPivot.rotation.z += dip * 0.3;
+  }
+
+  // the gun follows the right hand: barrel along the forearm
+  if (d.gunHolder) {
+    const gunOut = !d.aiUsingKnife && !(switchFrac >= 0 && switchFrac < 0.58);
+    d.gunHolder.visible = gunOut;
+    if (gunOut) {
+      gtaHandV.set(0, -S.armLower, 0).applyQuaternion(ra.jointPivot.quaternion);
+      gtaHandV.add(gtaArmV.set(0, -S.armUpper, 0).applyQuaternion(ra.rootPivot.quaternion));
+      if (rsj) gtaHandV.add(rsj.position);
+      d.gunHolder.position.copy(gtaHandV);
+      gtaDirV.set(0, -1, 0)
+        .applyQuaternion(ra.jointPivot.quaternion)
+        .applyQuaternion(ra.rootPivot.quaternion)
+        .normalize();
+      d.gunHolder.quaternion.setFromUnitVectors(gtaZAxis, gtaDirV);
+    }
+  }
+  if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife;
+
+  // her own actions read on top of the carry: throw and knife slash
+  if (d.aiThrow > 0.001) applyThirdPersonThrowPose(d);
+  if (d.aiSlashAnim > 0.001) {
+    const slash = Math.sin((1.0 - d.aiSlashAnim / 0.2) * Math.PI);
+    la.rootPivot.rotation.x -= slash * 1.05;
+    la.jointPivot.rotation.x -= slash * 0.30;
+    la.rootPivot.rotation.y -= slash * 0.55;
+  }
+
+  syncSkinnedCharacter(d);
+}
+
 function animateBotArticulation(botGroup, dt) {
   const d = botGroup.userData;
-  if (!d.bodyRig || d.isDead) return;
+  if (!d.bodyRig || (d.isDead && !(d.gtaRagdoll && d.gtaRagdoll.active))) return;
+  if (isGtaMoveMode(state.activeMode)) {
+    applyGtaModeBody(d, dt);
+    return;
+  }
 
   const horizSpeed = Math.hypot(d.velX, d.velZ);
   const isSliding = d.aiSlideTimer > 0;
@@ -7669,6 +8189,10 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   d.skinId = resolvedSkin;
   d.hasFirearm = true;
   d.aiUsingKnife = false;
+  // GTA / FiveM modes: a weapon change pulls the new gun out from behind
+  if (isGtaMoveMode(state.activeMode) && d.bodyRig) {
+    d.gtaSwitch = GTA_MOVE.switchDur;
+  }
   if (d.knifeMesh) d.knifeMesh.visible = false;
   if (d.gunHolder) d.gunHolder.visible = true;
   d.gunMesh = spec.build();
@@ -7937,7 +8461,9 @@ const FFA_SPAWN_POINTS = {
   'motel': [[-11, -13], [11, -13], [-11, 13], [11, 13], [-11, -6], [11, 6], [0, 13.5], [0, -13.5]],
   'ferry': [[-11, -12], [11, -12], [-11, 0], [11, 0], [-11, 11], [11, 11], [0, -12], [0, 3]],
   'greenhouse': [[-11, -12], [11, -12], [-11, 12], [11, 12], [-11, 0], [11, 0], [0, 11], [0, -11]],
-  'subway': [[-4.6, -8], [4.6, 8], [-4.6, 8], [4.6, -8], [0, 8.5], [0, -8.5], [-4.6, 0], [4.6, 0]]
+  'subway': [[-4.6, -8], [4.6, 8], [-4.6, 8], [4.6, -8], [0, 8.5], [0, -8.5], [-4.6, 0], [4.6, 0]],
+  // Role Play: the clear lane and cross street of the small town block
+  'roleplay': [[0, 12], [0, -12], [-3.0, 0], [3.2, -1.0], [-2.5, -7], [2.8, 6]]
 };
 
 // Battle royale spawn slots for the Projects district, computed from the
@@ -12073,6 +12599,85 @@ function sealArenaBarrier(half, height) {
   addBoxCollider(len, height, 0.5, 0, height * 0.5 - 2, at);
   addBoxCollider(0.5, height, len, -at, height * 0.5 - 2, 0);
   addBoxCollider(0.5, height, len, at, height * 0.5 - 2, 0);
+}
+
+// ROLE PLAY: a small town block for the Role Play free-roam mode. One lane
+// between low buildings, a cross street, a yard and an alley — nothing big,
+// built to walk, run, pull a gun and test ragdolls.
+function buildRolePlayMap() {
+  clearCurrentMap();
+  scene.fog.near = 20;
+  scene.fog.far = 70;
+  scene.fog.color.setHex(0xb8b0a4);
+  scene.background = new THREE.Color(0xb8b0a4);
+  ambientLight.intensity = 0.85;
+  ambientLight.color.setHex(0xffffff);
+  sun.intensity = 0.6;
+  sun.color.setHex(0xfff2dc);
+
+  const half = 15;
+  const mAsphalt = new THREE.MeshLambertMaterial({ color: 0x4b4e52 });
+  const mWalk = new THREE.MeshLambertMaterial({ color: 0x9a958a });
+  const mBrick = new THREE.MeshLambertMaterial({ color: 0x8d5a44 });
+  const mPlaster = new THREE.MeshLambertMaterial({ color: 0xd8cfbd });
+  const mRoof = new THREE.MeshLambertMaterial({ color: 0x4a3c34 });
+  const mWood = new THREE.MeshLambertMaterial({ color: 0x6e5238 });
+  const mMetal = new THREE.MeshLambertMaterial({ color: 0x3a4048 });
+  const mGrass = new THREE.MeshLambertMaterial({ color: 0x5d6a4a });
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), mAsphalt);
+  ground.rotation.x = -Math.PI / 2;
+  mapWorldGroup.add(ground);
+  grappleableMeshes.push(ground);
+
+  const bWalk = clBatch();
+  for (const sx of [-1, 1]) clAddBox(bWalk, 2.2, 0.08, 28, sx * 7.4, 0.04, 0, 2.0);
+  clBatchMesh(bWalk, mWalk, false);
+
+  const bBrick = clBatch(), bPlaster = clBatch(), bRoof = clBatch();
+  const bWood = clBatch(), bMetal = clBatch(), bGrass = clBatch();
+  const solid = (batch, w, h, d, x, y, z) => {
+    clAddBox(batch, w, h, d, x, y, z, 2.2);
+    addBoxCollider(w, h, d, x, y, z);
+  };
+  // left row: two low buildings with a gap for the alley between them
+  solid(bBrick, 6, 4.0, 9, -11.6, 2.0, -7.0);
+  solid(bRoof, 6.3, 0.35, 9.3, -11.6, 4.18, -7.0);
+  solid(bPlaster, 6, 3.2, 8, -11.6, 1.6, 7.0);
+  solid(bRoof, 6.3, 0.32, 8.3, -11.6, 3.36, 7.0);
+  // right row: two blocks facing the street
+  solid(bPlaster, 6, 3.6, 7, 11.6, 1.8, -8.0);
+  solid(bRoof, 6.3, 0.32, 7.3, 11.6, 3.76, -8.0);
+  solid(bBrick, 6, 4.6, 8, 11.6, 2.3, 6.5);
+  solid(bRoof, 6.3, 0.35, 8.3, 11.6, 4.78, 6.5);
+  // dark windows and doors on the street faces (no colliders)
+  for (const sx of [-1, 1]) {
+    for (let wz = -10; wz <= 10; wz += 3.4) {
+      if (Math.abs(wz) < 2.2) continue;
+      clAddBox(bMetal, 0.16, 1.2, 1.3, sx * 8.5, 2.0, wz, 1.8);
+    }
+  }
+  // the yard wall and a few crates at the back of the block
+  solid(bBrick, 12, 2.2, 0.5, 0, 1.1, -14.4);
+  solid(bWood, 1.4, 1.4, 1.4, -4.2, 0.7, -11.0);
+  solid(bWood, 1.2, 1.2, 1.2, -4.0, 1.8, -11.0);
+  solid(bMetal, 0.7, 1.0, 0.7, 4.4, 0.5, 11.0);
+  solid(bMetal, 0.7, 1.0, 0.7, 5.2, 0.5, 12.2);
+  solid(bWood, 2.6, 0.9, 1.2, 3.6, 0.45, -3.0);
+  clAddBox(bGrass, 5, 0.06, 5, 3.5, 0.03, 11.5, 1.8);
+  // perimeter fence and the high invisible seal
+  solid(bMetal, half * 2 + 1.0, 2.4, 0.4, 0, 1.2, -half - 0.2);
+  solid(bMetal, half * 2 + 1.0, 2.4, 0.4, 0, 1.2, half + 0.2);
+  solid(bMetal, 0.4, 2.4, half * 2 + 1.0, -half - 0.2, 1.2, 0);
+  solid(bMetal, 0.4, 2.4, half * 2 + 1.0, half + 0.2, 1.2, 0);
+  sealArenaBarrier(half, 42);
+
+  clBatchMesh(bBrick, mBrick, true);
+  clBatchMesh(bPlaster, mPlaster, true);
+  clBatchMesh(bRoof, mRoof, false);
+  clBatchMesh(bWood, mWood, true);
+  clBatchMesh(bMetal, mMetal, true);
+  clBatchMesh(bGrass, mGrass, false);
 }
 
 function buildDustlineMap() {
@@ -18269,7 +18874,8 @@ function getPlayerSnapshot() {
     ? getSupportHeightAtPoint(x, z, head.position.y)
     : head.position.y - getEyeHeightForCurrentPose();
   return {
-    alive: !!state.activeMode && !state.playerDead,
+    alive: !!state.activeMode && (!state.playerDead ||
+      (isGtaMoveMode(state.activeMode) && state.perspective === 'third')),
     x, y, z,
     yaw: state.yaw,
     velX: state.velX, velY: state.velY, velZ: state.velZ,
@@ -18595,6 +19201,7 @@ function updateHUD() {
     else if (state.activeMode === 'grapple-trial') hudScore = 'CP ' + Math.min(GRAPPLE_TRIAL_CPS, grappleTrialCheckpointIndex()) + '/' + GRAPPLE_TRIAL_CPS + ' · ' + grappleTrial.time.toFixed(1) + 's';
     else if (state.activeMode === 'gun-roulette') hudScore = 'ROULETTE · ' + state.score + '/' + GUN_ROULETTE_KILLS_TO_WIN + ' · NEXT ' + Math.max(0, Math.ceil(gunRoulette.timer)) + 's';
     else if (state.activeMode === 'tomahawk-tag') hudScore = 'TAGS ' + (state.score | 0) + '/' + TOMAHAWK_TAG_TO_WIN + ' · HUNT ' + (state.tagHuntScore | 0);
+    else if (state.activeMode === 'role-play') hudScore = 'FREE ROAM · NO SCORE';
     document.getElementById('score-val').textContent = hudScore;
   }
   btnReload.classList.toggle('active', state.isReloading);
@@ -18680,6 +19287,32 @@ function damagePlayer(dmg, killerName, killerIsBot) {
   state.hp = Math.max(0, state.hp - dmg);
   triggerDamageFlash();
   updateHUD();
+  // GTA / FiveM modes: a hit throws the third-person body into a flinch, and
+  // the killing blow drops her into the full ragdoll
+  if (isGtaMoveMode(state.activeMode) && typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
+    let gdx = Math.sin(state.yaw);
+    let gdz = Math.cos(state.yaw);
+    if (killerName && Array.isArray(targets)) {
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (t && t.userData && t.userData.name === killerName) {
+          const ddx = head.position.x - t.position.x;
+          const ddz = head.position.z - t.position.z;
+          if (Math.hypot(ddx, ddz) > 0.05) { gdx = ddx; gdz = ddz; }
+          break;
+        }
+      }
+    }
+    const gtaD = playerCharacter.userData;
+    if (state.hp <= 0) {
+      state.gtaPlayerDeathRagdoll = true;
+      state.gtaPlayerRagdoll = 0;
+      triggerGtaRagdoll(playerCharacter, gtaD, gdx, gdz, true);
+    } else {
+      state.gtaPlayerRagdoll = GTA_MOVE.staggerDur;
+      triggerGtaRagdoll(playerCharacter, gtaD, gdx, gdz, false);
+    }
+  }
   if (state.hp <= 0) {
     // who got you: the bot that landed the last hit, or the storm
     state.lastKiller = killerName ? { name: String(killerName), bot: !!killerIsBot } : { storm: true };
@@ -18809,6 +19442,21 @@ function respawnPlayerInFFA() {
   const floorY = getSupportHeightAtPoint(pick[0], pick[1], 0.05);
   state.playerDead = false;
   state.playerRespawnTimer = 0;
+  // the GTA / FiveM ragdoll ends at the respawn: stand her clean on the floor
+  state.gtaPlayerDeathRagdoll = false;
+  state.gtaPlayerRagdoll = 0;
+  state.gtaSwitchTimer = 0;
+  state.gtaSwitchDur = 0;
+  if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
+    const gtaD = playerCharacter.userData;
+    gtaD.gtaRagdoll = null;
+    gtaD.gtaSwitch = 0;
+    gtaD.gtaMoveBlend = 0;
+    if (gtaD.bodyRig) {
+      gtaD.bodyRig.rotation.set(0, 0, 0);
+      gtaD.bodyRig.position.set(0, 0.88, 0);
+    }
+  }
   state.lastKiller = null;
   state.killcam = null;
   smHideDeathCard();
@@ -18945,14 +19593,17 @@ function syncPerspectiveUI() {
     if (el) el.classList.toggle('active', row[1]);
   });
   const desc = document.getElementById('persp-desc');
-  // a duel locks the camera for the match it is in
-  const locked = !!state.activeMode && isDuelLikeMode(state.activeMode);
+  // a duel locks the camera for the match it is in; Role Play is third person only
+  const rolePlayLock = state.activeMode === 'role-play';
+  const locked = !!state.activeMode && (isDuelLikeMode(state.activeMode) || rolePlayLock);
   if (desc) {
-    desc.textContent = locked
-      ? 'Camera locked for this duel — it cannot be switched until the match ends.'
-      : (third
-        ? 'Third person: the camera sits behind her shoulder — every mode and match.'
-        : 'First person looks from her eyes. Third person puts the camera behind her shoulder — press P in a match to flip it.');
+    desc.textContent = rolePlayLock
+      ? 'Role Play is third person only — the camera stays behind her for the whole match.'
+      : (locked
+        ? 'Camera locked for this duel — it cannot be switched until the match ends.'
+        : (third
+          ? 'Third person: the camera sits behind her shoulder — every mode and match.'
+          : 'First person looks from her eyes. Third person puts the camera behind her shoulder — press P in a match to flip it.'));
   }
   const duelDesc = document.getElementById('duel-persp-desc');
   if (duelDesc) {
@@ -18963,7 +19614,8 @@ function syncPerspectiveUI() {
 }
 function setPerspective(mode, save = true) {
   // a duel locks the camera for its whole match: it is picked before the duel
-  if (state.activeMode && isDuelLikeMode(state.activeMode)) return;
+  // and Role Play is third person only, so it never flips to first person
+  if (state.activeMode && (isDuelLikeMode(state.activeMode) || state.activeMode === 'role-play')) return;
   state.perspective = mode === 'third' ? 'third' : 'first';
   if (save) {
     try { localStorage.setItem(PERSPECTIVE_KEY, state.perspective); } catch (_) {}
@@ -19376,6 +20028,20 @@ function showTitleScreen() {
   state.screen = 'title';
   state.activeMode = null;
   state.activeMap = null;
+  // the Role Play third-person lock ends with the match: put the saved camera back
+  try { if (typeof loadPerspective === 'function') loadPerspective(); } catch (_) {}
+  state.gtaSwitchTimer = 0;
+  state.gtaSwitchDur = 0;
+  state.gtaPlayerDeathRagdoll = false;
+  state.gtaPlayerRagdoll = 0;
+  if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
+    playerCharacter.userData.gtaRagdoll = null;
+    playerCharacter.userData.gtaMove = null;
+    if (playerCharacter.userData.bodyRig) {
+      playerCharacter.userData.bodyRig.rotation.set(0, 0, 0);
+      playerCharacter.userData.bodyRig.position.set(0, 0.88, 0);
+    }
+  }
   // Quitting really ends the match: an online room is left, and the bots and
   // the map are taken out of the world, so nothing keeps playing behind the
   // title screen. (The lobby preview is its own little scene.)
@@ -19542,13 +20208,13 @@ const PICK_MODE_NAMES = {
   'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
   'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT',
   'kill-confirmed': 'KILL CONFIRMED', 'grapple-trial': 'GRAPPLE TRIAL',
-  'tomahawk-tag': 'TOMAHAWK TAG'
+  'tomahawk-tag': 'TOMAHAWK TAG', 'role-play': 'ROLE PLAY'
 };
 const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
   'overhaul': 'OVERHAUL', 'projects': 'THE PROJECTS', 'harbor': 'HARBOR CITY', 'neon': 'NEON',
   'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY', 'skyline': 'SKYLINE', 'vertical': 'VERTICAL',
-  'sakura': 'SAKURA'
+  'sakura': 'SAKURA', 'roleplay': 'ROLE PLAY'
 };
 // Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
 // keep their marks on it, the free-for-all ones their lanes
@@ -19562,12 +20228,12 @@ PICK_MODE_NAMES['gun-roulette'] = 'GUN ROULETTE';
 const MODE_OWN_MAP = {
   'quick-draw': 'dustline', 'juggernaut': 'foundry',
   'kill-confirmed': 'skyline', 'grapple-trial': 'vertical',
-  'tomahawk-tag': 'sakura'
+  'tomahawk-tag': 'sakura', 'role-play': 'roleplay'
 };
 const MODE_MAP_CARDS = {
   dustline: 'btn-map-dustline', foundry: 'btn-map-foundry',
   skyline: 'btn-map-skyline', vertical: 'btn-map-vertical',
-  sakura: 'btn-map-sakura'
+  sakura: 'btn-map-sakura', roleplay: 'btn-map-roleplay'
 };
 const QUICK_DRAW_KILLS_TO_WIN = 5;
 const JUGGERNAUT_KILLS_TO_WIN = 15;
@@ -19580,9 +20246,14 @@ const GRAPPLE_TRIAL_CPS = 6;
 function isFfaFamilyMode(m) {
   return m === 'free-for-all' || m === 'gun-game' || m === 'one-chamber' ||
     m === 'juggernaut' || m === 'kill-confirmed' || m === 'gun-roulette' ||
-    m === 'tomahawk-tag';
+    m === 'tomahawk-tag' || m === 'role-play';
 }
 function isDuelLikeMode(m) { return m === 'duel' || m === 'quick-draw'; }
+// GTA / FiveM style movement (one-handed carry, behind-the-back pull-out,
+// speed-matched run at the GTA cadence, one-handed aim, active ragdoll):
+// only Duel and the Role Play free-roam mode use it, every other mode keeps
+// its original run and gun.
+function isGtaMoveMode(m) { return m === 'duel' || m === 'role-play'; }
 function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
 // the map a mode must play on (the newest modes always use their own map)
 function modePickMap(mode, map) {
@@ -19663,6 +20334,7 @@ function refreshPickUI() {
     ['grapple-trial', 'btn-mode-grapple-trial'],
     ['gun-roulette', 'btn-mode-gun-roulette'],
     ['tomahawk-tag', 'btn-mode-tomahawk-tag'],
+    ['role-play', 'btn-mode-role-play'],
     ['duel', 'btn-mode-duel'],
     ['battle-royale', 'btn-mode-battle-royale']
   ];
@@ -19952,7 +20624,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const isGrappleTrial = modeKey === 'grapple-trial';
   const isGunRoulette = modeKey === 'gun-roulette';
   const isTomahawkTag = modeKey === 'tomahawk-tag';
-  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed || isGunRoulette || isTomahawkTag;
+  const isRolePlay = modeKey === 'role-play';
+  const isFFA = modeKey === 'free-for-all' || isGunGame || isOneChamber || isJuggernaut || isKillConfirmed || isGunRoulette || isTomahawkTag || isRolePlay;
   const isBR = modeKey === 'battle-royale';
   const isDuel = modeKey === 'duel' || isQuickDraw;
   // City Lights is in maintenance: any request for it plays Overhaul instead
@@ -19970,6 +20643,11 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const spec = getEquippedWeaponSpec();
   state.activeMode = modeKey;
   state.activeMap = mapKey;
+  // Role Play is third person only: force the camera behind her for the match
+  if (isRolePlay) {
+    state.perspective = 'third';
+    syncPerspectiveUI();
+  }
   state.screen = mapKey === 'city-lights' ? 'city-lights'
     : (mapKey === 'projects' ? 'projects'
     : (mapKey === 'harbor' ? 'harbor'
@@ -20031,6 +20709,19 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.isCrouching = false;
   state.isSliding = false;
   state.lastEyeH = undefined;
+  // the GTA/FiveM-style moves and ragdolls start clean for every match
+  state.gtaSwitchTimer = 0;
+  state.gtaSwitchDur = 0;
+  state.gtaPlayerDeathRagdoll = false;
+  state.gtaPlayerRagdoll = 0;
+  if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
+    playerCharacter.userData.gtaRagdoll = null;
+    playerCharacter.userData.gtaMove = null;
+    if (playerCharacter.userData.bodyRig) {
+      playerCharacter.userData.bodyRig.rotation.set(0, 0, 0);
+      playerCharacter.userData.bodyRig.position.set(0, 0.88, 0);
+    }
+  }
   // the view seat starts clean for the match: first person at her eyes, third
   // person behind her shoulder, her own body on the layer her camera draws
   camera.position.set(0, 0, 0);
@@ -20194,6 +20885,14 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     head.position.set(ds[0], ds[1] + 1.65, ds[2]);
     state.yaw = team === 0 ? 0 : Math.PI;    // look across the map at the other team
     state.pitch = 0;
+  } else if (mapKey === 'roleplay') {
+    // ROLE PLAY: a small town block to free-roam; a few bots walk around and
+    // there is no kill objective — built to run, carry a gun and test ragdolls
+    buildRolePlayMap();
+    if (!(net && net.online)) spawnFreeForAllBots('roleplay');
+    head.position.set(0, 1.65, 12);
+    state.yaw = 0;
+    state.pitch = 0;
   } else if (mapKey === 'overhaul') {
     // OVERHAUL: the tiny Shipment-style container yard (Free For All, or
     // Battle Royale with the knife start below)
@@ -20265,12 +20964,14 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const modeTitles = {
     'battle-royale': 'BATTLE ROYALE', 'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
     'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT', 'kill-confirmed': 'KILL CONFIRMED',
-    'grapple-trial': 'GRAPPLE TRIAL', 'gun-roulette': 'GUN ROULETTE', 'tomahawk-tag': 'TOMAHAWK TAG'
+    'grapple-trial': 'GRAPPLE TRIAL', 'gun-roulette': 'GUN ROULETTE', 'tomahawk-tag': 'TOMAHAWK TAG',
+    'role-play': 'ROLE PLAY'
   };
   let modeTitle = modeTitles[modeKey] || (isFFA ? 'FREE FOR ALL' : (isDuel ? ('DUEL · ' + state.duelTeamSize + ' V ' + state.duelTeamSize) : 'SHOOTING RANGE'));
   const mapTitleNames = {
     'city-lights': 'CITY LIGHTS', projects: 'THE PROJECTS', harbor: 'HARBOR CITY', overhaul: 'OVERHAUL',
-    neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY', skyline: 'SKYLINE', vertical: 'VERTICAL'
+    neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY', skyline: 'SKYLINE', vertical: 'VERTICAL',
+    roleplay: 'TOWN BLOCK'
   };
   const mapTitle = ARENA_MAP_DEFS[mapKey] ? ARENA_MAP_DEFS[mapKey].name : (mapTitleNames[mapKey] || 'SHOOTING RANGE');
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
@@ -20535,6 +21236,12 @@ const PISTOL_GRIP_LOCAL = {
 
 function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null) {
   cancelReload();
+  // GTA / FiveM modes: a weapon switch pulls the new gun out from behind her
+  if (isGtaMoveMode(state.activeMode) && typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
+    playerCharacter.userData.gtaSwitch = GTA_MOVE.switchDur;
+    state.gtaSwitchTimer = GTA_MOVE.switchDur;
+    state.gtaSwitchDur = GTA_MOVE.switchDur;
+  }
   if (state.activeMode === 'tomahawk-tag') {
     // TOMAHAWK TAG: nothing at all sits in her hands — the axe is thrown, so
     // the two empty hands are what shows, and a switch never puts a weapon
@@ -23166,6 +23873,7 @@ bindAction(document.getElementById('btn-mode-kill-confirmed'), () => openMapSele
 bindAction(document.getElementById('btn-mode-grapple-trial'), () => openMapSelectForMode('grapple-trial'));
 bindAction(document.getElementById('btn-mode-gun-roulette'), () => openMapSelectForMode('gun-roulette'));
 bindAction(document.getElementById('btn-mode-tomahawk-tag'), () => openMapSelectForMode('tomahawk-tag'));
+bindAction(document.getElementById('btn-mode-role-play'), () => openMapSelectForMode('role-play'));
 // the six themed arenas each get their own map card (picked in the map screen)
 Object.keys(ARENA_MAP_DEFS).forEach((k) => {
   const std = document.getElementById('map-select-standard');
@@ -23193,6 +23901,7 @@ bindAction(document.getElementById('btn-map-foundry'), () => pickMatch('juggerna
 bindAction(document.getElementById('btn-map-skyline'), () => pickMatch('kill-confirmed', 'skyline'));
 bindAction(document.getElementById('btn-map-vertical'), () => pickMatch('grapple-trial', 'vertical'));
 bindAction(document.getElementById('btn-map-sakura'), () => pickMatch(state.activeMode || 'free-for-all', 'sakura'));
+bindAction(document.getElementById('btn-map-roleplay'), () => pickMatch('role-play', 'roleplay'));
 bindAction(document.getElementById('btn-map-overhaul-br'), () => pickMatch('battle-royale', 'overhaul'));
 
 ['m4', 'p90', 'ak47', 'akm', 'shotgun', 'sniper', 'scarh', 'mp5', 'm249', 'awp', 'svd', 'spas', 'db', 'vector', 'aug'].forEach((id) => {
@@ -24447,7 +25156,18 @@ function damageTarget(obj, dmg, zone, point) {
   if (typeof SMNet !== 'undefined' && SMNet.hitTarget(obj, dmg, zone)) return;
   obj.userData.hp -= dmg;
   obj.userData.hitFlashTimer = 0.09;
-  if (obj.userData.hp <= 0) eliminateBot(obj, zone);
+  if (isGtaMoveMode(state.activeMode)) {
+    // push the body away from the bullet: GTA / FiveM flinch or death ragdoll
+    let gdx = -Math.sin(obj.rotation.y);
+    let gdz = -Math.cos(obj.rotation.y);
+    if (point) {
+      const ddx = obj.position.x - point.x;
+      const ddz = obj.position.z - point.z;
+      if (Math.hypot(ddx, ddz) > 0.05) { gdx = ddx; gdz = ddz; }
+    }
+    if (obj.userData.hp <= 0) eliminateBot(obj, zone, gdx, gdz);
+    else triggerGtaRagdoll(obj, obj.userData, gdx, gdz, false);
+  } else if (obj.userData.hp <= 0) eliminateBot(obj, zone);
 }
 
 // Sniper rifles deal their own zone damage: a headshot kills, and the body and
@@ -24504,7 +25224,7 @@ function fireShotgun(spec) {
   });
 }
 
-function eliminateBot(obj, zone = 'body') {
+function eliminateBot(obj, zone = 'body', dirX = null, dirZ = null) {
   const kcMode = state.activeMode === 'kill-confirmed';
   const jugMode = state.activeMode === 'juggernaut';
   const rouletteMode = state.activeMode === 'gun-roulette';
@@ -24574,7 +25294,13 @@ function eliminateBot(obj, zone = 'body') {
     obj.userData.respawnTimer = 3.0;
     obj.userData.aiIsGrappling = false;
     if (obj.userData.ropeMesh) obj.userData.ropeMesh.visible = false;
-    obj.visible = false;
+    const gtaRag = isGtaMoveMode(state.activeMode) && !!obj.userData.bodyRig;
+    if (gtaRag) {
+      const gdx = dirX !== null && dirX !== undefined ? dirX : -Math.sin(obj.rotation.y);
+      const gdz = dirZ !== null && dirZ !== undefined ? dirZ : -Math.cos(obj.rotation.y);
+      triggerGtaRagdoll(obj, obj.userData, gdx, gdz, true);
+    }
+    obj.visible = !gtaRag;
     if (kcMode) {
       // Kill Confirmed: the tag drops where they fell
       kcSpawnTag('off-' + (kcTagSeq++), 'me', obj.position.x, obj.position.z, false, true);
@@ -24620,8 +25346,26 @@ function applyShotHits(hits, zoneDamage) {
     obj.userData.hp -= dmg;
     obj.userData.hitFlashTimer = 0.09;
 
+    if (isGtaMoveMode(state.activeMode) && obj.userData.hp > 0) {
+      let gdx = -Math.sin(obj.rotation.y);
+      let gdz = -Math.cos(obj.rotation.y);
+      if (hits[0] && hits[0].point) {
+        const ddx = obj.position.x - hits[0].point.x;
+        const ddz = obj.position.z - hits[0].point.z;
+        if (Math.hypot(ddx, ddz) > 0.05) { gdx = ddx; gdz = ddz; }
+      }
+      triggerGtaRagdoll(obj, obj.userData, gdx, gdz, false);
+    }
     if (obj.userData.hp <= 0) {
-      eliminateBot(obj, zone);
+      let gdx = -Math.sin(obj.rotation.y);
+      let gdz = -Math.cos(obj.rotation.y);
+      if (isGtaMoveMode(state.activeMode) && hits[0] && hits[0].point) {
+        const ddx = obj.position.x - hits[0].point.x;
+        const ddz = obj.position.z - hits[0].point.z;
+        if (Math.hypot(ddx, ddz) > 0.05) { gdx = ddx; gdz = ddz; }
+      }
+      if (isGtaMoveMode(state.activeMode)) eliminateBot(obj, zone, gdx, gdz);
+      else eliminateBot(obj, zone);
     }
   }
 }
@@ -24744,19 +25488,30 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
   if (typeof SMNet !== 'undefined' && SMNet.botDamagedByBot(victimBot, dmg, attackerBot)) return;
   vd.hp -= dmg;
   vd.hitFlashTimer = 0.09;
+  const gtaRagHit = isGtaMoveMode(state.activeMode) && !!vd.bodyRig;
+  let gdx = -Math.sin(victimBot.rotation.y);
+  let gdz = -Math.cos(victimBot.rotation.y);
+  if (gtaRagHit && attackerBot) {
+    const ddx = victimBot.position.x - attackerBot.position.x;
+    const ddz = victimBot.position.z - attackerBot.position.z;
+    if (Math.hypot(ddx, ddz) > 0.05) { gdx = ddx; gdz = ddz; }
+  }
   if (vd.hp <= 0) {
     dropWeaponFromBot(victimBot);
     vd.isDead = true;
     vd.respawnTimer = 3.0;
     vd.aiIsGrappling = false;
     if (vd.ropeMesh) vd.ropeMesh.visible = false;
-    victimBot.visible = false;
+    if (gtaRagHit) triggerGtaRagdoll(victimBot, vd, gdx, gdz, true);
+    victimBot.visible = !gtaRagHit;
     // duel: a team-mate's kill counts for that team
     if (typeof isDuelMode === 'function' && isDuelMode() && attackerBot &&
         attackerBot.userData && attackerBot !== victimBot) {
       duel.kills[(attackerBot.userData.team | 0) === 1 ? 1 : 0]++;
       checkDuelWin();
     }
+  } else if (gtaRagHit) {
+    triggerGtaRagdoll(victimBot, vd, gdx, gdz, false);
   }
 }
 
@@ -24818,6 +25573,12 @@ function updateBotsArticulationAndAI(dt) {
     if (d.isDead) {
       d.respawnTimer -= dt;
       if (d.ropeMesh) d.ropeMesh.visible = false;
+      // GTA / FiveM: a dead body ragdolls on the floor before it is hidden
+      if (d.gtaRagdoll && d.gtaRagdoll.active) {
+        d.hitFlashTimer = Math.max(0, (d.hitFlashTimer || 0) - dt);
+        if (!d.gtaRagdoll.settled) updateGtaRagdollRoot(bot, d, dt);
+        animateBotArticulation(bot, dt);
+      }
       // In Battle Royale dead bots stay eliminated (no respawn)
       if (state.activeMode === 'battle-royale') continue;
       if (d.respawnTimer <= 0) {
@@ -24851,12 +25612,31 @@ function updateBotsArticulationAndAI(dt) {
         // 5 s of spawn protection after a respawn
         d.spawnProtectTimer = SPAWN_PROTECT_TIME;
         bot.visible = true;
+        // the ragdoll ends at the respawn: stand her clean on the floor
+        d.gtaRagdoll = null;
+        d.gtaSwitch = 0;
+        d.gtaMoveBlend = 0;
+        if (d.bodyRig) {
+          d.bodyRig.rotation.set(0, 0, 0);
+          d.bodyRig.position.set(0, 0.90, 0);
+        }
+        if (d.gunHolder) d.gunHolder.visible = !d.aiUsingKnife;
+        if (d.knifeMesh) d.knifeMesh.visible = !!d.aiUsingKnife;
         // TOMAHAWK TAG: a tagged runner comes back as a hunter with an axe
         if (state.activeMode === 'tomahawk-tag') {
           if (d.pendingTag) { d.pendingTag = false; makeTagHunter(bot); }
           else if (!d.tagHunter) makeTagSurvivor(bot);
         }
       }
+      continue;
+    }
+
+    // GTA / FiveM stagger: the AI and weapons hold while she flinches and
+    // gets back up (the full lethal ragdoll is handled in the dead branch)
+    if (d.gtaRagdoll && d.gtaRagdoll.active) {
+      d.hitFlashTimer = Math.max(0, (d.hitFlashTimer || 0) - dt);
+      d.spawnProtectTimer = Math.max(0, (d.spawnProtectTimer || 0) - dt);
+      animateBotArticulation(bot, dt);
       continue;
     }
 
@@ -25645,6 +26425,9 @@ function updatePlayer(dt) {
   if (state.grappleHangTimer > 0) state.grappleHangTimer = Math.max(0, state.grappleHangTimer - dt);
   if (state.grappleThrowAnim > 0) state.grappleThrowAnim = Math.max(0, state.grappleThrowAnim - dt * 4.5);
   if (state.tacToAdsBlendTimer > 0) state.tacToAdsBlendTimer = Math.max(0, state.tacToAdsBlendTimer - dt);
+  // GTA / FiveM move state timers (dual-read with the body's own d.gtaSwitch)
+  if ((state.gtaSwitchTimer || 0) > 0) state.gtaSwitchTimer = Math.max(0, state.gtaSwitchTimer - dt);
+  if ((state.gtaPlayerRagdoll || 0) > 0) state.gtaPlayerRagdoll = Math.max(0, state.gtaPlayerRagdoll - dt);
 
   updateGrapplePhysics(dt);
 
