@@ -7783,7 +7783,13 @@ function attachCharacterKnife(arm, weaponId) {
     ? buildTomahawkModel()
     : (spec && spec.knifeBuild ? spec.knifeBuild() : buildKnifeModel('knife'));
   model.position.set(0, -CHARACTER_SPEC.armLower, 0.01);
-  model.rotation.y = Math.PI;
+  if (weaponId === 'tomahawk') {
+    // the axe lies along the forearm with the head past the hand, so it points
+    // up when the arm is cocked to throw and forward as the arm whips out
+    model.rotation.set(-Math.PI * 0.5, 0, 0);
+  } else {
+    model.rotation.y = Math.PI;
+  }
   model.userData.weaponId = weaponId;
   model.visible = false;
   arm.jointPivot.add(model);
@@ -18022,13 +18028,13 @@ function throwLerpKey(aPos, aRot, bPos, bRot, t) {
 // 0.52 release, 0.70 followed through and 1 back at rest.
 // [shoulder pitch, shoulder yaw, shoulder roll, elbow pitch]
 const TPS_THROW_REST = [-0.22, 0.55, -0.22, 0.28];
-const TPS_THROW_COCK = [-3.05, 0.15, 0.22, -0.95];
-const TPS_THROW_RELEASE = [-1.55, 0.15, 0.20, 0.22];
-const TPS_THROW_FOLLOW = [-0.62, 0.10, 0.62, 0.85];
+const TPS_THROW_COCK = [-2.70, 0.05, -0.70, -1.20];
+const TPS_THROW_RELEASE = [-1.55, 0.10, -0.45, 0.22];
+const TPS_THROW_FOLLOW = [-0.75, 0.10, -0.55, 0.55];
 const TPS_THROW_OFF_REST = [-0.22, -0.55, 0.22, 0.28];
-const TPS_THROW_OFF_COCK = [-1.35, -0.25, -0.35, 0.35];
-const TPS_THROW_OFF_RELEASE = [-0.55, -0.35, 0.15, 0.55];
-const TPS_THROW_OFF_FOLLOW = [-0.30, -0.50, 0.30, 0.50];
+const TPS_THROW_OFF_COCK = [-1.25, -0.25, 0.35, 0.45];
+const TPS_THROW_OFF_RELEASE = [-0.55, -0.25, 0.30, 0.55];
+const TPS_THROW_OFF_FOLLOW = [-0.45, -0.50, 0.35, 0.55];
 
 function tpsThrowKey(a, b, t) {
   return [
