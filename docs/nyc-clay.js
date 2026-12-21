@@ -1239,6 +1239,12 @@
     renderer.setClearColor(PAL.sky, 1);
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(PAL.sky);
+    scene.add(new THREE.HemisphereLight(0xfff8ec, 0x8a8272, 0.95));
+    const sunLight = new THREE.DirectionalLight(0xfff2dd, 0.72);
+    sunLight.position.set(80, 160, 60);
+    scene.add(sunLight);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.22));
     const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 900);
 
     function progress(text, frac) { if (ui.onProgress) ui.onProgress(text, frac); }
