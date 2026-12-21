@@ -811,7 +811,8 @@
         if (p[1] < minZ) minZ = p[1]; if (p[1] > maxZ) maxZ = p[1];
       });
       let placed = 0, tries = 0;
-      while (placed < pk.trees && tries < pk.trees * 30) {
+      const treeGoal = Math.max(6, Math.round(pk.trees * 0.65));
+      while (placed < treeGoal && tries < treeGoal * 30) {
         tries++;
         const x = minX + world.rng() * (maxX - minX), z = minZ + world.rng() * (maxZ - minZ);
         if (!pointInRing(x, z, ring)) continue;
@@ -844,7 +845,7 @@
       for (let k = 1; k < pts.length; k++) {
         world.line.seg(xs[(k - 1) * 2], 0.0022, xs[(k - 1) * 2 + 1], xs[k * 2], 0.0022, xs[k * 2 + 1]);
       }
-      if (s.w >= 0.0095) {
+      if (s.w >= 0.012) {
         const hw = s.w / 2;
         for (let k = 1; k < pts.length; k++) {
           const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
@@ -919,7 +920,7 @@
         const a = inner[faces[i][0]], bb = inner[faces[i][1]], c = inner[faces[i][2]];
         world.plain.tri(a[0], y, a[1], bb[0], y, bb[1], c[0], y, c[1], floorCol, 0, 1, 0);
       }
-      const pieces = 2 + (rng() < 0.4 ? 1 : 0);
+      const pieces = 1 + (rng() < 0.4 ? 1 : 0);
       for (let j = 0; j < pieces; j++) {
         let fx = cx, fz = cz, ok = false;
         for (let tries = 0; tries < 6 && !ok; tries++) {
@@ -930,7 +931,7 @@
         if (!ok) continue;
         box(world.plain, fx, y, fz, 0.0012 + rng() * 0.0012, 0.0006 + rng() * 0.0004, 0.0007 + rng() * 0.0008, rng() * Math.PI, rng() < 0.5 ? f1 : f2);
       }
-      if (rng() < 0.55) {
+      if (rng() < 0.35) {
         const px = cx + (rng() - 0.5) * (maxX - minX) * 0.5, pz = cz + (rng() - 0.5) * (maxZ - minZ) * 0.5;
         if (pointInRing(px, pz, inner)) box(world.plain, px, y, pz, 0.0005, fh - 0.0002, 0.0005, 0, core);
       }
@@ -1006,8 +1007,8 @@
       world.plain.tri(r0[0], r0[1], r0[2], r2[0], r2[1], r2[2], r3[0], r3[1], r3[2], stopCol, ux, 0, uz);
     }
     if (hollow) addInterior(world, b, rng);
-    // rooftop water tank on some roofs
-    if (h > 0.014 && h < 0.11 && b.area > 150 && rng() < 0.16) {
+    // rooftop water tank on some roofs (the classic NYC silhouette)
+    if (h > 0.014 && h < 0.11 && b.area > 150 && rng() < 0.09) {
       let tx = b.cx, tz = b.cz;
       for (let tries = 0; tries < 4; tries++) {
         const a = rng() * Math.PI * 2, rr = Math.sqrt(rng()) * Math.sqrt(b.area) * 0.0003;
@@ -1015,8 +1016,8 @@
         if (pointInRing(px2, pz2, ring)) { tx = px2; tz = pz2; break; }
       }
       const r = 0.0018 + rng() * 0.0008;
-      revolve(world.plain, tx, h + 0.0006, tz, r, r * 0.92, 0.0034, 8, rgb(C.tank));
-      revolve(world.plain, tx, h + 0.004, tz, r * 1.1, 0, 0.0016, 8, rgb(C.tankRoof));
+      revolve(world.plain, tx, h + 0.0006, tz, r, r * 0.92, 0.0034, 6, rgb(C.tank));
+      revolve(world.plain, tx, h + 0.004, tz, r * 1.1, 0, 0.0016, 6, rgb(C.tankRoof));
     }
     // parapet edge around the roof of the cutaway buildings
     if (hollow) {
@@ -1043,7 +1044,7 @@
           let ringLL = outer;
           const f0 = ringLL[0], fl = ringLL[ringLL.length - 1];
           if (f0[0] === fl[0] && f0[1] === fl[1]) ringLL = ringLL.slice(0, ringLL.length - 1);
-          const simp = simplifyRing(ringLL, 0.000009);
+          const simp = simplifyRing(ringLL, 0.000012);
           if (simp.length < 3) continue;
           const area = ringAreaM2(simp);
           if (area < 30) continue;
