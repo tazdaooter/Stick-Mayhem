@@ -101,13 +101,8 @@
     pts = clip(p => p[1] <= n, (A, B) => { const t = (n - A[1]) / (B[1] - A[1]); return [A[0] + (B[0] - A[0]) * t, n]; });
     return pts;
   }
-  function simplify(pts, tol, closed) {
-    let src = pts;
-    if (closed) {
-      if (src.length < 4) return src;
-      src = src.concat([src[0]]);
-    }
-    if (src.length <= 2) return closed && src.length === 2 ? [src[0]] : src;
+  function dpOpen(src, tol) {
+    if (src.length <= 2) return src.slice();
     const keep = new Uint8Array(src.length);
     keep[0] = 1; keep[src.length - 1] = 1;
     const stack = [[0, src.length - 1]];
@@ -124,8 +119,24 @@
     }
     const out = [];
     for (let i = 0; i < src.length; i++) if (keep[i]) out.push(src[i]);
-    if (closed) out.pop();
     return out;
+  }
+  function simplify(pts, tol, closed) {
+    if (!closed) return dpOpen(pts, tol);
+    if (pts.length <= 4) return pts;
+    // a closed ring: split at the point farthest from the first one so the DP
+    // baseline is a real chord, never a zero-length segment
+    const x0 = pts[0][0], y0 = pts[0][1];
+    let far = 1, fd = -1;
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i][0] - x0, dy = pts[i][1] - y0, d = dx * dx + dy * dy;
+      if (d > fd) { fd = d; far = i; }
+    }
+    if (far <= 0 || far >= pts.length) far = Math.floor(pts.length / 2);
+    const a = dpOpen(pts.slice(0, far + 1), tol);
+    const b = dpOpen(pts.slice(far).concat([pts[0]]), tol);
+    b.pop();
+    return a.concat(b.slice(1));
   }
   function signedArea(ring) {
     let s = 0;
