@@ -1965,6 +1965,12 @@
           box(world.detail, cx - dxx * gr * 0.95, gy, cz - dzz * gr * 0.95, 0.0012, 0.0010, Math.max(0.004, gr * 1.3), ang0, rgb(C.treeLeaf)); // hedge
           if (rg() < 0.5) box(world.detail, cx + Math.cos(ang0 + 1.57) * gr, gy, cz + Math.sin(ang0 + 1.57) * gr, gr * 1.8, 0.0009, 0.00018, ang0 + 1.57, rgb(0xd8d2c4)); // picket fence
           if (rg() < 0.4) box(world.detail, cx + dxx * gr * 1.1, gy, cz + dzz * gr * 1.1, 0.0018, 0.00035, gr * 1.1, ang0, rgb(0xb9b3a6)); // driveway
+          if (rg() < 0.55) box(world.detail, cx + dxx * gr * 0.24, gy + b.h * 0.62, cz + dzz * gr * 0.24, 0.0006, 0.0004, 0.0005, ang0, rgb(0xd8d2c4)); // window AC unit
+          if (rg() < 0.4) {
+            const wx = cx - dxx * gr * 1.2, wz = cz - dzz * gr * 1.2, wy = gy + 0.0007;
+            box(world.detail, wx, gy, wz, gr * 1.8, 0.0007, 0.00028, ang0 + 1.57, rgb(0x9b9487)); // stone retaining wall
+            for (let si = -1; si <= 1; si += 2) world.plain.quad([wx + dxx * si * gr * 0.9 - dxx * 0.0003, wy, wz + dzz * si * gr * 0.9 - dzz * 0.0003], [wx + dxx * si * gr * 0.9 + dxx * 0.0003, wy, wz + dzz * si * gr * 0.9 + dzz * 0.0003], [wx + dxx * si * gr * 0.9 + dxx * 0.0003, wy, wz + dzz * si * gr * 0.9 - dzz * 0.0003], [wx + dxx * si * gr * 0.9 - dxx * 0.0003, wy, wz + dzz * si * gr * 0.9 + dzz * 0.0003], rgb(0x9b9487), 0, 1, 0);
+          }
         }
         buildOneBuilding(world, b, false);
         built++;
@@ -2032,7 +2038,13 @@
             const w = 0.008 + rng() * 0.007, d = 0.007 + rng() * 0.005;
             const h = rng() < 0.12 ? 0.010 + rng() * 0.008 : 0.005 + rng() * 0.004;
             const tone = mul(rgb(WALL_TONES[Math.floor(rng() * WALL_TONES.length)]), 0.92 + rng() * 0.12);
-            addTower(world, hx, hz, w, d, world.hAt(hx, hz), h, Math.atan2(uz, ux), tone);
+            const hy0 = world.hAt(hx, hz);
+            addTower(world, hx, hz, w, d, hy0, h, Math.atan2(uz, ux), tone);
+            if (rng() < 0.5) {
+              const gy = hy0 + 0.0004;
+              world.plain.quad([hx - 0.010, gy, hz - 0.010], [hx - 0.010, gy, hz + 0.010], [hx + 0.010, gy, hz + 0.010], [hx + 0.010, gy, hz - 0.010], rgb(C.park), 0, 1, 0);
+              box(world.detail, hx - ux * 0.014, hy0, hz - uz * 0.014, 0.004, 0.001, 0.011, Math.atan2(uz, ux), rgb(C.treeLeaf));
+            }
             placed++;
           }
           next += spacing;
@@ -2069,6 +2081,16 @@
           box(world.detail, cx, cy, cz, 0.0018, 0.0012, 0.0044, yaw, col, col);
           box(world.detail, cx, cy + 0.0012, cz, 0.0016, 0.0006, 0.0023, yaw, mul(col, 0.8), mul(col, 0.92));
           cars++;
+        }
+        if (rng() < l / 0.22) {
+          // the yellow school bus parked up the hill (Street View reference)
+          const t = 0.2 + rng() * 0.6, side = rng() < 0.5 ? 1 : -1;
+          const off = s.w / 2 - 0.0014;
+          const bx = x0 + dx * t - uz * off * side, bz = z0 + dz * t + ux * off * side;
+          const by = world.hAt(bx, bz) + 0.0001;
+          const yel = rgb(0xd9b24a), dk = rgb(0x3a3833);
+          box(world.detail, bx, by, bz, 0.0024, 0.0020, 0.0085, yaw, yel, yel);
+          box(world.detail, bx, by + 0.0009, bz, 0.00252, 0.0003, 0.0083, yaw, dk, yel);
         }
         if (rng() < l / 0.035) {
           const t = 0.3 + rng() * 0.4;
