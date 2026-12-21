@@ -7135,6 +7135,7 @@ const gtaInvQ = new THREE.Quaternion();
 const gtaHandV = new THREE.Vector3();
 const gtaArmV = new THREE.Vector3();
 const gtaDirV = new THREE.Vector3();
+const gtaGripV = new THREE.Vector3();
 const gtaZAxis = new THREE.Vector3(0, 0, 1);
 
 function gtaSmooth01(x) {
@@ -7172,8 +7173,12 @@ function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
   const alpha = Math.atan2(nz, -ny);
   const beta = Math.atan2(L2 * Math.sin(knee), L1 + L2 * Math.cos(knee));
   const hip = alpha + beta;
+  // sideways steps (strafe / backpedal): swing the whole leg out to the side
+  const side = THREE.MathUtils.clamp(
+    Math.atan2(gtaFootV.x, Math.max(0.25, -gtaFootV.y)), -0.85, 0.85
+  );
   leg.rootPivot.rotation.x = THREE.MathUtils.lerp(leg.rootPivot.rotation.x, -hip, k);
-  leg.rootPivot.rotation.z = THREE.MathUtils.lerp(leg.rootPivot.rotation.z, sideSign * 0.04, k);
+  leg.rootPivot.rotation.z = THREE.MathUtils.lerp(leg.rootPivot.rotation.z, side + sideSign * 0.04, k);
   leg.jointPivot.rotation.x = THREE.MathUtils.lerp(leg.jointPivot.rotation.x, knee, k);
 }
 
@@ -7378,6 +7383,9 @@ function applyGtaModeBody(d, dt) {
   const vx = d.velX || 0, vz = d.velZ || 0;
   const speed = Math.hypot(vx, vz);
   const sideSpeed = vx * Math.cos(yaw) - vz * Math.sin(yaw);
+  const fwdSpeed = vx * Math.sin(yaw) + vz * Math.cos(yaw);
+  const moveX = speed > 0.001 ? sideSpeed / speed : 0;
+  const moveZ = speed > 0.001 ? fwdSpeed / speed : 0;
   const grounded = d.grounded !== false;
   const sliding = (d.aiSlideTimer || 0) > 0;
   const crouch = !sliding && !!d.aiIsCrouching;
@@ -7475,18 +7483,26 @@ function applyGtaModeBody(d, dt) {
       0.10 + 0.30 * rise + 0.08 * tuck, 0.11, k);
   } else if (moving) {
     const pL = p, pR = p + Math.PI;
-    const zL = strideAmp * Math.sin(pL);
-    const zR = strideAmp * Math.sin(pR);
+    // the stride follows the real ground direction (run, backpedal or strafe)
+    const stepL = strideAmp * Math.sin(pL);
+    const stepR = strideAmp * Math.sin(pR);
+    const zL = stepL * moveZ;
+    const zR = stepR * moveZ;
+    const xL = stepL * moveX;
+    const xR = stepR * moveX;
     const liftL = GTA_MOVE.lift * Math.max(0, Math.cos(pL)) * swingScale * d.gtaMoveBlend;
     const liftR = GTA_MOVE.lift * Math.max(0, Math.cos(pR)) * swingScale * d.gtaMoveBlend;
-    gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11, k);
-    gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11, k);
+    gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, k);
+    gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11 + xR, k);
   } else {
     gtaPlaceFoot(d, ll, -1, 0, 0, -0.11, k);
     gtaPlaceFoot(d, rl, 1, 0, 0, 0.11, k);
   }
 
   // ---- arms: one-hand carry / off-arm pump / one-hand aim ----
+  // On this rig the arm on -X (leftArm / leftShoulderJoint) is her RIGHT hand:
+  // from behind in third person it is the one on the right of the screen. The
+  // gun belongs in that hand; the +X arm (rightArm) is the free off hand.
   const aimTarget = ads ? 1 : 0;
   const aimRate = ads ? 11.0 : 2.0; // up in ~0.1 s, lower over ~0.5 s
   d.gtaAimBlend = THREE.MathUtils.clamp(
@@ -7495,44 +7511,46 @@ function applyGtaModeBody(d, dt) {
   const aimW = gtaSmooth01(d.gtaAimBlend);
   const aimPitch = THREE.MathUtils.clamp(d.aimPitch || 0, -0.7, 0.7);
 
-  // right (gun) arm: low at her side with a small swing, straight out when aiming
-  const carryRX = -0.14 - s * 0.13 * swingScale;
-  const carryRY = -0.12;
-  const carryRZ = 0.20;
-  const carryRE = -0.16;
-  const aimRX = -1.46 - aimPitch * 0.70;
-  const aimRY = -0.05;
-  const aimRZ = 0.12;
-  const aimRE = 0.12;
-  let rX = THREE.MathUtils.lerp(carryRX, aimRX, aimW);
-  let rY = THREE.MathUtils.lerp(carryRY, aimRY, aimW);
-  let rZ = THREE.MathUtils.lerp(carryRZ, aimRZ, aimW);
-  let rE = THREE.MathUtils.lerp(carryRE, aimRE, aimW);
+  // gun hand (leftArm, -X): low at her side with a small swing, straight out aiming
+  const carryGX = -0.14 + s * 0.13 * swingScale;
+  const carryGY = 0.12;
+  const carryGZ = -0.20;
+  const carryGE = -0.16;
+  // one-handed aim: the arm reaches out at shoulder height and the barrel
+  // follows the real aim pitch (elbow and forward lean are canceled out)
+  const aimGX = -Math.PI * 0.5 - 0.15 - aimPitch;
+  const aimGY = 0.0;
+  const aimGZ = -0.05;
+  const aimGE = 0.10;
+  let gX = THREE.MathUtils.lerp(carryGX, aimGX, aimW);
+  let gY = THREE.MathUtils.lerp(carryGY, aimGY, aimW);
+  let gZ = THREE.MathUtils.lerp(carryGZ, aimGZ, aimW);
+  let gE = THREE.MathUtils.lerp(carryGE, aimGE, aimW);
 
-  // left (off) arm: bent-elbow pump while running, free arm at the side aiming
-  let lX = -0.08 + s * 0.62 * swingScale * (1 - aimW);
-  let lY = 0.16;
-  let lZ = -0.16;
-  let lE = -1.02 - Math.max(0, -s) * 0.26 * swingScale * (1 - aimW);
-  lX = THREE.MathUtils.lerp(lX, 0.06, aimW);
-  lY = THREE.MathUtils.lerp(lY, 0.30, aimW);
-  lZ = THREE.MathUtils.lerp(lZ, -0.22, aimW);
-  lE = THREE.MathUtils.lerp(lE, -0.35, aimW);
+  // off hand (rightArm, +X): bent-elbow pump while running, free at the side aiming
+  let oX = -0.08 - s * 0.62 * swingScale * (1 - aimW);
+  let oY = -0.16;
+  let oZ = 0.16;
+  let oE = -1.02 - Math.max(0, s) * 0.26 * swingScale * (1 - aimW);
+  oX = THREE.MathUtils.lerp(oX, 0.06, aimW);
+  oY = THREE.MathUtils.lerp(oY, -0.30, aimW);
+  oZ = THREE.MathUtils.lerp(oZ, 0.22, aimW);
+  oE = THREE.MathUtils.lerp(oE, -0.35, aimW);
 
   if (air) {
     const rise = THREE.MathUtils.clamp((d.velY || 0) / 6.5, 0, 1);
     const fall = THREE.MathUtils.clamp(-(d.velY || 0) / 8.0, 0, 1);
-    rX = -0.25 - 0.45 * rise;
-    rY = -0.10;
-    rZ = 0.35 + 0.25 * fall;
-    rE = -0.30;
-    lX = -0.35 - 0.60 * rise;
-    lY = 0.25;
-    lZ = -0.55 - 0.40 * fall;
-    lE = -0.55 - 0.30 * rise;
+    gX = -0.25 - 0.45 * rise;
+    gY = 0.10;
+    gZ = -0.35 - 0.25 * fall;
+    gE = -0.30;
+    oX = -0.35 - 0.60 * rise;
+    oY = -0.25;
+    oZ = 0.55 + 0.40 * fall;
+    oE = -0.55 - 0.30 * rise;
   } else if (sliding) {
-    rX = 0.25; rY = -0.10; rZ = 0.45; rE = -0.15;
-    lX = 0.55; lY = 0.20; lZ = -0.75; lE = -0.35;
+    gX = 0.25; gY = 0.10; gZ = -0.45; gE = -0.15;
+    oX = 0.55; oY = -0.20; oZ = 0.75; oE = -0.35;
   }
 
   // ---- behind-the-back weapon pull-out / switch ----
@@ -7550,26 +7568,26 @@ function applyGtaModeBody(d, dt) {
     }
     const restW = Math.max(0, 1 - behindW - outW);
     // both hands stow behind the lower back, elbows flared out
-    const bRX = 0.55, bRY = -0.25, bRZ = -0.35, bRE = 1.65;
-    const bLX = 0.55, bLY = 0.25, bLZ = 0.35, bLE = 1.65;
-    // the new gun is gripped behind the hip and swept out to the right
-    const oRX = 0.04, oRY = -0.30, oRZ = 1.05, oRE = 0.25;
-    rX = rX * restW + bRX * behindW + oRX * outW;
-    rY = rY * restW + bRY * behindW + oRY * outW;
-    rZ = rZ * restW + bRZ * behindW + oRZ * outW;
-    rE = rE * restW + bRE * behindW + oRE * outW;
-    lX = lX * (1 - behindW) + bLX * behindW;
-    lY = lY * (1 - behindW) + bLY * behindW;
-    lZ = lZ * (1 - behindW) + bLZ * behindW;
-    lE = lE * (1 - behindW) + bLE * behindW;
+    const bGX = 0.55, bGY = 0.25, bGZ = 0.35, bGE = 1.65;
+    const bOX = 0.55, bOY = -0.25, bOZ = -0.35, bOE = 1.65;
+    // the new gun is gripped behind the hip and swept out to her right (-X)
+    const oGX = 0.04, oGY = 0.30, oGZ = -1.05, oGE = 0.25;
+    gX = gX * restW + bGX * behindW + oGX * outW;
+    gY = gY * restW + bGY * behindW + oGY * outW;
+    gZ = gZ * restW + bGZ * behindW + oGZ * outW;
+    gE = gE * restW + bGE * behindW + oGE * outW;
+    oX = oX * (1 - behindW) + bOX * behindW;
+    oY = oY * (1 - behindW) + bOY * behindW;
+    oZ = oZ * (1 - behindW) + bOZ * behindW;
+    oE = oE * (1 - behindW) + bOE * behindW;
   }
 
-  gtaLerpRot(la.rootPivot, lX, lY, lZ, k);
-  gtaLerpRot(la.jointPivot, lE, 0, 0, k);
-  gtaLerpRot(ra.rootPivot, rX, rY, rZ, k);
-  gtaLerpRot(ra.jointPivot, rE, 0, 0, k);
+  gtaLerpRot(la.rootPivot, gX, gY, gZ, k);
+  gtaLerpRot(la.jointPivot, gE, 0, 0, k);
+  gtaLerpRot(ra.rootPivot, oX, oY, oZ, k);
+  gtaLerpRot(ra.jointPivot, oE, 0, 0, k);
 
-  // reloading dips the gun hand before the gun is put in it
+  // reloading: the trigger hand works the magazine and the off hand reaches in
   if (d.aiReload > 0.001) {
     const dip = Math.sin(Math.min(1, d.aiReload) * Math.PI);
     ra.rootPivot.rotation.x -= dip * 0.32;
@@ -7578,20 +7596,24 @@ function applyGtaModeBody(d, dt) {
     la.rootPivot.rotation.z += dip * 0.3;
   }
 
-  // the gun follows the right hand: barrel along the forearm
+  // the gun rides in her right hand (leftArm): its grip point sits in the palm
+  // and the barrel follows the forearm
   if (d.gunHolder) {
     const gunOut = !d.aiUsingKnife && !(switchFrac >= 0 && switchFrac < 0.58);
     d.gunHolder.visible = gunOut;
     if (gunOut) {
-      gtaHandV.set(0, -S.armLower, 0).applyQuaternion(ra.jointPivot.quaternion);
-      gtaHandV.add(gtaArmV.set(0, -S.armUpper, 0).applyQuaternion(ra.rootPivot.quaternion));
-      if (rsj) gtaHandV.add(rsj.position);
-      d.gunHolder.position.copy(gtaHandV);
+      gtaHandV.set(0, -S.armLower, 0).applyQuaternion(la.jointPivot.quaternion);
+      gtaHandV.add(gtaArmV.set(0, -S.armUpper, 0).applyQuaternion(la.rootPivot.quaternion));
+      if (lsj) gtaHandV.add(lsj.position);
       gtaDirV.set(0, -1, 0)
-        .applyQuaternion(ra.jointPivot.quaternion)
-        .applyQuaternion(ra.rootPivot.quaternion)
+        .applyQuaternion(la.jointPivot.quaternion)
+        .applyQuaternion(la.rootPivot.quaternion)
         .normalize();
       d.gunHolder.quaternion.setFromUnitVectors(gtaZAxis, gtaDirV);
+      // the trigger grip is where the old two-hand hold put the trigger hand
+      d.gunHolder.position.copy(gtaHandV).sub(
+        gtaGripV.set(0, -0.055, 0.09).applyQuaternion(d.gunHolder.quaternion)
+      );
     }
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife;
@@ -25304,7 +25326,7 @@ function eliminateBot(obj, zone = 'body', dirX = null, dirZ = null) {
       const gdz = dirZ !== null && dirZ !== undefined ? dirZ : -Math.cos(obj.rotation.y);
       triggerGtaRagdoll(obj, obj.userData, gdx, gdz, true);
     }
-    obj.visible = !gtaRag;
+    obj.visible = gtaRag;
     if (kcMode) {
       // Kill Confirmed: the tag drops where they fell
       kcSpawnTag('off-' + (kcTagSeq++), 'me', obj.position.x, obj.position.z, false, true);
@@ -25507,7 +25529,7 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
     vd.aiIsGrappling = false;
     if (vd.ropeMesh) vd.ropeMesh.visible = false;
     if (gtaRagHit) triggerGtaRagdoll(victimBot, vd, gdx, gdz, true);
-    victimBot.visible = !gtaRagHit;
+    victimBot.visible = gtaRagHit;
     // duel: a team-mate's kill counts for that team
     if (typeof isDuelMode === 'function' && isDuelMode() && attackerBot &&
         attackerBot.userData && attackerBot !== victimBot) {
