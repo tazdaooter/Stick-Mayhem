@@ -469,8 +469,8 @@
       queries.push({ box: denseBox + ' AND height_roof > 100', offset: i * 2000, limit: 2000, name: 'manhattan-tall' });
     }
     // plus a spread sample of the low-rise blocks
-    for (let i = 0; i < 22; i++) {
-      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 22), limit: 2000, name: 'manhattan' });
+    for (let i = 0; i < 48; i++) {
+      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 48), limit: 2000, name: 'manhattan' });
     }
     // downtown Brooklyn, Long Island City, downtown Bronx, Jamaica
     const spots = [
@@ -490,8 +490,8 @@
       queries.push({ box: b, offset: 2000, limit: 2000, name: 'spot' });
     });
     // spread through the whole footprint dataset for the rest of the city
-    for (let i = 0; i < 14; i++) {
-      queries.push({ box: null, offset: Math.floor(i * total / 14), limit: 2000, name: 'sample' });
+    for (let i = 0; i < 36; i++) {
+      queries.push({ box: null, offset: Math.floor(i * total / 36), limit: 2000, name: 'sample' });
     }
 
     const results = [];
