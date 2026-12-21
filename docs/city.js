@@ -1752,6 +1752,14 @@
       textures: [cityTex], hotspots: world.hotspots, stats: stats,
       bErr: world.bErr || '',
       setCutaway: function (on) { roofs.visible = !on; },
+      // after the first render the GPU owns the buffers: drop the CPU copies to halve memory
+      freeCpu: function () {
+        [plain, roofs, lines].forEach(function (m) {
+          const g = m.geometry;
+          if (!g || !g.attributes) return;
+          Object.keys(g.attributes).forEach(function (k) { g.attributes[k].array = null; });
+        });
+      },
       dispose: function () {
         [plain, roofs, lines].forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
         [cityMat, lineMat].forEach(function (m) { m.dispose(); });

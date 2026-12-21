@@ -37,6 +37,7 @@
 <div id="panel">
   <div class="title">NEW YORK CITY · CLAY MAP</div>
   <div class="sub" id="stats">loading…</div>
+  <div class="sub">1 unit = 1 km · ×1000 is Stick Mayhem's scale (1 unit = 1 m): a 380-unit map ≈ 380 m, about 4 blocks.</div>
   <div class="row">
     <button id="b-manhattan" type="button">MANHATTAN</button>
     <button id="b-bronx" type="button">BRONX</button>
@@ -62,12 +63,12 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=14"></script>
+<script src="city.js?v=15"></script>
 <script>
 (function () {
   'use strict';
   const canvas = document.getElementById('view');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(0xb8b0a4, 1);
 
@@ -312,6 +313,7 @@
 
   // ---------------------------------------------------------------- loop
   let prev = performance.now();
+  let freedCpu = false;
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - prev) / 1000);
@@ -321,7 +323,13 @@
     // render only when the view or the scene actually changed (long battery on a phone)
     if (dirty) {
       applyCamera();
-      if (city) renderer.render(scene, camera);
+      if (city) {
+        renderer.render(scene, camera);
+        if (!freedCpu) {
+          freedCpu = true;
+          try { city.freeCpu(); } catch (e) { /* keep the CPU copies if the GPU has not taken them */ }
+        }
+      }
       dirty = false;
     }
   }
