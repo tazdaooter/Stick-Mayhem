@@ -62,7 +62,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=5"></script>
+<script src="city.js?v=6"></script>
 <script>
 (function () {
   'use strict';
@@ -75,8 +75,8 @@
   scene.background = new THREE.Color(0xb8b0a4);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.02, 700);
 
-  const orbit = { yaw: 0.55, pitch: 0.62, dist: 70, target: new THREE.Vector3(6, 0, -5) };
-  const HOME = { yaw: 0.55, pitch: 0.62, dist: 70, tx: 6, ty: 0, tz: -5 };
+  const orbit = { yaw: 0.18, pitch: 0.5, dist: 80, target: new THREE.Vector3(7, 0, -6) };
+  const HOME = { yaw: 0.18, pitch: 0.5, dist: 80, tx: 7, ty: 0, tz: -6 };
   let dirty = true; // camera moved
 
   function applyCamera() {
@@ -199,6 +199,7 @@
     cutaway = !cutaway;
     city.setCutaway(cutaway);
     document.getElementById('b-cutaway').classList.toggle('on', cutaway);
+    dirty = true;
   }
   function bindUI() {
     document.getElementById('b-cutaway').addEventListener('click', toggleCutaway);
@@ -242,6 +243,7 @@
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    dirty = true;
   }
   window.addEventListener('resize', resize);
   resize();
@@ -259,6 +261,7 @@
     else if (stage === 'parks') { base = 0.10; span = 0.04; }
     else if (stage === 'trees') { base = 0.14; span = 0.06; }
     else if (stage === 'streets') { base = 0.20; span = 0.30; }
+    else if (stage === 'loading') { base = 0.20; span = 0.72; }
     else if (stage === 'hydrants') { base = 0.50; span = 0.02; }
     else if (stage === 'buildings') { base = 0.52; span = 0.40; }
     else if (stage === 'meshes') { base = 0.92; span = 0.08; }
@@ -272,6 +275,7 @@
       parks: 'planting parks…',
       trees: 'planting trees…',
       streets: 'fetching every street centerline (122,368 segments)…',
+      loading: 'fetching all 122,368 street segments & building footprints…',
       hydrants: 'placing fire hydrants…',
       buildings: 'fetching building footprints & heights…',
       meshes: 'merging the whole city into a few meshes…'
@@ -291,6 +295,7 @@
       (s.error ? ' · ! ' + s.error : '');
     window.__fillSpots();
     loadEl.style.display = 'none';
+    dirty = true;
     window.__city_viewer = {
       city: c, scene: scene, camera: camera, renderer: renderer, orbit: orbit,
       focus: function (name) {
@@ -313,8 +318,12 @@
     prev = now;
     handleKeys(dt);
     if (spin) { orbit.yaw += dt * 0.12; dirty = true; }
-    if (dirty) { applyCamera(); dirty = false; }
-    if (city || loadEl.style.display === 'none') renderer.render(scene, camera);
+    // render only when the view or the scene actually changed (long battery on a phone)
+    if (dirty) {
+      applyCamera();
+      if (city) renderer.render(scene, camera);
+      dirty = false;
+    }
   }
   requestAnimationFrame(frame);
 })();

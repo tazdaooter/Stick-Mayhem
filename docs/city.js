@@ -124,7 +124,13 @@
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
     if (this.uvOn) {
-      const uv = new Float32Array(n * 2); uv.set(this.uv.subarray(0, n * 2));
+      // half-precision UVs (x100) keep memory down for tens of thousands of windows
+      const uv = new Uint16Array(n * 2);
+      for (let i = 0; i < n * 2; i++) {
+        let v = this.uv[i] * 100;
+        if (v < 0) v = 0; else if (v > 65000) v = 65000;
+        uv[i] = Math.round(v);
+      }
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     }
     geo.computeBoundingSphere();
@@ -333,11 +339,13 @@
         const outer = poly[0].slice(0, poly[0].length - 1);
         if (outer.length < 3) return;
         if (code === '4') {
-          // leave the Rockaway peninsula (Far Rockaway) out of Queens
-          let lon = 0, lat = 0;
-          outer.forEach(function (p) { lon += p[0]; lat += p[1]; });
-          lon /= outer.length; lat /= outer.length;
-          if (lat < 40.605 && lon > -73.945) return;
+          // leave the Rockaway peninsula (Far Rockaway) off the map
+          let minLat = 1e9, maxLon = -1e9;
+          outer.forEach(function (p) {
+            if (p[1] < minLat) minLat = p[1];
+            if (p[0] > maxLon) maxLon = p[0];
+          });
+          if (maxLon > -73.76 && minLat < 40.60) return;
         }
         const area = ringAreaM2(outer);
         if (area < 2500) return;
@@ -427,8 +435,8 @@
     const denseBox = 'within_box(the_geom,40.695,-74.03,40.885,-73.90)';
     const queries = [];
     const denseCount = 120117;
-    for (let i = 0; i < 18; i++) {
-      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 18), limit: 2000, name: 'manhattan' });
+    for (let i = 0; i < 14; i++) {
+      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 14), limit: 2000, name: 'manhattan' });
     }
     // downtown Brooklyn, Long Island City, downtown Bronx, Jamaica
     const spots = [
@@ -442,8 +450,8 @@
       queries.push({ box: b, offset: 2000, limit: 2000, name: 'spot' });
     });
     // spread through the whole footprint dataset for the rest of the city
-    for (let i = 0; i < 7; i++) {
-      queries.push({ box: null, offset: Math.floor(i * total / 7), limit: 2000, name: 'sample' });
+    for (let i = 0; i < 6; i++) {
+      queries.push({ box: null, offset: Math.floor(i * total / 6), limit: 2000, name: 'sample' });
     }
 
     const results = [];
@@ -1010,8 +1018,8 @@
       revolve(world.plain, tx, h + 0.0006, tz, r, r * 0.92, 0.0034, 8, rgb(C.tank));
       revolve(world.plain, tx, h + 0.004, tz, r * 1.1, 0, 0.0016, 8, rgb(C.tankRoof));
     }
-    // parapet edge around the roof
-    if (hollow || (b.area > 600 && h > 0.03)) {
+    // parapet edge around the roof of the cutaway buildings
+    if (hollow) {
       const edgeCol = mul(color, 0.8);
       for (let i = 0; i < ring.length; i++) {
         const p1 = ring[i], q1 = ring[(i + 1) % ring.length];
@@ -1035,7 +1043,7 @@
           let ringLL = outer;
           const f0 = ringLL[0], fl = ringLL[ringLL.length - 1];
           if (f0[0] === fl[0] && f0[1] === fl[1]) ringLL = ringLL.slice(0, ringLL.length - 1);
-          const simp = simplifyRing(ringLL, 0.0000055);
+          const simp = simplifyRing(ringLL, 0.000009);
           if (simp.length < 3) continue;
           const area = ringAreaM2(simp);
           if (area < 30) continue;
@@ -1574,7 +1582,7 @@
     report('shorelines', 0.05);
     const land = await loadLand();
     // the harbour water
-    world.plain.quad([-45, -0.018, 45], [45, -0.018, 45], [45, -0.018, -55], [-45, -0.018, -55], rgb(C.water), 0, 1, 0);
+    world.plain.quad([-260, -0.018, 260], [260, -0.018, 260], [260, -0.018, -260], [-260, -0.018, -260], rgb(C.water), 0, 1, 0);
     land.forEach(function (l) {
       addLandRing(world.plain, l.ring, 0, -0.018, rgb(C.land), rgb(C.landEdge));
     });
@@ -1584,17 +1592,25 @@
     report('parks', 1);
     const trees = addTrees(world);
     report('trees', 1);
-    let streets = [];
-    try {
-      streets = await loadStreets(function (k, f) { report('streets', f); });
-    } catch (e) { world.error = 'streets: ' + e.message; }
-    let yStreets = [];
-    try { yStreets = await loadYonkersStreets(); } catch (e) { /* Yonkers streets optional */ }
+    // streets, Yonkers and the building footprints all load together
+    let sFrac = 0, bFrac = 0;
+    function sub(k, f) {
+      if (k === 'streets') sFrac = f;
+      else if (k === 'buildings') bFrac = f;
+      report('loading', (sFrac + bFrac) / 2);
+    }
+    const streetsP = loadStreets(sub).catch(function (e) { world.error = 'streets: ' + (e && e.message ? e.message : e); return []; });
+    const yonkersP = loadYonkersStreets().catch(function () { return []; });
+    const pagesP = loadBuildings(sub).catch(function (e) {
+      world.error = (world.error ? world.error + ' · ' : '') + 'buildings: ' + (e && e.message ? e.message : e);
+      return [];
+    });
+    const loaded = await Promise.all([streetsP, yonkersP, pagesP]);
+    const streets = loaded[0], yStreets = loaded[1], pages = loaded[2];
     const st = addStreets(world, streets.concat(yStreets));
     report('hydrants', 1);
     let bInfo = { built: 0, hollow: 0 };
     try {
-      const pages = await loadBuildings(function (k, f) { report('buildings', f); });
       bInfo = addBuildings(world, pages);
       if (pages.failures && pages.failures.length) world.error = (world.error ? world.error + ' · ' : '') + 'building pages failed: ' + pages.failures.length + '/' + pages.requested;
     } catch (e) {
