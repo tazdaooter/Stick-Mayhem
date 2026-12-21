@@ -1957,6 +1957,72 @@
     return built;
   }
 
+  // fill the gaps: rows of clay houses along the outer-borough streets where the real footprint data is thin
+  function addStreetFill(world, streets) {
+    const rng = world.rng;
+    const list = [];
+    let total = 0;
+    for (let i = 0; i < streets.length; i++) {
+      const s = streets[i];
+      if (s.w > 0.02) continue;
+      const xs = new Float32Array(s.pts.length * 2);
+      let len = 0;
+      for (let k = 0; k < s.pts.length; k++) {
+        const x = X(s.pts[k][0]), z = Z(s.pts[k][1]);
+        xs[k * 2] = x; xs[k * 2 + 1] = z;
+        if (k > 0) len += Math.hypot(x - xs[(k - 1) * 2], z - xs[(k - 1) * 2 + 1]);
+      }
+      if (len < 0.012) continue;
+      list.push({ xs: xs, w: s.w, len: len });
+      total += len;
+    }
+    const TARGET = 42000;
+    const spacing = Math.max(0.02, total / TARGET);
+    let acc = 0, next = spacing * 0.5, placed = 0;
+    const boxes = YONKERS_OSM_BOXES.map(function (b) { return b.split(',').map(Number); });
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i], xs = st.xs;
+      for (let k = 1; k < xs.length / 2; k++) {
+        const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
+        const x1 = xs[k * 2], z1 = xs[k * 2 + 1];
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+        if (l < 1e-6) continue;
+        while (next <= acc + l) {
+          const t = (next - acc) / l;
+          const ux = dx / l, uz = dz / l;
+          const side = rng() < 0.5 ? 1 : -1;
+          const off = st.w / 2 + 0.007 + rng() * 0.004;
+          const hx = x0 + dx * t - uz * off * side, hz = z0 + dz * t + ux * off * side;
+          const hlon = LON0 + hx / KMLON, hlat = LAT0 - hz / KMLAT;
+          const inManh = hlon > -74.03 && hlon < -73.90 && hlat > 40.695 && hlat < 40.885;
+          let skip = inManh;
+          if (!skip) {
+            for (let bi = 0; bi < boxes.length; bi++) {
+              const bb = boxes[bi];
+              if (hlat >= bb[0] && hlat <= bb[2] && hlon >= bb[1] && hlon <= bb[3]) { skip = true; break; }
+            }
+          }
+          if (!skip) {
+            for (let ci = 0; ci < world.keepOut.length; ci++) {
+              const ko = world.keepOut[ci], ddx = hx - ko.x, ddz = hz - ko.z;
+              if (ddx * ddx + ddz * ddz < ko.r * ko.r) { skip = true; break; }
+            }
+          }
+          if (!skip) {
+            const w = 0.008 + rng() * 0.007, d = 0.007 + rng() * 0.005;
+            const h = rng() < 0.12 ? 0.010 + rng() * 0.008 : 0.005 + rng() * 0.004;
+            const tone = mul(rgb(WALL_TONES[Math.floor(rng() * WALL_TONES.length)]), 0.92 + rng() * 0.12);
+            addTower(world, hx, hz, w, d, world.hAt(hx, hz), h, Math.atan2(uz, ux), tone);
+            placed++;
+          }
+          next += spacing;
+        }
+        acc += l;
+      }
+    }
+    return placed;
+  }
+
   // ----------------------------------------------------------------- build everything
   async function buildCity(opts) {
     opts = opts || {};
@@ -2031,6 +2097,8 @@
     try { yReal = addOsmBuildings(world, yOsm); } catch (e) { yReal = 0; }
     if (yReal < 200) yHouses = addYonkersHouses(world, yStreets);
     else yHouses = addYonkersHouses(world, yStreets);
+    let streetFill = 0;
+    try { streetFill = addStreetFill(world, streets); } catch (e) { streetFill = 0; }
     report('hydrants', 1);
     let bInfo = { built: 0, hollow: 0 };
     try {
