@@ -404,7 +404,7 @@
   }
   async function loadBuildings() {
     const where = 'within_box(the_geom,' + BB.s + ',' + BB.w + ',' + BB.n + ',' + BB.e + ')';
-    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof&$limit=2000&$where=' + encodeURIComponent(where);
+    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year&$limit=2000&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
     rows.forEach(function (f) {
@@ -420,7 +420,7 @@
         const ring = cl.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
         const area = Math.abs(signedArea(ring));
         if (area < 1.6) return;
-        out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0 });
+        out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0, cy: parseInt(f.construction_year, 10) || 0 });
       });
     });
     return out;
@@ -1203,23 +1203,36 @@
       const ox = (bx0 + bx1) / 2, oz = (bz0 + bz1) / 2;
       const w = Math.max(2.0, bx1 - bx0), d = Math.max(2.0, bz1 - bz0);
       const hReal = B.hft > 3 ? B.hft * 0.3048 : 9 + Math.min(36, Math.sqrt(B.area / GS / GS) * 0.42);
-      const h = clamp(hReal * VS, 3.2, 110);   // real New York heights
+      const h = clamp(hReal * VS, 3.2, 140);   // real New York heights
       const gy = worldGroundY(ox, oz);
       const seed = hashStr(Math.round(ox * 13) + ',' + Math.round(oz * 13));
       const brng = makeRng(seed);
-      // the real street this building fronts, and what actually stands there:
-      // East Harlem and Mott Haven are NYCHA tan-brick public housing towers
-      // (Mitchel, Taft, Wagner, Lehman, Wilson) among red and dark brick
-      // tenements and brownstone rows, with commercial fronts on 125th St
+      // the real construction year of this building (NYC OpenData footprints)
+      // decides its face, exactly like the street looks: 19th-century
+      // brownstone rows are dark brown brick, pre-war tenements red brick,
+      // 1950-79 NYCHA / postwar brick apartments tan brick, and 1980+ towers
+      // concrete panels or glass curtain wall
       const ns = nearestStreet(ox, oz);
       const nm = ((ns && ns.name) || '').toUpperCase();
       const onAve = !!(ns && ns.w >= 13);
       const area = w * d;
-      const borough = landNameAt(ox, oz);
+      const year = B.cy || 0;
       let fam = 0, wallUs = 3.2;
       const spick = brng();
-      if (h >= 28) {
-        if (borough === 'MANHATTAN' && area < 3200 && nm.indexOf('125') < 0 && spick < 0.5) { fam = 4; wallUs = 11.0; }
+      if (year >= 1980) {
+        if (h >= 28) { fam = 4; wallUs = 12.0; }
+        else { fam = h < 11 ? 0 : 3; wallUs = fam === 0 ? 3.2 : 2.8; }
+      } else if (year >= 1955) {
+        if (h >= 10 || area >= 400) { fam = 2; wallUs = 1.7; }
+        else { fam = 0; wallUs = 3.2; }
+      } else if (year >= 1900) {
+        if (h < 15 && area < 420 && spick < 0.35) { fam = 1; wallUs = 3.0; }
+        else { fam = 0; wallUs = 3.2; }
+      } else if (year > 0) {
+        if (h < 22 && area < 700) { fam = 1; wallUs = 3.0; }
+        else { fam = 0; wallUs = 3.2; }
+      } else if (h >= 28) {
+        if (borough === 'MANHATTAN' && area < 3200 && nm.indexOf('125') < 0 && spick < 0.5) { fam = 4; wallUs = 12.0; }
         else { fam = 2; wallUs = 1.7; }
       } else if (h >= 20 && area >= 700) {
         fam = 2; wallUs = 1.7;
@@ -1265,7 +1278,7 @@
         }
       }
       const bld = {
-        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy, fam: fam,
+        id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy, fam: fam, year: year,
         ring: ring, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1,
         door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy },
         name: (ns && ns.name) ? ns.name : '', seed: seed,
