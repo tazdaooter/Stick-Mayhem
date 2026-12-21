@@ -369,10 +369,24 @@
     const lines = [];
     const PAGE = 20000;
     let offset = 0, total = 122368;
-    for (;;) {
-      const u = SRC.streets + '&$limit=' + PAGE + '&$offset=' + offset;
-      const j = await getJSON(u);
-      if (!j || !j.length) break;
+    const pages = [];
+    const CONC = 3;
+    async function worker() {
+      while (offset < total) {
+        const my = offset;
+        offset += PAGE;
+        const u = SRC.streets + '&$limit=' + PAGE + '&$offset=' + my;
+        try {
+          const j = await getJSON(u);
+          if (j && j.length) pages.push(j);
+        } catch (e) { /* skip failed page */ }
+        if (report) report('streets', Math.min(1, offset / total));
+      }
+    }
+    const ws = [];
+    for (let i = 0; i < CONC; i++) ws.push(worker());
+    await Promise.all(ws);
+    pages.forEach(function (j) {
       j.forEach(function (f) {
         const g = f.the_geom;
         if (!g) return;
@@ -385,10 +399,7 @@
           lines.push({ pts: pts, w: w });
         });
       });
-      offset += PAGE;
-      if (report) report('streets', Math.min(1, offset / total));
-      if (j.length < PAGE || offset >= total) break;
-    }
+    });
     return lines;
   }
 
@@ -416,8 +427,8 @@
     const denseBox = 'within_box(the_geom,40.695,-74.03,40.885,-73.90)';
     const queries = [];
     const denseCount = 120117;
-    for (let i = 0; i < 9; i++) {
-      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 9), limit: 2000, name: 'manhattan' });
+    for (let i = 0; i < 18; i++) {
+      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 18), limit: 2000, name: 'manhattan' });
     }
     // downtown Brooklyn, Long Island City, downtown Bronx, Jamaica
     const spots = [
@@ -437,7 +448,7 @@
 
     const results = [];
     let done = 0;
-    const CONC = 4;
+    const CONC = 5;
     let qi = 0;
     async function worker() {
       while (qi < queries.length) {
@@ -853,8 +864,6 @@
           const hx = x0 + dx * t - uz * off, hz = z0 + dz * t + ux * off;
           revolve(world.plain, hx, 0, hz, 0.00026, 0.00023, 0.0006, 4, bodyCol);
           revolve(world.plain, hx, 0.0006, hz, 0.0003, 0.00011, 0.00022, 4, capCol);
-          // side nozzles as one tiny bar
-          box(world.plain, hx, 0.00036, hz, 0.0006, 0.00013, 0.00016, Math.atan2(uz, ux), bodyCol);
           placed++;
           next += spacing;
         }
@@ -966,16 +975,16 @@
         [mx - ux * dw / 2 + nx * o, dh, mz - uz * dw / 2 + nz * o],
         rgb(C.door), nx, 0, nz
       );
-      box(world.plain, mx - ux * (dw / 2 + 0.00012) + nx * 0.00028, 0, mz - uz * (dw / 2 + 0.00012) + nz * 0.00028,
-        0.00022, dh + 0.0002, 0.0003, yawEdge, rgb(C.stoop));
-      box(world.plain, mx + ux * (dw / 2 + 0.00012) + nx * 0.00028, 0, mz + uz * (dw / 2 + 0.00012) + nz * 0.00028,
-        0.00022, dh + 0.0002, 0.0003, yawEdge, rgb(C.stoop));
-      const steps = 3;
-      for (let s = 0; s < steps; s++) {
-        const out = 0.00035 + (s + 0.5) * 0.0005;
-        const sh = dh * (1 - s / steps) * 0.42 + 0.0002;
-        box(world.plain, mx + nx * out, 0, mz + nz * out, dw + 0.0007, sh, 0.0005, yawEdge, rgb(C.stoop));
-      }
+      // a compact stoop: one step (top, front and two sides) = 6 triangles
+      const ow2 = dw / 2 + 0.0003, stepH = 0.00045, stepD = 0.0008;
+      const sp = function (s, oo, y) { return [mx + ux * s + nx * (0.0001 + oo), y, mz + uz * s + nz * (0.0001 + oo)]; };
+      const stopCol = rgb(C.stoop);
+      world.plain.quad(sp(-ow2, 0, stepH), sp(ow2, 0, stepH), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, 0, 1, 0);
+      world.plain.quad(sp(-ow2, stepD, 0), sp(ow2, stepD, 0), sp(ow2, stepD, stepH), sp(-ow2, stepD, stepH), stopCol, nx, 0, nz);
+      world.plain.tri(sp(-ow2, 0, 0), sp(-ow2, stepD, 0), sp(-ow2, stepD, stepH), stopCol, -ux, 0, -uz);
+      world.plain.tri(sp(-ow2, 0, 0), sp(-ow2, stepD, stepH), sp(-ow2, 0, stepH), stopCol, -ux, 0, -uz);
+      world.plain.tri(sp(ow2, 0, 0), sp(ow2, stepD, 0), sp(ow2, stepD, stepH), stopCol, ux, 0, uz);
+      world.plain.tri(sp(ow2, 0, 0), sp(ow2, stepD, stepH), sp(ow2, 0, stepH), stopCol, ux, 0, uz);
     }
     if (hollow) addInterior(world, b, rng);
     // rooftop water tank on some roofs
@@ -1045,7 +1054,7 @@
     });
     const hollowSet = new Set();
     const chosen = [];
-    for (let i = 0; i < order.length && chosen.length < 130; i++) {
+    for (let i = 0; i < order.length && chosen.length < 160; i++) {
       const b = order[i];
       if (b.h < 0.026 || b.area < 300) continue;
       let ok = true;
