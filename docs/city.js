@@ -888,7 +888,7 @@
         world.line.seg(xs[(k - 1) * 2], world.hAt(xs[(k - 1) * 2], xs[(k - 1) * 2 + 1]) + 0.0022, xs[(k - 1) * 2 + 1],
           xs[k * 2], world.hAt(xs[k * 2], xs[k * 2 + 1]) + 0.0022, xs[k * 2 + 1]);
       }
-      if (s.w >= 0.0095) {
+      if (s.w >= 0.007) {
         const hw = s.w / 2;
         for (let k = 1; k < pts.length; k++) {
           const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
