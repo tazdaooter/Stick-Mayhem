@@ -1956,7 +1956,7 @@
       try {
         if (b.house) {
           // the green yard around every real house (grass, like the satellite view)
-          const gr = Math.sqrt(area) * 1.15, gy = world.hAt(cx, cz) + 0.0006;
+          const gr = Math.sqrt(area) * 0.00115, gy = world.hAt(cx, cz) + 0.0006;
           world.plain.quad([cx - gr, gy, cz - gr], [cx - gr, gy, cz + gr], [cx + gr, gy, cz + gr], [cx + gr, gy, cz - gr], rgb(C.park), 0, 1, 0);
         }
         buildOneBuilding(world, b, false);
