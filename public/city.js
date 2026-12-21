@@ -1081,7 +1081,15 @@
     let hollowBuilt = 0;
     for (let i = 0; i < raw.length; i++) {
       const hollow = hollowSet.has(raw[i]);
-      buildOneBuilding(world, raw[i], hollow);
+      try {
+        buildOneBuilding(world, raw[i], hollow);
+      } catch (e) {
+        if (!world.bErr) {
+          world.bErr = (e && e.stack ? e.stack : String(e));
+          world.error = (world.error ? world.error + ' · ' : '') + 'building: ' + (e && e.message ? e.message : e);
+        }
+        continue;
+      }
       if (hollow) hollowBuilt++;
     }
     return { built: raw.length, hollow: hollowBuilt };
@@ -1619,6 +1627,7 @@
       root: root, meshes: { plain: plain, walls: walls, glass: glass, roofs: roofs, lines: lines },
       materials: { plain: plainMat, wall: wallMat, glass: glassMat, line: lineMat },
       textures: [facadeTex, glassTex], hotspots: world.hotspots, stats: stats,
+      bErr: world.bErr || '',
       setCutaway: function (on) { roofs.visible = !on; },
       dispose: function () {
         [plain, walls, glass, roofs, lines].forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
@@ -1629,6 +1638,7 @@
   }
 
   global.StickCity = { buildCity: buildCity };
+  global.StickCityDebug = { addBuildings: addBuildings, buildOneBuilding: buildOneBuilding };
   global.StickCityData = {
     SRC: SRC, loadLand: loadLand, loadStreets: loadStreets,
     loadYonkersStreets: loadYonkersStreets, loadBuildings: loadBuildings,
