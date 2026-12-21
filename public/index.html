@@ -28228,6 +28228,30 @@ function smSpawnFor(mapKey, slot, total) {
   if (mapKey === 'projects' && smProjectOpenSpawns.length) {
     return smProjectOpenSpawns[s % smProjectOpenSpawns.length].slice();
   }
+  // Role Play: everyone starts together at the train station (the same station
+  // spots the local match uses), never scattered over the whole city
+  if (mapKey === 'roleplay') {
+    const fixed = FFA_SPAWN_POINTS['roleplay'] || [];
+    const st = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.state) ? NYCRolePlay.state.station : null;
+    const ok = (x, z) => {
+      const y = getSupportHeightAtPoint(x, z, 999);
+      if (y === null || y !== y) return false;
+      return !blocksPointAt(x, z, y + 0.2, y + 1.9, 0.5);
+    };
+    for (let pass = 0; pass < 8; pass++) {
+      let x, z;
+      if (pass === 0 && s < fixed.length) { x = fixed[s][0]; z = fixed[s][1]; }
+      else if (st) {
+        const ang = (s / n) * Math.PI * 2 + pass * 0.5;
+        const r = 6.5 + pass * 1.5;
+        x = st.x + Math.sin(ang) * r; z = st.z + Math.cos(ang) * r;
+      } else break;
+      if (ok(x, z)) return [x, z];
+    }
+    if (fixed.length) return [fixed[0][0], fixed[0][1]];
+    if (st) return [st.x, st.z];
+    return [0, 40];
+  }
   for (let pass = 0; pass < 6; pass++) {
     const ang = (s / n) * Math.PI * 2 + pass * 0.37;
     const r = 130 - pass * 12;
