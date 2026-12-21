@@ -1972,7 +1972,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=18"></script>
+<script src="nyc-roleplay.js?v=19"></script>
 <script>
 
 let audioCtx = null;
@@ -7526,7 +7526,10 @@ function applyGtaModeBody(d, dt) {
   );
 
   // ---- body core: pelvis drop, forward lean, chest twist ----
-  let pelvisY = 0.88;
+  // the legs are 0.48 + 0.46 m with the ankle 0.03 m off the floor and the
+  // hips 0.02 m above the pelvis, so standing straight needs the pelvis at
+  // 0.95 m (legs were 0.88: that left the knees bent 44 degrees at rest)
+  let pelvisY = 0.95;
   let leanX = 0.03;
   let leanZ = 0;
   let torsoPitch = 0.02;
@@ -7544,7 +7547,7 @@ function applyGtaModeBody(d, dt) {
   } else if (air) {
     const rise = THREE.MathUtils.clamp((d.velY || 0) / 6.5, 0, 1);
     const fall = THREE.MathUtils.clamp(-(d.velY || 0) / 8.0, 0, 1);
-    pelvisY = 0.90;
+    pelvisY = 0.94;
     leanX = 0.16 * rise - 0.04 * fall;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.012, -0.12, 0.12);
     torsoPitch = 0.12 * rise;
@@ -7555,14 +7558,14 @@ function applyGtaModeBody(d, dt) {
     torsoPitch = 0.10;
     headPitch = -0.18;
   } else if (ads) {
-    pelvisY = 0.87;
+    pelvisY = 0.94;
     leanX = 0.035;
     torsoPitch = 0.01;
     headPitch = -0.03;
   } else if (moving) {
     // running bounce: lowest through mid-stance, highest through the flight,
     // with a little more forward lean once she is up at full run speed
-    pelvisY = 0.88 - 0.06 * speedFactor - 0.03 * runScale * Math.cos(2 * p);
+    pelvisY = 0.945 - 0.03 * speedFactor - 0.02 * runScale * Math.cos(2 * p);
     leanX = 0.05 + 0.12 * speedFactor + 0.065 * runScale;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.022, -0.15, 0.15);
     torsoPitch = 0.03 + 0.05 * speedFactor + 0.025 * runScale;
@@ -7575,7 +7578,7 @@ function applyGtaModeBody(d, dt) {
   } else if (grounded && !sliding && !crouch && !ads) {
     // idle breathing: never a frozen statue
     const breathe = Math.sin((d.gtaIdleTime || 0) * 1.8);
-    pelvisY = 0.88 + breathe * 0.004;
+    pelvisY = 0.95 + breathe * 0.004;
     torsoPitch = 0.02 + breathe * 0.008;
     headPitch = -0.03 - breathe * 0.006;
     headYaw = Math.sin((d.gtaIdleTime || 0) * 0.7) * 0.03;
