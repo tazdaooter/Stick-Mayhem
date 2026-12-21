@@ -62,7 +62,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="city.js?v=8"></script>
+<script src="city.js?v=9"></script>
 <script>
 (function () {
   'use strict';
@@ -75,8 +75,8 @@
   scene.background = new THREE.Color(0xb8b0a4);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.02, 700);
 
-  const orbit = { yaw: 0.18, pitch: 0.5, dist: 80, target: new THREE.Vector3(7, 0, -6) };
-  const HOME = { yaw: 0.18, pitch: 0.5, dist: 80, tx: 7, ty: 0, tz: -6 };
+  const orbit = { yaw: 0.12, pitch: 1.05, dist: 78, target: new THREE.Vector3(5, 0, -4) };
+  const HOME = { yaw: 0.12, pitch: 1.05, dist: 78, tx: 5, ty: 0, tz: -4 };
   let dirty = true; // camera moved
 
   function applyCamera() {

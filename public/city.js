@@ -311,10 +311,8 @@
   const SRC = {
     boroughs: 'https://data.cityofnewyork.us/resource/gthc-hcne.geojson',
     yonkers: 'https://nominatim.openstreetmap.org/search?q=Yonkers%2C%20New%20York&format=json&polygon_geojson=1&limit=1',
-    yonkersStreets: 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
-      '[out:json][timeout:20];area["name"="Yonkers"]["boundary"="administrative"]->.a;' +
-      'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|motorway_link|trunk_link|primary_link|secondary_link)$"](area.a);out geom;'),
-    streets: 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth',
+    yonkersStreets: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/',
+    streets: 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth,boroughcode',
     buildings: 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof',
     footprintCount: 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=count(*)'
   };
@@ -398,10 +396,13 @@
       j.forEach(function (f) {
         const g = f.the_geom;
         if (!g) return;
+        if (String(f.boroughcode) === '5') return; // no Staten Island
         const w = Math.max(3, Math.min(45, (parseFloat(f.streetwidth) || 30) * 0.3048)) * 0.001;
         const parts = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
         parts.forEach(function (part) {
           if (!part || part.length < 2) return;
+          const mid = part[Math.floor(part.length / 2)];
+          if (mid[1] < 40.612 && mid[0] > -73.945) return; // no Rockaways
           const pts = simplifyLine(part, 0.000012);
           if (pts.length < 2) return;
           lines.push({ pts: pts, w: w });
@@ -411,16 +412,41 @@
     return lines;
   }
 
+  // Yonkers streets come from the Census TIGERweb roads (fast, CORS friendly)
   async function loadYonkersStreets() {
-    const j = await getJSON(SRC.yonkersStreets);
     const out = [];
-    ((j && j.elements) || []).forEach(function (el) {
-      if (!el.geometry || el.geometry.length < 2) return;
-      const pts = simplifyLine(el.geometry.map(function (p) { return [p.lon, p.lat]; }), 0.000012);
-      if (pts.length < 2) return;
-      const tagWidth = el.tags && el.tags.lanes ? Math.min(30, parseFloat(el.tags.lanes) * 3.5) : 9;
-      out.push({ pts: pts, w: Math.max(4, tagWidth) * 0.001 });
-    });
+    const bbox = '-73.945,40.885,-73.855,40.995';
+    const layers = [[8, 8], [6, 12], [2, 18]];
+    for (let li = 0; li < layers.length; li++) {
+      const layer = layers[li][0], width = layers[li][1];
+      const base = SRC.yonkersStreets + layer + '/query';
+      let offset = 0;
+      for (;;) {
+        const u = base + '?where=1%3D1&geometry=' + bbox + '&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326' +
+          '&outFields=MTFCC&returnGeometry=true&f=geojson&resultRecordCount=2000&resultOffset=' + offset;
+        let j = null;
+        for (let attempt = 0; attempt < 2 && !j; attempt++) {
+          try { j = await getJSON(u); } catch (e) { if (attempt === 0) await new Promise(function (r) { setTimeout(r, 500); }); }
+        }
+        if (!j) break;
+        const feats = j.features || [];
+        feats.forEach(function (f) {
+          const g = f.geometry; if (!g) return;
+          const parts = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
+          const mtfcc = f.properties && f.properties.MTFCC;
+          let wM = width;
+          if (mtfcc === 'S1100') wM = 18; else if (mtfcc === 'S1200') wM = 12;
+          parts.forEach(function (part) {
+            if (!part || part.length < 2) return;
+            const pts = simplifyLine(part, 0.000012);
+            if (pts.length < 2) return;
+            out.push({ pts: pts, w: wM * 0.001 });
+          });
+        });
+        offset += 2000;
+        if (feats.length < 2000) break;
+      }
+    }
     return out;
   }
 
@@ -1048,6 +1074,11 @@
           if (simp.length < 3) continue;
           const area = ringAreaM2(simp);
           if (area < 30) continue;
+          let clon = 0, clat = 0;
+          for (let si = 0; si < simp.length; si++) { clon += simp[si][0]; clat += simp[si][1]; }
+          clon /= simp.length; clat /= simp.length;
+          if (clat < 40.612 && clon > -73.945) continue; // no Rockaways
+          if (clon < -74.04 && clat < 40.65) continue;   // no Staten Island
           let hm = (parseFloat(f.height_roof) || 0) * 0.3048;
           if (!hm || hm < 3) hm = 6 + Math.min(40, Math.sqrt(area) * 0.25);
           hm = Math.min(hm, 300);
@@ -1102,6 +1133,55 @@
       if (hollow) hollowBuilt++;
     }
     return { built: raw.length, hollow: hollowBuilt };
+  }
+
+  // Yonkers houses: the TIGER road tiles carry no footprints, so low clay houses line the streets
+  function addYonkersHouses(world, streets) {
+    if (!streets.length || !world.yonkersRings || !world.yonkersRings.length) return 0;
+    const ring = world.yonkersRings[0];
+    const list = [];
+    let total = 0;
+    for (let i = 0; i < streets.length; i++) {
+      const s = streets[i];
+      const xs = new Float32Array(s.pts.length * 2);
+      let len = 0;
+      for (let k = 0; k < s.pts.length; k++) {
+        const x = X(s.pts[k][0]), z = Z(s.pts[k][1]);
+        xs[k * 2] = x; xs[k * 2 + 1] = z;
+        if (k > 0) len += Math.hypot(x - xs[(k - 1) * 2], z - xs[(k - 1) * 2 + 1]);
+      }
+      if (len > 0.004) { list.push({ xs: xs, w: s.w, len: len }); total += len; }
+    }
+    const target = 2600;
+    const spacing = Math.max(0.02, total / target);
+    let acc = 0, next = spacing * 0.5, placed = 0;
+    const rng = world.rng;
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i], xs = st.xs;
+      for (let k = 1; k < xs.length / 2; k++) {
+        const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
+        const x1 = xs[k * 2], z1 = xs[k * 2 + 1];
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+        if (l < 1e-6) continue;
+        while (next <= acc + l) {
+          const t = (next - acc) / l;
+          const ux = dx / l, uz = dz / l;
+          const side = rng() < 0.5 ? 1 : -1;
+          const off = st.w / 2 + 0.008 + rng() * 0.004;
+          const hx = x0 + dx * t - uz * off * side, hz = z0 + dz * t + ux * off * side;
+          if (pointInRing(hx, hz, ring)) {
+            const w = 0.012 + rng() * 0.010, d = 0.009 + rng() * 0.006;
+            const h = rng() < 0.12 ? 0.018 + rng() * 0.014 : 0.006 + rng() * 0.006;
+            const tone = mul(rgb(WALL_TONES[Math.floor(rng() * WALL_TONES.length)]), 0.92 + rng() * 0.12);
+            addTower(world, hx, hz, w, d, 0, h, Math.atan2(uz, ux), tone);
+            placed++;
+          }
+          next += spacing;
+        }
+        acc += l;
+      }
+    }
+    return placed;
   }
 
   // ----------------------------------------------------------------- landmarks
@@ -1584,9 +1664,12 @@
     const land = await loadLand();
     // the harbour water
     world.plain.quad([-260, -0.018, 260], [260, -0.018, 260], [260, -0.018, -260], [-260, -0.018, -260], rgb(C.water), 0, 1, 0);
+    const yonkersRings = [];
     land.forEach(function (l) {
       addLandRing(world.plain, l.ring, 0, -0.018, rgb(C.land), rgb(C.landEdge));
+      if (l.name === 'Yonkers') yonkersRings.push(l.ring.map(function (p) { return [X(p[0]), Z(p[1])]; }));
     });
+    world.yonkersRings = yonkersRings;
     report('shorelines', 1);
     addParks(world);
     addLandmarks(world);
@@ -1609,6 +1692,7 @@
     const loaded = await Promise.all([streetsP, yonkersP, pagesP]);
     const streets = loaded[0], yStreets = loaded[1], pages = loaded[2];
     const st = addStreets(world, streets.concat(yStreets));
+    const yHouses = addYonkersHouses(world, yStreets);
     report('hydrants', 1);
     let bInfo = { built: 0, hollow: 0 };
     try {
@@ -1637,6 +1721,7 @@
       tris: tris, buildings: bInfo.built, hollow: bInfo.hollow, trees: trees,
       hydrants: st.hydrants, streets: streets.length + yStreets.length,
       roadKm: Math.round(st.length), hotspots: world.hotspots.length, land: land.length,
+      yonkersHouses: yHouses,
       error: world.error || ''
     };
     report('meshes', 1);
