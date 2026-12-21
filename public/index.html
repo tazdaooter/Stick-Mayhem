@@ -7387,16 +7387,7 @@ function animateBotArticulation(botGroup, dt) {
     d.leftArm.jointPivot.rotation.x += dip * 0.95;
     d.leftArm.rootPivot.rotation.z += dip * 0.3;
   }
-  if (d.aiThrow > 0.001) {
-    const tp = Math.min(1, d.aiThrow);
-    const wind = tp < 0.55 ? tp / 0.55 : Math.max(0, 1 - (tp - 0.55) / 0.3);
-    const cut = tp < 0.55 ? 0 : Math.min(1, (tp - 0.55) / 0.35);
-    d.rightArm.rootPivot.rotation.x += -0.85 * wind + 0.3 * cut;
-    d.rightArm.rootPivot.rotation.y += -0.5 * wind + 0.6 * cut;
-    d.rightArm.rootPivot.rotation.z += 0.32 * wind - 0.15 * cut;
-    d.rightArm.jointPivot.rotation.x += 1.1 * wind - 0.8 * cut;
-    if (d.torsoMesh) d.torsoMesh.rotation.y += 0.2 * wind - 0.45 * cut;
-  }
+  if (d.aiThrow > 0.001) applyThirdPersonThrowPose(d);
 
   // Drive the skinned 24-bone rig from the pivots just posed this frame.
   syncSkinnedCharacter(d);
@@ -18020,6 +18011,71 @@ function throwLerpKey(aPos, aRot, bPos, bRot, t) {
   );
 }
 
+// Third person: the body throws with the same beat as the first-person hand.
+// The right arm winds the axe up behind her shoulder, whips it forward and
+// follows through down across her body, while the left arm aims forward and
+// drops out of the way; the chest twists with the throw and comes back. The
+// timeline is the first-person one: 0 rest, 0.34 cocked, 0.52 release,
+// 0.70 followed through and 1 back at rest.
+// [shoulder pitch, shoulder yaw, shoulder roll, elbow pitch]
+const TPS_THROW_REST = [-0.22, -0.55, 0.22, 0.28];
+const TPS_THROW_COCK = [-3.05, -0.15, -0.22, -0.95];
+const TPS_THROW_RELEASE = [-1.55, -0.15, -0.20, 0.22];
+const TPS_THROW_FOLLOW = [-0.62, -0.10, -0.62, 0.85];
+const TPS_THROW_OFF_REST = [-0.22, 0.55, -0.22, 0.28];
+const TPS_THROW_OFF_COCK = [-1.35, 0.25, 0.35, 0.35];
+const TPS_THROW_OFF_RELEASE = [-0.55, 0.35, -0.15, 0.55];
+const TPS_THROW_OFF_FOLLOW = [-0.30, 0.50, -0.30, 0.50];
+
+function tpsThrowKey(a, b, t) {
+  return [
+    THREE.MathUtils.lerp(a[0], b[0], t),
+    THREE.MathUtils.lerp(a[1], b[1], t),
+    THREE.MathUtils.lerp(a[2], b[2], t),
+    THREE.MathUtils.lerp(a[3], b[3], t)
+  ];
+}
+
+function applyThirdPersonThrowPose(d) {
+  const p = THREE.MathUtils.clamp(d.aiThrow, 0, 1);
+  const smooth = (t) => t * t * (3 - 2 * t);
+  let pose, offPose, twist;
+  if (p < 0.34) {
+    const t = smooth(p / 0.34);
+    pose = tpsThrowKey(TPS_THROW_REST, TPS_THROW_COCK, t);
+    offPose = tpsThrowKey(TPS_THROW_OFF_REST, TPS_THROW_OFF_COCK, t);
+    twist = 0.30 * t;
+  } else if (p < 0.52) {
+    const t = smooth((p - 0.34) / 0.18);
+    pose = tpsThrowKey(TPS_THROW_COCK, TPS_THROW_RELEASE, t);
+    offPose = tpsThrowKey(TPS_THROW_OFF_COCK, TPS_THROW_OFF_RELEASE, t);
+    twist = 0.30 - 0.55 * t;
+  } else if (p < 0.70) {
+    const t = smooth((p - 0.52) / 0.18);
+    pose = tpsThrowKey(TPS_THROW_RELEASE, TPS_THROW_FOLLOW, t);
+    offPose = tpsThrowKey(TPS_THROW_OFF_RELEASE, TPS_THROW_OFF_FOLLOW, t);
+    twist = -0.25 - 0.15 * t;
+  } else {
+    const t = smooth(Math.min(1, (p - 0.70) / 0.30));
+    pose = tpsThrowKey(TPS_THROW_FOLLOW, TPS_THROW_REST, t);
+    offPose = tpsThrowKey(TPS_THROW_OFF_FOLLOW, TPS_THROW_OFF_REST, t);
+    twist = -0.40 * (1 - t);
+  }
+  // ease in from whatever the arms were doing and back out to it, so a throw
+  // never pops on a running body
+  const w = smooth(Math.min(1, p / 0.08)) * (1 - smooth(Math.max(0, (p - 0.92) / 0.08)));
+  if (w <= 0) return;
+  d.rightArm.rootPivot.rotation.x = THREE.MathUtils.lerp(d.rightArm.rootPivot.rotation.x, pose[0], w);
+  d.rightArm.rootPivot.rotation.y = THREE.MathUtils.lerp(d.rightArm.rootPivot.rotation.y, pose[1], w);
+  d.rightArm.rootPivot.rotation.z = THREE.MathUtils.lerp(d.rightArm.rootPivot.rotation.z, pose[2], w);
+  d.rightArm.jointPivot.rotation.x = THREE.MathUtils.lerp(d.rightArm.jointPivot.rotation.x, pose[3], w);
+  d.leftArm.rootPivot.rotation.x = THREE.MathUtils.lerp(d.leftArm.rootPivot.rotation.x, offPose[0], w);
+  d.leftArm.rootPivot.rotation.y = THREE.MathUtils.lerp(d.leftArm.rootPivot.rotation.y, offPose[1], w);
+  d.leftArm.rootPivot.rotation.z = THREE.MathUtils.lerp(d.leftArm.rootPivot.rotation.z, offPose[2], w);
+  d.leftArm.jointPivot.rotation.x = THREE.MathUtils.lerp(d.leftArm.jointPivot.rotation.x, offPose[3], w);
+  if (d.torsoMesh) d.torsoMesh.rotation.y += twist * w;
+}
+
 // One frame of the throw hand and the held weapon. Called from updatePlayer
 // after the gun has been posed, so it can hide the gun and put the throw arm
 // in front for the wind-up, whip and follow-through.
@@ -18217,10 +18273,13 @@ function getPlayerSnapshot() {
     // the body's own action poses, so a reload or a throw reads from outside
     reload: state.isReloading
       ? Math.max(0, Math.min(1, 1 - state.reloadTimer / Math.max(0.01, state.reloadDuration || 1))) : 0,
-    throwPose: state.throwHolding ? 0.45
+    // the first-person throw timeline: 0 rest, 0.34 cocked, 0.52 release,
+    // 0.70 followed through and 1 back at rest
+    throwPose: state.throwHolding
+      ? 0.34 * Math.min(1, (state.throwHoldTime || 0) / THROW_HOLD_TIME)
       : (state.throwAnimTimer > 0
-        ? Math.min(1, 0.55 + 0.45 * (1 - state.throwAnimTimer /
-          Math.max(0.01, throwAnimDuration(state.throwKind || 'frag') * 0.66)))
+        ? 0.34 + 0.66 * (1 - state.throwAnimTimer /
+          Math.max(0.01, throwAnimDuration(state.throwKind || 'frag') * 0.66))
         : 0),
     look: { ...equippedLook }
   };
@@ -18234,9 +18293,11 @@ function applyCharacterSnapshot(character, snap, dt) {
   character.rotation.y = snap.yaw + Math.PI; // bots face +Z, the camera faces -Z
 
   const d = character.userData;
+  const throwing = (snap.throwPose || 0) > 0;
   if (snap.knife && d.knifeMesh.userData.weaponId !== snap.weapon) {
     d.knifeMesh.parent.remove(d.knifeMesh);
-    d.knifeMesh = attachCharacterKnife(d.leftArm, snap.weapon);
+    // the axe is thrown with the right arm; the throwing hand holds it
+    d.knifeMesh = attachCharacterKnife(snap.weapon === 'tomahawk' ? d.rightArm : d.leftArm, snap.weapon);
     const knifeLayer = character === playerCharacter && !MIRROR_TEST ? selfBodyLayer() : 0;
     d.knifeMesh.traverse((o) => o.layers.set(knifeLayer));
   }
@@ -18261,8 +18322,16 @@ function applyCharacterSnapshot(character, snap, dt) {
   d.aiStrafeDir = snap.lean;
   d.aiReload = snap.reload || 0;
   d.aiThrow = snap.throwPose || 0;
-  d.knifeMesh.visible = snap.knife;
   animateBotArticulation(character, dt); // the exact animation bots use
+  // a throw puts the gun and knife away like the first-person throw does, so
+  // only the throwing hand and the weapon leaving it show; the axe leaves the
+  // hand at the same beat as the first-person swing (THROW_RELEASE_AT)
+  if (throwing) {
+    d.gunHolder.visible = false;
+    d.knifeMesh.visible = snap.knife && snap.weapon === 'tomahawk' && snap.throwPose < THROW_RELEASE_AT;
+  } else {
+    d.knifeMesh.visible = snap.knife;
+  }
 }
 
 const playerCharacter = createCharacter(PLAYER_SKIN);
