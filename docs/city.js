@@ -477,7 +477,13 @@
       'within_box(the_geom,40.680,-73.995,40.705,-73.965)',   // downtown Brooklyn
       'within_box(the_geom,40.730,-73.960,40.755,-73.930)',   // LIC / Astoria
       'within_box(the_geom,40.820,-73.935,40.845,-73.905)',   // south Bronx
-      'within_box(the_geom,40.695,-73.815,40.725,-73.785)'    // Jamaica
+      'within_box(the_geom,40.695,-73.815,40.725,-73.785)',   // Jamaica
+      'within_box(the_geom,40.670,-73.955,40.700,-73.920)',   // Bed-Stuy / Crown Heights
+      'within_box(the_geom,40.745,-73.930,40.780,-73.870)',   // Jackson Heights / Corona
+      'within_box(the_geom,40.840,-73.880,40.880,-73.820)',   // Pelham / Co-op City
+      'within_box(the_geom,40.740,-73.845,40.785,-73.790)',   // Flushing
+      'within_box(the_geom,40.690,-73.935,40.725,-73.880)',   // Bushwick / Ridgewood
+      'within_box(the_geom,40.875,-73.880,40.915,-73.835)'    // Wakefield / Woodlawn
     ];
     spots.forEach(function (b) {
       queries.push({ box: b, offset: 0, limit: 2000, name: 'spot' });
@@ -1869,12 +1875,16 @@
   }
 
   // Yonkers real footprints from OpenStreetMap (Overpass, dresel North America mirror)
-  const YONKERS_OSM_BOXES = ['40.921,-73.898,40.937,-73.882', '40.905,-73.898,40.921,-73.882', '40.937,-73.898,40.953,-73.882'];
+  const YONKERS_OSM_BOXES = [
+    '40.885,-73.945,40.922,-73.915', '40.885,-73.915,40.922,-73.885', '40.885,-73.885,40.922,-73.855',
+    '40.922,-73.945,40.960,-73.915', '40.922,-73.915,40.960,-73.885', '40.922,-73.885,40.960,-73.855',
+    '40.960,-73.945,40.995,-73.915', '40.960,-73.915,40.995,-73.885', '40.960,-73.885,40.995,-73.855'
+  ];
   async function loadYonkersBuildings(report) {
     const boxes = YONKERS_OSM_BOXES;
     const out = [];
     let done = 0;
-    const CONC = 2;
+    const CONC = 4;
     let qi = 0;
     async function worker() {
       while (qi < boxes.length) {
