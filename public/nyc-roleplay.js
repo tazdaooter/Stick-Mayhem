@@ -943,9 +943,13 @@
     // back wall: four glass-door drink coolers full of coloured drinks
     for (let i = 0; i < 4; i++) {
       const cx = 1.55 + i * 2.05, cz = D - 0.62;
-      b.box(G.box, cx, 0, cz, 1.95, 2.15, 0.9, 0, steel);
-      // the lit back panel sits behind the drinks (never in front of them)
-      b.box(G.low, cx, 0.15, cz + 0.4, 1.75, 1.85, 0.04, 0, rgb(0xeceadf));
+      // hollow cabinet (sides, top, base and a lit back panel): a solid box
+      // would hide every drink inside it
+      b.box(G.low, cx - 0.94, 0, cz, 0.08, 2.22, 0.9, 0, steel);
+      b.box(G.low, cx + 0.94, 0, cz, 0.08, 2.22, 0.9, 0, steel);
+      b.box(G.low, cx, 2.12, cz, 1.96, 0.1, 0.9, 0, steel);
+      b.box(G.low, cx, 0, cz, 1.96, 0.12, 0.9, 0, steel);
+      b.box(G.low, cx, 0.12, cz + 0.42, 1.8, 2.0, 0.06, 0, rgb(0xeceadf));
       for (let r = 0; r < 4; r++) {
         const yy = 0.3 + r * 0.44;
         b.box(G.low, cx, yy, cz - 0.02, 1.7, 0.04, 0.38, 0, rgb(0xcac6b8));
