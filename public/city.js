@@ -1013,9 +1013,19 @@
     }
     const faces = ringToShape(ring);
     const roofBatch = hollow ? world.roof : world.plain;
-    for (let i = 0; i < faces.length; i++) {
-      const a = ring[faces[i][0]], bb = ring[faces[i][1]], c = ring[faces[i][2]];
-      roofBatch.tri(a[0], h0 + h, a[1], bb[0], h0 + h, bb[1], c[0], h0 + h, c[1], roofColor, 0, 1, 0);
+    if (b.house && !hollow) {
+      // hipped / pitched roof on the small houses (matches the real roofs in the satellite view)
+      const apexY = h0 + h + Math.min(0.0045, Math.sqrt(b.area) * 0.0028);
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], bb = ring[(i + 1) % ring.length];
+        const mx = (a[0] + bb[0]) / 2 - b.cx, mz = (a[1] + bb[1]) / 2 - b.cz;
+        roofBatch.tri(a[0], h0 + h, a[1], bb[0], h0 + h, bb[1], b.cx, apexY, b.cz, roofColor, mx, 0.35, mz);
+      }
+    } else {
+      for (let i = 0; i < faces.length; i++) {
+        const a = ring[faces[i][0]], bb = ring[faces[i][1]], c = ring[faces[i][2]];
+        roofBatch.tri(a[0], h0 + h, a[1], bb[0], h0 + h, bb[1], c[0], h0 + h, c[1], roofColor, 0, 1, 0);
+      }
     }
     // the longest edge → front door & stoop
     let bestI = -1, bestL = 0;
@@ -1192,11 +1202,19 @@
           const off = st.w / 2 + 0.008 + rng() * 0.004;
           const hx = x0 + dx * t - uz * off * side, hz = z0 + dz * t + ux * off * side;
           if (pointInRing(hx, hz, ring)) {
-            const w = 0.012 + rng() * 0.010, d = 0.009 + rng() * 0.006;
-            const h = rng() < 0.12 ? 0.018 + rng() * 0.014 : 0.006 + rng() * 0.006;
-            const tone = mul(rgb(WALL_TONES[Math.floor(rng() * WALL_TONES.length)]), 0.92 + rng() * 0.12);
-            addTower(world, hx, hz, w, d, world.hAt(hx, hz), h, Math.atan2(uz, ux), tone);
-            placed++;
+            const hlon = LON0 + hx / KMLON, hlat = LAT0 - hz / KMLAT;
+            let inReal = false;
+            for (let bi = 0; bi < YONKERS_OSM_BOXES.length; bi++) {
+              const bb = YONKERS_OSM_BOXES[bi].split(',').map(Number);
+              if (hlat >= bb[0] && hlat <= bb[2] && hlon >= bb[1] && hlon <= bb[3]) { inReal = true; break; }
+            }
+            if (!inReal) {
+              const w = 0.012 + rng() * 0.010, d = 0.009 + rng() * 0.006;
+              const h = rng() < 0.10 ? 0.013 + rng() * 0.008 : 0.005 + rng() * 0.004;
+              const tone = mul(rgb(WALL_TONES[Math.floor(rng() * WALL_TONES.length)]), 0.92 + rng() * 0.12);
+              addTower(world, hx, hz, w, d, world.hAt(hx, hz), h, Math.atan2(uz, ux), tone);
+              placed++;
+            }
           }
           next += spacing;
         }
@@ -1851,11 +1869,9 @@
   }
 
   // Yonkers real footprints from OpenStreetMap (Overpass, dresel North America mirror)
+  const YONKERS_OSM_BOXES = ['40.921,-73.898,40.937,-73.882', '40.905,-73.898,40.921,-73.882', '40.937,-73.898,40.953,-73.882'];
   async function loadYonkersBuildings(report) {
-    const boxes = [
-      '40.885,-73.945,40.940,-73.900', '40.885,-73.900,40.940,-73.855',
-      '40.940,-73.945,40.995,-73.900', '40.940,-73.900,40.995,-73.855'
-    ];
+    const boxes = YONKERS_OSM_BOXES;
     const out = [];
     let done = 0;
     const CONC = 2;
@@ -1863,7 +1879,7 @@
     async function worker() {
       while (qi < boxes.length) {
         const box = boxes[qi++];
-        const q = '[out:json][timeout:25];way["building"](' + box + ');out geom;';
+        const q = '[out:json][timeout:18];way["building"](' + box + ');out geom;';
         let j = null;
         for (let attempt = 0; attempt < 2 && !j; attempt++) {
           try {
@@ -1918,9 +1934,14 @@
       else if (tg['building:levels']) hm = (parseFloat(tg['building:levels']) || 0) * 3.2;
       if (!hm || hm < 2.5) hm = 5.5 + Math.min(14, Math.sqrt(area) * 0.12);
       if (hm > 120) hm = 120;
+      const b = { ring: ring, area: area, h: hm * 0.001, cx: cx, cz: cz, house: area < 420 && hm < 16 };
       try {
-        buildOneBuilding(world, { ring: ring, area: area, h: hm * 0.001, cx: cx, cz: cz }, false);
+        buildOneBuilding(world, b, false);
         built++;
+        if (b.house && world.rng() < 0.5) {
+          const ang = world.rng() * Math.PI * 2, dd = 0.010 + world.rng() * 0.012;
+          treeAt(world, cx + Math.cos(ang) * dd, cz + Math.sin(ang) * dd, world.rng);
+        }
       } catch (err) { /* skip a bad footprint */ }
     });
     return built;
