@@ -7609,11 +7609,12 @@ function applyGtaModeBody(d, dt) {
     torsoPitch = 0.01;
     headPitch = -0.03;
   } else if (moving) {
-    // running bounce: lowest through mid-stance, highest through the flight
+    // running bounce: lowest through mid-stance, highest through the flight,
+    // with a tiny touch of forward lean once she is up at full run speed
     pelvisY = 0.88 - 0.06 * speedFactor - 0.03 * runScale * Math.cos(2 * p);
-    leanX = 0.05 + 0.12 * speedFactor;
+    leanX = 0.05 + 0.12 * speedFactor + 0.035 * runScale;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.022, -0.15, 0.15);
-    torsoPitch = 0.03 + 0.05 * speedFactor;
+    torsoPitch = 0.03 + 0.05 * speedFactor + 0.015 * runScale;
     torsoYaw = s * 0.11 * runScale;
     torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.01, -0.06, 0.06);
     // hips twist one way, shoulders the other, the head stays on the target
