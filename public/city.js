@@ -1,0 +1,1615 @@
+/* Stick City — New York City clay diorama.
+ * Built live from the City of New York's public OpenData (borough shorelines,
+ * street centerline and building footprints) with OpenStreetMap for Yonkers.
+ * Matches the Stick Mayhem character viewer clay look: warm grey clay, charcoal ink.
+ *
+ * 1 unit = 1 km, origin at City Hall (40.7128, -73.97), north is -z.
+ * Everything is merged into a handful of vertex-coloured meshes (baked sun shading).
+ */
+(function (global) {
+  'use strict';
+
+  const THREE = global.THREE;
+  if (!THREE) throw new Error('three.js is missing');
+
+  // ------------------------------------------------------------- projection
+  const LAT0 = 40.7128, LON0 = -73.97;
+  const KMLAT = 110.574, KMLON = 111.320 * Math.cos(LAT0 * Math.PI / 180);
+  function X(lon) { return (lon - LON0) * KMLON; }
+  function Z(lat) { return -(lat - LAT0) * KMLAT; }
+  function P(lat, lon) { return [X(lon), Z(lat)]; }
+
+  // ------------------------------------------------------------- clay palette
+  const C = {
+    land: 0xd3ccbe, landEdge: 0x9b9487,
+    water: 0x8f999b,
+    road: 0x8a8479, line: 0x625d55,
+    park: 0xa9ae90, parkEdge: 0x8f9579,
+    sidewalk: 0xb3ac9f, door: 0x3a3833, stoop: 0xbfb8aa,
+    hydrant: 0xc7c0b3, hydrantCap: 0xa39b8d,
+    tank: 0x8f8577, tankRoof: 0x6f675c,
+    treeTrunk: 0x6e6353, treeLeaf: 0x8b9478, treeLeaf2: 0x7b856b,
+    bridgeStone: 0x9c9588, bridgeSteel: 0x8f938f, bridgeDeck: 0x7f7a70,
+    floor: 0x807a6e, core: 0x928c80, furniture: 0x716b5f, furniture2: 0x8a8272,
+    lawn: 0xa9ae90, track: 0x8b7f74
+  };
+  const WALL_TONES = [0xd0c9bc, 0xc7c0b3, 0xbdb5a7, 0xb2aa9b, 0xa69e8f, 0xc8b7a4, 0xd6cfc2, 0x9d9689, 0xc1b8a7, 0xb6ac9c];
+  const GLASS_TONES = [0xa9b3b3, 0x9da8a9, 0xb4bcb9, 0x97a2a4];
+
+  function rgb(hex) { return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255]; }
+  function mul(c, s) { return [c[0] * s, c[1] * s, c[2] * s]; }
+  function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ------------------------------------------------------------- sun baking
+  const SUN = { x: 0.42, y: 0.78, z: 0.46 };
+  (function () { const l = Math.sqrt(SUN.x * SUN.x + SUN.y * SUN.y + SUN.z * SUN.z); SUN.x /= l; SUN.y /= l; SUN.z /= l; })();
+  function shadeOf(nx, ny, nz) {
+    let d = nx * SUN.x + ny * SUN.y + nz * SUN.z;
+    if (d < 0) d = 0;
+    return 0.50 + 0.50 * d;
+  }
+
+  // ------------------------------------------------------------- batch
+  // Vertex coloured, sun-baked flat-shaded geometry (no lights needed).
+  function Batch(uvOn) {
+    this.uvOn = !!uvOn;
+    this.cap = 1 << 15;
+    this.pos = new Float32Array(this.cap * 3);
+    this.col = new Float32Array(this.cap * 3);
+    this.uv = this.uvOn ? new Float32Array(this.cap * 2) : null;
+    this.n = 0;
+  }
+  Batch.prototype.room = function (v) {
+    if (this.n + v <= this.cap) return;
+    let cap = this.cap * 2;
+    while (cap < this.n + v) cap *= 2;
+    const p = new Float32Array(cap * 3); p.set(this.pos.subarray(0, this.n * 3)); this.pos = p;
+    const c = new Float32Array(cap * 3); c.set(this.col.subarray(0, this.n * 3)); this.col = c;
+    if (this.uvOn) { const u = new Float32Array(cap * 2); u.set(this.uv.subarray(0, this.n * 2)); this.uv = u; }
+    this.cap = cap;
+  };
+  Batch.prototype.vert = function (x, y, z, r, g, b, u, v) {
+    const i = this.n++;
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    this.col[i * 3] = r; this.col[i * 3 + 1] = g; this.col[i * 3 + 2] = b;
+    if (this.uvOn) { this.uv[i * 2] = u; this.uv[i * 2 + 1] = v; }
+  };
+  // triangle with baked light. If ref (rx,ry,rz) is given the winding is flipped so the face points at ref.
+  Batch.prototype.tri = function (ax, ay, az, bx, by, bz, cx, cy, cz, color, refx, refy, refz, uvs, shadeMul) {
+    let ux = bx - ax, uy = by - ay, uz = bz - az;
+    const vx = cx - ax, vy = cy - ay, vz = cz - az;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (len < 1e-13) return;
+    nx /= len; ny /= len; nz /= len;
+    if (refx !== undefined && (nx * refx + ny * refy + nz * refz) < 0) {
+      let t = bx; bx = cx; cx = t;
+      t = by; by = cy; cy = t;
+      t = bz; bz = cz; cz = t;
+      nx = -nx; ny = -ny; nz = -nz;
+      if (uvs) { const tu = uvs[2], tv = uvs[3]; uvs[2] = uvs[4]; uvs[3] = uvs[5]; uvs[4] = tu; uvs[5] = tv; }
+    }
+    let s = shadeOf(nx, ny, nz) * (shadeMul === undefined ? 1 : shadeMul);
+    if (s > 1) s = 1;
+    const r = color[0] * s, g = color[1] * s, b = color[2] * s;
+    this.room(3);
+    this.vert(ax, ay, az, r, g, b, uvs ? uvs[0] : 0, uvs ? uvs[1] : 0);
+    this.vert(bx, by, bz, r, g, b, uvs ? uvs[2] : 0, uvs ? uvs[3] : 0);
+    this.vert(cx, cy, cz, r, g, b, uvs ? uvs[4] : 0, uvs ? uvs[5] : 0);
+  };
+  Batch.prototype.quad = function (a, b, c, d, color, refx, refy, refz, uvs, shadeMul) {
+    this.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], color, refx, refy, refz,
+      uvs ? [uvs[0], uvs[1], uvs[2], uvs[3], uvs[4], uvs[5]] : undefined, shadeMul);
+    this.tri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], color, refx, refy, refz,
+      uvs ? [uvs[0], uvs[1], uvs[4], uvs[5], uvs[6], uvs[7]] : undefined, shadeMul);
+  };
+  Batch.prototype.geometry = function () {
+    const n = this.n;
+    const pos = new Float32Array(n * 3); pos.set(this.pos.subarray(0, n * 3));
+    const col = new Uint8Array(n * 3);
+    for (let i = 0; i < n * 3; i++) {
+      let v = this.col[i] * 255; if (v < 0) v = 0; else if (v > 255) v = 255;
+      col[i] = v;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
+    if (this.uvOn) {
+      const uv = new Float32Array(n * 2); uv.set(this.uv.subarray(0, n * 2));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    }
+    geo.computeBoundingSphere();
+    return geo;
+  };
+
+  // ------------------------------------------------------------- geometry helpers
+  // a box with no bottom face (walls + top), rotated around Y by yaw (radians)
+  function box(batch, cx, y0, cz, w, h, d, yaw, color, topColor) {
+    if (w <= 0 || d <= 0 || h <= 0) return;
+    const c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
+    function pt(lx, y, lz) { return [cx + lx * c - lz * s, y, cz + lx * s + lz * c]; }
+    const hw = w / 2, hd = d / 2, y1 = y0 + h;
+    const p = [
+      pt(-hw, y0, -hd), pt(hw, y0, -hd), pt(hw, y0, hd), pt(-hw, y0, hd),
+      pt(-hw, y1, -hd), pt(hw, y1, -hd), pt(hw, y1, hd), pt(-hw, y1, hd)
+    ];
+    const n = [
+      [0, -1], [1, 0], [0, 1], [-1, 0]
+    ];
+    for (let i = 0; i < 4; i++) {
+      const a = p[i], b = p[(i + 1) % 4], cTop = p[4 + (i + 1) % 4], dTop = p[4 + i];
+      const nx = n[i][0] * c - n[i][1] * s, nz = n[i][0] * s + n[i][1] * c;
+      batch.quad(a, b, cTop, dTop, color, nx, 0, nz);
+    }
+    batch.quad(p[4], p[5], p[6], p[7], topColor || color, 0, 1, 0);
+  }
+
+  // a vertical prism / cone / cylinder (sides only + optional top cap)
+  function revolve(batch, cx, y0, cz, r0, r1, h, sides, color, capColor) {
+    if (h <= 0 || sides < 3) return;
+    const y1 = y0 + h;
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * Math.PI * 2, a1 = ((i + 1) / sides) * Math.PI * 2;
+      const x0 = cx + Math.cos(a0) * r0, z0 = cz + Math.sin(a0) * r0;
+      const x1 = cx + Math.cos(a1) * r0, z1 = cz + Math.sin(a1) * r0;
+      const ux0 = cx + Math.cos(a0) * r1, uz0 = cz + Math.sin(a0) * r1;
+      const ux1 = cx + Math.cos(a1) * r1, uz1 = cz + Math.sin(a1) * r1;
+      const am = (a0 + a1) / 2;
+      // wall quad (r1 may be 0 → a cone triangle)
+      if (r1 < 1e-7) {
+        batch.tri(x0, y0, z0, x1, y0, z1, cx, y1, cz, color, Math.cos(am), 0, Math.sin(am));
+      } else {
+        batch.quad([x0, y0, z0], [x1, y0, z1], [ux1, y1, uz1], [ux0, y1, uz0],
+          color, Math.cos(am), 0, Math.sin(am));
+        if (capColor && i >= 0) {
+          // top cap wedge
+          batch.tri(cx, y1, cz, ux0, y1, uz0, ux1, y1, uz1, capColor, 0, 1, 0);
+        }
+      }
+      if (r1 < 1e-7) {
+        // cone: no separate cap
+      }
+    }
+  }
+
+  // a dome / sphere (low-poly octahedron-ish) for water tanks? Not needed: icosphere helper
+  function lowSphere(batch, cx, cy, cz, r, color, latSeg, lonSeg) {
+    latSeg = latSeg || 4; lonSeg = lonSeg || 6;
+    const grid = [];
+    for (let i = 0; i <= latSeg; i++) {
+      const phi = (i / latSeg) * Math.PI;
+      const row = [];
+      for (let j = 0; j <= lonSeg; j++) {
+        const th = (j / lonSeg) * Math.PI * 2;
+        row.push([cx + r * Math.sin(phi) * Math.cos(th), cy + r * Math.cos(phi), cz + r * Math.sin(phi) * Math.sin(th)]);
+      }
+      grid.push(row);
+    }
+    for (let i = 0; i < latSeg; i++) {
+      for (let j = 0; j < lonSeg; j++) {
+        const a = grid[i][j], b = grid[i][j + 1], c = grid[i + 1][j + 1], d = grid[i + 1][j];
+        const mx = (a[0] + c[0]) / 2 - cx, my = (a[1] + c[1]) / 2 - cy, mz = (a[2] + c[2]) / 2 - cz;
+        batch.quad(a, b, c, d, color, mx, my, mz);
+      }
+    }
+  }
+
+  // ring helpers ---------------------------------------------------------
+  function signedArea(ring) { // ring of [x,z]
+    let s = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      s += a[0] * b[1] - b[0] * a[1];
+    }
+    return s / 2;
+  }
+  function ringCentroid(ring) {
+    let x = 0, z = 0;
+    for (let i = 0; i < ring.length; i++) { x += ring[i][0]; z += ring[i][1]; }
+    return [x / ring.length, z / ring.length];
+  }
+  function pointInRing(x, z, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function ringToShape(ring) {
+    const contour = ring.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    return THREE.ShapeUtils.triangulateShape(contour, []);
+  }
+
+  // land polygon from lon/lat ring: top face + cliff sides down to seabed
+  function addLandRing(plain, ringLL, yTop, yBottom, topColor, sideColor) {
+    const ring = ringLL.map(function (p) { return [X(p[0]), Z(p[1])]; });
+    const faces = ringToShape(ring);
+    for (let i = 0; i < faces.length; i++) {
+      const a = ring[faces[i][0]], b = ring[faces[i][1]], c = ring[faces[i][2]];
+      plain.tri(a[0], yTop, a[1], b[0], yTop, b[1], c[0], yTop, c[1], topColor, 0, 1, 0);
+    }
+    const cc = ringCentroid(ring);
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i], q = ring[(i + 1) % ring.length];
+      const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2;
+      plain.quad([p[0], yTop, p[1]], [q[0], yTop, q[1]], [q[0], yBottom, q[1]], [p[0], yBottom, p[1]],
+        sideColor, mx - cc[0], 0, mz - cc[1]);
+    }
+  }
+
+  // ----------------------------------------------------------------- simplify (RDP, lon/lat)
+  function simplifyLine(pts, tol) {
+    if (pts.length < 3) return pts.slice();
+    const k = 0.758;
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack = [0, pts.length - 1];
+    const tol2 = tol * tol;
+    while (stack.length) {
+      const b = stack.pop(), a = stack.pop();
+      const ax = pts[a][0] * k, ay = pts[a][1];
+      const dx = pts[b][0] * k - ax, dy = pts[b][1] - ay;
+      const l2 = dx * dx + dy * dy || 1e-20;
+      let maxD = -1, idx = -1;
+      for (let i = a + 1; i < b; i++) {
+        const px = pts[i][0] * k - ax, py = pts[i][1] - ay;
+        let t = (px * dx + py * dy) / l2;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const ex = px - t * dx, ey = py - t * dy;
+        const d = ex * ex + ey * ey;
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > tol2 && idx > 0) {
+        keep[idx] = 1;
+        stack.push(a, idx, idx, b);
+      }
+    }
+    const out = [];
+    for (let i = 0; i < pts.length; i++) if (keep[i]) out.push(pts[i]);
+    return out;
+  }
+  function simplifyRing(ring, tol) {
+    if (ring.length < 5) return ring.slice();
+    let ia = 0, best = -1;
+    for (let i = 1; i < ring.length; i++) {
+      const dx = (ring[i][0] - ring[0][0]) * 0.758, dy = ring[i][1] - ring[0][1];
+      const d = dx * dx + dy * dy;
+      if (d > best) { best = d; ia = i; }
+    }
+    const chainA = simplifyLine(ring.slice(0, ia + 1), tol);
+    const chainB = simplifyLine(ring.slice(ia).concat([ring[0]]), tol);
+    chainA.pop(); chainB.pop();
+    return chainA.concat(chainB);
+  }
+  function ringAreaM2(ringLL) {
+    let s = 0;
+    const kx = KMLON * 1000, kz = KMLAT * 1000;
+    for (let i = 0; i < ringLL.length; i++) {
+      const a = ringLL[i], b = ringLL[(i + 1) % ringLL.length];
+      s += (a[0] - LON0) * kx * ((b[1] - LAT0) * kz) - (b[0] - LON0) * kx * ((a[1] - LAT0) * kz);
+    }
+    return Math.abs(s) / 2;
+  }
+
+  // ----------------------------------------------------------------- data sources
+  const SRC = {
+    boroughs: 'https://data.cityofnewyork.us/resource/gthc-hcne.geojson',
+    yonkers: 'https://nominatim.openstreetmap.org/search?q=Yonkers%2C%20New%20York&format=json&polygon_geojson=1&limit=1',
+    yonkersStreets: 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
+      '[out:json][timeout:20];area["name"="Yonkers"]["boundary"="administrative"]->.a;' +
+      'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|motorway_link|trunk_link|primary_link|secondary_link)$"](area.a);out geom;'),
+    streets: 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth',
+    buildings: 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof',
+    footprintCount: 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=count(*)'
+  };
+
+  function getJSON(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  // ----------------------------------------------------------------- loaders
+  async function loadLand() {
+    const j = await getJSON(SRC.boroughs);
+    const out = [];
+    j.features.forEach(function (f) {
+      const code = String(f.properties.borocode);
+      if (code === '5') return; // Staten Island is left out
+      const name = f.properties.boroname;
+      const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      polys.forEach(function (poly) {
+        const outer = poly[0].slice(0, poly[0].length - 1);
+        if (outer.length < 3) return;
+        if (code === '4') {
+          // leave the Rockaway peninsula (Far Rockaway) out of Queens
+          let lon = 0, lat = 0;
+          outer.forEach(function (p) { lon += p[0]; lat += p[1]; });
+          lon /= outer.length; lat /= outer.length;
+          if (lat < 40.605 && lon > -73.945) return;
+        }
+        const area = ringAreaM2(outer);
+        if (area < 2500) return;
+        const ring = simplifyRing(outer, 0.00010);
+        if (ring.length < 3) return;
+        out.push({ name: name, code: code, ring: ring, area: area });
+      });
+    });
+    // Yonkers
+    try {
+      const y = await getJSON(SRC.yonkers);
+      if (y && y[0] && y[0].geojson) {
+        const g = y[0].geojson;
+        const polys = g.type === 'Polygon' ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
+        polys.forEach(function (poly) {
+          const outer = poly[0].slice(0, poly[0].length - 1);
+          if (outer.length < 3) return;
+          const area = ringAreaM2(outer);
+          if (area < 2500) return;
+          const ring = simplifyRing(outer, 0.00010);
+          out.push({ name: 'Yonkers', code: 'Y', ring: ring, area: area });
+        });
+      }
+    } catch (e) { /* Yonkers outline optional */ }
+    return out;
+  }
+
+  async function loadStreets(report) {
+    const lines = [];
+    const PAGE = 20000;
+    let offset = 0, total = 122368;
+    for (;;) {
+      const u = SRC.streets + '&$limit=' + PAGE + '&$offset=' + offset;
+      const j = await getJSON(u);
+      if (!j || !j.length) break;
+      j.forEach(function (f) {
+        const g = f.the_geom;
+        if (!g) return;
+        const w = Math.max(3, Math.min(45, (parseFloat(f.streetwidth) || 30) * 0.3048)) * 0.001;
+        const parts = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
+        parts.forEach(function (part) {
+          if (!part || part.length < 2) return;
+          const pts = simplifyLine(part, 0.000012);
+          if (pts.length < 2) return;
+          lines.push({ pts: pts, w: w });
+        });
+      });
+      offset += PAGE;
+      if (report) report('streets', Math.min(1, offset / total));
+      if (j.length < PAGE || offset >= total) break;
+    }
+    return lines;
+  }
+
+  async function loadYonkersStreets() {
+    const j = await getJSON(SRC.yonkersStreets);
+    const out = [];
+    ((j && j.elements) || []).forEach(function (el) {
+      if (!el.geometry || el.geometry.length < 2) return;
+      const pts = simplifyLine(el.geometry.map(function (p) { return [p.lon, p.lat]; }), 0.000012);
+      if (pts.length < 2) return;
+      const tagWidth = el.tags && el.tags.lanes ? Math.min(30, parseFloat(el.tags.lanes) * 3.5) : 9;
+      out.push({ pts: pts, w: Math.max(4, tagWidth) * 0.001 });
+    });
+    return out;
+  }
+
+  async function loadBuildings(report) {
+    let total = 1080000;
+    try {
+      const c = await getJSON(SRC.footprintCount);
+      if (c && c[0] && c[0].count) total = parseInt(c[0].count, 10) || total;
+    } catch (e) { /* use the estimate */ }
+
+    // a dense pass over Manhattan and the harbour islands, plus a spread sample of the whole city
+    const denseBox = 'within_box(the_geom,40.695,-74.03,40.885,-73.90)';
+    const queries = [];
+    const denseCount = 120117;
+    for (let i = 0; i < 9; i++) {
+      queries.push({ box: denseBox, offset: Math.floor(i * denseCount / 9), limit: 2000, name: 'manhattan' });
+    }
+    // downtown Brooklyn, Long Island City, downtown Bronx, Jamaica
+    const spots = [
+      'within_box(the_geom,40.680,-73.995,40.705,-73.965)',   // downtown Brooklyn
+      'within_box(the_geom,40.730,-73.960,40.755,-73.930)',   // LIC / Astoria
+      'within_box(the_geom,40.820,-73.935,40.845,-73.905)',   // south Bronx
+      'within_box(the_geom,40.695,-73.815,40.725,-73.785)'    // Jamaica
+    ];
+    spots.forEach(function (b) {
+      queries.push({ box: b, offset: 0, limit: 2000, name: 'spot' });
+      queries.push({ box: b, offset: 2000, limit: 2000, name: 'spot' });
+    });
+    // spread through the whole footprint dataset for the rest of the city
+    for (let i = 0; i < 7; i++) {
+      queries.push({ box: null, offset: Math.floor(i * total / 7), limit: 2000, name: 'sample' });
+    }
+
+    const results = [];
+    let done = 0;
+    const CONC = 4;
+    let qi = 0;
+    async function worker() {
+      while (qi < queries.length) {
+        const q = queries[qi++];
+        let url = SRC.buildings + '&$limit=' + q.limit + '&$offset=' + q.offset;
+        if (q.box) url += '&$where=' + encodeURIComponent(q.box);
+        try {
+          const j = await getJSON(url);
+          if (j && j.length) results.push(j);
+        } catch (e) { /* skip failed page */ }
+        done++;
+        if (report) report('buildings', done / queries.length);
+      }
+    }
+    const workers = [];
+    for (let i = 0; i < CONC; i++) workers.push(worker());
+    await Promise.all(workers);
+    return results;
+  }
+
+  // ----------------------------------------------------------------- line buffer
+  function LineBuf() {
+    this.cap = 1 << 16;
+    this.a = new Float32Array(this.cap);
+    this.n = 0;
+  }
+  LineBuf.prototype.seg = function (x1, y1, z1, x2, y2, z2) {
+    if (this.n + 6 > this.cap) {
+      let cap = this.cap * 2;
+      while (cap < this.n + 6) cap *= 2;
+      const b = new Float32Array(cap); b.set(this.a.subarray(0, this.n)); this.a = b; this.cap = cap;
+    }
+    const a = this.a, n = this.n;
+    a[n] = x1; a[n + 1] = y1; a[n + 2] = z1;
+    a[n + 3] = x2; a[n + 4] = y2; a[n + 5] = z2;
+    this.n = n + 6;
+  };
+  LineBuf.prototype.geometry = function () {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(this.n); pos.set(this.a.subarray(0, this.n));
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.computeBoundingSphere();
+    return geo;
+  };
+
+  // ----------------------------------------------------------------- textures
+  function makeFacadeTexture() {
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#ece8de'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#d2cdc1'; g.fillRect(0, 116, 128, 12);
+    g.fillStyle = '#b6b1a5'; g.fillRect(22, 20, 84, 78);
+    g.fillStyle = '#2f343a'; g.fillRect(28, 26, 72, 66);
+    g.fillStyle = '#4a525a'; g.fillRect(28, 26, 72, 18);
+    g.fillStyle = '#d8d3c7';
+    g.fillRect(61, 26, 6, 66);
+    g.fillRect(28, 57, 72, 4);
+    g.fillStyle = '#f1ede3'; g.fillRect(20, 98, 88, 6);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  }
+  function makeGlassTexture() {
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#f0eee7'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#5b646b'; g.fillRect(4, 6, 120, 92);
+    g.fillStyle = '#76828a'; g.fillRect(4, 6, 120, 26);
+    g.fillStyle = '#e6e2d8';
+    g.fillRect(60, 6, 6, 96);
+    g.fillRect(4, 52, 120, 4);
+    g.fillStyle = '#cfc9bc'; g.fillRect(0, 102, 128, 26);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  }
+
+  // ----------------------------------------------------------------- walls / towers
+  function addWall(wall, x1, z1, x2, z2, y0, y1, nx, nz, color, bay, floorH) {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    if (len < 1e-5 || y1 - y0 < 1e-5) return;
+    const bays = Math.max(1, Math.round(len / bay));
+    const floors = Math.max(1, Math.round((y1 - y0) / floorH));
+    wall.quad([x1, y0, z1], [x2, y0, z2], [x2, y1, z2], [x1, y1, z1], color, nx, 0, nz,
+      [0, 0, bays, 0, bays, floors, 0, floors]);
+  }
+  function addTower(world, x, z, w, d, y0, h, yaw, colorHex, opts) {
+    opts = opts || {};
+    const batch = opts.glass ? world.glass : world.wall;
+    const color = Array.isArray(colorHex) ? colorHex : rgb(colorHex);
+    const bay = opts.bay || 0.0031, floorH = opts.floorH || 0.0034;
+    const c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
+    const hw = w / 2, hd = d / 2;
+    function pt(lx, lz) { return [x + lx * c - lz * s, z + lx * s + lz * c]; }
+    const p = [pt(-hw, -hd), pt(hw, -hd), pt(hw, hd), pt(-hw, hd)];
+    const nrm = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(function (n) {
+      return [n[0] * c - n[1] * s, n[0] * s + n[1] * c];
+    });
+    for (let i = 0; i < 4; i++) {
+      addWall(batch, p[i][0], p[i][1], p[(i + 1) % 4][0], p[(i + 1) % 4][1], y0, y0 + h, nrm[i][0], nrm[i][1], color, bay, floorH);
+    }
+    const roofBatch = opts.noRoof ? null : (opts.roofBatch || world.plain);
+    const rc = opts.roofColor ? rgb(opts.roofColor) : mul(color, 0.74);
+    if (roofBatch) {
+      const y1 = y0 + h;
+      roofBatch.quad([p[0][0], y1, p[0][1]], [p[1][0], y1, p[1][1]], [p[2][0], y1, p[2][1]], [p[3][0], y1, p[3][1]], rc, 0, 1, 0);
+      if (opts.pyramid) {
+        for (let i = 0; i < 4; i++) {
+          const a = p[i], b = p[(i + 1) % 4];
+          const mx = (a[0] + b[0]) / 2 - x, mz = (a[1] + b[1]) / 2 - z;
+          roofBatch.tri(a[0], y1, a[1], b[0], y1, b[1], x, y1 + opts.pyramid, z, rc, mx, 0.2, mz);
+        }
+      }
+    }
+  }
+  function addRoundTower(world, x, z, y0, r0, r1, h, sides, colorHex, opts) {
+    opts = opts || {};
+    const batch = opts.glass ? world.glass : world.wall;
+    const color = Array.isArray(colorHex) ? colorHex : rgb(colorHex);
+    const bay = opts.bay || 0.0031, floorH = opts.floorH || 0.0034;
+    const floors = Math.max(1, Math.round(h / floorH));
+    const y1 = y0 + h;
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * Math.PI * 2, a1 = ((i + 1) / sides) * Math.PI * 2, am = (a0 + a1) / 2;
+      const ax = x + Math.cos(a0) * r0, az = z + Math.sin(a0) * r0;
+      const bx = x + Math.cos(a1) * r0, bz = z + Math.sin(a1) * r0;
+      const cx1 = x + Math.cos(a0) * r1, cz1 = z + Math.sin(a0) * r1;
+      const dx1 = x + Math.cos(a1) * r1, dz1 = z + Math.sin(a1) * r1;
+      const len = Math.hypot(bx - ax, bz - az);
+      const bays = Math.max(1, Math.round(len / bay));
+      batch.quad([ax, y0, az], [bx, y0, bz], [dx1, y1, dz1], [cx1, y1, cz1], color, Math.cos(am), 0, Math.sin(am),
+        [0, 0, bays, 0, bays, floors, 0, floors]);
+    }
+    if (!opts.noRoof) {
+      const rc = opts.roofColor ? rgb(opts.roofColor) : mul(color, 0.74);
+      for (let i = 0; i < sides; i++) {
+        const a0 = (i / sides) * Math.PI * 2, a1 = ((i + 1) / sides) * Math.PI * 2;
+        world.plain.tri(x, y1, z, x + Math.cos(a0) * r1, y1, z + Math.sin(a0) * r1,
+          x + Math.cos(a1) * r1, y1, z + Math.sin(a1) * r1, rc, 0, 1, 0);
+      }
+    }
+  }
+  function addPrism(world, ring, y0, y1, colorHex, opts) {
+    opts = opts || {};
+    const batch = opts.glass ? world.glass : world.wall;
+    const color = Array.isArray(colorHex) ? colorHex : rgb(colorHex);
+    const bay = opts.bay || 0.0031, floorH = opts.floorH || 0.0034;
+    const A = signedArea(ring);
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i], q = ring[(i + 1) % ring.length];
+      const dx = q[0] - p[0], dz = q[1] - p[1];
+      const l = Math.hypot(dx, dz); if (l < 1e-7) continue;
+      let nx = dz / l, nz = -dx / l;
+      if (A < 0) { nx = -nx; nz = -nz; }
+      addWall(batch, p[0], p[1], q[0], q[1], y0, y1, nx, nz, color, bay, floorH);
+    }
+    const faces = ringToShape(ring);
+    const rc = opts.roofColor ? rgb(opts.roofColor) : mul(color, 0.74);
+    for (let i = 0; i < faces.length; i++) {
+      const a = ring[faces[i][0]], b = ring[faces[i][1]], c = ring[faces[i][2]];
+      world.plain.tri(a[0], y1, a[1], b[0], y1, b[1], c[0], y1, c[1], rc, 0, 1, 0);
+    }
+  }
+
+  function addStadium(world, x, z, rx, rz, yaw, bowlH, colorHex, fieldHex) {
+    const plain = world.plain;
+    const c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
+    function T(lx, lz) { return [x + lx * c - lz * s, z + lx * s + lz * c]; }
+    const seat = rgb(colorHex), seatDark = mul(seat, 0.72), seatLight = mul(seat, 1.12);
+    const field = rgb(fieldHex);
+    const seg = 30;
+    for (let i = 0; i < seg; i++) {
+      const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2;
+      const p0 = T(Math.cos(a0) * rx * 0.66, Math.sin(a0) * rz * 0.66);
+      const p1 = T(Math.cos(a1) * rx * 0.66, Math.sin(a1) * rz * 0.66);
+      plain.tri(x, 0.0019, z, p0[0], 0.0019, p0[1], p1[0], 0.0019, p1[1], field, 0, 1, 0);
+    }
+    for (let i = 0; i < seg; i++) {
+      const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2;
+      const I0 = T(Math.cos(a0) * rx * 0.66, Math.sin(a0) * rz * 0.66);
+      const I1 = T(Math.cos(a1) * rx * 0.66, Math.sin(a1) * rz * 0.66);
+      const O0 = T(Math.cos(a0) * rx, Math.sin(a0) * rz);
+      const O1 = T(Math.cos(a1) * rx, Math.sin(a1) * rz);
+      const M0 = T(Math.cos(a0) * rx * 0.86, Math.sin(a0) * rz * 0.86);
+      const M1 = T(Math.cos(a1) * rx * 0.86, Math.sin(a1) * rz * 0.86);
+      const h = bowlH, hm = bowlH * 0.55;
+      plain.quad([I0[0], 0.0019, I0[1]], [I1[0], 0.0019, I1[1]], [M1[0], hm, M1[1]], [M0[0], hm, M0[1]],
+        seat, x - (I0[0] + I1[0]) / 2, 0, z - (I0[1] + I1[1]) / 2);
+      plain.quad([M0[0], hm, M0[1]], [M1[0], hm, M1[1]], [O1[0], h, O1[1]], [O0[0], h, O0[1]], seatLight, 0, 1, 0);
+      plain.quad([O0[0], 0, O0[1]], [O1[0], 0, O1[1]], [O1[0], h, O1[1]], [O0[0], h, O0[1]],
+        seatDark, O0[0] + O1[0] - 2 * x, 0, O0[1] + O1[1] - 2 * z);
+    }
+  }
+
+  function addBridge(world, a, b, widthM, deckY, towerHM, style, name) {
+    const A = P(a[0], a[1]), B = P(b[0], b[1]);
+    const dx = B[0] - A[0], dz = B[1] - A[1];
+    const len = Math.hypot(dx, dz); if (len < 0.05) return;
+    const ux = dx / len, uz = dz / len;
+    const px = -uz, pz = ux;
+    const w = widthM * 0.001;
+    const deckColor = rgb(C.bridgeDeck), towerCol = rgb(style === 'stone' ? C.bridgeStone : C.bridgeSteel);
+    const nSeg = Math.max(8, Math.round(len / 0.03));
+    function elev(t) { return deckY + Math.sin(t * Math.PI) * 0.003; }
+    const yaw = Math.atan2(pz, px);
+    for (let i = 0; i < nSeg; i++) {
+      const t0 = i / nSeg, t1 = (i + 1) / nSeg;
+      const x0 = A[0] + dx * t0, z0 = A[1] + dz * t0, y0 = elev(t0);
+      const x1 = A[0] + dx * t1, z1 = A[1] + dz * t1, y1 = elev(t1);
+      // deck
+      world.plain.quad([x0 + px * w / 2, y0, z0 + pz * w / 2], [x0 - px * w / 2, y0, z0 - pz * w / 2],
+        [x1 - px * w / 2, y1, z1 - pz * w / 2], [x1 + px * w / 2, y1, z1 + pz * w / 2], deckColor, 0, 1, 0);
+      world.plain.quad([x0 + px * w / 2, y0 - 0.004, z0 + pz * w / 2], [x1 + px * w / 2, y1 - 0.004, z1 + pz * w / 2],
+        [x1 + px * w / 2, y1, z1 + pz * w / 2], [x0 + px * w / 2, y0, z0 + pz * w / 2], deckColor, px, 0, pz);
+      world.plain.quad([x0 - px * w / 2, y0 - 0.004, z0 - pz * w / 2], [x1 - px * w / 2, y1 - 0.004, z1 - pz * w / 2],
+        [x1 - px * w / 2, y1, z1 - pz * w / 2], [x0 - px * w / 2, y0, z0 - pz * w / 2], deckColor, -px, 0, -pz);
+    }
+    const towerTs = style === 'stone' ? [0.18, 0.78] : [0.16, 0.82];
+    const towerH = towerHM * 0.001;
+    towerTs.forEach(function (t) {
+      const tx = A[0] + dx * t, tz = A[1] + dz * t;
+      const baseY = elev(t) - 0.02;
+      const topY = elev(t) + towerH;
+      const legW = w * 0.24, legD = w * 0.2;
+      const off = w * 0.55;
+      for (let sgn = -1; sgn <= 1; sgn += 2) {
+        const lx = tx + px * off * sgn, lz = tz + pz * off * sgn;
+        box(world.plain, lx, baseY, lz, legW, topY - baseY, legD, yaw, towerCol);
+        if (style === 'stone') box(world.plain, lx, topY, lz, legW * 0.68, 0.007, legD * 0.68, yaw, towerCol);
+      }
+      box(world.plain, tx, elev(t) - 0.006, tz, w * 1.45, 0.007, legD * 0.6, yaw, towerCol);
+      box(world.plain, tx, topY - 0.009, tz, w * 1.45, 0.009, legD * 0.6, yaw, towerCol);
+    });
+    // cables and suspenders
+    const cableY = deckY + towerH * 0.84;
+    const tT = towerTs[0], tT2 = towerTs[1];
+    const N = 44;
+    function cableYAt(t) {
+      if (t < tT) {
+        const u = t / tT;
+        return deckY + 0.006 + (cableY - deckY - 0.006) * Math.pow(1 - u, 2);
+      }
+      if (t > tT2) {
+        const u = (t - tT2) / (1 - tT2);
+        return deckY + 0.006 + (cableY - deckY - 0.006) * Math.pow(u, 2);
+      }
+      const u = (t - tT) / (tT2 - tT);
+      const sag = (cableY - deckY - 0.01) * 0.86;
+      return cableY - Math.sin(u * Math.PI) * sag;
+    }
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      const off = w * 0.5 * sgn;
+      let prev = null;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const cur = [A[0] + dx * t + px * off, cableYAt(t) + 0.003, A[1] + dz * t + pz * off];
+        if (prev) world.line.seg(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2]);
+        prev = cur;
+      }
+      for (let i = 0; i <= 14; i++) {
+        const t = tT + (tT2 - tT) * i / 14;
+        const cx = A[0] + dx * t + px * off, cz = A[1] + dz * t + pz * off;
+        world.line.seg(cx, cableYAt(t), cz, cx, elev(t) + 0.002, cz);
+      }
+    }
+    if (name) world.hotspots.push({ name: name, lat: (a[0] + b[0]) / 2, lon: (a[1] + b[1]) / 2, dist: 1.1 });
+  }
+
+  // ----------------------------------------------------------------- parks & trees
+  const PARKS = [
+    { name: 'Central Park', ring: [[40.7644, -73.9730], [40.7968, -73.9494], [40.7974, -73.9582], [40.7680, -73.9819]], trees: 1250 },
+    { name: 'Prospect Park', ring: [[40.6740, -73.9730], [40.6735, -73.9625], [40.6545, -73.9610], [40.6535, -73.9725]], trees: 480 },
+    { name: 'Bronx Park', ring: [[40.8450, -73.8850], [40.8720, -73.8800], [40.8720, -73.8680], [40.8450, -73.8700]], trees: 420 },
+    { name: 'Van Cortlandt Park', ring: [[40.8880, -73.8960], [40.9030, -73.8900], [40.9030, -73.8800], [40.8880, -73.8820]], trees: 300 },
+    { name: 'Pelham Bay Park', ring: [[40.8450, -73.8180], [40.8700, -73.8120], [40.8700, -73.7930], [40.8450, -73.7980]], trees: 380 },
+    { name: 'Flushing Meadows Corona Park', ring: [[40.7380, -73.8520], [40.7520, -73.8400], [40.7470, -73.8280], [40.7360, -73.8400]], trees: 200 },
+    { name: 'Forest Park', ring: [[40.6900, -73.8700], [40.7040, -73.8600], [40.7000, -73.8500], [40.6860, -73.8600]], trees: 280 },
+    { name: 'Inwood Hill Park', ring: [[40.8680, -73.9260], [40.8780, -73.9220], [40.8780, -73.9120], [40.8680, -73.9150]], trees: 200 },
+    { name: 'Battery Park', ring: [[40.7030, -74.0180], [40.7040, -74.0140], [40.6995, -74.0120], [40.6985, -74.0160]], trees: 50 },
+    { name: 'Green-Wood Cemetery', ring: [[40.6580, -74.0030], [40.6600, -73.9860], [40.6500, -73.9840], [40.6480, -74.0010]], trees: 240 },
+    { name: 'City Hall Park', ring: [[40.7135, -74.0080], [40.7140, -74.0048], [40.7118, -74.0042], [40.7116, -74.0075]], trees: 36 },
+    { name: 'McCarren Park', ring: [[40.7205, -73.9560], [40.7235, -73.9540], [40.7215, -73.9500], [40.7185, -73.9520]], trees: 24 }
+  ];
+  const WATER_PATCHES = [
+    { name: 'Reservoir', lat: 40.7887, lon: -73.9608, rx: 0.26, rz: 0.46 },
+    { name: 'The Lake', lat: 40.7792, lon: -73.9648, rx: 0.20, rz: 0.24 },
+    { name: 'Prospect Park Lake', lat: 40.6610, lon: -73.9687, rx: 0.20, rz: 0.28 },
+    { name: 'Turtle Pond', lat: 40.7886, lon: -73.9647, rx: 0.12, rz: 0.10 }
+  ];
+
+  function addParks(world) {
+    PARKS.forEach(function (pk) {
+      const ring = pk.ring.map(function (p) { return [X(p[1]), Z(p[0])]; });
+      const faces = ringToShape(ring);
+      for (let i = 0; i < faces.length; i++) {
+        const a = ring[faces[i][0]], b = ring[faces[i][1]], c = ring[faces[i][2]];
+        world.plain.tri(a[0], 0.0008, a[1], b[0], 0.0008, b[1], c[0], 0.0008, c[1], rgb(C.park), 0, 1, 0);
+      }
+      world.parkRings.push({ ring: ring, trees: pk.trees, name: pk.name });
+    });
+    WATER_PATCHES.forEach(function (wp) {
+      const cx = X(wp.lon), cz = Z(wp.lat);
+      const seg = 22;
+      for (let i = 0; i < seg; i++) {
+        const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2;
+        world.plain.tri(cx, 0.0012, cz,
+          cx + Math.cos(a0) * wp.rx, 0.0012, cz + Math.sin(a0) * wp.rz,
+          cx + Math.cos(a1) * wp.rx, 0.0012, cz + Math.sin(a1) * wp.rz, rgb(C.water), 0, 1, 0);
+      }
+    });
+  }
+
+  function treeAt(world, x, z, rng) {
+    const r = 0.0032 + rng() * 0.0024;
+    const th = 0.004 + rng() * 0.002;
+    const trunk = rgb(C.treeTrunk);
+    const leaf = rgb(rng() < 0.5 ? C.treeLeaf : C.treeLeaf2);
+    // trunk: 4-sided prism
+    for (let i = 0; i < 4; i++) {
+      const a0 = i / 4 * Math.PI * 2, a1 = (i + 1) / 4 * Math.PI * 2;
+      world.plain.quad(
+        [x + Math.cos(a0) * 0.0004, 0, z + Math.sin(a0) * 0.0004],
+        [x + Math.cos(a1) * 0.0004, 0, z + Math.sin(a1) * 0.0004],
+        [x + Math.cos(a1) * 0.0003, th, z + Math.sin(a1) * 0.0003],
+        [x + Math.cos(a0) * 0.0003, th, z + Math.sin(a0) * 0.0003],
+        trunk, Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)
+      );
+    }
+    lowSphere(world.plain, x, th + r * 0.75, z, r, leaf, 2, 5);
+  }
+
+  function addTrees(world) {
+    let count = 0;
+    world.parkRings.forEach(function (pk) {
+      const ring = pk.ring;
+      let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+      ring.forEach(function (p) {
+        if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+        if (p[1] < minZ) minZ = p[1]; if (p[1] > maxZ) maxZ = p[1];
+      });
+      let placed = 0, tries = 0;
+      while (placed < pk.trees && tries < pk.trees * 30) {
+        tries++;
+        const x = minX + world.rng() * (maxX - minX), z = minZ + world.rng() * (maxZ - minZ);
+        if (!pointInRing(x, z, ring)) continue;
+        if (world.keepOut.some(function (k) { const dx = x - k.x, dz = z - k.z; return dx * dx + dz * dz < k.r * k.r; })) continue;
+        treeAt(world, x, z, world.rng);
+        placed++; count++;
+      }
+    });
+    return count;
+  }
+
+  // ----------------------------------------------------------------- streets + hydrants
+  function addStreets(world, streets) {
+    const road = rgb(C.road);
+    const list = [];
+    let totalLen = 0;
+    for (let i = 0; i < streets.length; i++) {
+      const s = streets[i];
+      const pts = s.pts;
+      const xs = new Float32Array(pts.length * 2);
+      let len = 0;
+      for (let k = 0; k < pts.length; k++) {
+        const x = X(pts[k][0]), z = Z(pts[k][1]);
+        xs[k * 2] = x; xs[k * 2 + 1] = z;
+        if (k > 0) len += Math.hypot(x - xs[(k - 1) * 2], z - xs[(k - 1) * 2 + 1]);
+      }
+      if (len < 1e-4) continue;
+      list.push({ pts: xs, w: s.w, len: len });
+      totalLen += len;
+      for (let k = 1; k < pts.length; k++) {
+        world.line.seg(xs[(k - 1) * 2], 0.0022, xs[(k - 1) * 2 + 1], xs[k * 2], 0.0022, xs[k * 2 + 1]);
+      }
+      if (s.w >= 0.0095) {
+        const hw = s.w / 2;
+        for (let k = 1; k < pts.length; k++) {
+          const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
+          const x1 = xs[k * 2], z1 = xs[k * 2 + 1];
+          const dx = x1 - x0, dz = z1 - z0;
+          const l = Math.hypot(dx, dz) || 1;
+          const ux = dx / l, uz = dz / l, px = -uz * hw, pz = ux * hw;
+          const ax = x0 - ux * hw, az = z0 - uz * hw, bx = x1 + ux * hw, bz = z1 + uz * hw;
+          world.plain.quad(
+            [ax + px, 0.0014, az + pz], [ax - px, 0.0014, az - pz],
+            [bx - px, 0.0014, bz - pz], [bx + px, 0.0014, bz + pz],
+            road, 0, 1, 0, undefined, 0.96);
+        }
+      }
+    }
+    // hydrants spread evenly across every street (target 8,000)
+    const HYDRANTS = 8000;
+    const spacing = totalLen / HYDRANTS;
+    let acc = 0, next = spacing * 0.5, placed = 0;
+    const bodyCol = rgb(C.hydrant), capCol = rgb(C.hydrantCap);
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i];
+      const xs = st.pts;
+      for (let k = 1; k < xs.length / 2; k++) {
+        const x0 = xs[(k - 1) * 2], z0 = xs[(k - 1) * 2 + 1];
+        const x1 = xs[k * 2], z1 = xs[k * 2 + 1];
+        const dx = x1 - x0, dz = z1 - z0;
+        const l = Math.hypot(dx, dz); if (l < 1e-6) continue;
+        while (next <= acc + l) {
+          const t = (next - acc) / l;
+          const ux = dx / l, uz = dz / l;
+          const side = world.rng() < 0.5 ? 1 : -1;
+          const off = (st.w / 2 + 0.0006) * side;
+          const hx = x0 + dx * t - uz * off, hz = z0 + dz * t + ux * off;
+          revolve(world.plain, hx, 0, hz, 0.00026, 0.00023, 0.0006, 4, bodyCol);
+          revolve(world.plain, hx, 0.0006, hz, 0.0003, 0.00011, 0.00022, 4, capCol);
+          // side nozzles as one tiny bar
+          box(world.plain, hx, 0.00036, hz, 0.0006, 0.00013, 0.00016, Math.atan2(uz, ux), bodyCol);
+          placed++;
+          next += spacing;
+        }
+        acc += l;
+      }
+    }
+    return { length: totalLen, hydrants: placed, segments: list.length };
+  }
+
+  // ----------------------------------------------------------------- buildings
+  function addInterior(world, b, rng) {
+    const ring = b.ring, h = b.h;
+    const floors = Math.max(1, Math.round(h / 0.0034));
+    const fh = h / floors;
+    const cx = b.cx, cz = b.cz;
+    const inset = 0.0007;
+    const inner = ring.map(function (p) {
+      const dx = p[0] - cx, dz = p[1] - cz, l = Math.hypot(dx, dz) || 1;
+      return [p[0] - dx / l * inset, p[1] - dz / l * inset];
+    });
+    const faces = ringToShape(inner);
+    const floorCol = rgb(C.floor), core = rgb(C.core);
+    const f1 = rgb(C.furniture), f2 = rgb(C.furniture2);
+    let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    ring.forEach(function (p) {
+      if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minZ) minZ = p[1]; if (p[1] > maxZ) maxZ = p[1];
+    });
+    const cw = Math.max(0.0018, Math.min(0.005, (maxX - minX) * 0.22));
+    const cd = Math.max(0.0018, Math.min(0.005, (maxZ - minZ) * 0.22));
+    // the lift / stair core
+    box(world.plain, cx + 0.0003, 0, cz + 0.0003, cw, h - 0.0004, cd, 0, core);
+    for (let k = 1; k < floors; k++) {
+      const y = k * fh;
+      for (let i = 0; i < faces.length; i++) {
+        const a = inner[faces[i][0]], bb = inner[faces[i][1]], c = inner[faces[i][2]];
+        world.plain.tri(a[0], y, a[1], bb[0], y, bb[1], c[0], y, c[1], floorCol, 0, 1, 0);
+      }
+      const pieces = 2 + (rng() < 0.4 ? 1 : 0);
+      for (let j = 0; j < pieces; j++) {
+        let fx = cx, fz = cz, ok = false;
+        for (let tries = 0; tries < 6 && !ok; tries++) {
+          fx = cx + (rng() - 0.5) * (maxX - minX) * 0.72;
+          fz = cz + (rng() - 0.5) * (maxZ - minZ) * 0.72;
+          if (pointInRing(fx, fz, inner) && Math.hypot(fx - cx, fz - cz) > Math.max(cw, cd) * 0.85) ok = true;
+        }
+        if (!ok) continue;
+        box(world.plain, fx, y, fz, 0.0012 + rng() * 0.0012, 0.0006 + rng() * 0.0004, 0.0007 + rng() * 0.0008, rng() * Math.PI, rng() < 0.5 ? f1 : f2);
+      }
+      if (rng() < 0.55) {
+        const px = cx + (rng() - 0.5) * (maxX - minX) * 0.5, pz = cz + (rng() - 0.5) * (maxZ - minZ) * 0.5;
+        if (pointInRing(px, pz, inner)) box(world.plain, px, y, pz, 0.0005, fh - 0.0002, 0.0005, 0, core);
+      }
+    }
+    // lobby columns
+    for (let i = 0; i < 4; i++) {
+      const px = cx + (i % 2 === 0 ? -1 : 1) * Math.max(0.0011, (maxX - minX) * 0.17);
+      const pz = cz + (i < 2 ? -1 : 1) * Math.max(0.0011, (maxZ - minZ) * 0.17);
+      if (pointInRing(px, pz, inner)) box(world.plain, px, 0.0002, pz, 0.0006, Math.min(fh, 0.0028), 0.0006, 0, core);
+    }
+  }
+
+  function buildOneBuilding(world, b, hollow) {
+    const ring = b.ring, h = b.h;
+    if (ring.length < 3 || h <= 0) return;
+    const seed = hashStr(Math.round(b.cx * 10000) + ',' + Math.round(b.cz * 10000));
+    const rng = makeRng(seed);
+    const A = signedArea(ring);
+    const baseTone = WALL_TONES[seed % WALL_TONES.length];
+    const color = mul(rgb(baseTone), 0.93 + rng() * 0.14);
+    const roofColor = mul(color, 0.72);
+    const bay = 0.0030 + rng() * 0.0012;
+    const floorH = 0.0034;
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i], q = ring[(i + 1) % ring.length];
+      const dx = q[0] - p[0], dz = q[1] - p[1];
+      const l = Math.hypot(dx, dz); if (l < 1e-6) continue;
+      let nx = dz / l, nz = -dx / l;
+      if (A < 0) { nx = -nx; nz = -nz; }
+      addWall(world.wall, p[0], p[1], q[0], q[1], 0, h, nx, nz, color, bay, floorH);
+    }
+    const faces = ringToShape(ring);
+    const roofBatch = hollow ? world.roof : world.plain;
+    for (let i = 0; i < faces.length; i++) {
+      const a = ring[faces[i][0]], bb = ring[faces[i][1]], c = ring[faces[i][2]];
+      roofBatch.tri(a[0], h, a[1], bb[0], h, bb[1], c[0], h, c[1], roofColor, 0, 1, 0);
+    }
+    // the longest edge → front door & stoop
+    let bestI = -1, bestL = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i], q = ring[(i + 1) % ring.length];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l > bestL) { bestL = l; bestI = i; }
+    }
+    const p = ring[bestI], q = ring[(bestI + 1) % ring.length];
+    const edx = q[0] - p[0], edz = q[1] - p[1], el = Math.hypot(edx, edz) || 1;
+    let nx = edz / el, nz = -edx / el;
+    if (A < 0) { nx = -nx; nz = -nz; }
+    const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2;
+    const ux = edx / el, uz = edz / el;
+    const yawEdge = Math.atan2(uz, ux);
+
+    if (hollow || (b.area > 110 && rng() < 0.5 && bestL > 0.008)) {
+      const dw = 0.0011, dh = Math.min(0.0022, h * 0.85), o = 0.00035;
+      world.plain.quad(
+        [mx - ux * dw / 2 + nx * o, 0.0002, mz - uz * dw / 2 + nz * o],
+        [mx + ux * dw / 2 + nx * o, 0.0002, mz + uz * dw / 2 + nz * o],
+        [mx + ux * dw / 2 + nx * o, dh, mz + uz * dw / 2 + nz * o],
+        [mx - ux * dw / 2 + nx * o, dh, mz - uz * dw / 2 + nz * o],
+        rgb(C.door), nx, 0, nz
+      );
+      box(world.plain, mx - ux * (dw / 2 + 0.00012) + nx * 0.00028, 0, mz - uz * (dw / 2 + 0.00012) + nz * 0.00028,
+        0.00022, dh + 0.0002, 0.0003, yawEdge, rgb(C.stoop));
+      box(world.plain, mx + ux * (dw / 2 + 0.00012) + nx * 0.00028, 0, mz + uz * (dw / 2 + 0.00012) + nz * 0.00028,
+        0.00022, dh + 0.0002, 0.0003, yawEdge, rgb(C.stoop));
+      const steps = 3;
+      for (let s = 0; s < steps; s++) {
+        const out = 0.00035 + (s + 0.5) * 0.0005;
+        const sh = dh * (1 - s / steps) * 0.42 + 0.0002;
+        box(world.plain, mx + nx * out, 0, mz + nz * out, dw + 0.0007, sh, 0.0005, yawEdge, rgb(C.stoop));
+      }
+    }
+    if (hollow) addInterior(world, b, rng);
+    // rooftop water tank on some roofs
+    if (h > 0.014 && h < 0.11 && b.area > 150 && rng() < 0.16) {
+      let tx = b.cx, tz = b.cz;
+      for (let tries = 0; tries < 4; tries++) {
+        const a = rng() * Math.PI * 2, rr = Math.sqrt(rng()) * Math.sqrt(b.area) * 0.0003;
+        const px2 = b.cx + Math.cos(a) * rr, pz2 = b.cz + Math.sin(a) * rr;
+        if (pointInRing(px2, pz2, ring)) { tx = px2; tz = pz2; break; }
+      }
+      const r = 0.0018 + rng() * 0.0008;
+      revolve(world.plain, tx, h + 0.0006, tz, r, r * 0.92, 0.0034, 8, rgb(C.tank));
+      revolve(world.plain, tx, h + 0.004, tz, r * 1.1, 0, 0.0016, 8, rgb(C.tankRoof));
+    }
+    // parapet edge around the roof
+    if (hollow || (b.area > 600 && h > 0.03)) {
+      const edgeCol = mul(color, 0.8);
+      for (let i = 0; i < ring.length; i++) {
+        const p1 = ring[i], q1 = ring[(i + 1) % ring.length];
+        const dx = q1[0] - p1[0], dz = q1[1] - p1[1], l = Math.hypot(dx, dz);
+        if (l < 1e-5) continue;
+        box(world.roof, (p1[0] + q1[0]) / 2, h, (p1[1] + q1[1]) / 2, l, 0.0009, 0.0006, Math.atan2(dz, dx), edgeCol);
+      }
+    }
+  }
+
+  function addBuildings(world, pages) {
+    const raw = [];
+    const seen = new Set();
+    pages.forEach(function (j) {
+      j.forEach(function (f) {
+        const g = f.the_geom; if (!g) return;
+        const polys = g.type === 'MultiPolygon' ? g.coordinates : (g.type === 'Polygon' ? [g.coordinates] : []);
+        for (let pi = 0; pi < polys.length; pi++) {
+          const outer = polys[pi][0];
+          if (!outer || outer.length < 4) continue;
+          let ringLL = outer;
+          const f0 = ringLL[0], fl = ringLL[ringLL.length - 1];
+          if (f0[0] === fl[0] && f0[1] === fl[1]) ringLL = ringLL.slice(0, ringLL.length - 1);
+          const simp = simplifyRing(ringLL, 0.0000055);
+          if (simp.length < 3) continue;
+          const area = ringAreaM2(simp);
+          if (area < 30) continue;
+          let hm = (parseFloat(f.height_roof) || 0) * 0.3048;
+          if (!hm || hm < 3) hm = 6 + Math.min(40, Math.sqrt(area) * 0.25);
+          hm = Math.min(hm, 300);
+          const ring = simp.map(function (p) { return [X(p[0]), Z(p[1])]; });
+          let cx = 0, cz = 0;
+          ring.forEach(function (p) { cx += p[0]; cz += p[1]; });
+          cx /= ring.length; cz /= ring.length;
+          const key = Math.round(cx * 1200) + '_' + Math.round(cz * 1200);
+          if (seen.has(key)) continue;
+          let skip = false;
+          for (let k = 0; k < world.keepOut.length; k++) {
+            const ko = world.keepOut[k]; const dx = cx - ko.x, dz = cz - ko.z;
+            if (dx * dx + dz * dz < ko.r * ko.r) { skip = true; break; }
+          }
+          if (skip) continue;
+          seen.add(key);
+          raw.push({ ring: ring, area: area, h: hm * 0.001, cx: cx, cz: cz });
+        }
+      });
+    });
+    // pick the hollow (interior) buildings: the tallest roomy ones, spread around
+    const order = raw.slice().sort(function (a, b) {
+      return b.h * Math.sqrt(b.area) - a.h * Math.sqrt(a.area);
+    });
+    const hollowSet = new Set();
+    const chosen = [];
+    for (let i = 0; i < order.length && chosen.length < 130; i++) {
+      const b = order[i];
+      if (b.h < 0.026 || b.area < 300) continue;
+      let ok = true;
+      for (let k = 0; k < chosen.length; k++) {
+        const dx = b.cx - chosen[k].cx, dz = b.cz - chosen[k].cz;
+        if (dx * dx + dz * dz < 0.0009) { ok = false; break; }
+      }
+      if (!ok) continue;
+      chosen.push(b);
+      hollowSet.add(b);
+    }
+    raw.sort(function (a, b) { return b.h - a.h; });
+    let hollowBuilt = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const hollow = hollowSet.has(raw[i]);
+      buildOneBuilding(world, raw[i], hollow);
+      if (hollow) hollowBuilt++;
+    }
+    return { built: raw.length, hollow: hollowBuilt };
+  }
+
+  // ----------------------------------------------------------------- landmarks
+  function landmark(world, name, lat, lon, rM, dist, fn) {
+    const x = X(lon), z = Z(lat);
+    world.keepOut.push({ x: x, z: z, r: rM * 0.001 });
+    if (name) world.hotspots.push({ name: name, lat: lat, lon: lon, dist: dist || 0.8 });
+    if (fn) fn(x, z, world);
+  }
+  function strip(world, a, b, wM, colorHex, y) {
+    const A = P(a[0], a[1]), B = P(b[0], b[1]);
+    const dx = B[0] - A[0], dz = B[1] - A[1], l = Math.hypot(dx, dz); if (l < 1e-5) return;
+    const ux = dx / l, uz = dz / l, hw = (wM * 0.001) / 2;
+    world.plain.quad(
+      [A[0] - uz * hw, y, A[1] + ux * hw], [A[0] + uz * hw, y, A[1] - ux * hw],
+      [B[0] + uz * hw, y, B[1] - ux * hw], [B[0] - uz * hw, y, B[1] + ux * hw],
+      rgb(colorHex), 0, 1, 0
+    );
+  }
+
+  function addLandmarks(world) {
+    const G = -0.506; // the Manhattan avenue / street grid is rotated ~29 degrees
+    const cream = 0xd8d2c4, stone = 0xcbc4b6, paleStone = 0xdcd6c9, brick = 0xbb9f8c;
+    const steel = 0xbcbfbc, darkSteel = 0x8e928f, copper = 0x8fa392, verdigris = 0x9db2a3;
+    const glassT = rgb(GLASS_TONES[1]);
+    const tan = 0xc7b8a3;
+
+    // borough jump points
+    world.hotspots.push({ name: 'Manhattan', lat: 40.758, lon: -73.978, dist: 5.5 });
+    world.hotspots.push({ name: 'Bronx', lat: 40.845, lon: -73.87, dist: 5.0 });
+    world.hotspots.push({ name: 'Brooklyn', lat: 40.66, lon: -73.95, dist: 5.0 });
+    world.hotspots.push({ name: 'Queens', lat: 40.73, lon: -73.83, dist: 6.0 });
+    world.hotspots.push({ name: 'Yonkers', lat: 40.935, lon: -73.89, dist: 4.0 });
+
+    // ---- Empire State Building (40.74844, -73.98566) 443 m
+    landmark(world, 'Empire State Building', 40.74844, -73.98566, 75, 0.75, function (x, z) {
+      addTower(world, x, z, 0.130, 0.057, 0, 0.026, G, stone);
+      addTower(world, x, z, 0.098, 0.050, 0.026, 0.062, G, stone);
+      addTower(world, x, z, 0.070, 0.044, 0.088, 0.126, G, stone);
+      addTower(world, x, z, 0.046, 0.034, 0.214, 0.140, G, stone);
+      addTower(world, x, z, 0.032, 0.026, 0.354, 0.034, G, steel);
+      addTower(world, x, z, 0.022, 0.018, 0.388, 0.016, G, steel);
+      revolve(world.plain, x, 0.404, z, 0.008, 0.004, 0.028, 8, rgb(steel));
+      revolve(world.plain, x, 0.432, z, 0.002, 0, 0.011, 6, rgb(steel));
+    });
+
+    // ---- Chrysler Building (40.75162, -73.97551) 319 m
+    landmark(world, 'Chrysler Building', 40.75162, -73.97551, 45, 0.55, function (x, z) {
+      addTower(world, x, z, 0.062, 0.062, 0, 0.045, G, stone);
+      addTower(world, x, z, 0.050, 0.050, 0.045, 0.165, G, paleStone);
+      addTower(world, x, z, 0.056, 0.056, 0.210, 0.014, G, steel);
+      addTower(world, x, z, 0.046, 0.046, 0.224, 0.010, G, steel);
+      addTower(world, x, z, 0.036, 0.036, 0.234, 0.008, G, steel);
+      addTower(world, x, z, 0.026, 0.026, 0.242, 0.007, G, steel);
+      addTower(world, x, z, 0.018, 0.018, 0.249, 0.006, G, steel);
+      revolve(world.plain, x, 0.255, z, 0.0105, 0.003, 0.022, 8, rgb(steel));
+      revolve(world.plain, x, 0.277, z, 0.003, 0, 0.042, 6, rgb(steel));
+    });
+
+    // ---- One World Trade Center (40.71274, -74.01338) 541 m
+    landmark(world, 'One World Trade Center', 40.71274, -74.01338, 42, 0.55, function (x, z) {
+      addTower(world, x, z, 0.061, 0.061, 0, 0.057, G, glassT, { glass: true, bay: 0.0040, floorH: 0.0042 });
+      const y0 = 0.057, y1 = 0.417;
+      const a = 0.061, b = 0.061 / Math.SQRT2;
+      const cc = Math.cos(G), ss = Math.sin(G);
+      function TP(lx, lz) { return [x + lx * cc - lz * ss, z + lx * ss + lz * cc]; }
+      const B = [TP(-a / 2, -a / 2), TP(a / 2, -a / 2), TP(a / 2, a / 2), TP(-a / 2, a / 2)];
+      const T = [TP(0, -b / 2), TP(b / 2, 0), TP(0, b / 2), TP(-b / 2, 0)];
+      const floors = Math.round((y1 - y0) / 0.0042);
+      function face(p1, p2, apex) {
+        const midx = (p1[0] + p2[0]) / 2 - x, midz = (p1[1] + p2[1]) / 2 - z;
+        const bays = Math.max(1, Math.round(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 0.004));
+        world.glass.tri(p1[0], y0, p1[1], p2[0], y0, p2[1], apex[0], y1, apex[1], glassT,
+          midx, 0, midz, [0, 0, bays, 0, bays / 2, floors]);
+      }
+      for (let i = 0; i < 4; i++) {
+        face(B[i], B[(i + 1) % 4], T[i]);
+        face(B[i], T[i], T[(i + 3) % 4]);
+      }
+      // top parapet & spire onto 541 m
+      world.plain.quad([T[0][0], y1, T[0][1]], [T[1][0], y1, T[1][1]], [T[2][0], y1, T[2][1]], [T[3][0], y1, T[3][1]], mul(glassT, 0.8), 0, 1, 0);
+      revolve(world.plain, x, 0.417, z, 0.004, 0.0016, 0.055, 8, rgb(darkSteel));
+      revolve(world.plain, x, 0.472, z, 0.0011, 0.0007, 0.056, 6, rgb(darkSteel));
+      revolve(world.plain, x, 0.528, z, 0.0007, 0, 0.013, 6, rgb(darkSteel));
+    });
+
+    // ---- the supertall slender towers on "Billionaires' Row"
+    landmark(world, '432 Park Avenue', 40.76170, -73.97193, 30, 0.5, function (x, z) {
+      addTower(world, x, z, 0.029, 0.029, 0, 0.426, G, paleStone, { bay: 0.0036, floorH: 0.0046 });
+      addTower(world, x, z, 0.022, 0.022, 0.426, 0.010, G, paleStone);
+    });
+    landmark(world, 'Central Park Tower', 40.76631, -73.98097, 34, 0.5, function (x, z) {
+      addTower(world, x, z, 0.042, 0.032, 0, 0.430, G, glassT, { glass: true, bay: 0.0036, floorH: 0.0040 });
+      addTower(world, x, z, 0.030, 0.024, 0.430, 0.042, G, glassT, { glass: true, bay: 0.0036, floorH: 0.0040 });
+    });
+    landmark(world, '111 West 57th Street', 40.76467, -73.97774, 24, 0.45, function (x, z) {
+      addTower(world, x, z, 0.027, 0.019, 0, 0.330, G, paleStone, { bay: 0.0030, floorH: 0.0038 });
+      addTower(world, x, z, 0.021, 0.015, 0.330, 0.105, G, paleStone, { bay: 0.0030, floorH: 0.0038 });
+    });
+    landmark(world, 'One Vanderbilt', 40.75302, -73.97868, 40, 0.5, function (x, z) {
+      addTower(world, x, z, 0.045, 0.038, 0, 0.330, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      addTower(world, x, z, 0.036, 0.030, 0.330, 0.045, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      addTower(world, x, z, 0.026, 0.022, 0.375, 0.030, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      addTower(world, x, z, 0.016, 0.014, 0.405, 0.022, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+    });
+    landmark(world, 'Bank of America Tower', 40.75565, -73.98479, 40, 0.5, function (x, z) {
+      addTower(world, x, z, 0.052, 0.052, 0, 0.060, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      addTower(world, x, z, 0.045, 0.045, 0.060, 0.240, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      addTower(world, x, z, 0.032, 0.030, 0.300, 0.040, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      revolve(world.plain, x, 0.340, z, 0.0025, 0.0008, 0.026, 6, rgb(darkSteel));
+    });
+    landmark(world, '30 Rockefeller Plaza', 40.75918, -73.97945, 55, 0.6, function (x, z) {
+      addTower(world, x, z, 0.060, 0.098, 0, 0.030, G, stone);
+      addTower(world, x, z, 0.046, 0.086, 0.030, 0.229, G, stone);
+      addTower(world, x, z, 0.030, 0.060, 0.259, 0.020, G, stone);
+    });
+
+    // ---- Hudson Yards
+    landmark(world, '30 Hudson Yards', 40.75388, -74.00137, 45, 0.55, function (x, z) {
+      addTower(world, x, z, 0.046, 0.046, 0, 0.330, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      addTower(world, x, z, 0.038, 0.038, 0.330, 0.040, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      addTower(world, x, z, 0.026, 0.026, 0.370, 0.017, G, glassT, { glass: true, bay: 0.0038, floorH: 0.0040 });
+      // the Edge sky deck: a triangular glass balcony hanging off the corner
+      const ex = x + 0.032, ez = z + 0.012, ey = 0.333;
+      const edgeCol = rgb(GLASS_TONES[2]);
+      world.plain.tri(ex, ey, ez, ex + 0.020, ey, ez - 0.016, ex + 0.008, ey, ez - 0.030, edgeCol, 0, 1, 0);
+      world.plain.tri(ex, ey - 0.0006, ez, ex + 0.020, ey - 0.0006, ez - 0.016, ex + 0.008, ey - 0.0006, ez - 0.030, mul(edgeCol, 0.7), 0, -1, 0);
+    });
+    landmark(world, '10 Hudson Yards', 40.75271, -74.00163, 40, 0.5, function (x, z) {
+      addTower(world, x, z, 0.045, 0.040, 0, 0.268, G, glassT, { glass: true });
+      addTower(world, x, z, 0.032, 0.028, 0.268, 0.020, G, glassT, { glass: true });
+    });
+
+    // ---- the rest of the downtown / midtown skyline
+    landmark(world, '3 World Trade Center', 40.71063, -74.01177, 42, 0.55, function (x, z) {
+      addTower(world, x, z, 0.052, 0.052, 0, 0.230, G, glassT, { glass: true });
+      addTower(world, x, z, 0.044, 0.044, 0.230, 0.060, G, glassT, { glass: true });
+      addTower(world, x, z, 0.034, 0.034, 0.290, 0.039, G, glassT, { glass: true });
+    });
+    landmark(world, '4 World Trade Center', 40.70995, -74.01203, 42, 0.55, function (x, z) {
+      addTower(world, x, z, 0.052, 0.052, 0, 0.270, G, glassT, { glass: true });
+      addTower(world, x, z, 0.040, 0.040, 0.270, 0.028, G, glassT, { glass: true });
+    });
+    landmark(world, '7 World Trade Center', 40.71332, -74.01217, 40, 0.5, function (x, z) {
+      addTower(world, x, z, 0.048, 0.044, 0, 0.200, G, glassT, { glass: true });
+      addTower(world, x, z, 0.036, 0.032, 0.200, 0.026, G, glassT, { glass: true });
+    });
+    landmark(world, 'Woolworth Building', 40.71239, -74.00640, 42, 0.5, function (x, z) {
+      addTower(world, x, z, 0.062, 0.062, 0, 0.030, G, paleStone);
+      addTower(world, x, z, 0.042, 0.042, 0.030, 0.120, G, paleStone);
+      addTower(world, x, z, 0.030, 0.030, 0.150, 0.060, G, paleStone);
+      addTower(world, x, z, 0.022, 0.022, 0.210, 0.018, G, copper);
+      revolve(world.plain, x, 0.228, z, 0.006, 0, 0.013, 6, rgb(copper));
+    });
+    landmark(world, '70 Pine Street', 40.70629, -74.00624, 34, 0.5, function (x, z) {
+      addTower(world, x, z, 0.050, 0.050, 0, 0.040, G, stone);
+      addTower(world, x, z, 0.040, 0.040, 0.040, 0.160, G, stone);
+      addTower(world, x, z, 0.030, 0.030, 0.200, 0.050, G, stone);
+      addTower(world, x, z, 0.020, 0.020, 0.250, 0.020, G, stone);
+      revolve(world.plain, x, 0.270, z, 0.005, 0, 0.022, 6, rgb(steel));
+    });
+    landmark(world, '40 Wall Street', 40.70732, -74.01027, 40, 0.5, function (x, z) {
+      addTower(world, x, z, 0.052, 0.052, 0, 0.036, G, stone);
+      addTower(world, x, z, 0.038, 0.038, 0.036, 0.150, G, stone);
+      addTower(world, x, z, 0.030, 0.030, 0.186, 0.035, G, stone);
+      addTower(world, x, z, 0.024, 0.024, 0.221, 0.025, G, stone);
+      addTower(world, x, z, 0.020, 0.020, 0.246, 0.037, G, copper, { pyramid: 0.030 });
+    });
+    landmark(world, 'Citigroup Center', 40.75852, -73.97237, 42, 0.5, function (x, z) {
+      addTower(world, x, z, 0.042, 0.042, 0, 0.249, G, paleStone);
+      // its famous 45-degree slanted roof
+      const cc = Math.cos(G), ss = Math.sin(G), hw = 0.021;
+      function TP(lx, lz) { return [x + lx * cc - lz * ss, z + lx * ss + lz * cc]; }
+      const b0 = TP(-hw, -hw), b1 = TP(hw, -hw), b2 = TP(hw, hw), b3 = TP(-hw, hw);
+      const yb = 0.249, yt = 0.279;
+      world.plain.tri(b0[0], yb, b0[1], b1[0], yb, b1[1], b1[0], yt, b1[1], rgb(paleStone), 0, 1, 0);
+      world.plain.tri(b0[0], yb, b0[1], b1[0], yt, b1[1], b0[0], yt, b0[1], rgb(paleStone), 0, 1, 0);
+      world.plain.tri(b2[0], yb, b2[1], b3[0], yb, b3[1], b3[0], yt, b3[1], mul(rgb(paleStone), 0.8), 0, 1, 0);
+    });
+    landmark(world, '8 Spruce Street', 40.71129, -74.00642, 34, 0.5, function (x, z) {
+      for (let i = 0; i < 8; i++) {
+        const y0 = i * 0.0331;
+        const w = 0.040 - i * 0.0018, d = 0.030 - i * 0.0012;
+        addTower(world, x + (i % 2 ? 0.001 : -0.001), z, w, d, y0, 0.0331, G + (i % 2 ? 0.05 : -0.05), rgb(glassT), { glass: true, bay: 0.0034, floorH: 0.0034 });
+      }
+    });
+    landmark(world, 'One Times Square', 40.75805, -73.98524, 22, 0.35, function (x, z) {
+      addTower(world, x, z, 0.022, 0.022, 0, 0.100, G, stone);
+      // the billboards: stacked panels on the south and north faces
+      const cols = [0xb0a394, 0xa98f7d, 0x8f9a9a, 0xbcb6a8];
+      for (let i = 0; i < 4; i++) {
+        const yy = i * 0.020;
+        world.plain.quad([x - 0.010, yy + 0.002, z + 0.0115], [x + 0.010, yy + 0.002, z + 0.0115],
+          [x + 0.010, yy + 0.018, z + 0.0115], [x - 0.010, yy + 0.018, z + 0.0115], rgb(cols[i]), 0, 0, 1);
+        world.plain.quad([x - 0.010, yy + 0.002, z - 0.0115], [x + 0.010, yy + 0.002, z - 0.0115],
+          [x + 0.010, yy + 0.018, z - 0.0115], [x - 0.010, yy + 0.018, z - 0.0115], rgb(cols[3 - i]), 0, 0, -1);
+      }
+    });
+    world.hotspots.push({ name: 'Times Square', lat: 40.7580, lon: -73.9855, dist: 0.4 });
+
+    // ---- Flatiron Building (triangular, 87 m)
+    landmark(world, 'Flatiron Building', 40.74108, -73.98964, 40, 0.35, function (x, z) {
+      const ring = [[40.74060, -73.98830], [40.74085, -73.99010], [40.74135, -73.98935]].map(function (p) { return [X(p[1]), Z(p[0])]; });
+      addPrism(world, ring, 0, 0.087, paleStone);
+      box(world.plain, x, 0.087, z, 0.020, 0.0012, 0.010, G, rgb(mul(rgb(paleStone), 0.76)));
+    });
+
+    // ---- Grand Central Terminal + MetLife Building
+    landmark(world, 'Grand Central Terminal', 40.75273, -73.97721, 85, 0.4, function (x, z) {
+      addTower(world, x, z, 0.140, 0.080, 0, 0.034, G, stone);
+      addTower(world, x, z, 0.050, 0.050, 0.034, 0.014, G, paleStone);
+      // the big arched window and the three columns on the 42nd St front
+      const cc = Math.cos(G), ss = Math.sin(G);
+      function TP(lx, lz) { return [x + lx * cc - lz * ss, z + lx * ss + lz * cc]; }
+      const fz = 0.041, fw = 0.018;
+      const w0 = TP(-fw, fz), w1 = TP(fw, fz), w2 = TP(fw * 0.5, fz), w3 = TP(-fw * 0.5, fz);
+      world.plain.quad([w0[0], 0.008, w0[1]], [w1[0], 0.008, w1[1]], [w1[0], 0.026, w1[1]], [w0[0], 0.026, w0[1]], rgb(0x3b3d3c), 0, 0, 1);
+      world.plain.tri(w0[0], 0.026, w0[1], w1[0], 0.026, w1[1], w2[0], 0.034, w2[1], rgb(0x3b3d3c), 0, 0, 1);
+      for (let i = -2; i <= 2; i++) {
+        const p = TP(i * 0.010, fz + 0.004);
+        revolve(world.plain, p[0], 0, p[1], 0.0014, 0.0014, 0.030, 6, rgb(paleStone));
+      }
+      // the MetLife building rising behind the terminal
+      const mx = x + cc * (-0.020) - ss * 0.0, mz = z + ss * (-0.020);
+      addTower(world, mx + 0.006, mz - 0.018, 0.055, 0.028, 0, 0.246, G, rgb(GLASS_TONES[3]), { glass: true });
+      addTower(world, mx + 0.006, mz - 0.018, 0.040, 0.024, 0.246, 0.030, G, stone);
+    });
+
+    // ---- New York Public Library (main branch) & Bryant Park
+    landmark(world, 'New York Public Library', 40.75318, -73.98225, 70, 0.4, function (x, z) {
+      addTower(world, x, z, 0.110, 0.055, 0, 0.026, G, paleStone);
+      addTower(world, x, z, 0.020, 0.060, 0.026, 0.004, G, paleStone);
+      const cc = Math.cos(G), ss = Math.sin(G);
+      for (let i = -3; i <= 3; i++) {
+        const lx = i * 0.014, lz = 0.029;
+        const px = x + lx * cc - lz * ss, pz = z + lx * ss + lz * cc;
+        revolve(world.plain, px, 0.002, pz, 0.0013, 0.0013, 0.024, 6, rgb(paleStone));
+      }
+    });
+
+    // ---- St. Patrick's Cathedral
+    landmark(world, "St. Patrick's Cathedral", 40.75848, -73.97576, 45, 0.4, function (x, z) {
+      const cc = Math.cos(G), ss = Math.sin(G);
+      function TP(lx, lz) { return [x + lx * cc - lz * ss, z + lx * ss + lz * cc]; }
+      addTower(world, x, z, 0.076, 0.040, 0, 0.030, G, paleStone);
+      addTower(world, x, z, 0.044, 0.030, 0.030, 0.014, G, paleStone);
+      for (let sgn = -1; sgn <= 1; sgn += 2) {
+        const t = TP(sgn * 0.026, 0.020);
+        addTower(world, t[0], t[1], 0.012, 0.012, 0, 0.046, G, paleStone);
+        revolve(world.plain, t[0], 0.046, t[1], 0.0075, 0, 0.058, 6, rgb(paleStone));
+      }
+      revolve(world.plain, x, 0.060, z, 0.010, 0, 0.010, 6, rgb(paleStone));
+    });
+
+    // ---- United Nations headquarters
+    landmark(world, 'United Nations Headquarters', 40.74895, -73.96802, 55, 0.45, function (x, z) {
+      addTower(world, x, z, 0.088, 0.022, 0, 0.154, G, glassT, { glass: true, bay: 0.0034, floorH: 0.0038 });
+      addTower(world, x, z, 0.060, 0.040, 0, 0.016, G + 0.3, stone);
+      addRoundTower(world, x + 0.010, z - 0.032, 0.016, 0.020, 0.016, 0.012, 14, stone);
+      addRoundTower(world, x + 0.010, z - 0.032, 0.028, 0.012, 0.001, 0.012, 12, stone);
+    });
+
+    // ---- The Plaza Hotel
+    landmark(world, 'The Plaza Hotel', 40.76454, -73.97450, 40, 0.45, function (x, z) {
+      addTower(world, x, z, 0.060, 0.042, 0, 0.056, G, cream);
+      addTower(world, x, z, 0.050, 0.032, 0.056, 0.012, G, cream, { pyramid: 0.010 });
+      addTower(world, x, z, 0.020, 0.020, 0.056, 0.020, G, copper, { pyramid: 0.014 });
+    });
+
+    // ---- Metropolitan Museum of Art & American Museum of Natural History
+    landmark(world, 'Metropolitan Museum of Art', 40.77944, -73.96324, 120, 0.45, function (x, z) {
+      const cc = Math.cos(G), ss = Math.sin(G);
+      // the Met's long axis runs along 5th Avenue (local z)
+      addTower(world, x, z, 0.070, 0.220, 0, 0.024, G, paleStone);
+      addTower(world, x, z, 0.040, 0.050, 0.006, 0.010, G, paleStone);
+      // the wide front steps on the park side (west)
+      const lx = -0.036;
+      world.plain.quad(
+        [x + lx * cc - (-0.09) * ss, 0.003, z + lx * ss + (-0.09) * cc],
+        [x + lx * cc - 0.09 * ss, 0.003, z + lx * ss + 0.09 * cc],
+        [x + (lx - 0.014) * cc - 0.09 * ss, 0.0008, z + (lx - 0.014) * ss + 0.09 * cc],
+        [x + (lx - 0.014) * cc - (-0.09) * ss, 0.0008, z + (lx - 0.014) * ss + (-0.09) * cc],
+        rgb(C.stoop), 0, 1, 0);
+    });
+    landmark(world, 'American Museum of Natural History', 40.7813, -73.9739, 115, 0.45, function (x, z) {
+      addTower(world, x, z, 0.070, 0.190, 0, 0.026, G, stone);
+      addRoundTower(world, x + 0.010, z - 0.020, 0.026, 0.016, 0.012, 0.012, 14, stone);
+      addTower(world, x - 0.030, z, 0.030, 0.060, 0.026, 0.010, G, stone);
+    });
+
+    // ---- Solomon R. Guggenheim Museum (the spiral)
+    landmark(world, 'Guggenheim Museum', 40.78297, -73.95899, 30, 0.4, function (x, z) {
+      for (let i = 0; i < 5; i++) {
+        const r = 0.024 - i * 0.003;
+        revolve(world.plain, x + i * 0.0004, i * 0.005, z, r, r, 0.006, 18, rgb(cream));
+      }
+      revolve(world.plain, x, 0.030, z, 0.011, 0.004, 0.006, 12, rgb(cream));
+    });
+
+    // ---- Madison Square Garden, One Penn Plaza
+    landmark(world, 'Madison Square Garden', 40.75047, -73.99339, 90, 0.5, function (x, z) {
+      addRoundTower(world, x, z, 0, 0.062, 0.062, 0.044, 24, cream);
+      revolve(world.plain, x, 0.044, z, 0.062, 0.030, 0.012, 24, rgb(0x8d877c));
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2;
+        revolve(world.plain, x + Math.cos(a) * 0.060, 0, z + Math.sin(a) * 0.060, 0.002, 0.002, 0.046, 6, rgb(stone));
+      }
+    });
+    landmark(world, 'One Penn Plaza', 40.75093, -73.99264, 38, 0.45, function (x, z) {
+      addTower(world, x, z, 0.042, 0.042, 0, 0.229, G, stone);
+    });
+
+    // ---- Brookfield Place (the World Financial Center) on the Hudson
+    landmark(world, null, 40.7130, -74.0152, 0, 0, function (x, z) {
+      const specs = [
+        [40.7142, -74.0157, 0.176], [40.7131, -74.0156, 0.197],
+        [40.7121, -74.0148, 0.226], [40.7112, -74.0149, 0.176]
+      ];
+      specs.forEach(function (s, i) {
+        const px = X(s[1]), pz = Z(s[0]);
+        addTower(world, px, pz, 0.034, 0.034, 0, s[2], 0.35, rgb(GLASS_TONES[0]), { glass: true });
+        if (i % 2 === 0) addTower(world, px, pz, 0.024, 0.024, s[2], 0.010, 0.35, stone, { pyramid: 0.014 });
+      });
+    });
+
+    // ---- 9/11 Memorial pools
+    landmark(world, '9/11 Memorial', 40.71155, -74.01340, 0, 0.4, function (x, z) {
+      const stoneCol = rgb(0xb3ac9f);
+      box(world.plain, x, 0.0004, z, 0.090, 0.0009, 0.090, 0, stoneCol);
+      const pools = [
+        [40.71167, -74.01390], [40.71146, -74.01301], [40.71170, -74.01285]
+      ];
+      pools.forEach(function (pl) {
+        const px = X(pl[1]), pz = Z(pl[0]);
+        box(world.plain, px, 0.0012, pz, 0.013, 0.0008, 0.013, 0, rgb(0x38393a), rgb(0x5b6266));
+      });
+    });
+
+    // ---- City Hall
+    landmark(world, 'City Hall', 40.71279, -74.00618, 45, 0.35, function (x, z) {
+      addTower(world, x, z, 0.060, 0.030, 0, 0.015, G, paleStone);
+      addTower(world, x, z, 0.026, 0.026, 0.015, 0.014, G, paleStone);
+      addRoundTower(world, x, z, 0.029, 0.006, 0.004, 0.016, 8, paleStone);
+      revolve(world.plain, x, 0.045, z, 0.002, 0, 0.010, 6, rgb(paleStone));
+    });
+
+    // ---- Statue of Liberty (on Liberty Island)
+    landmark(world, 'Statue of Liberty', 40.68925, -74.04450, 40, 0.35, function (x, z) {
+      // the star fort / pedestal
+      addRoundTower(world, x, z, 0, 0.012, 0.011, 0.004, 10, stone);
+      addTower(world, x, z, 0.008, 0.008, 0.004, 0.014, 0.78, stone);
+      addTower(world, x, z, 0.006, 0.006, 0.018, 0.012, 0.78, paleStone);
+      addTower(world, x, z, 0.010, 0.010, 0.030, 0.003, 0.78, paleStone);
+      // the statue: robe, torso, head, crown, raised arm and torch, tablet
+      addRoundTower(world, x, z, 0.033, 0.0042, 0.0028, 0.019, 8, verdigris);
+      addRoundTower(world, x, z, 0.052, 0.0028, 0.0022, 0.008, 8, verdigris);
+      lowSphere(world.plain, x, 0.063, z, 0.0023, rgb(verdigris), 3, 6);
+      for (let i = 0; i < 5; i++) {
+        const a = i / 5 * Math.PI * 2;
+        world.plain.tri(x + Math.cos(a) * 0.0022, 0.0645, z + Math.sin(a) * 0.0022,
+          x + Math.cos(a + 0.5) * 0.0022, 0.0645, z + Math.sin(a + 0.5) * 0.0022,
+          x + Math.cos(a + 0.25) * 0.005, 0.069, z + Math.sin(a + 0.25) * 0.005, rgb(verdigris), Math.cos(a), 0.4, Math.sin(a));
+      }
+      // raised right arm & torch
+      box(world.plain, x + 0.0035, 0.056, z, 0.0012, 0.010, 0.0012, 0, verdigris);
+      revolve(world.plain, x + 0.0035, 0.066, z, 0.0010, 0.0016, 0.0022, 6, rgb(verdigris));
+      revolve(world.plain, x + 0.0035, 0.0685, z, 0.0010, 0, 0.0026, 6, rgb(0xc9c1b0));
+      // tablet in the left arm
+      box(world.plain, x - 0.0035, 0.040, z, 0.0010, 0.006, 0.0026, 0.3, verdigris);
+    });
+
+    // ---- Ellis Island & Governors Island
+    landmark(world, 'Ellis Island', 40.69945, -74.03955, 40, 0.35, function (x, z) {
+      addTower(world, x, z, 0.058, 0.040, 0, 0.012, 0.2, brick);
+      addRoundTower(world, x, z, 0.012, 0.009, 0.006, 0.010, 10, brick);
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + 0.4;
+        addTower(world, x + Math.cos(a) * 0.026, z + Math.sin(a) * 0.026, 0.018, 0.012, 0, 0.008, a, brick);
+      }
+    });
+    landmark(world, 'Governors Island', 40.68975, -74.01675, 0, 0, function (x, z) {
+      addRoundTower(world, x, z, 0, 0.011, 0.010, 0.005, 12, stone);
+      addTower(world, x + 0.018, z + 0.012, 0.010, 0.014, 0, 0.007, 0.3, brick);
+    });
+
+    // ---- Yankee Stadium (Bronx)
+    landmark(world, 'Yankee Stadium', 40.82965, -73.92618, 0, 0.9, function (x, z) {
+      addStadium(world, x, z, 0.105, 0.115, 0.5, 0.030, 0xcbc4b6, 0x9aa68a);
+      // the facade and lights
+      box(world.plain, x, 0.030, z, 0.020, 0.020, 0.070, 0.5, rgb(0xb9b3a6));
+      for (let i = -1; i <= 1; i += 2) {
+        box(world.plain, x + i * 0.050, 0.040, z - 0.045, 0.002, 0.030, 0.002, 0, rgb(darkSteel));
+        box(world.plain, x + i * 0.050, 0.070, z - 0.045, 0.008, 0.006, 0.003, 0.5, rgb(0xdcd6c9));
+      }
+    });
+
+    // ---- Citi Field (Queens)
+    landmark(world, 'Citi Field', 40.75709, -73.84566, 0, 0.9, function (x, z) {
+      addStadium(world, x, z, 0.110, 0.100, -0.35, 0.030, 0xb9a898, 0x9aa68a);
+      box(world.plain, x - 0.02, 0, z + 0.05, 0.070, 0.028, 0.030, -0.35, rgb(brick));
+      // scoreboard
+      box(world.plain, x + 0.025, 0.030, z - 0.035, 0.018, 0.020, 0.004, -0.35, rgb(0x4a4d4c));
+    });
+
+    // ---- Barclays Center (Brooklyn)
+    landmark(world, 'Barclays Center', 40.68265, -73.97534, 0, 0.55, function (x, z) {
+      addRoundTower(world, x, z, 0, 0.060, 0.058, 0.026, 24, brick);
+      revolve(world.plain, x, 0.026, z, 0.058, 0.050, 0.004, 24, rgb(0x7c756a));
+      // the oculus ring over the plaza
+      for (let i = 0; i < 16; i++) {
+        const a = i / 16 * Math.PI * 2;
+        const px = x + Math.cos(a) * 0.070, pz = z + Math.sin(a) * 0.070;
+        box(world.plain, px, 0, pz, 0.004, 0.004, 0.010, a, rgb(darkSteel));
+      }
+      box(world.plain, x, 0.026, z, 0.030, 0.004, 0.030, 0, rgb(0x9a9488));
+    });
+
+    // ---- Unisphere (Flushing Meadows)
+    landmark(world, 'Unisphere', 40.7460, -73.8446, 60, 0.4, function (x, z) {
+      lowSphere(world.plain, x, 0.026, z, 0.014, rgb(steel), 5, 9);
+      revolve(world.plain, x, 0, z, 0.004, 0.003, 0.012, 8, rgb(stone));
+      // the reflecting pool
+      for (let i = 0; i < 20; i++) {
+        const a0 = i / 20 * Math.PI * 2, a1 = (i + 1) / 20 * Math.PI * 2;
+        world.plain.tri(x, 0.0013, z, x + Math.cos(a0) * 0.050, 0.0013, z + Math.sin(a0) * 0.035,
+          x + Math.cos(a1) * 0.050, 0.0013, z + Math.sin(a1) * 0.035, rgb(C.water), 0, 1, 0);
+      }
+    });
+
+    // ---- JFK & LaGuardia airports
+    landmark(world, 'JFK Airport', 40.6413, -73.7781, 0, 2.6, function (x, z) {
+      const rwy = [
+        [[40.6300, -73.7950], [40.6630, -73.7600]],
+        [[40.6340, -73.7880], [40.6640, -73.7570]],
+        [[40.6280, -73.7770], [40.6570, -73.7420]],
+        [[40.6220, -73.7850], [40.6540, -73.7500]]
+      ];
+      rwy.forEach(function (r) { strip(world, r[0], r[1], 45, 0x7d786d, 0.0016); });
+      // terminals
+      for (let i = 0; i < 5; i++) {
+        box(world.plain, x - 0.012 + i * 0.006, 0, z - 0.004 + (i % 2) * 0.002, 0.005, 0.010, 0.020, 0.2, i % 2 ? rgb(paleStone) : rgb(glassT));
+      }
+      // control tower
+      revolve(world.plain, x + 0.006, 0, z + 0.006, 0.0012, 0.0012, 0.030, 6, rgb(cream));
+      revolve(world.plain, x + 0.006, 0.030, z + 0.006, 0.003, 0.003, 0.004, 8, rgb(darkSteel));
+    });
+    landmark(world, 'LaGuardia Airport', 40.7769, -73.8740, 0, 1.2, function (x, z) {
+      strip(world, [40.7680, -73.8850], [40.7860, -73.8620], 45, 0x7d786d, 0.0016);
+      strip(world, [40.7820, -73.8860], [40.7710, -73.8610], 45, 0x7d786d, 0.0016);
+      box(world.plain, x - 0.012, 0, z - 0.002, 0.020, 0.010, 0.010, 0.4, rgb(paleStone));
+      revolve(world.plain, x + 0.004, 0, z + 0.004, 0.0012, 0.0012, 0.028, 6, rgb(cream));
+    });
+
+    // ---- the Intrepid, moored in the Hudson
+    landmark(world, 'USS Intrepid', 40.7645, -74.0030, 0, 0.45, function (x, z) {
+      const hull = rgb(0x8f938f);
+      box(world.plain, x, 0.001, z, 0.046, 0.010, 0.230, G, hull);
+      box(world.plain, x, 0.011, z, 0.056, 0.0015, 0.240, G, rgb(0x7a766e));
+      box(world.plain, x + 0.012, 0.012, z - 0.050, 0.010, 0.018, 0.020, G, hull);
+    });
+
+    // ---- bridges (deckY, tower height m)
+    addBridge(world, [40.7124, -74.0012], [40.6994, -73.9891], 26, 0.020, 84, 'stone', 'Brooklyn Bridge');
+    addBridge(world, [40.7138, -73.9975], [40.6998, -73.9869], 36, 0.022, 102, 'steel', 'Manhattan Bridge');
+    addBridge(world, [40.7176, -73.9857], [40.7069, -73.9575], 36, 0.022, 102, 'steel', 'Williamsburg Bridge');
+    addBridge(world, [40.7615, -73.9640], [40.7445, -73.9440], 34, 0.022, 107, 'steel', 'Queensboro Bridge');
+    addBridge(world, [40.8020, -73.9355], [40.7990, -73.9240], 26, 0.022, 60, 'steel', 'Robert F. Kennedy Bridge');
+    addBridge(world, [40.8465, -73.9460], [40.8525, -73.9700], 36, 0.065, 184, 'steel', 'George Washington Bridge');
+  }
+
+  // ----------------------------------------------------------------- build everything
+  async function buildCity(opts) {
+    opts = opts || {};
+    const report = opts.onProgress || function () {};
+    const world = {
+      plain: new Batch(false), wall: new Batch(true), glass: new Batch(true), roof: new Batch(false),
+      line: new LineBuf(), hotspots: [], keepOut: [], parkRings: [], rng: makeRng(0x5eed1234)
+    };
+    report('shorelines', 0.05);
+    const land = await loadLand();
+    // the harbour water
+    world.plain.quad([-45, -0.018, 45], [45, -0.018, 45], [45, -0.018, -55], [-45, -0.018, -55], rgb(C.water), 0, 1, 0);
+    land.forEach(function (l) {
+      addLandRing(world.plain, l.ring, 0, -0.018, rgb(C.land), rgb(C.landEdge));
+    });
+    report('shorelines', 1);
+    addParks(world);
+    addLandmarks(world);
+    report('parks', 1);
+    const trees = addTrees(world);
+    report('trees', 1);
+    let streets = [];
+    try {
+      streets = await loadStreets(function (k, f) { report('streets', f); });
+    } catch (e) { world.error = 'streets: ' + e.message; }
+    let yStreets = [];
+    try { yStreets = await loadYonkersStreets(); } catch (e) { /* Yonkers streets optional */ }
+    const st = addStreets(world, streets.concat(yStreets));
+    report('hydrants', 1);
+    let bInfo = { built: 0, hollow: 0 };
+    try {
+      const pages = await loadBuildings(function (k, f) { report('buildings', f); });
+      bInfo = addBuildings(world, pages);
+    } catch (e) { world.error = (world.error ? world.error + ' · ' : '') + 'buildings: ' + e.message; }
+    report('meshes', 0.2);
+    const facadeTex = makeFacadeTexture();
+    const glassTex = makeGlassTexture();
+    const plainMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    const wallMat = new THREE.MeshBasicMaterial({ vertexColors: true, map: facadeTex });
+    const glassMat = new THREE.MeshBasicMaterial({ vertexColors: true, map: glassTex });
+    const lineMat = new THREE.LineBasicMaterial({ color: C.line });
+    const root = new THREE.Group();
+    root.name = 'New York City';
+    const plain = new THREE.Mesh(world.plain.geometry(), plainMat); plain.frustumCulled = false; plain.name = 'city';
+    const walls = new THREE.Mesh(world.wall.geometry(), wallMat); walls.frustumCulled = false; walls.name = 'windows';
+    const glass = new THREE.Mesh(world.glass.geometry(), glassMat); glass.frustumCulled = false; glass.name = 'glass';
+    const roofs = new THREE.Mesh(world.roof.geometry(), plainMat); roofs.frustumCulled = false; roofs.name = 'roofs';
+    const lines = new THREE.LineSegments(world.line.geometry(), lineMat); lines.frustumCulled = false; lines.name = 'streets';
+    root.add(plain, walls, glass, roofs, lines);
+    const tris = Math.round((world.plain.n + world.wall.n + world.glass.n + world.roof.n) / 3);
+    const stats = {
+      tris: tris, buildings: bInfo.built, hollow: bInfo.hollow, trees: trees,
+      hydrants: st.hydrants, streets: streets.length + yStreets.length,
+      roadKm: Math.round(st.length), hotspots: world.hotspots.length, land: land.length
+    };
+    report('meshes', 1);
+    return {
+      root: root, meshes: { plain: plain, walls: walls, glass: glass, roofs: roofs, lines: lines },
+      materials: { plain: plainMat, wall: wallMat, glass: glassMat, line: lineMat },
+      textures: [facadeTex, glassTex], hotspots: world.hotspots, stats: stats,
+      setCutaway: function (on) { roofs.visible = !on; },
+      dispose: function () {
+        [plain, walls, glass, roofs, lines].forEach(function (m) { if (m.geometry) m.geometry.dispose(); });
+        [plainMat, wallMat, glassMat, lineMat].forEach(function (m) { m.dispose(); });
+        facadeTex.dispose(); glassTex.dispose();
+      }
+    };
+  }
+
+  global.StickCity = { buildCity: buildCity };
+  global.StickCityData = {
+    SRC: SRC, loadLand: loadLand, loadStreets: loadStreets,
+    loadYonkersStreets: loadYonkersStreets, loadBuildings: loadBuildings,
+    Batch: Batch, LineBuf: LineBuf, box: box, revolve: revolve, lowSphere: lowSphere,
+    X: X, Z: Z, P: P, C: C, rgb: rgb, mul: mul, makeRng: makeRng, hashStr: hashStr,
+    WALL_TONES: WALL_TONES, GLASS_TONES: GLASS_TONES
+  };
+})(typeof window !== 'undefined' ? window : this);

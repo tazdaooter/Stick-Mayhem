@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Stick Mayhem — New York City Clay Map</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #b8b0a4; overflow: hidden;
+    font-family: 'Courier New', Courier, monospace; -webkit-user-select: none; user-select: none; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #panel { position: fixed; left: 8px; top: 8px; z-index: 5; width: 236px; max-height: calc(100% - 16px);
+    overflow-y: auto; background: rgba(247, 244, 238, 0.94); border: 2px solid #1a1a1a;
+    box-shadow: 3px 3px 0 #1a1a1a; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .title { font-weight: bold; font-size: 12px; letter-spacing: 0.6px; }
+  .sub { font-size: 10px; color: #444; line-height: 1.35; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; }
+  button { font-family: inherit; font-size: 10px; font-weight: bold; padding: 5px 7px;
+    border: 2px solid #1a1a1a; background: #f7f4ee; color: #1a1a1a; cursor: pointer; }
+  button.on { background: #1a1a1a; color: #f7f4ee; }
+  select { font-family: inherit; font-size: 10px; font-weight: bold; padding: 5px 4px; flex: 1; min-width: 0;
+    border: 2px solid #1a1a1a; background: #f7f4ee; color: #1a1a1a; }
+  #bar { height: 8px; border: 2px solid #1a1a1a; background: #f7f4ee; }
+  #barFill { height: 100%; width: 0%; background: #1a1a1a; transition: width 0.15s linear; }
+  #hint { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
+    font-size: 10px; color: #1a1a1a; background: rgba(247,244,238,0.8); padding: 4px 8px; z-index: 5; white-space: nowrap; }
+  #load { position: fixed; inset: 0; z-index: 10; background: #b8b0a4; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+  #load .big { font-weight: bold; font-size: 15px; letter-spacing: 1px; }
+  #load .msg { font-size: 11px; color: #333; line-height: 1.5; max-width: 320px; }
+  #load .lbar { width: min(300px, 80vw); height: 12px; border: 2px solid #1a1a1a; background: #f7f4ee; box-shadow: 3px 3px 0 #1a1a1a; }
+  #load .lbar > div { height: 100%; width: 0%; background: #1a1a1a; transition: width 0.15s linear; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="panel">
+  <div class="title">NEW YORK CITY · CLAY MAP</div>
+  <div class="sub" id="stats">loading…</div>
+  <div class="row">
+    <button id="b-manhattan" type="button">MANHATTAN</button>
+    <button id="b-bronx" type="button">BRONX</button>
+    <button id="b-brooklyn" type="button">BROOKLYN</button>
+    <button id="b-queens" type="button">QUEENS</button>
+    <button id="b-yonkers" type="button">YONKERS</button>
+  </div>
+  <div class="row">
+    <select id="spots"></select>
+    <button id="b-go" type="button">GO</button>
+  </div>
+  <div class="row">
+    <button id="b-cutaway" type="button">CUTAWAY</button>
+    <button id="b-turn" type="button">TURN</button>
+    <button id="b-reset" type="button">RESET</button>
+  </div>
+</div>
+<div id="hint">DRAG ORBIT · PINCH ZOOM · TWO-FINGER PAN</div>
+<div id="load">
+  <div class="big">NEW YORK CITY</div>
+  <div class="lbar"><div id="loadFill"></div></div>
+  <div class="msg" id="loadMsg">fetching shorelines…</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="city.js?v=1"></script>
+<script>
+(function () {
+  'use strict';
+  const canvas = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0xb8b0a4, 1);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xb8b0a4);
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.02, 700);
+
+  const orbit = { yaw: 0.55, pitch: 0.62, dist: 70, target: new THREE.Vector3(6, 0, -5) };
+  const HOME = { yaw: 0.55, pitch: 0.62, dist: 70, tx: 6, ty: 0, tz: -5 };
+  let dirty = true; // camera moved
+
+  function applyCamera() {
+    const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
+    const sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
+    camera.position.set(
+      orbit.target.x + sy * cp * orbit.dist,
+      orbit.target.y + sp * orbit.dist,
+      orbit.target.z + cy * cp * orbit.dist
+    );
+    camera.lookAt(orbit.target);
+    const near = Math.max(0.002, Math.min(2, orbit.dist * 0.012));
+    if (Math.abs(camera.near - near) > 1e-6) { camera.near = near; camera.updateProjectionMatrix(); }
+  }
+
+  function focusOn(h) {
+    if (!h) return;
+    orbit.target.set(SH.X(h.lon), 0, SH.Z(h.lat));
+    orbit.dist = Math.max(0.06, h.dist || 0.8);
+    orbit.pitch = 0.52;
+    dirty = true;
+  }
+  const SH = window.StickCityData;
+
+  // ---------------------------------------------------------------- input
+  const pointers = new Map();
+  let lastPinch = 0, lastMid = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    if (pointers.size === 2) {
+      const p = Array.from(pointers.values());
+      lastPinch = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      lastMid = { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 };
+    }
+  });
+  function panBy(dx, dy) {
+    // screen-space pan across the ground plane, scaled by distance
+    const k = orbit.dist * 0.0016;
+    const sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
+    // drag right → target moves left; drag down → target moves forward (north on screen)
+    orbit.target.x += (-dx * cy - dy * sy) * k;
+    orbit.target.z += (dx * sy - dy * cy) * k;
+    dirty = true;
+  }
+  canvas.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pointers.size === 1) {
+      orbit.yaw -= dx * 0.006;
+      orbit.pitch = Math.max(0.08, Math.min(1.35, orbit.pitch + dy * 0.005));
+      dirty = true;
+    } else if (pointers.size === 2) {
+      const arr = Array.from(pointers.values());
+      const d = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+      const mid = { x: (arr[0].x + arr[1].x) / 2, y: (arr[0].y + arr[1].y) / 2 };
+      if (lastPinch > 0 && d > 0) {
+        orbit.dist = Math.max(0.05, Math.min(140, orbit.dist * (lastPinch / d)));
+        dirty = true;
+      }
+      if (lastMid) panBy(mid.x - lastMid.x, mid.y - lastMid.y);
+      lastPinch = d; lastMid = mid;
+    }
+  });
+  function release(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) { lastPinch = 0; lastMid = null; }
+  }
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    orbit.dist = Math.max(0.05, Math.min(140, orbit.dist * (e.deltaY > 0 ? 1.12 : 0.89)));
+    dirty = true;
+  }, { passive: false });
+
+  const keys = new Set();
+  window.addEventListener('keydown', (e) => {
+    const c = e.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyZ', 'KeyX', 'Equal', 'Minus', 'KeyC', 'KeyR', 'KeyP'].indexOf(c) >= 0) e.preventDefault();
+    if (e.repeat) return;
+    if (c === 'KeyC') toggleCutaway();
+    else if (c === 'KeyP' || c === 'KeyR') resetView();
+    else keys.add(c);
+  });
+  window.addEventListener('keyup', (e) => { keys.delete(e.code); });
+  window.addEventListener('blur', () => { keys.clear(); });
+
+  function handleKeys(dt) {
+    let moved = false;
+    const pan = orbit.dist * 0.55 * dt;
+    const sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
+    let fx = 0, fz = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) { fx += -sy; fz += -cy; }
+    if (keys.has('KeyS') || keys.has('ArrowDown')) { fx += sy; fz += cy; }
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) { fx += -cy; fz += sy; }
+    if (keys.has('KeyD') || keys.has('ArrowRight')) { fx += cy; fz += -sy; }
+    if (fx || fz) {
+      orbit.target.x += fx * pan; orbit.target.z += fz * pan; moved = true;
+    }
+    if (keys.has('KeyQ')) { orbit.yaw += dt * 0.9; moved = true; }
+    if (keys.has('KeyE')) { orbit.yaw -= dt * 0.9; moved = true; }
+    if (keys.has('KeyZ') || keys.has('Equal')) { orbit.dist = Math.max(0.05, orbit.dist * Math.exp(-dt * 1.6)); moved = true; }
+    if (keys.has('KeyX') || keys.has('Minus')) { orbit.dist = Math.min(140, orbit.dist * Math.exp(dt * 1.6)); moved = true; }
+    if (moved) dirty = true;
+  }
+
+  // ---------------------------------------------------------------- UI
+  let cutaway = false, spin = false;
+  let city = null;
+  function resetView() {
+    orbit.yaw = HOME.yaw; orbit.pitch = HOME.pitch; orbit.dist = HOME.dist;
+    orbit.target.set(HOME.tx, HOME.ty, HOME.tz);
+    dirty = true;
+  }
+  function toggleCutaway() {
+    if (!city) return;
+    cutaway = !cutaway;
+    city.setCutaway(cutaway);
+    document.getElementById('b-cutaway').classList.toggle('on', cutaway);
+  }
+  function bindUI() {
+    document.getElementById('b-cutaway').addEventListener('click', toggleCutaway);
+    document.getElementById('b-turn').addEventListener('click', () => {
+      spin = !spin;
+      document.getElementById('b-turn').classList.toggle('on', spin);
+    });
+    document.getElementById('b-reset').addEventListener('click', resetView);
+    const jump = { manhattan: [40.758, -73.978, 5.5], bronx: [40.845, -73.87, 5.0], brooklyn: [40.66, -73.95, 5.0], queens: [40.73, -73.83, 6.0], yonkers: [40.935, -73.89, 4.0] };
+    Object.keys(jump).forEach(function (k) {
+      document.getElementById('b-' + k).addEventListener('click', function () {
+        const j = jump[k];
+        focusOn({ lat: j[0], lon: j[1], dist: j[2] });
+      });
+    });
+    const spots = document.getElementById('spots');
+    function fillSpots() {
+      spots.innerHTML = '';
+      if (!city) return;
+      city.hotspots.forEach(function (h, i) {
+        const o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = h.name.toUpperCase();
+        spots.appendChild(o);
+      });
+    }
+    document.getElementById('b-go').addEventListener('click', () => {
+      if (!city) return;
+      const h = city.hotspots[parseInt(spots.value, 10)];
+      focusOn(h);
+    });
+    spots.addEventListener('change', () => {
+      if (!city) return;
+      focusOn(city.hotspots[parseInt(spots.value, 10)]);
+    });
+    window.__fillSpots = fillSpots;
+  }
+
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  applyCamera();
+
+  // ---------------------------------------------------------------- load
+  const loadEl = document.getElementById('load');
+  const loadFill = document.getElementById('loadFill');
+  const loadMsg = document.getElementById('loadMsg');
+  const statsEl = document.getElementById('stats');
+  let lastPct = 0;
+  function progress(stage, frac) {
+    let base = 0, span = 1;
+    if (stage === 'shorelines') { base = 0; span = 0.10; }
+    else if (stage === 'parks') { base = 0.10; span = 0.04; }
+    else if (stage === 'trees') { base = 0.14; span = 0.06; }
+    else if (stage === 'streets') { base = 0.20; span = 0.30; }
+    else if (stage === 'hydrants') { base = 0.50; span = 0.02; }
+    else if (stage === 'buildings') { base = 0.52; span = 0.40; }
+    else if (stage === 'meshes') { base = 0.92; span = 0.08; }
+    const pct = Math.min(100, Math.round((base + span * Math.max(0, Math.min(1, frac || 0))) * 100));
+    if (pct >= lastPct) {
+      lastPct = pct;
+      loadFill.style.width = pct + '%';
+    }
+    const labels = {
+      shorelines: 'tracing the five boroughs + Yonkers…',
+      parks: 'planting parks…',
+      trees: 'planting trees…',
+      streets: 'fetching every street centerline (122,368 segments)…',
+      hydrants: 'placing fire hydrants…',
+      buildings: 'fetching building footprints & heights…',
+      meshes: 'merging the whole city into a few meshes…'
+    };
+    if (labels[stage]) loadMsg.textContent = labels[stage];
+  }
+
+  bindUI();
+  window.StickCity.buildCity({ onProgress: progress }).then(function (c) {
+    city = c;
+    scene.add(c.root);
+    const s = c.stats;
+    statsEl.textContent =
+      s.tris.toLocaleString() + ' tris · ' + s.buildings.toLocaleString() + ' buildings (' + s.hollow + ' with interiors) · ' +
+      s.streets.toLocaleString() + ' street segments (' + s.roadKm.toLocaleString() + ' km) · ' +
+      s.trees.toLocaleString() + ' trees · ' + s.hydrants.toLocaleString() + ' hydrants';
+    window.__fillSpots();
+    loadEl.style.display = 'none';
+    window.__city_viewer = {
+      city: c, scene: scene, camera: camera, renderer: renderer, orbit: orbit,
+      focus: function (name) {
+        const h = c.hotspots.find(function (x) { return x.name === name; });
+        if (h) focusOn(h);
+      },
+      snap: function () { applyCamera(); renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
+      setCutaway: function (on) { cutaway = !!on; c.setCutaway(cutaway); }
+    };
+  }).catch(function (err) {
+    loadMsg.textContent = 'Could not load the city data: ' + (err && err.message ? err.message : err);
+    console.error(err);
+  });
+
+  // ---------------------------------------------------------------- loop
+  let prev = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    handleKeys(dt);
+    if (spin) { orbit.yaw += dt * 0.12; dirty = true; }
+    if (dirty) { applyCamera(); dirty = false; }
+    if (city || loadEl.style.display === 'none') renderer.render(scene, camera);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
