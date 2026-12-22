@@ -1185,7 +1185,10 @@
     },
     /* game frame hook: the ENTER HUD button, the bag button and saving */
     frame(dt, net) {
-      if (!RP.ready || typeof state === 'undefined' || !state) return;
+      if (typeof state === 'undefined' || !state) return;
+      // an offline Role Play (a local test city) boots her inventory here too
+      if (!RP.ready && state.activeMode === 'role-play') boot();
+      if (!RP.ready) return;
       if (state.activeMode === 'role-play') {
         worldFrame();
         bindServer();
