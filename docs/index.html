@@ -789,6 +789,15 @@
     text-transform: uppercase; color: #f5f0e6;
   }
   .sm-tabs { display: flex; gap: 4px; flex-wrap: wrap; position: relative; z-index: 21; }
+  /* main menu music: the shuffle toggle in the top bar */
+  .sm-music-btn {
+    margin-left: auto; padding: 7px 11px; border-radius: 5px;
+    background: rgba(242, 177, 58, 0.14); border: 1px solid rgba(245, 185, 70, 0.4);
+    color: #f8d87e; font-weight: 800; font-size: 10px; letter-spacing: 0.8px;
+    font-family: inherit; cursor: pointer; position: relative; z-index: 22;
+    pointer-events: auto; white-space: nowrap;
+  }
+  .sm-music-btn.off { background: rgba(20, 18, 16, 0.6); border-color: rgba(160, 150, 130, 0.35); color: #8f887a; }
   .sm-tab {
     background: transparent; border: none; color: #c4beb4;
     font-weight: 700; font-size: 11px; letter-spacing: 0.8px;
@@ -1197,6 +1206,7 @@
         <button class="sm-tab" type="button" id="btn-title-loadout">LOADOUT</button>
         <button class="sm-tab" type="button" id="btn-title-account">ACCOUNT</button>
       </div>
+      <button id="btn-menu-music" class="sm-music-btn" type="button">♪ MUSIC ON</button>
     </div>
     <div class="sm-main">
       <div class="sm-left">
@@ -2033,7 +2043,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=38"></script>
+<script src="nyc-roleplay.js?v=39"></script>
 <script>
 
 let audioCtx = null;
@@ -2195,10 +2205,14 @@ function getShotReverb(ctx) {
   return buf;
 }
 
-function playM4ShotSound() {
+function playM4ShotSound(destIn) {
   const ctx = ensureAudio();
   if (!ctx) return;
   const now = ctx.currentTime;
+  // someone else's shot is routed through the placed output of their position
+  // (quieter with distance and panned to their side); your own shot goes
+  // straight to the speakers
+  const dest = destIn || ctx.destination;
 
   const master = ctx.createGain();
   master.gain.setValueAtTime(0.44, now);
@@ -2206,7 +2220,7 @@ function playM4ShotSound() {
   // overlap two or three shots. A soft limiter on the way out keeps those
   // overlaps clean and full instead of clipping — or, cranked too hard,
   // crushing every shot down to a quiet click.
-  let outNode = ctx.destination;
+  let outNode = dest;
   if (ctx.createDynamicsCompressor) {
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.setValueAtTime(-9, now);
@@ -2215,10 +2229,10 @@ function playM4ShotSound() {
     limiter.attack.setValueAtTime(0.004, now);
     limiter.release.setValueAtTime(0.16, now);
     master.connect(limiter);
-    limiter.connect(ctx.destination);
+    limiter.connect(dest);
     outNode = limiter;
   } else {
-    master.connect(ctx.destination);
+    master.connect(dest);
   }
 
   // the tone chain: soften the brittle top of the recording, warm the low-mids
@@ -2539,26 +2553,44 @@ function playReloadSnapSound(isSeat = false) {
 // further away it is and panned to the side of you it is on (and is dropped
 // altogether when it is across the map), so a bot's grapple and a bot's shot
 // read as theirs and not as your own.
-function botSoundOut(bot, range = 55) {
+function botSoundOut(bot, range = 55, falloff = 10, muffle = 0) {
   const ctx = ensureAudio();
   if (!ctx) return null;
   const out = ctx.createGain();
   out.gain.value = 0.4;
-  out.connect(ctx.destination);
-  if (!bot || !bot.position || typeof head === 'undefined' || !head) return out;
+  if (!bot || !bot.position || typeof head === 'undefined' || !head) {
+    out.connect(ctx.destination);
+    return out;
+  }
   const dx = bot.position.x - head.position.x;
   const dz = bot.position.z - head.position.z;
   const dist = Math.hypot(dx, dz);
+  // out of range: nothing at all comes through (a shot across the map is
+  // never heard in your ear)
   if (dist > range) return null;
-  out.gain.value = 0.4 / (1 + (dist / 10) * (dist / 10));
+  out.gain.value = 0.4 / (1 + (dist / falloff) * (dist / falloff));
+  // gunfire far off is dull: the further away it is, the more the top of it
+  // rolls off, so a shot a block or two away reads as distant and not as loud
+  // as your own
+  let tail = ctx.destination;
+  if (muffle > 0 && dist > 12 && ctx.createBiquadFilter) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = Math.max(900, 16000 / (1 + (dist - 12) / muffle));
+    lp.Q.value = 0.7;
+    tail = lp;
+  }
   if (ctx.createStereoPanner && dist > 0.01) {
     const yaw = head.rotation ? head.rotation.y : 0;
     const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
     const panner = ctx.createStereoPanner();
     panner.pan.value = pan;
-    out.disconnect();
-    out.connect(panner);
+    out.connect(tail);
+    tail.connect(panner);
     panner.connect(ctx.destination);
+  } else {
+    out.connect(tail);
+    if (tail !== ctx.destination) tail.connect(ctx.destination);
   }
   return out;
 }
@@ -2568,7 +2600,9 @@ function botSoundOut(bot, range = 55) {
 // there and not as a click in your ear.
 function playBotShotSound(bot) {
   const ctx = ensureAudio();
-  const out = botSoundOut(bot, 70);
+  // a gunshot carries a long way: a block or two away it is still heard, but
+  // quieter and duller, and past the range it is silent
+  const out = botSoundOut(bot, 260, 85, 60);
   if (!ctx || !out) return;
   const now = ctx.currentTime;
   // the recorded rifle shot, at the bot's place: its one shot, not the echoes
@@ -2583,6 +2617,133 @@ function playBotShotSound(bot) {
   // slap
   soundNoise(ctx, out, { t: now + 0.015, type: 'lowpass', freq: 1650, freqTo: 340, decay: 0.11, gain: 0.38, q: 0.8, attack: 0.004 });
 }
+
+// ============================================================================
+// MAIN MENU MUSIC — the playlist in music/ (songs.json), shuffled
+// ----------------------------------------------------------------------------
+// The menu plays the songs in a shuffled order: every song once, then a fresh
+// shuffle, never the same song twice in a row. A match silences it and coming
+// back to the menu picks the next song in the shuffle. The MUSIC button in the
+// title bar turns it on or off (remembered on the phone). Phones only start
+// sound after a tap, so the first touch on the menu starts it.
+// ============================================================================
+const MENU_MUSIC_KEY = 'sketch_fps_menu_music_v1';
+// the songs that ship with the game; music/songs.json can add or replace them
+const MENU_MUSIC_FILES = [
+  'music/aint-nun.mp3', 'music/aint-nun-2.mp3', 'music/my-everything.mp3',
+  'music/belt-boys.mp3', 'music/funtime.mp3'
+];
+const menuMusic = {
+  el: null, tracks: null, order: [], at: 0, lastTrack: -1,
+  on: true, loaded: false, volume: 0.5
+};
+try { menuMusic.on = localStorage.getItem(MENU_MUSIC_KEY) !== '0'; } catch (_) {}
+
+function menuMusicTracks() {
+  if (!menuMusic.tracks) menuMusic.tracks = MENU_MUSIC_FILES.slice();
+  return menuMusic.tracks;
+}
+// songs.json lists every song in the music folder (the built-in list is the
+// fallback when the file cannot be read)
+function menuMusicLoad() {
+  if (menuMusic.loaded || typeof fetch !== 'function') return;
+  menuMusic.loaded = true;
+  fetch('music/songs.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    const list = [];
+    const tracks = j && j.tracks;
+    if (Array.isArray(tracks)) {
+      for (let i = 0; i < tracks.length; i++) {
+        const t = tracks[i];
+        const f = typeof t === 'string' ? t : (t && t.file);
+        if (typeof f === 'string' && f) list.push('music/' + f.replace(/^music\//, ''));
+      }
+    }
+    if (list.length && list.length !== menuMusicTracks().length) {
+      menuMusic.tracks = list;
+      menuMusic.order = [];
+      menuMusic.at = 0;
+    }
+  }).catch(() => {});
+}
+function menuMusicShuffle() {
+  const n = menuMusicTracks().length;
+  const o = [];
+  for (let i = 0; i < n; i++) o.push(i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = o[i]; o[i] = o[j]; o[j] = t;
+  }
+  // across a reshuffle the song that just played never comes back first
+  if (n > 1 && menuMusic.lastTrack >= 0 && o[0] === menuMusic.lastTrack) {
+    const t = o[0]; o[0] = o[1]; o[1] = t;
+  }
+  menuMusic.order = o;
+  menuMusic.at = 0;
+}
+function menuMusicEl() {
+  if (menuMusic.el) return menuMusic.el;
+  const el = new Audio();
+  el.preload = 'auto';
+  el.volume = menuMusic.volume;
+  el.addEventListener('ended', () => { menuMusicNext(); });
+  el.addEventListener('error', () => {
+    if (menuMusic.on) setTimeout(() => { menuMusicNext(); }, 800);
+  });
+  menuMusic.el = el;
+  return el;
+}
+function menuMusicShouldPlay() {
+  return menuMusic.on && typeof state !== 'undefined' && !!state && !state.activeMode;
+}
+function menuMusicNext() {
+  const tracks = menuMusicTracks();
+  if (!tracks.length) return;
+  if (!menuMusic.order.length || menuMusic.at >= menuMusic.order.length) menuMusicShuffle();
+  const idx = menuMusic.order[menuMusic.at++];
+  menuMusic.lastTrack = idx;
+  const el = menuMusicEl();
+  el.src = tracks[idx] || tracks[0];
+  el.currentTime = 0;
+  el.volume = menuMusic.volume;
+  if (!menuMusicShouldPlay()) return;
+  const p = el.play();
+  if (p && p.catch) p.catch(() => {});
+}
+function menuMusicResume() {
+  if (!menuMusicShouldPlay()) return;
+  const el = menuMusicEl();
+  if (el.src && !el.paused) return;
+  if (!el.src || el.ended || el.readyState === 0) { menuMusicNext(); return; }
+  const p = el.play();
+  if (p && p.catch) p.catch(() => {});
+}
+function menuMusicPause() {
+  const el = menuMusic.el;
+  if (el && !el.paused) { try { el.pause(); } catch (_) {} }
+}
+function menuMusicSyncButton() {
+  const btn = document.getElementById('btn-menu-music');
+  if (!btn) return;
+  btn.textContent = menuMusic.on ? '♪ MUSIC ON' : '♪ MUSIC OFF';
+  btn.classList.toggle('off', !menuMusic.on);
+}
+function menuMusicToggle() {
+  menuMusic.on = !menuMusic.on;
+  try { localStorage.setItem(MENU_MUSIC_KEY, menuMusic.on ? '1' : '0'); } catch (_) {}
+  menuMusicSyncButton();
+  if (menuMusic.on) menuMusicResume(); else menuMusicPause();
+}
+(function initMenuMusic() {
+  menuMusicSyncButton();
+  menuMusicLoad();
+  const btn = document.getElementById('btn-menu-music');
+  if (btn) btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); menuMusicToggle(); });
+  // the first touch or key press on the menu starts the music
+  const kick = () => { if (menuMusicShouldPlay()) menuMusicResume(); };
+  window.addEventListener('pointerdown', kick, { passive: true });
+  window.addEventListener('touchstart', kick, { passive: true });
+  window.addEventListener('keydown', kick);
+})();
 
 // A bot's grapple: the same realistic whoosh as the player's, from the bot's
 // place — a rise as its hook leaves and a falling swish as the line lets go.
@@ -21094,6 +21255,8 @@ function showTitleScreen() {
   const privEl = document.getElementById('private-overlay');
   if (privEl) privEl.classList.remove('open');
   titleScreen.classList.add('open');
+  // the main menu music comes back in and takes the next song in the shuffle
+  if (typeof menuMusicResume === 'function') menuMusicResume();
   if (document.pointerLockElement === canvas && document.exitPointerLock) {
     try { document.exitPointerLock(); } catch (_) {}
   }
@@ -21572,6 +21735,9 @@ var smNetSuppressBots = false;
 async function enterMatchLocal(modeKey, mapKey, net) {
   // the attachment card is part of the loadout menu only, never of the game
   closeAttachMenu();
+  // the main menu music stops when a match starts (the next song is waiting
+  // in the shuffle when the menu comes back)
+  if (typeof menuMusicPause === 'function') menuMusicPause();
   const isGunGame = modeKey === 'gun-game';
   const isOneChamber = modeKey === 'one-chamber';
   const isQuickDraw = modeKey === 'quick-draw';
@@ -27846,14 +28012,19 @@ function updateBotsArticulationAndAI(dt) {
         continue;
       }
       const kk = Math.min(1, 12 * dt);
+      // stepping through a building door is a real jump (the interior sits far
+      // off the map): land there at once instead of gliding across the city
+      const jumpX = d.netPos.x - bot.position.x, jumpZ = d.netPos.z - bot.position.z;
+      const jumped = Math.hypot(jumpX, jumpZ) > 4;
       const prevX = bot.position.x;
       const prevZ = bot.position.z;
-      bot.position.lerp(d.netPos, kk);
+      if (jumped) bot.position.copy(d.netPos);
+      else bot.position.lerp(d.netPos, kk);
       let dYaw = d.netYaw - bot.rotation.y;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       bot.rotation.y += dYaw * kk;
-      const moved = Math.hypot(bot.position.x - prevX, bot.position.z - prevZ);
+      const moved = jumped ? 0 : Math.hypot(bot.position.x - prevX, bot.position.z - prevZ);
       const speed = dt > 0 ? moved / dt : 0;
       d.velX = speed * Math.sin(bot.rotation.y);
       d.velZ = speed * Math.cos(bot.rotation.y);
@@ -31217,7 +31388,11 @@ const SMNet = {
     smShotStart.set(ox, oy, oz);
     smShotEnd.set(ox + dx * len, oy + dy * len, oz + dz * len);
     spawnBulletProjectile(smShotStart, smShotEnd);
-    playM4ShotSound();
+    // their shot comes from where they are: quieter and duller the further away
+    // they are, panned to the side they are on and silent once out of range
+    const shotFrom = { position: smShotStart };
+    const out = botSoundOut(shotFrom, 260, 85, 60);
+    if (out) playM4ShotSound(out);
   },
 
   // a thrown frag, knife or tomahawk: everyone else sees it fly the same way
@@ -32783,7 +32958,9 @@ function updateQuickDraw(dt) {
           to.y += 0.3 + Math.random() * 0.5;
         }
         spawnBulletProjectile(from, to);
-        playM4ShotSound();
+        // the enemy's shot comes from across the marks, not from your hands
+        const qdOut = botSoundOut(enemy, 260, 85, 60);
+        if (qdOut) playM4ShotSound(qdOut);
         // regular damage: a hit hurts, and the gunfight goes on until one of
         // the duelists drops
         if (hit) damagePlayerFromBot(enemy, 32);

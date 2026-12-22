@@ -798,8 +798,13 @@ export class MatchRoom extends Room {
     if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) return;
     const dtMs = Math.max(1, now - (player.seenAt || now));
     const moved = Math.hypot(nx - player.x, nz - player.z);
-    // reject impossible teleports (a real grapple moves at most ~25 m/s)
-    if (player.seenAt > 0 && moved > (MAX_SPEED * dtMs) / 1000 + POSITION_LEAD_SLACK) return;
+    // reject impossible teleports (a real grapple moves at most ~25 m/s), but
+    // stepping through a door into a Role Play interior (and back out) is a
+    // real jump to the interior field far off the map: let those through so
+    // everyone sees who is inside the same building
+    const inInterior = (px, pz) => px >= 2990 && pz >= 2990 && px <= 3700 && pz <= 3700;
+    const doorJump = inInterior(nx, nz) || inInterior(player.x, player.z);
+    if (player.seenAt > 0 && !doorJump && moved > (MAX_SPEED * dtMs) / 1000 + POSITION_LEAD_SLACK) return;
 
     player.x = clamp(nx, -4000, 4000);
     player.y = clamp(ny, -200, 400);

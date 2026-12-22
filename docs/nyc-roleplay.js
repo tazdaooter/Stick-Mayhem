@@ -2067,10 +2067,21 @@
     if (I.group) I.group.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
     R.interior = null;
   }
+  // every interior gets its own spot far off the map, keyed by the building
+  // and the room: two players in the same room stand in the same room, while
+  // players in other rooms are 40 m apart and never stand in each other's room
+  function interiorSpot(bld, kind, label) {
+    const h = hashStr((bld && bld.seed ? bld.seed : '') + '|' + kind + '|' + (label || ''));
+    return {
+      ox: INT_X + (h % 16) * 40,
+      oz: INT_Z + (Math.floor(h / 16) % 16) * 40
+    };
+  }
   function openKit(kit, kind, bld, label) {
     disposeInterior();
+    const spot = interiorSpot(bld, kind, label);
     const g = new THREE.Group();
-    g.position.set(INT_X, 0, INT_Z);
+    g.position.set(spot.ox, 0, spot.oz);
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     g.add(new THREE.Mesh(kit.b.geo(), mat));
     if (kit.tex) {
@@ -2082,7 +2093,7 @@
     }
     if (kit.lights.p.length) g.add(new THREE.Mesh(kit.lights.geo(), new THREE.MeshBasicMaterial({ vertexColors: true })));
     mapWorldGroup.add(g);
-    R.interior = { kind: kind, kit: kit, group: g, ox: INT_X, oz: INT_Z, bld: bld, label: label };
+    R.interior = { kind: kind, kit: kit, group: g, ox: spot.ox, oz: spot.oz, bld: bld, label: label };
   }
   function enterStore(bld) {
     const shopIdx = bld && bld.store >= 0 ? bld.store : 0;
@@ -2090,7 +2101,8 @@
     const kit = makeBodega(bld, shop.name, shopIdx);
     openKit(kit, 'deli', bld, shop.name);
     const sp = kit.spawn;
-    head.position.set(INT_X + sp.x, 0 + EYE, INT_Z + sp.z);
+    const I = R.interior;
+    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
     state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
     R.bldName = bld.name || 'NEW YORK';
@@ -2100,7 +2112,8 @@
     const kit = makeHall(bld, floorNo || 0);
     openKit(kit, 'hall', bld, 'HALLWAY · FLOOR 1');
     const sp = kit.spawn;
-    head.position.set(INT_X + sp.x, 0 + EYE, INT_Z + sp.z);
+    const I = R.interior;
+    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
     state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
     R.bldName = bld.name || 'NEW YORK';
@@ -2109,7 +2122,8 @@
     const kit = makeApartment(bld, label);
     openKit(kit, 'apt', bld, label + ' · FURNISHED APARTMENT');
     const sp = kit.spawn;
-    head.position.set(INT_X + sp.x, 0 + EYE, INT_Z + sp.z);
+    const I = R.interior;
+    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
     state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
   }
