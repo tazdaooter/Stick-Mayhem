@@ -88,134 +88,160 @@
     body.rp-map.in-match #btn-phone { display: flex; }
     #btn-bag { left: calc(96px + env(safe-area-inset-left, 0px)); top: calc(84px + env(safe-area-inset-top, 0px)); width: 52px; height: 52px; }
     body.no-touch #btn-phone { display: none !important; }
-    #rp-phone-root { position: fixed; inset: 0; z-index: 273; display: none; font-family: -apple-system, system-ui, 'Segoe UI', sans-serif;
-      user-select: none; -webkit-user-select: none; }
+    #rp-phone-root { position: fixed; inset: 0; z-index: 273; display: none; pointer-events: none;
+      font-family: -apple-system, system-ui, 'Segoe UI', sans-serif; user-select: none; -webkit-user-select: none; }
     #rp-phone-root.open { display: block; }
-    .ph-screen { position: absolute; inset: 0; overflow: hidden; color: #fff;
+    /* the phone is a small device over the city, never the whole screen:
+       drag it by the island bar, tap the side button to lock, the home bar
+       goes home / app switcher */
+    .ph-device { position: absolute; right: calc(158px + env(safe-area-inset-right, 0px));
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: 216px; height: 424px; padding: 6px;
+      border-radius: 28px; background: #0a0b0e; pointer-events: auto; touch-action: none;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.62), 0 0 0 1px rgba(255,255,255,0.09); transform-origin: bottom right; }
+    .ph-device.moved { right: auto; bottom: auto; transform-origin: top left; }
+    .ph-screen { position: absolute; inset: 6px; overflow: hidden; color: #fff; border-radius: 23px;
       background: linear-gradient(160deg, #2a2450 0%, #4a2a5a 38%, #1a2a4a 70%, #0d1220 100%); }
-    .ph-wall { position: absolute; inset: -20%; filter: blur(26px); opacity: 0.85;
+    .ph-grab { position: absolute; left: 0; right: 0; top: 0; height: 32px; cursor: move; z-index: 9; touch-action: none; }
+    .ph-power { position: absolute; right: -3px; top: 34%; width: 4px; height: 44px; border-radius: 2px;
+      background: #2e3038; cursor: pointer; }
+    .ph-wall { position: absolute; inset: -20%; filter: blur(22px); opacity: 0.85;
       background: radial-gradient(circle at 30% 25%, #7a4ad0 0%, transparent 45%), radial-gradient(circle at 75% 65%, #2f8ad0 0%, transparent 45%),
         radial-gradient(circle at 50% 90%, #d04a8a 0%, transparent 45%), #101528; }
-    .ph-status { position: absolute; left: 0; right: 0; top: 0; height: calc(34px + env(safe-area-inset-top, 0px));
-      padding: calc(8px + env(safe-area-inset-top, 0px)) calc(22px + env(safe-area-inset-right, 0px)) 0 calc(22px + env(safe-area-inset-left, 0px));
-      display: flex; align-items: center; justify-content: space-between; z-index: 6; pointer-events: none;
-      font-size: 13px; font-weight: 700; letter-spacing: 0.3px; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
-    .ph-island { position: absolute; left: 50%; top: calc(8px + env(safe-area-inset-top, 0px)); width: 112px; height: 30px;
-      transform: translateX(-50%); background: #000; border-radius: 16px; box-shadow: 0 0 0 1px rgba(255,255,255,0.04); }
-    .ph-sig { display: flex; align-items: center; gap: 5px; }
-    .ph-bars { display: flex; align-items: flex-end; gap: 2px; height: 11px; }
-    .ph-bars i { display: block; width: 3px; background: #fff; border-radius: 1px; }
-    .ph-wifi { width: 15px; height: 11px; position: relative; }
-    .ph-wifi i { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); border: 2px solid #fff; border-bottom: none;
+    .ph-status { position: absolute; left: 0; right: 0; top: 0; height: 22px;
+      padding: 4px 12px 0; display: flex; align-items: center; justify-content: space-between; z-index: 6;
+      pointer-events: none; font-size: 9px; font-weight: 700; letter-spacing: 0.3px; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+    .ph-island { position: absolute; left: 50%; top: 4px; width: 62px; height: 16px;
+      transform: translateX(-50%); background: #000; border-radius: 9px; box-shadow: 0 0 0 1px rgba(255,255,255,0.04); }
+    .ph-sig { display: flex; align-items: center; gap: 3px; }
+    .ph-bars { display: flex; align-items: flex-end; gap: 2px; height: 8px; }
+    .ph-bars i { display: block; width: 2.4px; background: #fff; border-radius: 1px; }
+    .ph-wifi { width: 11px; height: 8px; position: relative; }
+    .ph-wifi i { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); border: 1.4px solid #fff; border-bottom: none;
       border-left-color: transparent; border-right-color: transparent; border-radius: 50% 50% 0 0; }
-    .ph-batt { width: 24px; height: 11px; border: 1.5px solid rgba(255,255,255,0.7); border-radius: 3px; position: relative; padding: 1px; }
-    .ph-batt::after { content: ''; position: absolute; right: -4px; top: 3px; width: 2px; height: 5px; background: rgba(255,255,255,0.7); border-radius: 1px; }
+    .ph-batt { width: 18px; height: 8px; border: 1.2px solid rgba(255,255,255,0.7); border-radius: 2.5px; position: relative; padding: 0.8px; }
+    .ph-batt::after { content: ''; position: absolute; right: -3px; top: 2px; width: 1.6px; height: 4px; background: rgba(255,255,255,0.7); border-radius: 1px; }
     .ph-batt i { display: block; height: 100%; width: 78%; background: #fff; border-radius: 1.5px; }
-    .ph-body { position: absolute; left: 0; right: 0; top: calc(34px + env(safe-area-inset-top, 0px));
-      bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: flex; flex-direction: column;
-      padding: 0 calc(18px + env(safe-area-inset-right, 0px)) 0 calc(18px + env(safe-area-inset-left, 0px)); }
-    .ph-homebar { position: absolute; left: 50%; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); width: 130px; height: 5px;
-      border-radius: 3px; background: rgba(255,255,255,0.9); transform: translateX(-50%); z-index: 7; cursor: pointer; touch-action: none; }
-    .ph-lock { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 4vh 0 2vh;
+    .ph-body { position: absolute; left: 0; right: 0; top: 22px;
+      bottom: 11px; z-index: 4; display: flex; flex-direction: column;
+      padding: 0 12px; }
+    .ph-homebar { position: absolute; left: 50%; bottom: 4px; width: 72px; height: 3px;
+      border-radius: 2px; background: rgba(255,255,255,0.9); transform: translateX(-50%); z-index: 7; cursor: pointer; touch-action: none; }
+    .ph-lock { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6vh 0 2vh;
       touch-action: none; }
-    .ph-lock-time { font-size: 64px; font-weight: 300; letter-spacing: -1px; text-shadow: 0 3px 12px rgba(0,0,0,0.35); }
-    .ph-lock-date { font-size: 13px; font-weight: 600; letter-spacing: 1px; opacity: 0.85; margin-top: -4px; }
-    .ph-lock-hint { font-size: 11px; letter-spacing: 1.2px; opacity: 0.8; animation: phUp 1.8s ease-in-out infinite; }
-    @keyframes phUp { 0%,100% { transform: translateY(0); opacity: 0.5; } 50% { transform: translateY(-6px); opacity: 0.95; } }
-    .ph-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 10px; padding: 6px 4px; overflow-y: auto; flex: 1; align-content: start; }
-    .ph-app { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; touch-action: manipulation; }
-    .ph-appic { width: 58px; height: 58px; border-radius: 15px; display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 6px 14px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.22); position: relative; }
-    .ph-appic svg { width: 30px; height: 30px; fill: #fff; stroke: #fff; }
+    .ph-lock-time { font-size: 54px; font-weight: 300; letter-spacing: -1px; text-shadow: 0 3px 12px rgba(0,0,0,0.35); }
+    .ph-lock-date { font-size: 10px; font-weight: 600; letter-spacing: 0.8px; opacity: 0.85; margin-top: -4px; }
+    .ph-lock-hint { font-size: 9px; letter-spacing: 1px; opacity: 0.8; animation: phUp 1.8s ease-in-out infinite; }
+    @keyframes phUp { 0%,100% { transform: translateY(0); opacity: 0.5; } 50% { transform: translateY(-5px); opacity: 0.95; } }
+    .ph-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 5px; padding: 4px 1px; overflow-y: auto; flex: 1; align-content: start; }
+    .ph-app { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; touch-action: manipulation; }
+    .ph-appic { width: 40px; height: 40px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 5px 11px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.22); position: relative; }
+    .ph-appic svg { width: 22px; height: 22px; fill: #fff; stroke: #fff; }
     .ph-app:active .ph-appic { transform: scale(0.92); }
-    .ph-appn { font-size: 10px; font-weight: 600; letter-spacing: 0.2px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
-    .ph-badge { position: absolute; right: -5px; top: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
-      background: #e33a3a; color: #fff; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
-    .ph-dock { flex: none; display: flex; justify-content: space-around; align-items: center; margin: 6px 8px 10px; padding: 8px 10px;
-      border-radius: 24px; background: rgba(255,255,255,0.16); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+    .ph-appn { font-size: 8px; font-weight: 600; letter-spacing: 0.1px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+    .ph-badge { position: absolute; right: -4px; top: -4px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 8px;
+      background: #e33a3a; color: #fff; font-size: 8px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    .ph-dock { flex: none; display: flex; justify-content: space-around; align-items: center; margin: 4px 4px 8px; padding: 6px 6px;
+      border-radius: 18px; background: rgba(255,255,255,0.16); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
     .ph-dock .ph-appn { display: none; }
+    .ph-dock .ph-appic { width: 36px; height: 36px; border-radius: 10px; }
+    .ph-dock .ph-appic svg { width: 20px; height: 20px; }
     .ph-appview { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-    .ph-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; }
-    .ph-back { border: none; background: rgba(255,255,255,0.16); color: #fff; border-radius: 14px; font-size: 11px; font-weight: 700;
-      padding: 6px 11px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
-    .ph-h { font-size: 15px; font-weight: 800; letter-spacing: 0.4px; flex: 1; }
-    .ph-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-right: 2px; }
-    .ph-row { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
-    .ph-av { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-      font-size: 13px; font-weight: 800; color: #fff; flex: none; }
-    .ph-name { font-size: 12px; font-weight: 700; }
-    .ph-sub { font-size: 10px; opacity: 0.65; }
+    .ph-bar { flex: none; display: flex; align-items: center; gap: 5px; padding: 2px 0 5px; }
+    .ph-back { border: none; background: rgba(255,255,255,0.16); color: #fff; border-radius: 12px; font-size: 9px; font-weight: 700;
+      padding: 4px 7px; cursor: pointer; display: flex; align-items: center; gap: 3px; flex: none; }
+    .ph-h { font-size: 12px; font-weight: 800; letter-spacing: 0.3px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ph-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-right: 1px; }
+    .ph-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .ph-av { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; color: #fff; flex: none; }
+    .ph-name { font-size: 11px; font-weight: 700; }
+    .ph-sub { font-size: 9px; opacity: 0.65; }
     .ph-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .ph-btn { border: none; border-radius: 14px; background: rgba(255,255,255,0.18); color: #fff; font-size: 11px; font-weight: 700;
-      padding: 7px 12px; cursor: pointer; flex: none; }
+    .ph-btn { border: none; border-radius: 12px; background: rgba(255,255,255,0.18); color: #fff; font-size: 9px; font-weight: 700;
+      padding: 5px 8px; cursor: pointer; flex: none; }
     .ph-btn.hot { background: #2f9a5a; }
     .ph-btn.red { background: #d33a3a; }
     .ph-btn:active { filter: brightness(1.25); }
-    .ph-input { flex: 1; min-width: 0; border: 1px solid rgba(255,255,255,0.25); border-radius: 14px; background: rgba(0,0,0,0.28);
-      color: #fff; font-size: 12px; padding: 8px 11px; outline: none; font-family: inherit; }
+    .ph-input { flex: 1; min-width: 0; border: 1px solid rgba(255,255,255,0.25); border-radius: 12px; background: rgba(0,0,0,0.28);
+      color: #fff; font-size: 10px; padding: 5px 8px; outline: none; font-family: inherit; }
     .ph-input::placeholder { color: rgba(255,255,255,0.45); }
-    .ph-post { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
-    .ph-post img { width: 100%; border-radius: 10px; margin-top: 6px; display: block; max-height: 40vh; object-fit: cover; }
-    .ph-postacts { display: flex; gap: 14px; margin-top: 6px; font-size: 11px; opacity: 0.8; }
+    .ph-post { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .ph-post img { width: 100%; border-radius: 8px; margin-top: 4px; display: block; max-height: 150px; object-fit: cover; }
+    .ph-postacts { display: flex; gap: 9px; margin-top: 4px; font-size: 9px; opacity: 0.8; }
     .ph-postacts span { cursor: pointer; }
     .ph-postacts span.lit { color: #ff6b8a; opacity: 1; }
-    .ph-gridpics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-    .ph-gridpics img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; display: block; }
-    .ph-cam { flex: 1; position: relative; border-radius: 12px; overflow: hidden; background: #000; min-height: 0; }
+    .ph-gridpics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+    .ph-gridpics img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 5px; display: block; }
+    .ph-cam { flex: 1; position: relative; border-radius: 10px; overflow: hidden; background: #000; min-height: 0; }
     .ph-cam canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .ph-shutter { position: absolute; left: 50%; bottom: 12px; width: 54px; height: 54px; margin-left: -27px; border-radius: 50%;
-      border: 4px solid #fff; background: rgba(255,255,255,0.25); cursor: pointer; }
-    .ph-flip { position: absolute; right: 12px; top: 12px; border-radius: 16px; border: none; background: rgba(0,0,0,0.45); color: #fff;
-      font-size: 11px; font-weight: 700; padding: 7px 10px; cursor: pointer; }
-    .ph-badge-live { position: absolute; left: 12px; top: 12px; background: #e33a3a; color: #fff; font-size: 10px; font-weight: 800;
-      padding: 4px 8px; border-radius: 10px; letter-spacing: 0.8px; }
-    .ph-feedimg { width: 100%; border-radius: 14px; display: block; flex: 1; min-height: 0; object-fit: contain; background: #000; }
-    .ph-comments { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 3px; pointer-events: none; }
-    .ph-comment { font-size: 11px; padding: 4px 8px; border-radius: 10px; background: rgba(0,0,0,0.5); align-self: flex-start; }
-    .ph-call { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 8vh 0 3vh; }
-    .ph-callav { width: 96px; height: 96px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-      font-size: 34px; font-weight: 800; background: #2f8a5a; }
-    .ph-callbtns { display: flex; gap: 26px; }
-    .ph-callbtn { width: 62px; height: 62px; border-radius: 50%; border: none; font-size: 11px; font-weight: 800; color: #fff; cursor: pointer; }
-    .ph-video { width: 100%; height: 100%; object-fit: cover; background: #000; border-radius: 12px; display: block; }
-    .ph-switcher { flex: 1; display: flex; gap: 10px; align-items: center; overflow-x: auto; padding: 10px; }
-    .ph-card { flex: none; width: 40%; height: 82%; border-radius: 16px; padding: 12px; cursor: pointer;
-      box-shadow: 0 8px 20px rgba(0,0,0,0.35); display: flex; flex-direction: column; justify-content: space-between; }
-    .ph-banner { position: absolute; left: 50%; top: calc(40px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
-      width: min(92%, 420px); display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 16px;
-      background: rgba(36, 38, 46, 0.94); color: #fff; font-size: 11px; z-index: 275; box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+    .ph-shutter { position: absolute; left: 50%; bottom: 8px; width: 38px; height: 38px; margin-left: -19px; border-radius: 50%;
+      border: 3px solid #fff; background: rgba(255,255,255,0.25); cursor: pointer; }
+    .ph-flip { position: absolute; right: 8px; top: 8px; border-radius: 12px; border: none; background: rgba(0,0,0,0.45); color: #fff;
+      font-size: 9px; font-weight: 700; padding: 5px 7px; cursor: pointer; }
+    .ph-badge-live { position: absolute; left: 8px; top: 8px; background: #e33a3a; color: #fff; font-size: 8px; font-weight: 800;
+      padding: 3px 6px; border-radius: 8px; letter-spacing: 0.6px; }
+    .ph-feedimg { width: 100%; border-radius: 10px; display: block; flex: 1; min-height: 0; object-fit: contain; background: #000; }
+    .ph-comments { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
+    .ph-comment { font-size: 9px; padding: 3px 6px; border-radius: 8px; background: rgba(0,0,0,0.5); align-self: flex-start; }
+    .ph-call { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 4vh 0 2vh; }
+    .ph-callav { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 24px; font-weight: 800; background: #2f8a5a; }
+    .ph-callbtns { display: flex; gap: 18px; }
+    .ph-callbtn { width: 46px; height: 46px; border-radius: 50%; border: none; font-size: 8px; font-weight: 800; color: #fff; cursor: pointer; }
+    .ph-video { width: 100%; height: 100%; object-fit: cover; background: #000; border-radius: 10px; display: block; }
+    .ph-switcher { flex: 1; display: flex; gap: 7px; align-items: center; overflow-x: auto; padding: 6px; }
+    .ph-card { flex: none; width: 44%; height: 78%; border-radius: 12px; padding: 9px; cursor: pointer;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35); display: flex; flex-direction: column; justify-content: space-between; }
+    .ph-banner { position: absolute; left: 50%; top: calc(28px + env(safe-area-inset-top, 0px)); transform: translateX(-50%) translateY(-8px);
+      width: min(86%, 320px); display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 13px;
+      background: rgba(36, 38, 46, 0.94); color: #fff; font-size: 10px; z-index: 275; box-shadow: 0 8px 20px rgba(0,0,0,0.45);
       opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease; pointer-events: none; }
-    #rp-phone-banner.on { opacity: 1; transform: translateX(-50%) translateY(4px); }
-    .ph-banner .ph-appic { width: 34px; height: 34px; border-radius: 9px; }
-    .ph-banner .ph-appic svg { width: 19px; height: 19px; }
-    .ph-sheet { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: #14161c; color: #fff; }
-    .ph-reels { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 6px 0; }
+    #rp-phone-banner.on { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+    .ph-banner .ph-appic { width: 26px; height: 26px; border-radius: 7px; }
+    .ph-banner .ph-appic svg { width: 15px; height: 15px; }
+    .ph-empty { font-size: 9px; opacity: 0.6; padding: 10px 0; text-align: center; }
     .ph-songs { flex: 1; overflow-y: auto; }
-    .ph-song { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); cursor: pointer; }
-    .ph-song.sel { color: #ffd76a; }
-    .ph-empty { font-size: 11px; opacity: 0.6; padding: 14px 0; text-align: center; }`;
+    .ph-song { display: flex; align-items: center; gap: 7px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.1); cursor: pointer; font-size: 10px; }
+    .ph-song.sel { color: #ffd76a; }`;
     document.head.appendChild(s);
   }
 
   // ---- the phone DOM ---------------------------------------------------------
   let root = null, bodyEl = null, bannerEl = null, timeEl = null;
+  let deviceEl = null;
+  // the phone is a small device over the city: it scales to a part of the
+  // screen (never the whole screen) and can be dragged anywhere by its island bar
+  function layoutPhone() {
+    if (!deviceEl) return;
+    const box = deviceEl.classList.contains('moved') ? null : deviceEl.getBoundingClientRect();
+    const h = Math.max(200, window.innerHeight || 400);
+    const s = Math.max(0.45, Math.min(1.25, (h * 0.93) / 424));
+    deviceEl.style.transform = 'scale(' + s.toFixed(3) + ')';
+    if (box) deviceEl.style.transformOrigin = 'bottom right';
+  }
   function makeDom() {
     if (root) return;
     injectCss();
     root = document.createElement('div');
     root.id = 'rp-phone-root';
     root.innerHTML = `
-      <div class="ph-screen">
-        <div class="ph-wall"></div>
-        <div class="ph-status"><span id="ph-time">${timeStr()}</span>
-          <div class="ph-island"></div>
-          <span class="ph-sig"><span class="ph-bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:11px"></i></span>
-            <span class="ph-wifi"><i style="width:9px;height:6px"></i></span>
-            <span class="ph-batt"><i></i></span></span></span>
-        <div class="ph-body" id="ph-body"></div>
-        <div class="ph-homebar" id="ph-homebar"></div>
+      <div class="ph-device" id="ph-device">
+        <div class="ph-screen">
+          <div class="ph-wall"></div>
+          <div class="ph-status"><span id="ph-time">${timeStr()}</span>
+            <div class="ph-island"></div>
+            <span class="ph-sig"><span class="ph-bars"><i style="height:3px"></i><i style="height:4.5px"></i><i style="height:6px"></i><i style="height:8px"></i></span>
+              <span class="ph-wifi"><i style="width:7px;height:5px"></i></span>
+              <span class="ph-batt"><i></i></span></span></div>
+          <div class="ph-body" id="ph-body"></div>
+          <div class="ph-homebar" id="ph-homebar"></div>
+        </div>
+        <div class="ph-grab" id="ph-grab"></div>
+        <div class="ph-power" id="ph-power"></div>
       </div>`;
     document.body.appendChild(root);
+    deviceEl = $('ph-device');
     bodyEl = $('ph-body');
     timeEl = $('ph-time');
     bannerEl = document.createElement('div');
@@ -234,7 +260,44 @@
     };
     bar.addEventListener('click', goHome);
     bar.addEventListener('touchstart', goHome, { passive: false });
-    root.addEventListener('click', (e) => { if (e.target === root) closePhone(); });
+    // the side button locks / wakes the phone
+    const power = $('ph-power');
+    if (power) {
+      const go = (e) => {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        if (P.screen === 'lock') { P.screen = 'home'; render(); }
+        else { closePhone(); }
+      };
+      power.addEventListener('touchstart', go, { passive: false });
+      power.addEventListener('mousedown', go);
+    }
+    // drag the phone around the screen by its island bar
+    const grab = $('ph-grab');
+    if (grab) {
+      let drag = null;
+      grab.addEventListener('pointerdown', (e) => {
+        const r = deviceEl.getBoundingClientRect();
+        drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, moved: false };
+        grab.setPointerCapture && grab.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      grab.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        drag.moved = true;
+        const x = Math.max(4, Math.min(window.innerWidth - drag.w - 4, e.clientX - drag.dx));
+        const y = Math.max(4, Math.min(window.innerHeight - drag.h - 4, e.clientY - drag.dy));
+        deviceEl.classList.add('moved');
+        deviceEl.style.transformOrigin = 'top left';
+        deviceEl.style.left = x + 'px';
+        deviceEl.style.top = y + 'px';
+        deviceEl.style.right = 'auto';
+        deviceEl.style.bottom = 'auto';
+      });
+      const up = () => { if (!drag) return; drag = null; layoutPhone(); };
+      grab.addEventListener('pointerup', up);
+      grab.addEventListener('pointercancel', up);
+    }
+    window.addEventListener('resize', layoutPhone);
   }
 
   function homebarTap() {
@@ -252,6 +315,7 @@
     P.open = true;
     P.screen = screen || (P.screen === 'lock' ? 'lock' : 'home');
     root.classList.add('open');
+    layoutPhone();
     if (bannerEl) { bannerEl.classList.remove('on'); }
     if (!online()) send('soc', { op: 'people' });
     else send('soc', { op: 'feed' });
@@ -760,13 +824,13 @@
     const list = P.people;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      rows += `<div class="ph-row">${avatar(p.name, p.avatar || i)}
-        <div class="ph-grow"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.handle || '@newyorker')} · ONLINE</div></div>
+      rows += `<div class="ph-row"><span data-contact="${esc(p.sid)}">${avatar(p.name, p.avatar || i)}</span>
+        <div class="ph-grow" data-contact="${esc(p.sid)}"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.handle || '@newyorker')} · ONLINE</div></div>
         <button class="ph-btn" data-msg="${esc(p.sid)}">MSG</button>
         <button class="ph-btn hot" data-call="${esc(p.sid)}">FACE</button></div>`;
     }
     if (!rows) rows = '<div class="ph-empty">NOBODY ELSE IS IN THE CITY RIGHT NOW</div>';
-    return `<div class="ph-appview">${appBar('CONTACTS', '<button class="ph-btn" data-soc-refresh="1">↻</button>')}
+    return `<div class="ph-appview">${appBar('CONTACTS', '<button class="ph-btn" data-life-board="1">TOP</button><button class="ph-btn" data-soc-refresh="1">↻</button>')}
       <div class="ph-scroll">${rows}</div></div>`;
   }
   function threadTitle(sid) {
@@ -1018,6 +1082,12 @@
     on('[data-go="home"]', 'click', () => { P.screen = 'home'; P.appStack = []; P.camOn = false; P.openPost = ''; render(); });
     on('[data-app]', 'click', (el) => { openApp(el.getAttribute('data-app')); });
     on('[data-soc-refresh]', 'click', () => { send('soc', { op: 'people' }); send('soc', { op: 'feed' }); render(); });
+    on('[data-life-board]', 'click', () => { if (window.RP_LIFE) RP_LIFE.openBoard(); });
+    on('[data-contact]', 'click', (el) => {
+      const sid = el.getAttribute('data-contact');
+      const p = P.people.find((x) => x.sid === sid);
+      if (p && window.RP_LIFE && RP_LIFE.contactSheet) RP_LIFE.contactSheet(p);
+    });
     on('[data-msg]', 'click', (el) => { P.thread = el.getAttribute('data-msg'); P.app = 'messages'; P.dmText = ''; render(); });
     on('[data-call]', 'click', (el) => {
       const sid = el.getAttribute('data-call');

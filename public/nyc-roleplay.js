@@ -2097,6 +2097,111 @@
     mapWorldGroup.add(g);
     R.interior = { kind: kind, kit: kit, group: g, ox: spot.ox, oz: spot.oz, bld: bld, label: label };
   }
+  // ---- a real hospital interior: the emergency room every hospital building
+  // gets — tiled corridor, reception desk, waiting chairs, treatment beds with
+  // curtains and IV stands. Dying puts you back at the nearest one.
+  function isHospital(bld) {
+    return !!bld && /HOSPITAL|MEDICAL CENTER|MEDICAL|CLINIC|EMERGENCY/i.test(bld.name || '');
+  }
+  function makeHospital(bld) {
+    const kit = new InteriorKit();
+    const G = geos(), b = kit.b;
+    const wallC = rgb(0xe4e8ea), tile = rgb(0xc8d2d6), trim = rgb(PAL.trim);
+    const floorC = rgb(0xd4dce0), steel = rgb(PAL.steel), curtain = rgb(0x9ab8c8);
+    const H = 3.0, T = 0.22, W = 14, D = 10;
+    b.box(G.low, W / 2, -0.1, D / 2, W, 0.1, D, 0, floorC);
+    kit.tex.floor.uvFloor(0, 0, W, D, 0.004, 1.4, [0.94, 0.96, 0.97]);
+    function ceil(x0, z0, x1, z1) {
+      b.box(G.low, (x0 + x1) / 2, H, (z0 + z1) / 2, x1 - x0, 0.12, z1 - z0, 0, rgb(PAL.ceil));
+      kit.tex.ceil.uvFloor(x0, z0, x1, z1, H - 0.004, 2.0, [0.96, 0.97, 0.98], true);
+    }
+    ceil(0, 0, W, D);
+    kit.wallSeg(0, 0, 0, D, T, H, wallC);
+    kit.wallSeg(W, 0, W, D, T, H, wallC);
+    kit.wallSeg(0, 0, W, 0, T, H, wallC);
+    kit.wallSeg(0, D, W, D, T, H, wallC);
+    kit.wallSeg(5.0, 0, 5.0, 3.2, T, H, wallC);
+    kit.wallSeg(5.0, 5.4, 5.0, D, T, H, wallC);
+    kit.ceilings.push({ minX: 0, maxX: W, minZ: 0, maxZ: D, y: H });
+    // the tiled corridor down the middle and the baseboards
+    b.box(G.low, 2.6, 0.006, D / 2, 4.2, 0.03, D - 0.6, 0, tile);
+    b.box(G.low, T + 0.01, 0, D / 2, 0.07, 0.22, D - 0.4, 0, trim);
+    b.box(G.low, W - T - 0.01, 0, D / 2, 0.07, 0.22, D - 0.4, 0, trim);
+    b.box(G.low, W / 2, 0, T + 0.01, W - 0.4, 0.22, 0.07, 0, trim);
+    b.box(G.low, W / 2, 0, D - T - 0.01, W - 0.4, 0.22, 0.07, 0, trim);
+    kit.light(1.4, H - 0.06, 1.6, 0.55);
+    kit.light(2.4, H - 0.06, 5.2, 0.5);
+    kit.light(2.4, H - 0.06, 8.4, 0.5);
+    kit.light(9.6, H - 0.06, 1.6, 0.55);
+    kit.light(9.6, H - 0.06, 5.0, 0.5);
+    kit.light(9.6, H - 0.06, 8.4, 0.5);
+    kit.door(1.2, 0.14, 0, 'EXIT TO STREET', 'exit', PAL.door);
+    // reception desk and the waiting area
+    b.box(G.box, 9.6, 0, 1.0, 3.2, 0.98, 0.9, 0, rgb(0xd8e0e4));
+    b.box(G.low, 9.6, 0.98, 1.0, 3.3, 0.1, 1.0, 0, rgb(PAL.woodDark));
+    b.box(G.low, 9.6, 0.2, 1.55, 3.2, 0.7, 0.06, 0, rgb(0x9ab8c8));
+    b.box(G.box, 9.6, 1.0, 0.6, 0.9, 0.5, 0.5, 0, rgb(PAL.dark));
+    b.box(G.low, 9.6, 0.03, 2.6, 0.02, 0.02, 0.02, 0, rgb(PAL.white));
+    // the emergency sign on the back wall (a white cross on green)
+    b.box(G.low, 9.6, 2.3, D - T - 0.06, 3.4, 0.7, 0.08, 0, rgb(0x2f6a4a));
+    b.box(G.low, 9.6, 2.36, D - T - 0.11, 2.6, 0.18, 0.04, 0, rgb(0xf2f2f2));
+    b.box(G.low, 9.6, 2.36, D - T - 0.11, 0.6, 0.5, 0.04, 0, rgb(0xf2f2f2));
+    // waiting chairs
+    for (let i = 0; i < 5; i++) {
+      const cx = 6.0 + i * 0.62, cz = 3.4;
+      b.box(G.low, cx, 0, cz, 0.52, 0.45, 0.52, 0, steel);
+      b.box(G.low, cx, 0.45, cz - 0.22, 0.52, 0.5, 0.08, 0, steel);
+      b.box(G.low, cx, 0.48, cz, 0.46, 0.1, 0.46, 0, rgb(0x2f6a8a));
+      kit.colliders.push({ x: cx, z: cz, hw: 0.3, hd: 0.3, yaw: 0 });
+    }
+    // treatment beds with curtains, IV stands and monitors
+    for (let i = 0; i < 4; i++) {
+      const bz = 2.0 + i * 2.0, bx = 2.6;
+      b.box(G.low, bx, 0.38, bz, 1.0, 0.12, 2.0, 0, rgb(PAL.white));
+      b.box(G.low, bx, 0, bz, 1.12, 0.38, 0.12, 0, steel);
+      for (let q = 0; q < 2; q++) b.box(G.pill, bx + (q ? 0.45 : -0.45), 0, bz + (q ? 0.85 : -0.85), 0.07, 0.42, 0.07, 0, steel);
+      b.box(G.low, bx, 0.48, bz + 0.68, 0.5, 0.12, 0.36, 0, rgb(PAL.paper));
+      b.box(G.low, bx, 0.46, bz - 0.3, 0.8, 0.06, 1.1, 0, rgb(0xd8e6ee));
+      b.box(G.pill, bx - 0.66, 2.4, bz, 0.04, 0.04, 2.1, 0, steel);
+      b.box(G.low, bx - 0.66, 0.12, bz + 0.5, 0.05, 2.1, 1.0, 0, curtain);
+      b.box(G.pill, bx + 0.68, 0, bz + 0.9, 0.05, 1.7, 0.05, 0, steel);
+      b.box(G.pill, bx + 0.68, 1.7, bz + 0.9, 0.32, 0.04, 0.04, 0, steel);
+      b.add(G.ball, bx + 0.81, 1.48, bz + 0.9, 0.18, 0.26, 0.18, 0, rgb(0xe8f4fa));
+      b.box(G.box, bx + 0.75, 0.7, bz - 0.3, 0.42, 0.32, 0.42, 0, rgb(PAL.dark));
+      kit.colliders.push({ x: bx, z: bz, hw: 0.6, hd: 1.05, yaw: 0 });
+    }
+    // benches along the back right and the desk
+    b.box(G.box, 10.6, 0, 8.0, 3.2, 0.45, 0.8, 0, steel);
+    b.box(G.low, 10.6, 0.45, 8.35, 3.2, 0.5, 0.08, 0, steel);
+    kit.colliders.push({ x: 9.6, z: 1.0, hw: 1.65, hd: 0.5, yaw: 0 });
+    kit.colliders.push({ x: 10.6, z: 8.0, hw: 1.65, hd: 0.45, yaw: 0 });
+    kit.bounds = { minX: 0.3, maxX: W - 0.3, minZ: 0.3, maxZ: D - 0.3 };
+    kit.spawn = { x: 1.2, z: 1.9, yaw: Math.PI };
+    return kit;
+  }
+  function enterHospital(bld) {
+    const kit = makeHospital(bld);
+    openKit(kit, 'hospital', bld, 'HOSPITAL · EMERGENCY ROOM');
+    const sp = kit.spawn, I = R.interior;
+    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
+    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+    R.bldName = bld.name || 'HOSPITAL';
+  }
+  // the nearest hospital's door (who you wake up beside after going down)
+  function hospitalAt(x, z, maxD) {
+    let best = null, bd = (maxD || 1e9) * (maxD || 1e9);
+    for (let i = 0; i < R.buildings.length; i++) {
+      const b = R.buildings[i];
+      if (!isHospital(b) || !b.door) continue;
+      const dx = b.door.x - x, dz = b.door.z - z, d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = b; }
+    }
+    if (!best) return null;
+    const dx = best.door.x + best.door.nx * 1.7, dz = best.door.z + best.door.nz * 1.7;
+    return { x: dx, z: dz, y: worldGroundY(dx, dz), yaw: Math.atan2(-best.door.nx, -best.door.nz), name: best.name || 'HOSPITAL', bld: best };
+  }
+
   function enterStore(bld) {
     const shopIdx = bld && bld.store >= 0 ? bld.store : 0;
     const shop = SHOP_NAMES[shopIdx % SHOP_NAMES.length];
@@ -2112,6 +2217,7 @@
     if (global.RPShops) { try { global.RPShops.openShop(bld); } catch (_) {} }
   }
   function enterHall(bld, floorNo) {
+    if (bld && isHospital(bld)) { enterHospital(bld); return; }
     if (bld && bld.store >= 0 && !(floorNo || 0)) { enterStore(bld); return; }
     const kit = makeHall(bld, floorNo || 0);
     openKit(kit, 'hall', bld, 'HALLWAY · FLOOR 1');
@@ -2158,11 +2264,14 @@
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
       if ((b.name || '') !== bname) continue;
-      if (kind === 'deli' ? b.store < 0 : b.store >= 0) continue;
+      if (kind === 'deli' && b.store < 0) continue;
+      if (kind === 'hospital' && !isHospital(b)) continue;
+      if (kind !== 'deli' && kind !== 'hospital' && b.store >= 0) continue;
       bld = b; break;
     }
     if (!bld) return false;
     if (kind === 'deli') enterStore(bld);
+    else if (kind === 'hospital') enterHospital(bld);
     else if (kind === 'apt') enterApt(bld, label.split(' · ')[0]);
     else enterHall(bld, 0);
     const I = R.interior;
@@ -2201,6 +2310,9 @@
       if (d < bd) { bd = d; bld = b; }
     }
     if (!bld) return null;
+    if (isHospital(bld)) {
+      return { label: 'ENTER HOSPITAL', run: function () { enterHospital(bld); } };
+    }
     if (bld.store >= 0) {
       const sn = SHOP_NAMES[bld.store % SHOP_NAMES.length].name;
       return { label: 'ENTER ' + sn, run: function () { enterStore(bld); } };
@@ -2749,6 +2861,7 @@
   global.NYCRolePlay = {
     build: build, reset: reset, update: update, interact: interact,
     restore: restore,
+    enterHospital: enterHospital, hospitalAt: hospitalAt, isHospital: isHospital,
     active: function () { return R.active; },
     supportY: supportY, blocksAt: blocksAt,
     ceilingAbove: interiorCeilingY,
