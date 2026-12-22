@@ -14,6 +14,37 @@
 import { Room } from "colyseus";
 import { MatchState, NetPlayer } from "./MatchState.js";
 import { accounts } from "../accounts.js";
+import fs from "node:fs";
+import path from "node:path";
+
+// ---- Role Play persistent world state ----------------------------------------
+// The one Role Play room keeps what players carry between visits on the server
+// volume (/data, the same volume the accounts live on): cash, inventory, the
+// last spot they stood at and the room they were in. A deploy or a container
+// restart reads it back, so the city is never wiped.
+const RP_DIR = process.env.DATA_DIR || "/data";
+const RP_FILE = path.join(RP_DIR, "rp-state.json");
+let rpStore = null;
+function loadRpStore() {
+  if (rpStore) return rpStore;
+  try {
+    const raw = fs.readFileSync(RP_FILE, "utf8");
+    const j = JSON.parse(raw);
+    rpStore = (j && typeof j === "object") ? j : {};
+  } catch (_) {
+    rpStore = {};
+  }
+  return rpStore;
+}
+function saveRpStore() {
+  if (!rpStore) return;
+  try {
+    fs.mkdirSync(RP_DIR, { recursive: true });
+    const tmp = RP_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(rpStore));
+    fs.renameSync(tmp, RP_FILE);
+  } catch (_) {}
+}
 
 const MODE_LIMITS = {
   "free-for-all": { maxClients: 7, minHumans: 2 },
@@ -29,8 +60,8 @@ const MODE_LIMITS = {
   "tomahawk-tag": { maxClients: 7, minHumans: 2 },
   // gun roulette: a new random gun every 8 seconds, first to 15 kills wins
   "gun-roulette": { maxClients: 7, minHumans: 2 },
-  // role play: clay New York free roam, no score
-  "role-play": { maxClients: 7, minHumans: 1 },
+  // role play: clay New York free roam, no score — one persistent room of 30
+  "role-play": { maxClients: 30, minHumans: 1 },
   // duel: maxClients = teamSize * 2, filled in onCreate
   "duel": { maxClients: 6, minHumans: 1 },
 };
@@ -187,6 +218,14 @@ export class MatchRoom extends Room {
     this.teamSize = teamSize;
     this.duelLike = duelLike;
     this.perspective = perspective;
+    // Role Play is one dedicated room that never ends: no lobby wait, joining
+    // lands straight in the city, and the room is never disposed while empty
+    this.persistent = mode === "role-play";
+    if (this.persistent) {
+      this.autoDispose = false;
+      this.rpStore = loadRpStore();
+      this.rpSaveAcc = 0;
+    }
     // A private / squad room is created by its host and only starts when the
     // host says so: it never gets matched into the public queue. A private
     // room is friends only (fillBots false = no bots at all); a squad room
@@ -234,6 +273,7 @@ export class MatchRoom extends Room {
     this.setSimulationInterval((deltaTimeMs) => this.tick(Math.min(0.25, deltaTimeMs / 1000)), 100);
 
     this.onMessage("s", (client, data) => this.onPlayerState(client, data));
+    if (this.persistent) this.onMessage("rp", (client, data) => this.onRpState(client, data));
     this.onMessage("b", (client, data) => this.onBotStates(client, data));
     this.onMessage("fire", (client, data) => this.onFire(client, data));
     // a thrown frag / knife / tomahawk: relayed so everyone sees it fly
@@ -297,13 +337,51 @@ export class MatchRoom extends Room {
     const banReason = auth ? auth.banned : accounts.isBanned("", deviceId);
     if (banReason) throw new Error("BANNED: " + banReason);
     // a room that already left the lobby takes no new players: refused here
-    // (before onJoin) so the game page is told at once and queues again
-    if (this.state.phase !== "lobby") throw new Error("ROOM IN PROGRESS");
+    // (before onJoin) so the game page is told at once and queues again.
+    // The Role Play room is persistent: it takes players at any time.
+    if (this.state.phase !== "lobby" && !this.persistent) throw new Error("ROOM IN PROGRESS");
     return { account: auth ? auth.account : "", deviceId };
   }
 
+  // the key a Role Play player's saved world data is kept under
+  rpKeyOf(client) {
+    const ud = client && client.userData;
+    return (ud && ud.rpKey) || "";
+  }
+
+  // Role Play: the client tells the server what it carries (cash, inventory,
+  // where it is and which room it is in) so a restart or a new visit keeps it
+  onRpState(client, data) {
+    if (!this.persistent || !data || typeof data !== "object") return;
+    const key = this.rpKeyOf(client);
+    if (!key) return;
+    const prev = this.rpStore[key] || {};
+    const next = { ...prev };
+    if (typeof data.money === "number" && isFinite(data.money)) {
+      next.money = clamp(Math.round(data.money), 0, 100000000);
+    }
+    if (Array.isArray(data.inv)) next.inv = data.inv.slice(0, 120);
+    if (data.hot !== undefined) next.hot = data.hot | 0;
+    if (typeof data.x === "number" && isFinite(data.x)) next.x = data.x;
+    if (typeof data.y === "number" && isFinite(data.y)) next.y = data.y;
+    if (typeof data.z === "number" && isFinite(data.z)) next.z = data.z;
+    if (typeof data.yaw === "number" && isFinite(data.yaw)) next.yaw = data.yaw;
+    if (typeof data.room === "string") next.room = data.room.slice(0, 32);
+    if (typeof data.bld === "string") next.bld = data.bld.slice(0, 64);
+    next.at = Date.now();
+    this.rpStore[key] = next;
+  }
+
+  rpSave(force) {
+    if (!this.persistent || !this.rpStore) return;
+    const now = Date.now();
+    if (!force && now - (this.rpSavedAt || 0) < 4000) return;
+    this.rpSavedAt = now;
+    saveRpStore();
+  }
+
   onJoin(client, options) {
-    if (this.state.phase !== "lobby") {
+    if (this.state.phase !== "lobby" && !this.persistent) {
       // a room that already left the lobby never takes new players
       try {
         client.send("room-error", { code: "in_progress" });
@@ -364,7 +442,7 @@ export class MatchRoom extends Room {
     // every player who joins is recorded with their player ID (the device ID)
     // and the name they play under, guest or signed in
     accounts.recordJoin(auth ? auth.account : "", deviceId, player.name, this.roomId);
-    client.userData = { name: player.name, joinedAt: Date.now() };
+    client.userData = { name: player.name, joinedAt: Date.now(), rpKey: deviceId || "" };
     this.lastStateAt.set(client.sessionId, 0);
     if (!this.hostId) this.hostId = client.sessionId;
     this.state.hostId = this.hostId;
@@ -384,6 +462,25 @@ export class MatchRoom extends Room {
       hostId: this.hostId,
       maxWait: LOBBY_MAX_WAIT,
     });
+    if (this.persistent) {
+      // Role Play: send back what this player carried, then drop them straight
+      // into the live city (no lobby, no queue) — the first player ever starts
+      // the world, everyone after joins the one that is already running
+      const saved = this.rpStore[deviceId || ""] || null;
+      client.send("rp-state", saved || {});
+      if (this.state.phase === "lobby") {
+        this.startMatch();
+      } else {
+        this.recount();
+        client.send("match-start", {
+          mode: this.mode,
+          map: this.map,
+          maxPlayers: this.maxClients,
+          hostId: this.hostId,
+        });
+        if (this.state.phase === "playing") client.send("match-begin", { startAt: Date.now() });
+      }
+    }
   }
 
   // A player who left for good is taken out of the room's players: the match
@@ -412,6 +509,12 @@ export class MatchRoom extends Room {
     });
     this.recount();
     if (this.state.phase !== "playing") return;
+    // Role Play is a persistent world: the city stays up with nobody in it, and
+    // nobody "wins" it — a player who leaves just stops being drawn
+    if (this.persistent) {
+      this.rpSave(true);
+      return;
+    }
     // nobody left to play for: the match ends now (no room kept running on
     // the server for a player who already quit)
     if (this.state.humans <= 0) { this.endMatch(""); return; }
@@ -643,7 +746,9 @@ export class MatchRoom extends Room {
     this.phaseTimer = 0;
     this.readyClients.clear();
     this.stormDamageTimer = STORM_DAMAGE_INTERVAL;
-    this.lock();
+    // Role Play's one room stays open to joins while it plays; every other
+    // room locks as soon as its match starts
+    if (!this.persistent) this.lock();
     this.setMetadata({ mode: this.mode, map: this.map, teamSize: this.teamSize, perspective: this.perspective, phase: "loading" });
     this.broadcast("match-start", {
       mode: this.mode,
@@ -743,6 +848,28 @@ export class MatchRoom extends Room {
         });
         for (let i = 0; i < outside.length; i++) this.applyDamage(outside[i], STORM_DAMAGE, "", "storm");
       }
+      return;
+    }
+
+    // Role Play never ends: no clock, and anyone who goes down is brought back
+    // up shortly (no match result, no lobby — you just wake up)
+    if (this.persistent) {
+      this.state.players.forEach((p, id) => {
+        if (p.isBot) return;
+        if (!p.alive) {
+          const t = (this.rpReviveAt = this.rpReviveAt || new Map());
+          const at = t.get(id);
+          if (!at) t.set(id, Date.now() + 4000);
+          else if (Date.now() >= at) {
+            p.alive = true;
+            p.hp = p.maxHp || 300;
+            p.spawnAt = Date.now();
+            t.delete(id);
+          }
+        }
+      });
+      this.rpSaveAcc = (this.rpSaveAcc || 0) + dt;
+      if (this.rpSaveAcc >= 4) { this.rpSaveAcc = 0; this.rpSave(false); }
       return;
     }
 

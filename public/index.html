@@ -1713,6 +1713,8 @@
   <div id="btn-jump" class="touch-btn hud-movable">JUMP</div>
   <div id="btn-crouch" class="touch-btn hud-movable">DUCK</div>
   <div id="btn-swap" class="touch-btn hud-movable">SWAP</div>
+  <div id="rp-enter-btn" class="touch-btn hud-movable"><span>ENTER</span></div>
+  <div id="btn-bag" class="touch-btn hud-movable">BAG</div>
   <div id="btn-inspect" class="touch-btn hud-movable">INSPECT</div>
   <div id="btn-reload" class="touch-btn hud-movable">RLD</div>
   <div id="btn-grapple" class="touch-btn hud-movable">HOOK 2</div>
@@ -2044,6 +2046,7 @@
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=39"></script>
+<script src="rp-inventory.js?v=1"></script>
 <script>
 
 let audioCtx = null;
@@ -27222,6 +27225,31 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
   e.stopPropagation();
   swapWeapon();
 }, { passive: false });
+// Role Play: the regular HUD ENTER button opens a dumpster / wardrobe / door
+(function bindRpEnter() {
+  const b = document.getElementById('rp-enter-btn');
+  if (!b) return;
+  const go = (e) => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
+    const idx = parseInt(b.getAttribute('data-target') || '-1', 10);
+    if (window.RPInv && idx >= 0) { window.RPInv.openTarget(idx); return; }
+    if (typeof NYCRolePlay !== 'undefined') NYCRolePlay.interact();
+  };
+  b.addEventListener('touchstart', go, { passive: false });
+  b.addEventListener('mousedown', go);
+})();
+(function bindRpBag() {
+  const b = document.getElementById('btn-bag');
+  if (!b) return;
+  const go = (e) => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    if (state.isCustomizingHUD || !state.activeMode) return;
+    if (window.RPInv) window.RPInv.toggle();
+  };
+  b.addEventListener('touchstart', go, { passive: false });
+  b.addEventListener('mousedown', go);
+})();
 document.getElementById('btn-inspect').addEventListener('touchstart', (e) => {
   e.preventDefault();
   e.stopPropagation();
@@ -29555,7 +29583,7 @@ const SM_MAX_PLAYERS = {
   'battle-royale': 25, 'free-for-all': 7, 'gun-game': 7, 'one-chamber': 7,
   'juggernaut': 7, 'kill-confirmed': 7, 'grapple-trial': 6, 'quick-draw': 2, 'gun-roulette': 7,
   'tomahawk-tag': 7,
-  'shooting-range': 1, 'duel': 6
+  'shooting-range': 1, 'duel': 6, 'role-play': 30
 };
 const SM_TOTAL_LOAD_STEPS = 8;
 const smDirTmp = new THREE.Vector3();
@@ -30900,6 +30928,7 @@ const SMNet = {
         if (typeof msg.teamSize === 'number' && msg.teamSize > 0) this.teamSize = msg.teamSize | 0;
       });
       room.onMessage('match-start', (msg) => { if (live()) this.onMatchStart(msg); });
+      room.onMessage('rp-state', (msg) => { if (live()) this.rpSaved = msg || null; });
       room.onMessage('match-begin', () => { if (live()) this.onMatchBegin(); });
       room.onMessage('shot', (msg) => { if (live()) this.onRemoteShot(msg); });
       room.onMessage('throw', (msg) => { if (live()) this.onRemoteThrow(msg); });
@@ -31035,6 +31064,20 @@ const SMNet = {
           state.velY = 0;
           state.velZ = 0;
           state.grounded = true;
+        }
+      }
+
+      // Role Play: the persistent city puts you back exactly where you stood
+      // (with the cash and the inventory the server kept for you)
+      if (this.mode === 'role-play' && window.RPInv) {
+        const saved = this.rpSaved || {};
+        window.RPInv.onRolePlayStart(saved);
+        if (typeof saved.x === 'number' && typeof saved.z === 'number') {
+          const sy = getSupportHeightAtPoint(saved.x, saved.z, 0.05);
+          head.position.set(saved.x, sy + 1.65, saved.z);
+          state.yaw = typeof saved.yaw === 'number' ? saved.yaw : state.yaw;
+          state.bodyYaw = state.yaw;
+          state.velX = 0; state.velY = 0; state.velZ = 0; state.grounded = true;
         }
       }
 
@@ -31933,8 +31976,39 @@ const SMNet = {
 // The game's mode buttons still call enterMatch(mode, map): online modes are
 // matched on the Colyseus server, the Shooting Range stays solo.
 function enterMatch(modeKey, mapKey) {
+  // Role Play is one persistent room: no queue and no lobby, straight in
+  if (modeKey === 'role-play') { SMNet.joinRolePlay(); return; }
   SMNet.queue(modeKey, mapKey);
 }
+
+// Role Play: one persistent room, no queue and no lobby — the server drops you
+// straight into the live city (the first player ever starts the world)
+SMNet.joinRolePlay = async function () {
+  this.friendRoom = false;
+  this.wantedMode = 'role-play';
+  this.wantedMap = 'roleplay';
+  this.mode = 'role-play';
+  this.map = 'roleplay';
+  this.maxPlayers = SM_MAX_PLAYERS['role-play'] || 30;
+  this.humans = 0; this.bots = 0; this.timeLeft = 0;
+  this.errorText = '';
+  this.statusText = 'ENTERING THE CITY…';
+  this.phase = 'connecting';
+  this.gameStarted = false;
+  this.rpSaved = null;
+  this.showMatchmaking();
+  const url = await smResolveServerUrl();
+  if (this.phase !== 'connecting') return;
+  if (!url) {
+    this.phase = 'failed';
+    this.statusText = 'NO SERVER FOUND';
+    this.errorText = 'No Stick Mayhem server answered. Check your connection and tap RETRY, or play offline.';
+    this.updateMatchmakingUI();
+    return;
+  }
+  this.serverUrl = url;
+  this.connect();
+};
 
 // ---- server URL setting ----------------------------------------------------
 (function initServerUrlSetting() {
@@ -33998,6 +34072,9 @@ function animate(now) {
   updateKeyLook(dt);
   updatePlayer(dt);
   if (state.activeMode === 'role-play' && typeof NYCRolePlay !== 'undefined') NYCRolePlay.update(dt);
+  // Role Play: FiveM-style inventory (HUD ENTER button, saving) and the blunt
+  if (window.RPInv) RPInv.frame(dt, typeof SMNet !== 'undefined' ? SMNet : null);
+  if (window.RP_SMOKE) RP_SMOKE.frame(dt);
   updateRain(dt);
   updateSpectate(dt);
   updateHeldLaserBeam();
