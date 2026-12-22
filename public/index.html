@@ -7220,6 +7220,81 @@ function gtaSwitchArc(out, from, to, s, bulge) {
   return out;
 }
 
+// Pose a gun holder in the gun hand: the grip point sits in her palm, the
+// barrel follows the forearm, and tuckW blends it into the waistband stow.
+function gtaPoseGunGrip(d, la, holder, tuckW, kick, upW, reloadW) {
+  if (!holder) return;
+  const S = CHARACTER_SPEC;
+  gtaHandV.set(0, -S.armLower, 0)
+    .applyQuaternion(la.jointPivot.quaternion)
+    .applyQuaternion(la.rootPivot.quaternion);
+  gtaHandV.add(gtaArmV.set(0, -S.armUpper, 0).applyQuaternion(la.rootPivot.quaternion));
+  if (d.leftShoulderJoint) gtaHandV.add(d.leftShoulderJoint.position);
+  gtaDirV.set(0, -1, 0)
+    .applyQuaternion(la.jointPivot.quaternion)
+    .applyQuaternion(la.rootPivot.quaternion)
+    .normalize();
+  // top forward while carried at the side, top up when aiming at the target
+  gtaUpV.copy(gtaCarryUpV).lerp(gtaAimUpV, upW);
+  gtaUpV.addScaledVector(gtaDirV, -gtaUpV.dot(gtaDirV));
+  if (gtaUpV.lengthSq() < 1e-5) {
+    gtaUpV.copy(gtaAimUpV).addScaledVector(gtaDirV, -gtaDirV.y);
+  }
+  gtaUpV.normalize();
+  gtaRightV.crossVectors(gtaUpV, gtaDirV).normalize();
+  gtaUpV.crossVectors(gtaDirV, gtaRightV).normalize();
+  // reload cants the gun: the mag well turns toward her off hand
+  if (reloadW > 0) {
+    gtaKickQ.setFromAxisAngle(gtaDirV, 1.05 * reloadW);
+    gtaUpV.applyQuaternion(gtaKickQ);
+    gtaRightV.applyQuaternion(gtaKickQ);
+  }
+  gtaBasisM.makeBasis(gtaRightV, gtaUpV, gtaDirV);
+  gtaHandQ.setFromRotationMatrix(gtaBasisM);
+  holder.quaternion.copy(gtaHandQ);
+  // firing kick: the muzzle climbs and the gun kicks back toward her
+  if (kick > 0.001) {
+    gtaKickQ.setFromAxisAngle(gtaRightV, -0.11 * kick);
+    holder.quaternion.premultiply(gtaKickQ);
+  }
+  // the trigger grip point sits in the palm
+  holder.position.copy(gtaHandV).sub(
+    gtaGripV.set(0, -0.055, 0.09).applyQuaternion(holder.quaternion)
+  );
+  if (kick > 0.001) holder.position.addScaledVector(gtaDirV, -0.05 * kick);
+  // switching: blend into the waistband stow at the back of the pants
+  if (tuckW > 0) {
+    holder.quaternion.slerp(gtaTuckTorsoQ, tuckW);
+    holder.position.lerp(gtaTuckPosT, tuckW);
+  }
+}
+
+// Fade a gun's own materials. They are transparent from the start, so this
+// only touches opacity and depth write (never recompiles a shader mid-draw,
+// which is what used to hitch the screen on every switch).
+function gtaApplyGunFade(d, mats, key, op) {
+  if (!mats) return;
+  if (d[key] === op) return;
+  d[key] = op;
+  const write = op > 0.999;
+  for (let i = 0; i < mats.length; i++) {
+    const m = mats[i];
+    m.opacity = op;
+    m.depthWrite = write;
+  }
+}
+
+// Drop the gun that was being put away behind her back.
+function clearGtaOldGun(d) {
+  if (d.gtaOldHolder) {
+    if (d.gtaOldHolder.parent) d.gtaOldHolder.parent.remove(d.gtaOldHolder);
+    d.gtaOldHolder = null;
+  }
+  d.gtaOldMats = null;
+  d.gtaOldOp = 1;
+  d.gtaOldBaseOp = 1;
+}
+
 function gtaLerpRot(obj, x, y, z, k) {
   if (!obj) return;
   obj.rotation.x = THREE.MathUtils.lerp(obj.rotation.x, x, k);
@@ -7232,6 +7307,8 @@ function resetGtaCharacterPose(d) {
   if (!d) return;
   d.gtaRagdoll = null;
   d.gtaSwitch = 0;
+  d.gtaStow = false;
+  clearGtaOldGun(d);
   d.gtaMoveBlend = 0;
   d.gtaAimBlend = 0;
   d.gtaHipBlend = 0;
@@ -7554,6 +7631,11 @@ function applyGtaModeBody(d, dt) {
       fastDraw = !!(state.isADS || state.isFiring || state.isReloading);
     }
     d.gtaSwitch = Math.max(0, d.gtaSwitch - dt * (fastDraw ? 4.5 : 1));
+    if (d.gtaSwitch <= 0) {
+      // the switch beat is over: drop the gun that was put away
+      clearGtaOldGun(d);
+      if (d.gtaStow) { d.gtaStow = false; setCharacterHands(d); }
+    }
     switchFrac = 1 - d.gtaSwitch / GTA_MOVE.switchDur;
     if (switchFrac >= 0 && switchFrac < 1) {
       swBehind = switchFrac < 0.44
@@ -7568,24 +7650,34 @@ function applyGtaModeBody(d, dt) {
       }
       swRest = Math.max(0, 1 - swBehind - swOut);
     }
+  } else if (d.gtaStow || d.gtaOldHolder) {
+    // a stow or a put-away left over from a beat that got cut short
+    clearGtaOldGun(d);
+    if (d.gtaStow) { d.gtaStow = false; setCharacterHands(d); }
   }
-  // the gun fades in from 0 to 1 opacity while her hand grips it in the
-  // waistband (switch 0.34..0.50); it is already solid when the hand pulls
-  // it out around her side, so it never pops out of thin air at her hip
+  // the gun fades in from 0 to 1 opacity as her hand pulls it out of the
+  // waistband and brings it round her right side (switch 0.52..0.66), so it
+  // never shows at her back; putting it away it fades out as it is tucked in
   if (d.gunFadeMats) {
     let op = 1;
     if (switchFrac >= 0 && switchFrac < 1) {
-      op = gtaSmooth01((switchFrac - 0.34) / 0.16);
+      op = d.gtaStow
+        ? 1 - gtaSmooth01((switchFrac - 0.38) / 0.16)
+        : gtaSmooth01((switchFrac - 0.52) / 0.14);
     }
-    if (op !== d.gunFadeOp) {
-      d.gunFadeOp = op;
-      const fading = op < 0.999;
-      for (let i = 0; i < d.gunFadeMats.length; i++) {
-        const m = d.gunFadeMats[i];
-        m.opacity = op;
-        if (m.transparent !== fading) { m.transparent = fading; m.needsUpdate = true; }
-        m.depthWrite = !fading;
-      }
+    gtaApplyGunFade(d, d.gunFadeMats, 'gunFadeOp', op);
+  }
+  // the gun being put away: still in her hand, tucked behind her back and
+  // faded out there instead of vanishing from her hand on the press
+  if (d.gtaOldHolder) {
+    if (switchFrac >= 0 && switchFrac < 1) {
+      const oldFade = switchFrac < 0.28 ? 1
+        : (switchFrac < 0.42 ? 1 - gtaSmooth01((switchFrac - 0.28) / 0.14) : 0);
+      gtaApplyGunFade(d, d.gtaOldMats, 'gtaOldOp',
+        (d.gtaOldBaseOp === undefined ? 1 : d.gtaOldBaseOp) * oldFade);
+      d.gtaOldHolder.visible = switchFrac < 0.46;
+    } else {
+      d.gtaOldHolder.visible = false;
     }
   }
 
@@ -7928,22 +8020,49 @@ function applyGtaModeBody(d, dt) {
   }
 
   // ---- behind-the-back weapon pull-out / switch ----
-  // the gun stays stowed in the back of her pants while the gun hand reaches
-  // and grips it, then comes out with the hand (it never jumps to the hand
-  // early, and never appears at the hip on its own)
+  // draw: the gun waits in the waistband while the hand reaches and grips
+  // it, then it is pulled out with the hand around her right side. Stow: the
+  // gun is carried round to the waistband and tucked away.
+  const stowing = !!d.gtaStow;
   let tuckW = 0;
+  let tuckWOld = 0;
   if (switchFrac >= 0 && switchFrac < 1) {
     gtaTuckInPants(d, torso);
-    if (switchFrac < 0.46) tuckW = 1;
-    else if (switchFrac < 0.53) tuckW = 1 - gtaSmooth01((switchFrac - 0.46) / 0.07);
-    else tuckW = 0;
+    if (stowing) {
+      if (switchFrac < 0.34) tuckW = 0;
+      else if (switchFrac < 0.48) tuckW = gtaSmooth01((switchFrac - 0.34) / 0.14);
+      else tuckW = 1;
+    } else {
+      if (switchFrac < 0.46) tuckW = 1;
+      else if (switchFrac < 0.53) tuckW = 1 - gtaSmooth01((switchFrac - 0.46) / 0.07);
+      else tuckW = 0;
+    }
+    // the old gun goes into the waistband first, as the hand reaches back
+    tuckWOld = switchFrac < 0.24 ? 0
+      : (switchFrac < 0.38 ? gtaSmooth01((switchFrac - 0.24) / 0.14) : 1);
   }
   let swIkW = 0;
   if (switchFrac >= 0 && switchFrac < 1) {
     // the rest hold's hand point in torso space: the reach starts there and
     // the pull ends there, so the switch never snaps the arm into a pose
     gtaPalmRest(gtaSwitchOut, lsj, gX, gY, gZ, gE, gEY, gEZ);
-    if (switchFrac < 0.34) {
+    if (stowing) {
+      if (switchFrac < 0.40) {
+        // carry the gun round her right side to the waistband
+        const s = gtaSmooth01(switchFrac / 0.40);
+        gtaSwitchArc(gtaSwitchTgt, gtaSwitchOut, gtaTuckGripT, s, 0.12);
+        swIkW = gtaSmooth01(switchFrac / 0.18);
+      } else if (switchFrac < 0.54) {
+        // tuck it into the waistband
+        gtaSwitchTgt.copy(gtaTuckGripT);
+        swIkW = 1;
+      } else {
+        // let go and bring the hand back to her side
+        const s = gtaSmooth01((switchFrac - 0.54) / 0.38);
+        gtaSwitchArc(gtaSwitchTgt, gtaTuckGripT, gtaSwitchOut, s, 0.12);
+        swIkW = 1 - gtaSmooth01((switchFrac - 0.88) / 0.12);
+      }
+    } else if (switchFrac < 0.34) {
       // reach behind her back to the waistband, around her right side
       const s = gtaSmooth01(switchFrac / 0.34);
       gtaSwitchArc(gtaSwitchTgt, gtaSwitchOut, gtaTuckGripT, s, 0.12);
@@ -8012,51 +8131,14 @@ function applyGtaModeBody(d, dt) {
     const gunOut = !d.aiUsingKnife;
     d.gunHolder.visible = gunOut;
     if (gunOut) {
-      gtaHandV.set(0, -S.armLower, 0)
-        .applyQuaternion(la.jointPivot.quaternion)
-        .applyQuaternion(la.rootPivot.quaternion);
-      gtaHandV.add(gtaArmV.set(0, -S.armUpper, 0).applyQuaternion(la.rootPivot.quaternion));
-      if (lsj) gtaHandV.add(lsj.position);
-      gtaDirV.set(0, -1, 0)
-        .applyQuaternion(la.jointPivot.quaternion)
-        .applyQuaternion(la.rootPivot.quaternion)
-        .normalize();
-      // top forward while carried at the side, top up when aiming at the target
-      // (while reloading and hip-firing too, so the gun stays upright)
-      gtaUpV.copy(gtaCarryUpV).lerp(gtaAimUpV, Math.max(aimW, reloadW, hipW));
-      gtaUpV.addScaledVector(gtaDirV, -gtaUpV.dot(gtaDirV));
-      if (gtaUpV.lengthSq() < 1e-5) {
-        gtaUpV.copy(gtaAimUpV).addScaledVector(gtaDirV, -gtaDirV.y);
-      }
-      gtaUpV.normalize();
-      gtaRightV.crossVectors(gtaUpV, gtaDirV).normalize();
-      gtaUpV.crossVectors(gtaDirV, gtaRightV).normalize();
-      // reload cants the gun: the mag well turns toward her off hand
-      if (reloadW > 0) {
-        gtaKickQ.setFromAxisAngle(gtaDirV, 1.05 * reloadW);
-        gtaUpV.applyQuaternion(gtaKickQ);
-        gtaRightV.applyQuaternion(gtaKickQ);
-      }
-      gtaBasisM.makeBasis(gtaRightV, gtaUpV, gtaDirV);
-      gtaHandQ.setFromRotationMatrix(gtaBasisM);
-      d.gunHolder.quaternion.copy(gtaHandQ);
-      // firing kick: the muzzle climbs and the gun kicks back toward her
-      const kick = fireKickNow;
-      if (kick > 0.001) {
-        gtaKickQ.setFromAxisAngle(gtaRightV, -0.11 * kick);
-        d.gunHolder.quaternion.premultiply(gtaKickQ);
-      }
-      // the trigger grip point sits in the palm
-      d.gunHolder.position.copy(gtaHandV).sub(
-        gtaGripV.set(0, -0.055, 0.09).applyQuaternion(d.gunHolder.quaternion)
-      );
-      if (kick > 0.001) d.gunHolder.position.addScaledVector(gtaDirV, -0.05 * kick);
-      // switching: blend into the waistband stow at the back of the pants
-      if (tuckW > 0) {
-        d.gunHolder.quaternion.slerp(gtaTuckTorsoQ, tuckW);
-        d.gunHolder.position.lerp(gtaTuckPosT, tuckW);
-      }
+      gtaPoseGunGrip(d, la, d.gunHolder, tuckW, fireKickNow,
+        Math.max(aimW, reloadW, hipW), reloadW);
     }
+  }
+  // the gun being put away: still in her hand until it is tucked in the back
+  if (d.gtaOldHolder && d.gtaOldHolder.visible) {
+    gtaPoseGunGrip(d, la, d.gtaOldHolder, tuckWOld, 0,
+      Math.max(aimW, reloadW, hipW), 0);
   }
   // reload: the off hand (rightArm, +X) comes across to the magazine well
   // and pulls the magazine down and back up into the gun
@@ -8696,12 +8778,51 @@ function prepareGunFade(d) {
   });
   d.gunFadeMats = mats.map((c) => c.mat);
   d.gunFadeOp = 1;
+  // transparent from the start: a fade never toggles the flag, so a switch
+  // never recompiles every gun shader mid-draw (that hitch made it glitch)
+  for (let i = 0; i < d.gunFadeMats.length; i++) {
+    const m = d.gunFadeMats[i];
+    m.transparent = true;
+    m.depthWrite = true;
+    m.opacity = 1;
+  }
 }
 
 function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   const spec = WEAPON_CATALOG[weaponId] && WEAPON_CATALOG[weaponId].build ? WEAPON_CATALOG[weaponId] : WEAPON_CATALOG.m4;
   const resolvedSkin = skinId || getWeaponSkin(weaponId);
-  if (d.gunMesh) d.gunHolder.remove(d.gunMesh);
+  const gtaModeOn = gtaStateReady && isGtaMoveMode(state.activeMode) && !!d.bodyRig;
+  const isLocal = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
+  // a switch is a draw: the old gun stays in her hand and is put away in the
+  // waistband while the new one is pulled out (on a spawn or a respawn the gun
+  // is already in her hand, so the old mesh simply goes)
+  const switching = gtaModeOn && !!d.gunMesh && !!d.gunHolder && (d.gtaSwitch > 0 || !isLocal);
+  if (d.gunMesh) {
+    if (switching) {
+      if (d.gtaOldHolder) { if (d.gtaOldHolder.parent) d.gtaOldHolder.parent.remove(d.gtaOldHolder); }
+      else d.gtaOldHolder = new THREE.Group();
+      const torsoMesh = d.torsoMesh || d.torso || d.gunHolder.parent;
+      torsoMesh.add(d.gtaOldHolder);
+      // start from where the gun sits in her hand right now (no jump)
+      d.gtaOldHolder.position.copy(d.gunHolder.position);
+      d.gtaOldHolder.quaternion.copy(d.gunHolder.quaternion);
+      d.gtaOldHolder.visible = true;
+      d.gtaOldHolder.add(d.gunMesh);
+      d.gtaOldMats = d.gunFadeMats;
+      d.gtaOldBaseOp = d.gunFadeOp === undefined ? 1 : d.gunFadeOp;
+      d.gtaOldOp = d.gtaOldBaseOp;
+      d.gunMesh = null;
+      d.gunFadeMats = null;
+      d.gunFadeOp = 1;
+    } else {
+      d.gunHolder.remove(d.gunMesh);
+      d.gunMesh = null;
+      clearGtaOldGun(d);
+    }
+  } else {
+    clearGtaOldGun(d);
+  }
+  d.gtaStow = false;
   d.weaponId = weaponId;
   d.skinId = resolvedSkin;
   d.hasFirearm = true;
@@ -8709,8 +8830,7 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   // GTA / FiveM modes: a weapon change pulls the new gun out from behind.
   // The local player's switch is started by applyEquippedWeaponToRig instead,
   // so a spawn snapshot that re-syncs the same gun never starts a pull-out.
-  if (gtaStateReady && isGtaMoveMode(state.activeMode) && d.bodyRig &&
-      !(typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData)) {
+  if (gtaModeOn && !isLocal) {
     d.gtaSwitch = GTA_MOVE.switchDur;
   }
   if (d.knifeMesh) d.knifeMesh.visible = false;
@@ -19480,6 +19600,7 @@ function getPlayerSnapshot() {
 // Empty hands (Role Play's third slot, a Tomahawk Tag runner): no gun, no knife.
 function setCharacterHands(d) {
   if (d.gunMesh) { if (d.gunHolder) d.gunHolder.remove(d.gunMesh); d.gunMesh = null; }
+  clearGtaOldGun(d);
   d.gunFadeMats = null; d.gunFadeOp = 1;
   d.gunFlash = null;
   if (d.knifeMesh) d.knifeMesh.visible = false;
@@ -19487,13 +19608,21 @@ function setCharacterHands(d) {
   d.hasFirearm = false;
   d.aiUsingKnife = false;
   if (d.gunHolder) d.gunHolder.visible = false;
+  d.gtaStow = false;
   d.gtaSwitch = 0;
 }
 
 function applyCharacterSnapshot(character, snap, dt) {
   if (snap.look) dressCharacter(character, snap.look);
   character.visible = snap.alive;
-  if (!snap.alive) return;
+  if (!snap.alive) {
+    const d0 = character.userData;
+    if (d0) {
+      clearGtaOldGun(d0);
+      if (d0.gtaStow) { d0.gtaStow = false; setCharacterHands(d0); }
+    }
+    return;
+  }
   character.position.set(snap.x, snap.y, snap.z);
   character.rotation.y = snap.yaw + Math.PI; // bots face +Z, the camera faces -Z
 
@@ -19501,16 +19630,33 @@ function applyCharacterSnapshot(character, snap, dt) {
   const throwing = (snap.throwPose || 0) > 0;
   const emptyHands = snap.weapon === 'hands' && !snap.knife;
   if (emptyHands) {
-    if (d.weaponId !== 'hands' || d.gunMesh) setCharacterHands(d);
-  } else if (snap.knife && d.knifeMesh.userData.weaponId !== snap.weapon) {
-    d.knifeMesh.parent.remove(d.knifeMesh);
-    // the axe is thrown with the forward hand — the one on the right of the
-    // third-person view, where the first-person throw hand is seen too
-    d.knifeMesh = attachCharacterKnife(d.leftArm, snap.weapon);
-    const knifeLayer = character === playerCharacter && !MIRROR_TEST ? selfBodyLayer() : 0;
-    d.knifeMesh.traverse((o) => o.layers.set(knifeLayer));
+    if (d.weaponId !== 'hands' || d.gunMesh) {
+      // Role Play: she puts the gun away in the waistband first (the stow
+      // switch), then her hands are empty; the gun never vanishes from her
+      // hand on the press
+      if (state.activeMode === 'role-play' && gtaStateReady && isGtaMoveMode(state.activeMode) &&
+          d.gunMesh && !d.gtaStow) {
+        d.gtaStow = true;
+        d.gtaOldHolder = null;
+        d.gtaOldMats = null;
+        d.gtaSwitch = GTA_MOVE.switchDur;
+      } else if (!d.gtaStow) {
+        setCharacterHands(d);
+      }
+    }
+  } else {
+    // the weapon in her hands again while a put-away was running: draw it
+    if (d.gtaStow) d.gtaStow = false;
+    if (snap.knife && d.knifeMesh.userData.weaponId !== snap.weapon) {
+      d.knifeMesh.parent.remove(d.knifeMesh);
+      // the axe is thrown with the forward hand — the one on the right of the
+      // third-person view, where the first-person throw hand is seen too
+      d.knifeMesh = attachCharacterKnife(d.leftArm, snap.weapon);
+      const knifeLayer = character === playerCharacter && !MIRROR_TEST ? selfBodyLayer() : 0;
+      d.knifeMesh.traverse((o) => o.layers.set(knifeLayer));
+    }
   }
-  if (!snap.knife && d.weaponId !== snap.weapon) {
+  if (!snap.knife && !emptyHands && d.weaponId !== snap.weapon) {
     setCharacterWeapon(d, snap.weapon);
     const layer = character === playerCharacter && !MIRROR_TEST ? selfBodyLayer() : 0;
     d.gunMesh.traverse((o) => o.layers.set(layer));
@@ -19543,8 +19689,10 @@ function applyCharacterSnapshot(character, snap, dt) {
     d.knifeMesh.visible = !emptyHands && snap.knife;
   }
   if (emptyHands) {
-    if (d.gunHolder) d.gunHolder.visible = false;
-    if (d.gunMesh) d.gunMesh.visible = false;
+    if (!d.gtaStow) {
+      if (d.gunHolder) d.gunHolder.visible = false;
+      if (d.gunMesh) d.gunMesh.visible = false;
+    }
   }
 }
 
@@ -27133,7 +27281,10 @@ function updatePlayer(dt) {
         }
       }
 
-      const speedMult = state.isADS ? 0.58 : (state.isCrouching ? 0.55 : (isTacSprinting ? 1.82 : (isRegularSprinting ? 1.40 : 1.0)));
+      // the GTA run is a touch faster than before: same stride and cadence,
+      // just a bit more ground speed (8.4 -> 8.9 m/s)
+      const runSprint = isGtaMoveMode(state.activeMode) ? 1.48 : 1.40;
+      const speedMult = state.isADS ? 0.58 : (state.isCrouching ? 0.55 : (isTacSprinting ? 1.82 : (isRegularSprinting ? runSprint : 1.0)));
       // GTA / FiveM modes move a little slower and heavier, so the run reads naturally
       const baseMoveSpeed = isGtaMoveMode(state.activeMode) ? GTA_MOVE.runSpeed : 7.4;
       const moveSpeed = baseMoveSpeed * speedMult;
