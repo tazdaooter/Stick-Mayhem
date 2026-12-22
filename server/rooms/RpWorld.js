@@ -329,6 +329,7 @@ class RpWorld {
     const d = msg.d && typeof msg.d === "object" ? msg.d : {};
     if (msg.t === "sig") { this.relaySig(client, d); return; }
     if (msg.t === "live") { this.relayLive(client, d); return; }
+    if (msg.t === "smoke") { this.relaySmoke(client, d); return; }
     if (!key) return;
     switch (msg.t) {
       case "box-open": this.boxOpen(client, key, d); break;
@@ -1106,6 +1107,16 @@ class RpWorld {
       text: cleanStr(d.text, 100), kind: cleanStr(d.kind, 8), like: d.like ? 1 : 0
     };
     this.broadcast("live", out, { except: client });
+  }
+  // lit blunt: every client shows the blunt in the hand of the player who lit
+  // it (light / put out / pass / toss), relayed to everyone else in the room
+  relaySmoke(client, d) {
+    const out = {
+      from: client.sessionId, key: this.keyOf(client),
+      name: this.nameOf(this.keyOf(client)),
+      on: d.on ? 1 : 0
+    };
+    this.broadcast("smoke", out, { except: client });
   }
 
   // ---- cars ---------------------------------------------------------------
