@@ -313,50 +313,13 @@
     } else toast(e.label);
   }
 
-  // ---- name tags + health bars over other players ---------------------------
+  // ---- nothing above other players' heads -------------------------------
+  // This is serious role play: nothing floats over another player's head —
+  // no names and no health bars (any tag left from before is cleared)
   function updateTags(dt) {
-    L.tagsAcc += dt || 0;
-    if (L.tagsAcc < 0.08) return;
-    L.tagsAcc = 0;
-    const host = (typeof camera !== 'undefined' && typeof renderer !== 'undefined' && camera && renderer) ? renderer.domElement : null;
-    const seen = new Set();
-    if (online() && typeof THREE !== 'undefined' && host) {
-      const st = (typeof SMNet !== 'undefined' && SMNet) ? SMNet.roomState : null;
-      const v = L.tv || (L.tv = new THREE.Vector3());
-      const list = RPWorld.players();
-      for (let i = 0; i < list.length; i++) {
-        const p = list[i];
-        const pl = st && st.players ? (st.players.get ? st.players.get(p.sid) : st.players[p.sid]) : null;
-        if (!pl) continue;
-        v.set(pl.x, (pl.y || 0) + 2.15, pl.z);
-        v.project(camera);
-        if (v.z > 1 || v.z < -1) continue;
-        const sx = (v.x * 0.5 + 0.5) * window.innerWidth, sy = (-v.y * 0.5 + 0.5) * window.innerHeight;
-        if (sx < -60 || sx > window.innerWidth + 60 || sy < -20 || sy > window.innerHeight + 60) continue;
-        let el = L.tagEls.get(p.sid);
-        if (!el) {
-          // only the health bar floats over other players: no names above heads
-          el = document.createElement('div');
-          el.className = 'rl-tag';
-          el.innerHTML = '<div class="b"><i></i></div>';
-          document.body.appendChild(el);
-          L.tagEls.set(p.sid, el);
-        }
-        seen.add(p.sid);
-        el.style.left = sx + 'px';
-        el.style.top = sy + 'px';
-        const hp = Math.max(0, Math.min(1, (pl.hp || 0) / (pl.maxHp || 300)));
-        const bar = el.querySelector('.b i');
-        bar.style.width = Math.round(hp * 100) + '%';
-        bar.style.background = hp > 0.5 ? '#9fe08a' : (hp > 0.2 ? '#f6c95a' : '#f06a6a');
-        el.style.display = '';
-      }
-    }
-    L.tagEls.forEach((el, sid) => {
-      if (seen.has(sid)) return;
-      el.remove();
-      L.tagEls.delete(sid);
-    });
+    if (!L.tagEls.size) return;
+    L.tagEls.forEach((el) => el.remove());
+    L.tagEls.clear();
   }
 
   // ---- the life panel: leaderboard, contact sheet, duels -----------------------
