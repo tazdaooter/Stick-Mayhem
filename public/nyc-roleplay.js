@@ -1703,7 +1703,8 @@
           const yB2 = bJ < nP ? worldGroundY(pts[bJ][0], pts[bJ][1]) : BASE;
           R.bridges.push({
             ax: pA[0], az: pA[1], bx: pB[0], bz: pB[1],
-            yA: yA2, yB: yB2, w: st.w + SW * 2 + 0.4, rh: st.w / 2
+            yA: yA2, yB: yB2, w: st.w + SW * 2 + 0.4, rh: st.w / 2,
+            n: Math.max(1, bJ - aI)
           });
           // the bridge's sides: a steel girder under each deck edge and a
           // concrete parapet on top of it, so a bridge is never a thin
@@ -3332,7 +3333,15 @@
       const px = br.ax + dx * t, pz = br.az + dz * t;
       const off = Math.hypot(x - px, z - pz);
       if (off <= br.w / 2) {
-        const ys = lerp(br.yA, br.yB, t) + Math.sin(t * Math.PI) * 1.4;
+        // the deck hump sampled at the same vertices the road ribbon is drawn
+        // on, straight between them: the deck she walks on is exactly the deck
+        // she sees, never above or below it between two samples
+        const n = br.n || 1;
+        const f = Math.min(n - 1e-6, Math.max(0, t * n));
+        const k0 = Math.floor(f), kf = f - k0;
+        const h0 = lerp(br.yA, br.yB, k0 / n) + Math.sin((k0 / n) * Math.PI) * 1.4;
+        const h1 = lerp(br.yA, br.yB, (k0 + 1) / n) + Math.sin(((k0 + 1) / n) * Math.PI) * 1.4;
+        const ys = lerp(h0, h1, kf);
         return ys + (off <= br.rh ? 0.12 : 0.18);
       }
     }
