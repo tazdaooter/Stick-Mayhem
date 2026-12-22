@@ -2580,13 +2580,14 @@ function botSoundOut(bot, range = 55, falloff = 10, muffle = 0) {
     lp.Q.value = 0.7;
     tail = lp;
   }
+  // the chain is: gain -> (dull lowpass when far) -> (panner) -> speakers
   if (ctx.createStereoPanner && dist > 0.01) {
     const yaw = head.rotation ? head.rotation.y : 0;
     const pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
     const panner = ctx.createStereoPanner();
     panner.pan.value = pan;
-    out.connect(tail);
-    tail.connect(panner);
+    if (tail === ctx.destination) out.connect(panner);
+    else { out.connect(tail); tail.connect(panner); }
     panner.connect(ctx.destination);
   } else {
     out.connect(tail);
@@ -2634,7 +2635,7 @@ const MENU_MUSIC_FILES = [
   'music/belt-boys.mp3', 'music/funtime.mp3'
 ];
 const menuMusic = {
-  el: null, tracks: null, order: [], at: 0, lastTrack: -1,
+  el: null, gain: null, tracks: null, order: [], at: 0, lastTrack: -1,
   on: true, loaded: false, volume: 0.5
 };
 try { menuMusic.on = localStorage.getItem(MENU_MUSIC_KEY) !== '0'; } catch (_) {}
@@ -2685,6 +2686,20 @@ function menuMusicEl() {
   const el = new Audio();
   el.preload = 'auto';
   el.volume = menuMusic.volume;
+  // phones ignore a media element's own volume (it is always the speaker
+  // volume), so the songs are routed through a gain when the audio context is
+  // there: the menu music sits at a sane level instead of full blast
+  const ctx = ensureAudio();
+  if (ctx && ctx.createMediaElementSource) {
+    try {
+      const src = ctx.createMediaElementSource(el);
+      const g = ctx.createGain();
+      g.gain.value = menuMusic.volume;
+      src.connect(g);
+      g.connect(ctx.destination);
+      menuMusic.gain = g;
+    } catch (_) {}
+  }
   el.addEventListener('ended', () => { menuMusicNext(); });
   el.addEventListener('error', () => {
     if (menuMusic.on) setTimeout(() => { menuMusicNext(); }, 800);
@@ -2705,6 +2720,7 @@ function menuMusicNext() {
   el.src = tracks[idx] || tracks[0];
   el.currentTime = 0;
   el.volume = menuMusic.volume;
+  if (menuMusic.gain) menuMusic.gain.gain.value = menuMusic.volume;
   if (!menuMusicShouldPlay()) return;
   const p = el.play();
   if (p && p.catch) p.catch(() => {});
