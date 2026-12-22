@@ -7173,6 +7173,9 @@ const gtaArcH = new THREE.Vector3();
 const gtaRestE = new THREE.Euler();
 const gtaRestQ1 = new THREE.Quaternion();
 const gtaRestQ2 = new THREE.Quaternion();
+const gtaHoldDirV = new THREE.Vector3(0, 0, 1);
+const gtaHoldPtV = new THREE.Vector3();
+const gtaSupportPt = new THREE.Vector3();
 
 // Put the current gun tucked in the back of her pants (bodyRig -> torso space).
 // Grip sits at the waistband; barrel points down/back and the top faces out.
@@ -7220,9 +7223,18 @@ function gtaSwitchArc(out, from, to, s, bulge) {
   return out;
 }
 
+// Where the support hand sits on a gun in its holder space: on the handguard
+// of a long gun, and round the firing hand's grip of a pistol.
+function gtaSupportPoint(d, out) {
+  const w = (d && d.weaponId) || '';
+  if (/^(g17|heavy|machine|magnum|deagle)$/.test(w)) out.set(0.02, -0.12, 0.07);
+  else out.set(0, -0.06, 0.26);
+  return out;
+}
+
 // Pose a gun holder in the gun hand: the grip point sits in her palm, the
 // barrel follows the forearm, and tuckW blends it into the waistband stow.
-function gtaPoseGunGrip(d, la, holder, tuckW, kick, upW, reloadW) {
+function gtaPoseGunGrip(d, la, holder, tuckW, kick, upW, reloadW, dirW) {
   if (!holder) return;
   const S = CHARACTER_SPEC;
   gtaHandV.set(0, -S.armLower, 0)
@@ -7234,6 +7246,11 @@ function gtaPoseGunGrip(d, la, holder, tuckW, kick, upW, reloadW) {
     .applyQuaternion(la.jointPivot.quaternion)
     .applyQuaternion(la.rootPivot.quaternion)
     .normalize();
+  if (dirW > 0) {
+    // two-handed hold: the barrel stays on the aim direction even though the
+    // gun arm is bent in to her chest (it no longer follows the forearm)
+    gtaDirV.lerp(gtaHoldDirV, dirW).normalize();
+  }
   // top forward while carried at the side, top up when aiming at the target
   gtaUpV.copy(gtaCarryUpV).lerp(gtaAimUpV, upW);
   gtaUpV.addScaledVector(gtaDirV, -gtaUpV.dot(gtaDirV));
@@ -8148,13 +8165,37 @@ function applyGtaModeBody(d, dt) {
   // hands stay relaxed and the wrists bend a little with the swing
   const holdingNow = !!(d.gunMesh && d.gunHolder && d.gunHolder.visible) || !!d.aiUsingKnife;
   const shootingNow = !!(aimW > 0.1 || hipW > 0.1 || firingNow);
-  const twoNow = longGunNow && !d.aiUsingKnife && (aimW > 0.15 || hipW > 0.35 || firingNow);
+  // two-handed hold: every gun (pistols too) is held in both hands while it
+  // is aimed (ADS) or fired (hip fire / shooting); the one-hand carry at her
+  // side stays one-handed. Her own body, bots and remote players all use it.
+  const twoHandW = (!d.aiUsingKnife && holdingNow) ? Math.max(aimW, hipW) : 0;
+  const twoNow = twoHandW > 0.05;
   d.gtaGripL = d.aiUsingKnife ? 0.9 : (holdingNow ? 0.88 : 0.18);
   d.gtaGripR = (twoNow || reloadReach > 0.05) ? 0.8 : 0.25;
   // the wrist stays straight on the gun hand whenever she is shooting or
   // aiming, and on the off hand while it is on the gun; empty hands relax
   d.gtaWristL = holdingNow ? (shootingNow ? 0 : s * 0.05 * swingScale) : s * 0.18 * swingScale;
   d.gtaWristR = (twoNow || reloadReach > 0.05) ? 0 : -s * 0.18 * swingScale * (1 - aimW);
+
+  // two-handed hold: the gun hand comes in to her chest (shouldered) so the
+  // support hand can actually reach the gun; the barrel stays on the aim
+  // pitch instead of following the bent forearm
+  let twoDirW = 0;
+  if (twoHandW > 0.02 && switchFrac < 0 && reloadReach <= 0.001 &&
+      d.gunHolder && d.gunMesh && lsj) {
+    gtaHoldPtV.set(-0.09,
+      THREE.MathUtils.lerp(0.06, 0.20, aimW),
+      THREE.MathUtils.lerp(0.21, 0.23, aimW));
+    gtaIkTarget.copy(gtaHoldPtV).sub(lsj.position);
+    solveArm(gtaArmIk, gtaIkTarget, -1);
+    gtaRestQ1.setFromEuler(gtaRestE.set(gX, gY, gZ, 'XYZ'));
+    gtaRestQ2.setFromEuler(gtaRestE.set(gE, gEY || 0, gEZ || 0, 'XYZ'));
+    la.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, twoHandW);
+    la.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, twoHandW);
+    const tilt = THREE.MathUtils.lerp(-0.10, 0.05, aimW);
+    gtaHoldDirV.set(0, Math.sin(aimPitch + tilt), Math.cos(aimPitch + tilt));
+    twoDirW = twoHandW;
+  }
 
   // the gun rides in her right hand (leftArm): its grip point sits in the palm
   // and the barrel follows the forearm with a stable, natural roll. During a
@@ -8165,13 +8206,13 @@ function applyGtaModeBody(d, dt) {
     d.gunHolder.visible = gunOut;
     if (gunOut) {
       gtaPoseGunGrip(d, la, d.gunHolder, tuckW, fireKickNow,
-        Math.max(aimW, reloadW, hipW), reloadW);
+        Math.max(aimW, reloadW, hipW), reloadW, twoDirW);
     }
   }
   // the gun being put away: still in her hand until it is tucked in the back
   if (d.gtaOldHolder && d.gtaOldHolder.visible) {
     gtaPoseGunGrip(d, la, d.gtaOldHolder, tuckWOld, 0,
-      Math.max(aimW, reloadW, hipW), 0);
+      Math.max(aimW, reloadW, hipW), 0, 0);
   }
   // reload: the off hand (rightArm, +X) comes across to the magazine well
   // and pulls the magazine down and back up into the gun
@@ -8194,24 +8235,19 @@ function applyGtaModeBody(d, dt) {
     ra.jointPivot.rotation.y = THREE.MathUtils.lerp(ra.jointPivot.rotation.y, ikEY, reloadReach);
     ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, ikEZ, reloadReach);
   }
-  // primaries are held two-handed whenever they are aimed or fired: the off
-  // hand grips the foregrip/handguard (same IK the reload uses), and lowers
-  // back to the one-hand carry at her side when the gun drops
-  if (longGunNow && !d.aiUsingKnife && d.gunHolder && rsj && reloadReach <= 0.001) {
-    const twoHandW = Math.max(aimW, hipW, firingNow ? 1 : 0);
-    if (twoHandW > 0.02) {
-      gtaFootV.set(0, -0.05, 0.26)
-        .applyQuaternion(d.gunHolder.quaternion)
-        .add(d.gunHolder.position);
-      gtaIkTarget.copy(gtaFootV).sub(rsj.position);
-      solveArm(gtaArmIk, gtaIkTarget, 1);
-      ra.rootPivot.rotation.x = THREE.MathUtils.lerp(ra.rootPivot.rotation.x, gtaArmIk.rootPivot.rotation.x, twoHandW);
-      ra.rootPivot.rotation.y = THREE.MathUtils.lerp(ra.rootPivot.rotation.y, gtaArmIk.rootPivot.rotation.y, twoHandW);
-      ra.rootPivot.rotation.z = THREE.MathUtils.lerp(ra.rootPivot.rotation.z, gtaArmIk.rootPivot.rotation.z, twoHandW);
-      ra.jointPivot.rotation.x = THREE.MathUtils.lerp(ra.jointPivot.rotation.x, gtaArmIk.jointPivot.rotation.x, twoHandW);
-      ra.jointPivot.rotation.y = THREE.MathUtils.lerp(ra.jointPivot.rotation.y, gtaArmIk.jointPivot.rotation.y, twoHandW);
-      ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, gtaArmIk.jointPivot.rotation.z, twoHandW);
-    }
+  // support hand on the gun: grips the handguard of a long gun or wraps round
+  // the grip of a pistol whenever the gun is aimed or fired (two-handed hold)
+  if (twoHandW > 0.02 && d.gunHolder && d.gunMesh && rsj && reloadReach <= 0.001) {
+    gtaSupportPoint(d, gtaSupportPt);
+    gtaFootV.copy(gtaSupportPt)
+      .applyQuaternion(d.gunHolder.quaternion)
+      .add(d.gunHolder.position);
+    gtaIkTarget.copy(gtaFootV).sub(rsj.position);
+    solveArm(gtaArmIk, gtaIkTarget, 1);
+    const kTwo = 1 - Math.exp(-22 * dt);
+    const blend = Math.min(1, twoHandW) * kTwo;
+    ra.rootPivot.quaternion.slerp(gtaArmIk.rootPivot.quaternion, blend);
+    ra.jointPivot.quaternion.slerp(gtaArmIk.jointPivot.quaternion, blend);
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife && !d.rpHands;
 
