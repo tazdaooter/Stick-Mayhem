@@ -7319,6 +7319,7 @@ function resetGtaCharacterPose(d) {
   d.gtaFallSpeed = 0;
   d.gtaWasAir = false;
   d.gtaFlinch = 0;
+  d.gtaFlinchV = 0;
   d.gtaFlinchDirX = 0;
   d.gtaFlinchDirZ = 0;
   d.fireKick = 0;
@@ -7419,9 +7420,28 @@ function gtaLocalDir(root, dx, dz) {
   };
 }
 
+// A light hit reaction, the same for her own body, bots and remote players:
+// a soft spring lean away from the shot that eases back (no ragdoll flail,
+// no re-launch on rapid fire — each hit only adds a little to the lean).
+function gtaFlinchHit(root, d, dx, dz) {
+  if (!d || !d.bodyRig || !root) return;
+  let len = Math.hypot(dx, dz);
+  if (len < 0.001) {
+    dx = -Math.sin(root.rotation.y);
+    dz = -Math.cos(root.rotation.y);
+    len = 1;
+  }
+  const local = gtaLocalDir(root, dx / len, dz / len);
+  d.gtaFlinchDirX = local.lx;
+  d.gtaFlinchDirZ = local.lz;
+  d.gtaFlinchV = Math.min(6, (d.gtaFlinchV || 0) + 5.0);
+}
+
 function triggerGtaRagdoll(root, d, dx, dz, lethal) {
   if (!isGtaMoveMode(state.activeMode)) return false;
   if (!root || !d || !d.bodyRig) return false;
+  // a non-lethal hit is the soft flinch, not a ragdoll throw
+  if (!lethal) { gtaFlinchHit(root, d, dx, dz); return true; }
   let len = Math.hypot(dx, dz);
   if (len < 0.001) {
     // no direction: fall straight backward from where the body faces
@@ -7622,7 +7642,12 @@ function applyGtaModeBody(d, dt) {
   // weapon pull-out / switch timer (behind the back -> out to the right -> carry)
   let switchFrac = -1;
   let swBehind = 0, swOut = 0, swRest = 0;
-  if (typeof d.gtaSwitch === 'number' && d.gtaSwitch > 0) {
+  if (d.aiUsingKnife) {
+    // the knife comes out in her hand at once (no behind-the-back gun draw
+    // with a knife in her fist)
+    d.gtaSwitch = 0;
+    clearGtaOldGun(d);
+  } else if (typeof d.gtaSwitch === 'number' && d.gtaSwitch > 0) {
     // aiming or firing while drawing finishes the pull-out fast so the gun
     // comes up to the sights without waiting out the whole switch beat
     let fastDraw = !!d.aiIsADS;
@@ -7855,19 +7880,26 @@ function applyGtaModeBody(d, dt) {
     headPitch = -0.03 - breathe * 0.006;
     headYaw = Math.sin((d.gtaIdleTime || 0) * 0.7) * 0.03;
   }
-  // light hit reaction: a quick torso/head twitch that never touches the gun
-  // hand or the aim pose — no ragdoll flail while running or aiming
-  if ((d.gtaFlinch || 0) > 0) {
-    d.gtaFlinch = Math.max(0, d.gtaFlinch - dt);
-    const fl = Math.sin((1 - d.gtaFlinch / 0.22) * Math.PI);
+  // light hit reaction: the same soft spring lean on every character (her own
+  // body, bots and remote players). It never touches the gun hand or the aim
+  // pose, and rapid fire only adds to the same lean — no twitch, no flail.
+  if (d.gtaFlinch || d.gtaFlinchV) {
+    const fv = d.gtaFlinchV || 0, fa = d.gtaFlinch || 0;
+    const nv = fv + (-fa * 22 - fv * 9.4) * dt;
+    d.gtaFlinchV = nv;
+    d.gtaFlinch = fa + nv * dt;
+    const fl = THREE.MathUtils.clamp(d.gtaFlinch, -0.4, 1.2);
     const flZ = d.gtaFlinchDirZ || 0;
     const flX = d.gtaFlinchDirX || 0;
-    leanX += 0.055 * fl * flZ;
-    leanZ -= 0.055 * fl * flX;
-    torsoPitch += 0.06 * fl * flZ;
-    torsoRoll -= 0.06 * fl * flX;
-    headPitch += 0.05 * fl;
-    pelvisY -= 0.022 * fl;
+    leanX += 0.05 * fl * flZ;
+    leanZ -= 0.05 * fl * flX;
+    torsoPitch += 0.05 * fl * flZ;
+    torsoRoll -= 0.05 * fl * flX;
+    headPitch += 0.04 * fl;
+    pelvisY -= 0.02 * fl;
+    if (Math.abs(d.gtaFlinch) < 0.002 && Math.abs(d.gtaFlinchV) < 0.02) {
+      d.gtaFlinch = 0; d.gtaFlinchV = 0;
+    }
   }
 
   // landing squash and weapon-draw body language
@@ -8799,8 +8831,10 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
     d === playerCharacter.userData;
   // a switch is a draw: the old gun stays in her hand and is put away in the
   // waistband while the new one is pulled out (on a spawn or a respawn the gun
-  // is already in her hand, so the old mesh simply goes)
-  const switching = gtaModeOn && !!d.gunMesh && !!d.gunHolder && (d.gtaSwitch > 0 || !isLocal);
+  // is already in her hand, so the old mesh simply goes; coming off the knife
+  // the old gun was hidden in the rig, so it never pops back into her hand)
+  const switching = gtaModeOn && !!d.gunMesh && !!d.gunHolder && !d.aiUsingKnife &&
+    (d.gtaSwitch > 0 || !isLocal);
   if (d.gunMesh) {
     if (switching) {
       if (d.gtaOldHolder) { if (d.gtaOldHolder.parent) d.gtaOldHolder.parent.remove(d.gtaOldHolder); }
@@ -20062,12 +20096,10 @@ function damagePlayer(dmg, killerName, killerIsBot) {
       state.gtaPlayerRagdoll = 0;
       triggerGtaRagdoll(playerCharacter, gtaD, gdx, gdz, true);
     } else {
-      // a light hit reaction: she keeps her feet, her gun and her aim
+      // a light hit reaction: she keeps her feet, her gun and her aim and
+      // gives with the shot (same soft flinch bots and remote players use)
       state.gtaPlayerRagdoll = 0.22;
-      const gtaFl = gtaLocalDir(playerCharacter, gdx, gdz);
-      gtaD.gtaFlinch = 0.22;
-      gtaD.gtaFlinchDirX = gtaFl.lx;
-      gtaD.gtaFlinchDirZ = gtaFl.lz;
+      gtaFlinchHit(playerCharacter, gtaD, gdx, gdz);
     }
   }
   if (state.hp <= 0) {
@@ -26781,7 +26813,12 @@ function updateBotsArticulationAndAI(dt) {
     } else {
       if (d.ropeMesh) d.ropeMesh.visible = false;
       const gtaBotSpeed = isGtaMoveMode(state.activeMode) ? 0.85 : 1;
-      const moveSpeed = (d.aiTacSprintTimer > 0 ? 10.2 : (d.aiIsADS ? 4.4 : 7.1)) * gtaBotSpeed;
+      // bots and remote players move at the player's own speeds (walk, ADS,
+      // tactical sprint) so the outside view matches what the player feels
+      const moveSpeed = isGtaMoveMode(state.activeMode)
+        ? (d.aiTacSprintTimer > 0 ? GTA_MOVE.runSpeed * 1.82
+          : (d.aiIsADS ? GTA_MOVE.runSpeed * 0.58 : GTA_MOVE.runSpeed))
+        : (d.aiTacSprintTimer > 0 ? 10.2 : (d.aiIsADS ? 4.4 : 7.1)) * gtaBotSpeed;
       let desiredVx = 0;
       let desiredVz = 0;
       if (aimPos) {
