@@ -1,8 +1,19 @@
 /* Stick Mayhem — Role Play map: Clay New York (real Manhattan + Bronx data).
- * Real streets, footprints and shorelines from NYC Open Data, real hills from
- * the elevation tiles, shrunk to a Stick Mayhem sized map, sculpted smooth
- * as clay. Every building has a door: step into a generated hallway and a
- * furnished apartment. Loaded by index.html as window.NYCRolePlay.
+ * Every shape comes from a real source, not drawn by hand:
+ *  - Planimetric Hydrography, NYC Open Data (pjs3-c3z5): the real Harlem
+ *    River, Bronx Kill and waterbodies, cut out of the land floor so the
+ *    shoreline matches the real place
+ *  - Building Footprints, NYC Open Data (5zhs-2jue): every real building
+ *    footprint with its roof height and construction year
+ *  - Street Centerline, NYC Open Data (inkn-q76z): every real street, its
+ *    real width and name (the 3rd Ave / Willis Ave / RFK bridge spans come
+ *    from the same street data)
+ *  - Borough Boundaries, NYC Open Data (gthc-hcne): the Manhattan / Bronx
+ *    names
+ *  - Terrarium elevation tiles (AWS elevation-tiles-prod): the real hills
+ * Shrunk to a Stick Mayhem sized map, sculpted smooth as clay. Every building
+ * has a door: step into a generated hallway and a furnished apartment.
+ * Loaded by index.html as window.NYCRolePlay.
  */
 (function (global) {
   'use strict';

@@ -1,8 +1,15 @@
 // ============================================================================
-// ROLE PLAY — cars: sculpted hood models, arcade GTA-style driving
+// ROLE PLAY — cars: real 3D car models (Kenney Car Kit, CC0 — kenney.nl),
+// arcade GTA-style driving
 // ----------------------------------------------------------------------------
-// Every car is modelled in code with its own silhouette (fenders, hood bulge,
-// grille, lights, glass, wheels and rims, exhausts, spoiler), paint and tint.
+// Every car on the street is a real downloaded GLB model from the Kenney Car
+// Kit (https://kenney.nl/assets/car-kit, CC0 / public domain; the GLB files
+// live in models/cars/): sedan, sedan-sports, hatchback-sports, race, suv,
+// suv-luxury, police, taxi, van and delivery. They load with three.js r128
+// GLTFLoader, are scaled to the car's real width, sit on their own wheels
+// (separate wheel meshes spin and the front pair steers) and the body is
+// painted in the catalogue colour by recolouring the model's own colormap
+// texture. The in-code sculpt is only the placeholder while a model streams in.
 // Handling is GTA V arcade: per-class acceleration and braking, realistic top
 // speeds (mph), grip and handbrake slides, wheel spin and squeal, body roll and
 // pitch, suspension bounce, crash damage, horn, headlights at night, engine
