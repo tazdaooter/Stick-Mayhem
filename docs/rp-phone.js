@@ -36,7 +36,6 @@
     { id: 'twitter', name: 'TWITTER', col: '#2596d6' },
     { id: 'instagram', name: 'INSTAGRAM', col: '#c8428f' },
     { id: 'facetime', name: 'FACETIME', col: '#22b56b' },
-    { id: 'live', name: 'LIVE', col: '#d8452f' },
     { id: 'map', name: 'MAP', col: '#3f7d55' },
     { id: 'bank', name: 'BANK', col: '#2f7a56' },
     { id: 'jobs', name: 'JOBS', col: '#c98a2a' },
@@ -48,6 +47,7 @@
 
   const P = {
     open: false, screen: 'lock', app: 'home', appStack: [],
+    instaLive: false, camFlash: false, camZoom: 1,
     people: [], feed: [], follows: [], me: { handle: '@newyorker', bio: '', avatar: 0 },
     threads: {}, thread: '', dmAcc: 0,
     photos: [], camMode: 'back', camLast: null, camOn: false, camAcc: 0,
@@ -164,6 +164,7 @@
       padding: 5px 8px; cursor: pointer; flex: none; }
     .ph-btn.hot { background: #2f9a5a; }
     .ph-btn.red { background: #d33a3a; }
+    .ph-btn.sel { border: 1px solid #f6c95a; color: #f6c95a; }
     .ph-btn:active { filter: brightness(1.25); }
     .ph-input { flex: 1; min-width: 0; border: 1px solid rgba(255,255,255,0.25); border-radius: 12px; background: rgba(0,0,0,0.28);
       color: #fff; font-size: 10px; padding: 5px 8px; outline: none; font-family: inherit; }
@@ -332,6 +333,9 @@
     if (root) root.classList.remove('open');
   }
   function openApp(id) {
+    // LIVE lives inside Instagram now (Instagram Live): no separate app
+    if (id === 'live') { id = 'instagram'; P.instaLive = true; }
+    else P.instaLive = false;
     P.app = id; P.screen = 'app';
     if (P.appStack[P.appStack.length - 1] !== id) P.appStack.push(id);
     if (id === 'camera') { P.camOn = true; P.camAcc = 0; }
@@ -357,22 +361,26 @@
   }
 
   // ---- the game view (camera + live) ------------------------------------------
-  function grabGame(w, q) {
+  function grabGame(w, q, zoom) {
     try {
       if (typeof renderer === 'undefined' || !renderer || !renderer.domElement) return null;
       if (typeof scene !== 'undefined' && typeof camera !== 'undefined') renderer.render(scene, camera);
       const src = renderer.domElement;
       const cv = document.createElement('canvas');
       const ww = w || 320;
+      const z = Math.max(1, Math.min(4, zoom || 1));
       cv.width = ww; cv.height = Math.max(1, Math.round(ww * src.height / Math.max(1, src.width)));
       const c = cv.getContext('2d');
-      c.drawImage(src, 0, 0, cv.width, cv.height);
+      // the zoom crops the middle of the game view (the camera's own lens)
+      const sw = src.width / z, sh = src.height / z;
+      c.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
       return cv.toDataURL('image/jpeg', q || 0.7);
     } catch (_) { return null; }
   }
   function cameraFrame() {
-    // the viewfinder: the real game camera, mirrored in selfie mode
-    const img = grabGame(300, 0.6);
+    // the viewfinder: the real game camera (the FiveM camera view), zoomed
+    // by the lens, mirrored on the selfie camera
+    const img = grabGame(360, 0.62, P.camZoom);
     if (img) P.camLive = img;
     const cv = $('ph-cam-canvas');
     if (!cv) return;
@@ -383,33 +391,57 @@
       const cv2 = $('ph-cam-canvas');
       if (!cv2) return;
       const ctx = cv2.getContext('2d');
-      const r = Math.min(cv2.width / im.width, cv2.height / im.height);
+      const r = Math.max(cv2.width / im.width, cv2.height / im.height);
       const dw = im.width * r, dh = im.height * r;
       const dx = (cv2.width - dw) / 2, dy = (cv2.height - dh) / 2;
       ctx.save();
       if (P.camMode === 'front') { ctx.translate(cv2.width, 0); ctx.scale(-1, 1); }
       ctx.drawImage(im, dx, dy, dw, dh);
       ctx.restore();
+      // the rule of thirds grid and the camera brackets on the viewfinder
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cv2.width / 3, 0); ctx.lineTo(cv2.width / 3, cv2.height);
+      ctx.moveTo(cv2.width * 2 / 3, 0); ctx.lineTo(cv2.width * 2 / 3, cv2.height);
+      ctx.moveTo(0, cv2.height / 3); ctx.lineTo(cv2.width, cv2.height / 3);
+      ctx.moveTo(0, cv2.height * 2 / 3); ctx.lineTo(cv2.width, cv2.height * 2 / 3);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
+      const b = 16;
+      [[8, 8, b, 0], [8, 8, 0, b], [cv2.width - 8, 8, -b, 0], [cv2.width - 8, 8, 0, b],
+        [8, cv2.height - 8, b, 0], [8, cv2.height - 8, 0, -b],
+        [cv2.width - 8, cv2.height - 8, -b, 0], [cv2.width - 8, cv2.height - 8, 0, -b]].forEach((l) => {
+        ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(l[0] + l[2], l[1] + l[3]); ctx.stroke();
+      });
     };
     im.src = img;
   }
+  function camFlashFx() {
+    const el = $('ph-cam-flash');
+    if (!el) return;
+    el.style.opacity = '1';
+    setTimeout(() => { el.style.opacity = '0'; }, 110);
+  }
   function shootPhoto() {
-    const img = P.camLive || grabGame(640, 0.78);
+    if (P.camFlash) camFlashFx();
+    const img = grabGame(760, 0.82, P.camZoom);
     if (!img) return;
     P.photos.unshift({ url: img, at: Date.now(), front: P.camMode === 'front' });
     if (P.photos.length > WP_MAX) P.photos.length = WP_MAX;
     P.camLast = img;
-    toast('PHOTO SAVED TO GALLERY');
+    toast(P.camFlash ? 'PHOTO SAVED · FLASH' : 'PHOTO SAVED TO GALLERY');
+    render();
   }
   function stopBroadcast() {
     if (!P.liveOn) return;
     P.liveOn = false;
+    P.liveJpg = null;
     send('live', { on: 0 });
   }
   function liveFrame() {
     if (!P.liveOn) return;
     const img = grabGame(180, 0.42);
-    if (img) send('live', { on: 1, jpg: img });
+    if (img) { P.liveJpg = img; send('live', { on: 1, jpg: img }); }
   }
 
   // ---- music -----------------------------------------------------------------
@@ -448,13 +480,36 @@
     const c = P.call;
     try { if (c.pc) { c.pc.onicecandidate = null; c.pc.ontrack = null; c.pc.close(); } } catch (_) {}
     try { if (c.stream) c.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    try { if (c.videoTimer) clearInterval(c.videoTimer); } catch (_) {}
+    try { if (c.videoStream) c.videoStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
     P.call = { state: 'idle' };
     if (!keep && P.screen === 'app' && P.app === 'facetime') render();
+  }
+  // the phone camera's picture (the game view) goes out as a real video track
+  function callAddVideo(pc, call) {
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = 192; cv.height = 108;
+      const ctx = cv.getContext('2d');
+      if (!ctx || !cv.captureStream) return false;
+      const timer = setInterval(() => {
+        try {
+          if (typeof renderer !== 'undefined' && renderer && renderer.domElement) {
+            ctx.drawImage(renderer.domElement, 0, 0, cv.width, cv.height);
+          }
+        } catch (_) {}
+      }, 160);
+      const stream = cv.captureStream(8);
+      stream.getTracks().forEach((t) => { try { pc.addTrack(t, stream); } catch (_) {} });
+      call.videoTimer = timer;
+      call.videoStream = stream;
+      return true;
+    } catch (_) { return false; }
   }
   function callNew(peer, sdp, incoming) {
     const pc = new RTCPeerConnection({ iceServers: STUN });
     const call = { state: incoming ? 'accepting' : 'calling', peerSid: peer.sid || '', peerName: peer.name || 'NEW YORKER',
-      pc: pc, stream: null, remote: null, sdp: sdp || null, candQ: [], using: false };
+      pc: pc, stream: null, remote: null, sdp: sdp || null, candQ: [], using: false, frames: 0, frameT: 0 };
     P.call = call;
     pc.onicecandidate = (e) => {
       if (e && e.candidate && P.call === call) {
@@ -466,7 +521,9 @@
       call.remote = (e.streams && e.streams[0]) ? e.streams[0] : null;
       attachRemote();
     };
-    // the phone camera's own video (the game view) and the microphone
+    // the phone camera's own video (the game view): a canvas track
+    callAddVideo(pc, call);
+    // the microphone as well
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
         if (P.call !== call) { st.getTracks().forEach((t) => t.stop()); return; }
@@ -516,7 +573,13 @@
     const c = P.call;
     const v = $('ph-fc-video');
     if (v && c && c.remote) {
-      try { v.srcObject = c.remote; const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+      try {
+        v.srcObject = c.remote;
+        const p = v.play();
+        if (p && p.catch) p.catch(() => {});
+      } catch (_) {}
+      const im = $('ph-fc-img');
+      if (im) im.style.display = 'none';
     }
   }
   function startCall(peer) {
@@ -641,18 +704,35 @@
     if (!d || typeof d !== 'object') return;
     const from = String(d.from || '');
     if (!from) return;
+    const to = String(d.to || '');
+    if (to && to !== mySid()) return; // a call's frame meant for somebody else
+    // the game view frames of a FaceTime call go straight to the call screen
+    if (String(d.call || '') === 'fc' && d.jpg) {
+      const c = P.call;
+      if (c && c.peerSid === from) {
+        c.frames = (c.frames || 0) + 1;
+        c.lastJpg = d.jpg;
+        const im = $('ph-fc-img');
+        if (im) { im.src = d.jpg; im.style.display = 'block'; }
+        const v = $('ph-fc-video');
+        if (v && !c.remote) v.style.display = 'none';
+      }
+      return;
+    }
     if (d.on) {
       if (d.jpg) {
         P.liveFrames[from] = { jpg: d.jpg, name: String(d.name || 'NEW YORKER'), at: Date.now() };
-        if (P.open && P.screen === 'app' && P.app === 'live') livePaint();
+        if (P.open && P.screen === 'app' && P.app === 'instagram' && (P.instaLive || P.socialLive)) {
+          if (P.instaLive) livePaint(); else render();
+        }
       }
-    } else {
+    } else if (d.on !== undefined) {
       delete P.liveFrames[from];
     }
     if (d.text) {
       P.liveComments.push({ from: from, text: String(d.text).slice(0, 80), at: Date.now() });
       if (P.liveComments.length > 6) P.liveComments.shift();
-      if (P.open && P.screen === 'app' && P.app === 'live') livePaint();
+      if (P.open && P.screen === 'app' && P.app === 'instagram' && P.instaLive) livePaint();
     }
   }
   function banner(app, title, text) {
@@ -877,11 +957,14 @@
     let grid = '';
     for (let i = 0; i < pics.length; i++) grid += `<img src="${pics[i].url}" data-photo="${i}">`;
     if (!grid) grid = '<div class="ph-empty">NO PHOTOS YET</div>';
-    return `<div class="ph-appview">${appBar('CAMERA', `<button class="ph-btn" data-cam-mode="1">${P.camMode === 'front' ? 'SELFIE' : 'PHOTO'}</button>`)}
+    return `<div class="ph-appview">${appBar('CAMERA', `<button class="ph-btn ${P.camFlash ? 'sel' : ''}" data-cam-flash="1">⚡ FLASH</button><button class="ph-btn" data-cam-zoom="1">${P.camZoom}x</button>`)}
       <div class="ph-cam"><canvas id="ph-cam-canvas" width="600" height="340"></canvas>
-        <button class="ph-flip" data-cam-flip="1">FLIP</button>
+        <div id="ph-cam-flash" style="position:absolute;inset:0;background:#fff;opacity:0;transition:opacity 0.1s;pointer-events:none"></div>
+        <button class="ph-flip" data-cam-flip="1">${P.camMode === 'front' ? 'SELFIE' : 'REAR'}</button>
         <button class="ph-shutter" data-shutter="1"></button></div>
-      <div class="ph-scroll" style="flex:none;max-height:34%;margin-top:8px"><div class="ph-sub" style="padding:4px 0">GALLERY</div>
+      <div class="ph-scroll" style="flex:none;max-height:30%;margin-top:6px">
+        <div class="ph-bar" style="padding:2px 0 4px"><span class="ph-sub ph-grow">GALLERY · ${pics.length} PHOTO${pics.length === 1 ? '' : 'S'}</span>
+          ${P.camLast ? '<button class="ph-btn" data-cam-post="1">POST TO INSTA</button>' : ''}</div>
         <div class="ph-gridpics">${grid}</div></div></div>`;
   }
   function postHtml(p, i) {
@@ -918,7 +1001,21 @@
     for (let i = 0; i < items.length; i++) rows += postHtml(items[i], i);
     if (!rows) rows = '<div class="ph-empty">NO POSTS YET · BE THE FIRST</div>';
     const photo = P.camLast ? `<button class="ph-btn" data-attach-photo="1" style="flex:none">${P.postImg ? 'PHOTO ✓' : 'ADD PHOTO'}</button>` : '';
-    return `<div class="ph-appview">${appBar(gram ? 'INSTAGRAM' : 'TWITTER', '<button class="ph-btn" data-soc-refresh="1">↻</button>')}
+    const liveKeys = Object.keys(P.liveFrames);
+    let liveRow = '';
+    if (gram) {
+      if (liveKeys.length) {
+        for (let i = 0; i < liveKeys.length; i++) {
+          const f = P.liveFrames[liveKeys[i]];
+          liveRow += `<div class="ph-app" data-insta-watch="1" style="margin-right:8px;cursor:pointer"><div class="ph-appic" style="width:48px;height:48px;border-radius:50%;border:2px solid #e33a3a;overflow:hidden;padding:0"><img src="${f.jpg}" style="width:100%;height:100%;object-fit:cover;display:block"></div><div class="ph-badge" style="right:-2px;top:-2px;background:#e33a3a">●</div></div>`;
+        }
+        liveRow = `<div class="ph-bar" style="gap:0;overflow-x:auto"><div class="ph-app" data-insta-live-open="1" style="margin-right:8px"><div class="ph-appic" style="width:48px;height:48px;border-radius:50%;background:#d8452f">${ICON.instagram}</div></div>${liveRow}</div>`;
+      }
+    }
+    const barBtns = (gram ? '<button class="ph-btn hot" data-insta-live-open="1">● LIVE</button>' : '') +
+      '<button class="ph-btn" data-soc-refresh="1">↻</button>';
+    return `<div class="ph-appview">${appBar(gram ? 'INSTAGRAM' : 'TWITTER', barBtns)}
+      ${liveRow}
       <div class="ph-bar"><input class="ph-input" id="ph-post-input" placeholder="${gram ? 'CAPTION…' : 'WHAT IS HAPPENING IN THE CITY…'}" maxlength="200" value="${esc(P.postText)}">
         ${photo}<button class="ph-btn hot" data-post="1">POST</button></div>
       <div class="ph-scroll">${rows}</div></div>`;
@@ -934,8 +1031,11 @@
     }
     if (c.state === 'calling' || c.state === 'accepting' || c.state === 'active') {
       return `<div class="ph-appview"><div class="ph-call" style="padding:2vh 0 2vh">
-        <div class="ph-name">${esc(c.peerName || 'NEW YORKER')} <span class="ph-sub">${c.state === 'active' ? 'CONNECTED' : 'CALLING…'}</span></div>
-        <div style="flex:1;width:100%;min-height:0;margin:8px 0"><video id="ph-fc-video" class="ph-video" autoplay playsinline></video></div>
+        <div class="ph-name">${esc(c.peerName || 'NEW YORKER')} <span class="ph-sub">${c.state === 'active' ? (c.frames || c.remote ? 'CONNECTED' : 'CALLING…') : 'CALLING…'}</span></div>
+        <div style="flex:1;width:100%;min-height:0;margin:8px 0;position:relative;border-radius:10px;overflow:hidden;background:#000">
+          <video id="ph-fc-video" class="ph-video" autoplay playsinline style="position:absolute;inset:0"></video>
+          <img id="ph-fc-img" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none">
+        </div>
         <div class="ph-callbtns"><button class="ph-callbtn" style="background:#d33a3a" data-call-end="1">END</button></div></div></div>`;
     }
     const pl = P.people;
@@ -949,17 +1049,23 @@
     if (!rows) rows = '<div class="ph-empty">NOBODY TO CALL RIGHT NOW</div>';
     return `<div class="ph-appview">${appBar('FACETIME', '')}<div class="ph-scroll">${rows}</div></div>`;
   }
-  function liveHtml() {
+  function liveHtml(insideInsta) {
     let comments = '';
     for (let i = 0; i < P.liveComments.length; i++) comments += `<div class="ph-comment">${esc(P.liveComments[i].text)}</div>`;
     const keys = Object.keys(P.liveFrames);
     const watching = keys.length > 0;
-    return `<div class="ph-appview">${appBar('LIVE', `<button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'STOP' : 'GO LIVE'}</button>`)}
+    const mine = P.liveJpg || '';
+    const img = mine || (watching ? (P.liveFrames[keys[keys.length - 1]].jpg || '') : '');
+    const head = insideInsta
+      ? appBar('INSTAGRAM LIVE', `<button class="ph-btn" data-insta-live-close="1">BACK</button><button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'END' : 'GO LIVE'}</button>`)
+      : appBar('LIVE', `<button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'END' : 'GO LIVE'}</button>`);
+    return `<div class="ph-appview">${head}
       <div class="ph-cam" style="display:flex;flex-direction:column">
-        ${watching
-          ? `<img id="ph-live-img" class="ph-feedimg" src="${P.liveFrames[keys[keys.length - 1]].jpg || ''}">`
-          : `<div class="ph-empty" style="margin:auto;padding:20px">${P.liveOn ? 'YOU ARE LIVE · OTHERS CAN WATCH' : 'NOBODY IS LIVE IN THE CITY'}</div>`}
+        ${img
+          ? `<img id="ph-live-img" class="ph-feedimg" src="${img}">`
+          : `<div class="ph-empty" style="margin:auto;padding:20px">${P.liveOn ? 'YOU ARE LIVE · OTHERS CAN WATCH' : 'NOBODY IS LIVE ON INSTAGRAM'}</div>`}
         ${P.liveOn ? '<div class="ph-badge-live">● LIVE</div>' : ''}
+        ${insideInsta ? '<div class="ph-av" style="position:absolute;left:8px;bottom:8px;background:#d8452f">ME</div>' : ''}
         <div class="ph-comments" id="ph-live-comments">${comments}</div>
       </div>
       <div class="ph-bar" style="padding:6px 0 2px"><input class="ph-input" id="ph-live-input" placeholder="COMMENT ON THE LIVE…" maxlength="80">
@@ -1022,7 +1128,7 @@
       case 'messages': return messagesHtml();
       case 'camera': return cameraHtml();
       case 'twitter': return socialHtml(false);
-      case 'instagram': return socialHtml(true);
+      case 'instagram': return P.instaLive ? liveHtml(true) : socialHtml(true);
       case 'facetime': return facetimeHtml();
       case 'live': return liveHtml();
       case 'map': return mapHtml();
@@ -1047,7 +1153,7 @@
       if (P.app === 'camera') { requestAnimationFrame(() => { const cv = $('ph-cam-canvas'); if (cv) { cv.width = cv.clientWidth || 600; cv.height = cv.clientHeight || 340; cameraFrame(); } }); }
       if (P.app === 'map') requestAnimationFrame(() => { const cv = $('ph-map-canvas'); if (cv) { cv.width = cv.clientWidth || 320; cv.height = cv.clientHeight || 200; P.mapCanvas = cv; P.mapView = mapView(); drawMap(); } });
       if (P.app === 'facetime') requestAnimationFrame(() => { attachRemote(); });
-      if (P.app === 'live') requestAnimationFrame(() => livePaint());
+      if (P.app === 'instagram' && P.instaLive) requestAnimationFrame(() => livePaint());
       if (P.app === 'messages' && P.thread) {
         const sc = $('ph-thread-scroll');
         if (sc) sc.scrollTop = sc.scrollHeight;
@@ -1159,8 +1265,24 @@
       if (i >= 0) P.follows.splice(i, 1); else P.follows.push(by);
       render();
     });
-    on('[data-shutter]', 'click', () => { shootPhoto(); render(); });
+    on('[data-shutter]', 'click', () => { shootPhoto(); });
     on('[data-cam-flip]', 'click', () => { P.camMode = P.camMode === 'front' ? 'back' : 'front'; render(); });
+    on('[data-cam-zoom]', 'click', () => { P.camZoom = P.camZoom >= 3 ? 1 : P.camZoom + 1; toast('ZOOM ' + P.camZoom + 'X'); render(); });
+    on('[data-cam-flash]', 'click', () => { P.camFlash = !P.camFlash; render(); });
+    on('[data-cam-post]', 'click', () => {
+      if (!P.camLast) return;
+      P.postImg = P.camLast;
+      P.instaLive = false;
+      P.app = 'instagram'; P.screen = 'app'; P.postText = '';
+      render();
+    });
+    on('[data-insta-live-open]', 'click', () => { P.instaLive = true; P.liveAcc = 0; render(); });
+    on('[data-insta-watch]', 'click', () => { P.instaLive = true; livePaint(); render(); });
+    on('[data-insta-live-close]', 'click', () => {
+      stopBroadcast();
+      P.instaLive = false;
+      render();
+    });
     on('[data-cam-mode]', 'click', () => { P.camMode = P.camMode === 'front' ? 'back' : 'front'; render(); });
     on('[data-photo]', 'click', (el) => {
       const i = +el.getAttribute('data-photo');
@@ -1209,6 +1331,15 @@
 
   // ---- frame -------------------------------------------------------------------
   function frame(dt) {
+    // a FaceTime call's frames go out to the peer every ~0.7 s (the camera view)
+    if (P.call && P.call.state === 'active' && P.call.peerSid) {
+      P.call.frameT += dt || 0.016;
+      if (P.call.frameT > 0.7) {
+        P.call.frameT = 0;
+        const img = grabGame(160, 0.45);
+        if (img) send('live', { to: P.call.peerSid, call: 'fc', jpg: img });
+      }
+    }
     if (!P.open) {
       // the phone still listens for calls and banners while it is in her pocket
       if (P.call.state === 'incoming' || P.call.state === 'active') { /* keep */ }
@@ -1219,6 +1350,10 @@
     if (P.screen === 'app' && P.app === 'camera') {
       P.camAcc += dt || 0.016;
       if (P.camAcc > 0.35) { P.camAcc = 0; cameraFrame(); }
+    }
+    if (P.screen === 'app' && P.app === 'instagram' && P.instaLive) {
+      P.liveAcc = (P.liveAcc || 0) + (dt || 0.016);
+      if (P.liveAcc > 0.5) { P.liveAcc = 0; if (!P.liveOn) livePaint(); }
     }
     if (P.liveOn) {
       P.liveAcc += dt || 0.016;

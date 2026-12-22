@@ -29,7 +29,7 @@
     emoteOpen: false, emote: null, emoteT: 0, emoteEl: null,
     tagEls: new Map(), tagsAcc: 0,
     panel: null, panelKind: '', rows: [], duel: null, duelPrompt: null,
-    voiceOn: false, voiceStream: null, voicePeers: {}, voiceAcc: 0,
+    voiceOn: false, micOpen: false, voiceStream: null, voicePeers: {}, voiceAcc: 0,
     weather: 'clear', weatherAt: 0, rainCanvas: null, rainCtx: null, rainDrops: [], rainOn: false,
     hum: null, humGain: null, sirenAt: 0, acc: 0, meterEl: null, cardEl: null,
     booted: false, ready: false, lifeT: 0
@@ -83,6 +83,13 @@
       display: none; }
     body.rp-map.in-match #btn-emote { display: flex; }
     body.no-touch #btn-emote { display: none !important; }
+    /* the interview mic: tap toggles, hold talks (push to talk) */
+    #btn-voice { left: calc(96px + env(safe-area-inset-left, 0px)); top: calc(204px + env(safe-area-inset-top, 0px)); width: 52px; height: 52px;
+      display: none; }
+    body.rp-map.in-match #btn-voice { display: flex; }
+    body.no-touch #btn-voice { display: none !important; }
+    #btn-voice.on { border-color: #9fe08a; color: #9fe08a; }
+    #btn-voice.talking { background: #2f9a5a; border-color: #2f9a5a; color: #fff; }
     #rp-emote-wheel { position: fixed; inset: 0; z-index: 272; display: none; align-items: center; justify-content: center;
       background: rgba(6, 7, 9, 0.5); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
     #rp-emote-wheel.open { display: flex; }
@@ -143,6 +150,34 @@
       eb.addEventListener('touchstart', go, { passive: false });
       eb.addEventListener('mousedown', go);
     }
+    // the proxy chat button: a tap toggles the mic, holding it talks (push to talk)
+    const vb = $('btn-voice');
+    if (vb) {
+      let downAt = 0, held = false, timer = 0;
+      const start = (e) => {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        downAt = performance.now();
+        held = false;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          held = true;
+          if (!L.voiceOn) voiceToggle(true);
+          setMic(true);
+        }, 300);
+      };
+      const end = () => {
+        clearTimeout(timer);
+        const dt = performance.now() - downAt;
+        if (held || dt >= 300) { setMic(false); held = false; return; }
+        // a quick tap: toggle voice on / the mic open or closed
+        if (!L.voiceOn) { voiceToggle(true); setMic(true); }
+        else setMic(!L.micOpen);
+      };
+      vb.addEventListener('pointerdown', start);
+      vb.addEventListener('pointerup', end);
+      vb.addEventListener('pointercancel', () => { clearTimeout(timer); if (held) setMic(false); held = false; });
+    }
+    renderVoiceBtn();
     bindServer();
     renderMeters(0);
   }
@@ -505,21 +540,57 @@
   }
 
   // ---- proximity voice (WebRTC audio, same room, fading with distance) ------
+  let voiceBtnAt = 0;
+  function renderVoiceBtn() {
+    const b = $('btn-voice');
+    if (!b) return;
+    b.textContent = L.micOpen ? 'LIVE' : 'TALK';
+    b.classList.toggle('talking', !!L.micOpen);
+    b.classList.toggle('on', !!L.voiceOn && !L.micOpen);
+  }
+  function applyMic() {
+    // mute / open the microphone on every track she is sending
+    if (L.voiceStream) {
+      L.voiceStream.getTracks().forEach((t) => { try { t.enabled = !!L.micOpen; } catch (_) {} });
+    }
+    Object.keys(L.voicePeers).forEach((sid) => {
+      const peer = L.voicePeers[sid];
+      if (!peer || !peer.sender) return;
+      try { if (peer.sender.track) peer.sender.track.enabled = !!L.micOpen; } catch (_) {}
+    });
+    renderVoiceBtn();
+  }
+  function setMic(open) {
+    L.micOpen = !!open;
+    applyMic();
+    toast(L.micOpen ? 'MIC OPEN · NEARBY PLAYERS HEAR YOU' : 'MIC MUTED');
+  }
   function voiceToggle(on) {
     L.voiceOn = !!on;
     if (!L.voiceOn) {
+      L.micOpen = false;
       Object.keys(L.voicePeers).forEach((sid) => dropPeer(sid));
       if (L.voiceStream) { L.voiceStream.getTracks().forEach((t) => t.stop()); L.voiceStream = null; }
+      renderVoiceBtn();
       toast('VOICE OFF');
       return;
     }
-    toast('VOICE ON · NEARBY PLAYERS HEAR YOU');
+    toast('VOICE ON · HOLD TALK TO SPEAK');
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
         if (!L.voiceOn) { st.getTracks().forEach((t) => t.stop()); return; }
         L.voiceStream = st;
-      }).catch(() => { toast('NO MIC PERMISSION'); });
+        applyMic();
+        // send the mic to the peers that are already connected
+        Object.keys(L.voicePeers).forEach((sid) => {
+          const peer = L.voicePeers[sid];
+          if (!peer || !peer.pc || peer.sender) return;
+          try { peer.sender = peer.pc.addTrack(st.getTracks()[0], st); } catch (_) {}
+        });
+        renderVoiceBtn();
+      }).catch(() => { toast('NO MIC PERMISSION'); L.micOpen = false; renderVoiceBtn(); });
     }
+    renderVoiceBtn();
   }
   function dropPeer(sid) {
     const p = L.voicePeers[sid];
@@ -550,7 +621,9 @@
       }
     };
     if (L.voiceStream) {
-      L.voiceStream.getTracks().forEach((t) => { try { pc.addTrack(t, L.voiceStream); } catch (_) {} });
+      L.voiceStream.getTracks().forEach((t) => {
+        try { t.enabled = !!L.micOpen; peer.sender = pc.addTrack(t, L.voiceStream); } catch (_) {}
+      });
     }
     return peer;
   }
@@ -808,6 +881,8 @@
     updateTags(d);
     updateVoice(d);
     updateVoiceVolume();
+    voiceBtnAt += d;
+    if (voiceBtnAt > 0.4) { voiceBtnAt = 0; renderVoiceBtn(); }
     updateWeather(d);
     ambienceFrame(d);
   }

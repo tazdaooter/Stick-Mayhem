@@ -1080,11 +1080,14 @@ class RpWorld {
     });
   }
   relayLive(client, d) {
-    // low-fps live frames + live on/off, relayed to everyone else in the room
+    // low-fps live frames + live on/off, relayed to everyone else in the room;
+    // a FaceTime call's frames carry the peer they are for
     const out = {
       from: client.sessionId, key: this.keyOf(client),
       name: this.nameOf(this.keyOf(client)),
-      on: d.on ? 1 : 0, jpg: typeof d.jpg === "string" ? cleanStr(d.jpg, 90000) : ""
+      on: d.on ? 1 : 0, jpg: typeof d.jpg === "string" ? cleanStr(d.jpg, 90000) : "",
+      to: cleanStr(d.to, 40), call: cleanStr(d.call, 8),
+      text: cleanStr(d.text, 100), kind: cleanStr(d.kind, 8)
     };
     this.broadcast("live", out, { except: client });
   }
