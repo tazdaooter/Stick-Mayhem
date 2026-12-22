@@ -22,6 +22,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(here, "..", "public");
 
 const server = defineServer({
+  // Role Play sends photo posts and low-fps live / FaceTime frames over the
+  // room (data URLs): Colyseus's small default payload would close the socket
+  maxPayload: 1024 * 1024,
   rooms: {
     // matchmaking is filtered by game mode and map, so Battle Royale and Free
     // For All never land in the same room, and each map has its own rooms; a
