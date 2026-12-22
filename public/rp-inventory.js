@@ -1137,7 +1137,7 @@
   // rest of her body keeps walking, running, jumping and aiming normally.
   const SMOKE = {
     on: false, lit: 0, puffT: 0, puffPhase: 0, timer: 0, exhale: 0,
-    uid: '', model: null, ember: null, puffs: [], tex: null, arm: null
+    uid: '', model: null, ember: null, puffs: [], tex: null, arm: null, localAim: null
   };
   function smokeTex() {
     if (SMOKE.tex) return SMOKE.tex;
@@ -1303,33 +1303,42 @@
     ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, ez, w);
     // held correctly in her hand like a blunt in the fingers (the reference):
     // the lit end (the blunt's local +Z) is angled up at her MOUTH — a
-    // diagonal, never straight up — worked out in the elbow joint's own space
-    // after the arm is posed, so the angle follows her hand whatever walking,
-    // running, aiming or puffing does to her arm
+    // diagonal, never straight up. The angle is worked out once while her
+    // hand rests at her chest (in the elbow joint's own space), then it stays
+    // the same in her hand while she walks, runs, aims or lifts it to puff —
+    // it never flips round as the arm swings
     if (SMOKE.model) {
       const jp = ra.jointPivot;
-      jp.updateWorldMatrix(true, false);
-      const invM = smokeAimM || (smokeAimM = new THREE.Matrix4());
-      invM.copy(jp.matrixWorld).invert();
       const handV = smokeHandV || (smokeHandV = new THREE.Vector3());
-      handV.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03).applyMatrix4(jp.matrixWorld);
+      const mouthV = smokeMouthV || (smokeMouthV = new THREE.Vector3());
+      const dirV = smokeAimV || (smokeAimV = new THREE.Vector3());
       const yaw = (typeof state !== 'undefined' && state && typeof state.bodyYaw === 'number') ? state.bodyYaw : 0;
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-      const mouthV = smokeMouthV || (smokeMouthV = new THREE.Vector3());
       if (typeof head !== 'undefined' && head) {
         mouthV.set(head.position.x + fx * 0.11, head.position.y - 0.05, head.position.z + fz * 0.11);
       } else {
-        mouthV.copy(handV);
+        jp.updateWorldMatrix(true, false);
+        mouthV.set(0, -CHARACTER_SPEC.armLower, 0).applyMatrix4(jp.matrixWorld);
         mouthV.y += 0.2;
       }
-      const dirV = smokeAimV || (smokeAimV = new THREE.Vector3());
-      dirV.subVectors(mouthV, handV);
-      if (dirV.lengthSq() < 0.0225) dirV.set(fx * 0.25, 1, fz * 0.25); // fist at her mouth: upright
-      dirV.normalize().transformDirection(invM).normalize();
+      if (!SMOKE.localAim || (SMOKE.puffPhase <= 0 && w > 0.95)) {
+        jp.updateWorldMatrix(true, false);
+        handV.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03).applyMatrix4(jp.matrixWorld);
+        dirV.subVectors(mouthV, handV);
+        if (dirV.lengthSq() > 0.09) {
+          const invM = smokeAimM || (smokeAimM = new THREE.Matrix4());
+          invM.copy(jp.matrixWorld).invert();
+          dirV.normalize().transformDirection(invM).normalize();
+          if (Math.abs(dirV.y) > 0.2) {
+            SMOKE.localAim = (SMOKE.localAim || new THREE.Vector3()).copy(dirV);
+          }
+        }
+      }
+      const aimLocal = SMOKE.localAim || dirV.set(0.3, 0.9, 0.3).normalize();
       if (!smokeAimZ) smokeAimZ = new THREE.Vector3(0, 0, 1);
-      SMOKE.model.quaternion.setFromUnitVectors(smokeAimZ, dirV);
+      SMOKE.model.quaternion.setFromUnitVectors(smokeAimZ, aimLocal);
       // the fist holds it near the twisted end, the ember rising out of it
-      SMOKE.model.position.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03).addScaledVector(dirV, 0.055);
+      SMOKE.model.position.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03).addScaledVector(aimLocal, 0.055);
     }
     // burn down: the blunt shortens as it is smoked
     if (SMOKE.model && SMOKE.model.userData.body) {
