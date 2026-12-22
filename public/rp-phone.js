@@ -47,7 +47,7 @@
 
   const P = {
     open: false, screen: 'lock', app: 'home', appStack: [],
-    instaLive: false, camFlash: false, camZoom: 1,
+    instaLive: false, camFlash: false, camZoom: 1, liveCam: 'front',
     people: [], feed: [], follows: [], me: { handle: '@newyorker', bio: '', avatar: 0, phone: '' },
     threads: {}, thread: '', dmAcc: 0,
     photos: [], camMode: 'back', camLast: null, camOn: false, camAcc: 0,
@@ -503,7 +503,7 @@
     render();
   }
   function stopBroadcast() {
-    // the broadcast audio closes with the video
+    // the broadcast's video and sound close together
     if (P.liveOn || P.liveViewers) {
       Object.keys(P.liveViewers || {}).forEach((sid) => {
         const v = P.liveViewers[sid];
@@ -511,6 +511,8 @@
       });
       P.liveViewers = {};
       if (P.liveStream) { P.liveStream.getTracks().forEach((t) => t.stop()); P.liveStream = null; }
+      if (P.liveVideoStream) { P.liveVideoStream.getTracks().forEach((t) => t.stop()); P.liveVideoStream = null; }
+      P.liveCanvas = null; P.liveCtx = null;
       P.liveAudio = false;
     }
     if (!P.liveOn) return;
@@ -518,23 +520,65 @@
     P.liveJpg = null;
     send('live', { on: 0 });
   }
-  // the live's own sound: her mic goes to whoever watches her live, so they
-  // hear her like a FiveM live
-  function liveStartAudio() {
-    if (P.liveStream) return;
+  // ---- live video: a REAL live video stream (WebRTC) of the phone camera -----
+  // The camera view is drawn onto a canvas at ~12 fps and that canvas is the
+  // video track: the watcher watches a live video, not still pictures. The
+  // camera is the phone's front (face) camera by default and can be flipped to
+  // the rear (the game camera) like the FiveM phone camera.
+  function makeLiveVideo() {
+    if (P.liveVideoStream) return P.liveVideoStream;
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = 192; cv.height = 108;
+      const ctx = cv.getContext('2d');
+      if (!ctx || !cv.captureStream) return null;
+      const stream = cv.captureStream(12);
+      P.liveCanvas = cv; P.liveCtx = ctx; P.liveVideoStream = stream;
+      return stream;
+    } catch (_) { return null; }
+  }
+  function liveDraw(dt) {
+    if (!P.liveOn || !P.liveCanvas || !P.liveCtx) return;
+    P.liveDrawAt = (P.liveDrawAt || 0) + (dt || 0.016);
+    if (P.liveDrawAt < 0.08) return;
+    P.liveDrawAt = 0;
+    // face camera (front) or the game camera behind her (rear)
+    const img = P.liveCam === 'back' ? grabGame(192, 0.55, 1) : grabFace(192, 0.55, 1);
+    if (!img) return;
+    const im = new Image();
+    im.onload = () => {
+      const cv = P.liveCanvas, ctx = P.liveCtx;
+      if (!cv || !ctx) return;
+      try { ctx.drawImage(im, 0, 0, cv.width, cv.height); } catch (_) {}
+    };
+    im.src = img;
+  }
+  function liveStartMedia() {
+    if (P.liveVideoStream || P.liveStream) return;
     if (typeof RTCPeerConnection === 'undefined') return;
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return;
+    makeLiveVideo();
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { P.liveAudio = true; render(); return; }
     navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
       if (!P.liveOn) { st.getTracks().forEach((t) => t.stop()); return; }
       P.liveStream = st;
       P.liveAudio = true;
-    }).catch(() => { toast('NO MIC FOR THE LIVE'); });
+      // a viewer that already asked gets the sound now too
+      Object.keys(P.liveViewers || {}).forEach((sid) => {
+        const v = P.liveViewers[sid];
+        if (v && v.pc && !v.mic) {
+          try { v.mic = v.pc.addTrack(st.getTracks()[0], st); } catch (_) {}
+        }
+      });
+      render();
+    }).catch(() => { toast('NO MIC FOR THE LIVE'); P.liveAudio = true; render(); });
   }
   function liveStopWatchAudio() {
     const w = P.watchAudio;
     if (!w) return;
     try { w.pc.close(); } catch (_) {}
     if (w.audio) { try { w.audio.pause(); } catch (_) {} if (w.audio.parentNode) w.audio.parentNode.removeChild(w.audio); }
+    const v = $('ph-live-video');
+    if (v) { try { v.pause(); } catch (_) {} v.srcObject = null; v.style.display = 'none'; }
     P.watchAudio = null;
   }
   function liveWatchAudio(sid) {
@@ -542,21 +586,38 @@
     if (P.watchAudio && P.watchAudio.peer === sid) return;
     liveStopWatchAudio();
     const pc = new RTCPeerConnection({ iceServers: STUN });
-    const w = P.watchAudio = { peer: sid, pc: pc, audio: null };
+    const w = P.watchAudio = { peer: sid, pc: pc, audio: null, stream: null };
     pc.onicecandidate = (e) => {
       if (e && e.candidate) send('sig', { to: sid, kind: 'live', call: 'cand', cand: e.candidate });
     };
     pc.ontrack = (e) => {
       const st = (e.streams && e.streams[0]) ? e.streams[0] : null;
       if (!st) return;
-      const a = document.createElement('audio');
-      a.autoplay = true; a.style.display = 'none';
-      document.body.appendChild(a);
-      w.audio = a;
-      try { a.srcObject = st; const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+      w.stream = st;
+      const v = $('ph-live-video');
+      if (v) {
+        // the live video plays right in the live view (with its sound)
+        try {
+          if (v.srcObject !== st) v.srcObject = st;
+          v.muted = false;
+          v.style.display = 'block';
+          const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
+        } catch (_) {}
+        const img = $('ph-live-img');
+        if (img) img.style.display = 'none';
+        return;
+      }
+      if (!w.audio) {
+        const a = document.createElement('audio');
+        a.autoplay = true; a.style.display = 'none';
+        document.body.appendChild(a);
+        w.audio = a;
+        try { a.srcObject = st; const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+      }
     };
     try {
       pc.addTransceiver('audio', { direction: 'recvonly' });
+      pc.addTransceiver('video', { direction: 'recvonly' });
       pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => {
         send('sig', { to: sid, kind: 'live', call: 'offer', sdp: pc.localDescription.sdp });
       }).catch(() => {});
@@ -564,8 +625,8 @@
   }
   function liveFrame() {
     if (!P.liveOn) return;
-    // the live shows her face (the phone's front camera), not her back
-    const img = grabFace(180, 0.45, 1);
+    // fallback pictures for a watcher that cannot take the video track
+    const img = P.liveCam === 'back' ? grabGame(180, 0.42, 1) : grabFace(180, 0.45, 1);
     if (!img) return;
     P.liveJpg = img;
     if (!send('live', { on: 1, jpg: img }) && P.open && P.screen === 'app' && P.app === 'instagram' && P.instaLive) livePaint();
@@ -612,21 +673,30 @@
     P.call = { state: 'idle' };
     if (!keep && P.screen === 'app' && P.app === 'facetime') render();
   }
-  // the phone camera's picture (the game view) goes out as a real video track
+  // the call's camera is the phone camera: her face (front) or the game
+  // camera (rear) — the flip button switches it, as a real video track
   function callAddVideo(pc, call) {
     try {
       const cv = document.createElement('canvas');
       cv.width = 192; cv.height = 108;
       const ctx = cv.getContext('2d');
       if (!ctx || !cv.captureStream) return false;
+      call.cam = call.cam || 'front';
+      let busy = false;
       const timer = setInterval(() => {
-        try {
-          if (typeof renderer !== 'undefined' && renderer && renderer.domElement) {
-            ctx.drawImage(renderer.domElement, 0, 0, cv.width, cv.height);
-          }
-        } catch (_) {}
-      }, 160);
-      const stream = cv.captureStream(8);
+        if (busy) return;
+        busy = true;
+        const img = call.cam === 'back' ? grabGame(192, 0.5, 1) : grabFace(192, 0.5, 1);
+        if (!img) { busy = false; return; }
+        const im = new Image();
+        im.onload = () => {
+          try { ctx.drawImage(im, 0, 0, cv.width, cv.height); } catch (_) {}
+          busy = false;
+        };
+        im.onerror = () => { busy = false; };
+        im.src = img;
+      }, 110);
+      const stream = cv.captureStream(12);
       stream.getTracks().forEach((t) => { try { pc.addTrack(t, stream); } catch (_) {} });
       call.videoTimer = timer;
       call.videoStream = stream;
@@ -840,26 +910,32 @@
       if (!P.liveViewers) P.liveViewers = {};
       if (P.liveViewers[from]) return;
       const pc = new RTCPeerConnection({ iceServers: STUN });
-      const v = P.liveViewers[from] = { pc: pc };
+      const v = P.liveViewers[from] = { pc: pc, mic: null };
       pc.onicecandidate = (e) => {
         if (e && e.candidate) send('sig', { to: from, kind: 'live', call: 'cand', cand: e.candidate });
       };
-      const addMic = (st) => {
-        st.getTracks().forEach((t) => { try { pc.addTrack(t, st); } catch (_) {} });
+      const vs = makeLiveVideo();
+      if (vs) vs.getTracks().forEach((t) => { try { pc.addTrack(t, vs); } catch (_) {} });
+      const answer = () => {
         pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }).then(() => pc.createAnswer()).then((a) => {
           return pc.setLocalDescription(a).then(() => {
             send('sig', { to: from, kind: 'live', call: 'answer', sdp: pc.localDescription.sdp });
           });
         }).catch(() => {});
       };
+      const addMic = (st) => {
+        st.getTracks().forEach((t) => { try { v.mic = pc.addTrack(t, st); } catch (_) {} });
+        answer();
+      };
       if (P.liveStream) addMic(P.liveStream);
       else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
-          if (!P.liveOn) { st.getTracks().forEach((t) => t.stop()); return; }
+          if (!P.liveOn) { st.getTracks().forEach((t) => t.stop()); addMic(new MediaStream()); return; }
           P.liveStream = st;
+          P.liveAudio = true;
           addMic(st);
-        }).catch(() => {});
-      }
+        }).catch(() => { P.liveAudio = true; answer(); });
+      } else { P.liveAudio = true; answer(); }
       return;
     }
     if (op === 'answer' && P.watchAudio && P.watchAudio.peer === from) {
@@ -938,25 +1014,50 @@
   }
   function livePaint() {
     const img = $('ph-live-img');
-    const keys = Object.keys(P.liveFrames);
-    // her own broadcast (it works offline too) or the newest live from the city
-    if (P.liveJpg && (P.liveOn || !keys.length)) {
-      if (img && img.getAttribute('src') !== P.liveJpg) img.src = P.liveJpg;
+    const vid = $('ph-live-video');
+    // her own broadcast: her own camera as a live video (the canvas track)
+    if (P.liveOn && vid) {
+      if (P.liveVideoStream && vid.srcObject !== P.liveVideoStream) {
+        try { vid.srcObject = P.liveVideoStream; vid.muted = true; } catch (_) {}
+      }
+      vid.style.display = 'block';
+      if (img) img.style.display = 'none';
+      const pr = vid.play(); if (pr && pr.catch) pr.catch(() => {});
+      paintLiveComments();
       return;
     }
-    if (!img) return;
-    if (!keys.length) return;
+    // watching somebody: their live video (WebRTC), the pictures are the fallback
+    if (vid && P.watchAudio && P.watchAudio.stream) {
+      try {
+        if (vid.srcObject !== P.watchAudio.stream) vid.srcObject = P.watchAudio.stream;
+        vid.muted = false;
+      } catch (_) {}
+      vid.style.display = 'block';
+      if (img) img.style.display = 'none';
+      const pr = vid.play(); if (pr && pr.catch) pr.catch(() => {});
+      paintLiveComments();
+      return;
+    }
+    if (vid) vid.style.display = 'none';
+    const keys = Object.keys(P.liveFrames);
+    if (!keys.length) { paintLiveComments(); return; }
     let best = null;
     for (let i = 0; i < keys.length; i++) {
       const f = P.liveFrames[keys[i]];
       if (!best || f.at > best.at) best = f;
     }
     if (best) {
-      if (img && img.getAttribute('src') !== best.jpg) img.src = best.jpg;
-      // hear the live: connect to the broadcaster's microphone
+      if (img) {
+        img.style.display = 'block';
+        if (img.getAttribute('src') !== best.jpg) img.src = best.jpg;
+      }
+      // hear the live: connect to the broadcaster's video + microphone
       const who = keys[keys.length - 1];
       if (who) liveWatchAudio(who);
     }
+    paintLiveComments();
+  }
+  function paintLiveComments() {
     const cw = $('ph-live-comments');
     if (cw) {
       cw.innerHTML = P.liveComments.map((c) => `<div class="ph-comment">${esc(c.text)}</div>`).join('');
@@ -1240,7 +1341,9 @@
           <video id="ph-fc-video" class="ph-video" autoplay playsinline style="position:absolute;inset:0"></video>
           <img id="ph-fc-img" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none">
         </div>
-        <div class="ph-callbtns"><button class="ph-callbtn" style="background:#d33a3a" data-call-end="1">END</button></div></div></div>`;
+        <div class="ph-callbtns">
+          <button class="ph-callbtn" style="background:#3a6ad8" data-fc-flip="1">${c.cam === 'back' ? 'REAR' : 'SELFIE'}</button>
+          <button class="ph-callbtn" style="background:#d33a3a" data-call-end="1">END</button></div></div></div>`;
     }
     const pl = P.people;
     let rows = '';
@@ -1260,16 +1363,19 @@
     const watching = keys.length > 0;
     const mine = P.liveJpg || '';
     const img = mine || (watching ? (P.liveFrames[keys[keys.length - 1]].jpg || '') : '');
+    const hasVideo = !!(P.watchAudio && P.watchAudio.stream);
     const head = insideInsta
-      ? appBar('INSTAGRAM LIVE', `<button class="ph-btn" data-insta-live-close="1">BACK</button><button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'END' : 'GO LIVE'}</button>`)
+      ? appBar('INSTAGRAM LIVE', `<button class="ph-btn" data-insta-live-close="1">BACK</button>${P.liveOn ? `<button class="ph-btn" data-live-flip="1">${P.liveCam === 'back' ? 'REAR' : 'SELFIE'}</button>` : ''}<button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'END' : 'GO LIVE'}</button>`)
       : appBar('LIVE', `<button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'END' : 'GO LIVE'}</button>`);
+    const empty = (!img && !hasVideo && !P.liveOn)
+      ? `<div class="ph-empty" style="margin:auto;padding:20px">NOBODY IS LIVE ON INSTAGRAM</div>` : '';
     return `<div class="ph-appview">${head}
       <div class="ph-cam" style="display:flex;flex-direction:column">
-        ${img
-          ? `<img id="ph-live-img" class="ph-feedimg" src="${img}">`
-          : `<div class="ph-empty" style="margin:auto;padding:20px">${P.liveOn ? 'YOU ARE LIVE · OTHERS CAN WATCH' : 'NOBODY IS LIVE ON INSTAGRAM'}</div>`}
-        ${P.liveOn ? '<div class="ph-badge-live">● LIVE</div>' : ''}
-        ${insideInsta ? '<div class="ph-av" style="position:absolute;left:8px;bottom:8px;background:#d8452f">ME</div>' : ''}
+        <video id="ph-live-video" class="ph-feedimg" autoplay playsinline style="display:none"></video>
+        <img id="ph-live-img" class="ph-feedimg" ${img ? `src="${img}"` : 'style="display:none"'}>
+        ${empty}
+        ${P.liveOn ? `<div class="ph-badge-live">● LIVE · ${P.liveCam === 'back' ? 'REAR' : 'SELFIE'}</div>` : ''}
+        ${insideInsta && P.liveOn ? '<div class="ph-av" style="position:absolute;left:8px;bottom:8px;background:#d8452f">ME</div>' : ''}
         <div class="ph-comments" id="ph-live-comments">${comments}</div>
       </div>
       <div class="ph-bar" style="padding:6px 0 2px"><input class="ph-input" id="ph-live-input" placeholder="COMMENT ON THE LIVE…" maxlength="80">
@@ -1512,9 +1618,15 @@
       if (P.liveOn) { stopBroadcast(); render(); return; }
       const first = grabGame(180, 0.42) || '';
       const sent = send('live', { on: 1, jpg: first });
-      P.liveOn = true; P.liveJpg = first || null; P.liveAcc = 0;
-      liveStartAudio();
+      P.liveOn = true; P.liveJpg = first || null; P.liveAcc = 0; P.liveDrawAt = 0;
+      liveStartMedia();
       if (!sent) toast('LIVE ON THIS PHONE (OFFLINE)');
+      render();
+    });
+    on('[data-live-flip]', 'click', () => {
+      // flip the live's camera: her face (front) <-> the game camera (rear)
+      P.liveCam = P.liveCam === 'back' ? 'front' : 'back';
+      toast(P.liveCam === 'back' ? 'REAR CAMERA' : 'FACE CAMERA');
       render();
     });
     on('[data-live-comment]', 'click', () => {
@@ -1545,6 +1657,13 @@
     });
     on('[data-call-decline]', 'click', () => { endCall(false); });
     on('[data-call-end]', 'click', () => { endCall(false); });
+    on('[data-fc-flip]', 'click', () => {
+      const c = P.call;
+      if (!c) return;
+      c.cam = c.cam === 'back' ? 'front' : 'back';
+      toast(c.cam === 'back' ? 'REAR CAMERA' : 'FACE CAMERA');
+      render();
+    });
     input('#ph-post-input'); input('#ph-comment-input'); input('#ph-dm-input'); input('#ph-live-input');
   }
 
@@ -1577,6 +1696,7 @@
       if (P.liveAcc > 0.5) { P.liveAcc = 0; if (!P.liveOn) livePaint(); }
     }
     if (P.liveOn) {
+      liveDraw(dt);
       P.liveAcc += dt || 0.016;
       if (P.liveAcc > 0.85) { P.liveAcc = 0; liveFrame(); }
     }
