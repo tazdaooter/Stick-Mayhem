@@ -1970,7 +1970,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=32"></script>
+<script src="nyc-roleplay.js?v=33"></script>
 <script>
 
 let audioCtx = null;
@@ -7540,6 +7540,24 @@ function applyGtaModeBody(d, dt) {
       swRest = Math.max(0, 1 - swBehind - swOut);
     }
   }
+  // the gun fades in from 0 to 1 opacity the moment the hand starts pulling
+  // it out of the waistband (switch 0.44..0.68), so it never just appears
+  if (d.gunFadeMats) {
+    let op = 1;
+    if (switchFrac >= 0 && switchFrac < 1) {
+      op = gtaSmooth01((switchFrac - 0.44) / 0.24);
+    }
+    if (op !== d.gunFadeOp) {
+      d.gunFadeOp = op;
+      const fading = op < 0.999;
+      for (let i = 0; i < d.gunFadeMats.length; i++) {
+        const m = d.gunFadeMats[i];
+        m.opacity = op;
+        if (m.transparent !== fading) { m.transparent = fading; m.needsUpdate = true; }
+        m.depthWrite = !fading;
+      }
+    }
+  }
 
   const yaw = root.rotation.y;
   const vx = d.velX || 0, vz = d.velZ || 0;
@@ -8620,6 +8638,25 @@ const GUN_HOLDS = {
   deagle:   { fore: 0.10, reach: 0.20 }
 };
 
+// Give this gun its own materials so the pull-out can fade it from 0 to 1
+// opacity without touching any other gun (materials can be shared).
+function prepareGunFade(d) {
+  if (!d || !d.gunMesh) { if (d) { d.gunFadeMats = null; d.gunFadeOp = 1; } return; }
+  const mats = [];
+  d.gunMesh.traverse((o) => {
+    if (!o.material) return;
+    const src = Array.isArray(o.material) ? o.material : [o.material];
+    const own = src.map((m) => {
+      let c = mats.find((p) => p.src === m);
+      if (!c) { c = { src: m, mat: m.clone() }; mats.push(c); }
+      return c.mat;
+    });
+    o.material = Array.isArray(o.material) ? own : own[0];
+  });
+  d.gunFadeMats = mats.map((c) => c.mat);
+  d.gunFadeOp = 1;
+}
+
 function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   const spec = WEAPON_CATALOG[weaponId] && WEAPON_CATALOG[weaponId].build ? WEAPON_CATALOG[weaponId] : WEAPON_CATALOG.m4;
   const resolvedSkin = skinId || getWeaponSkin(weaponId);
@@ -8651,6 +8688,7 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   flash.visible = false;
   d.gunMesh.add(flash);
   d.gunFlash = flash;
+  prepareGunFade(d);
 }
 
 const ikDown = new THREE.Vector3(0, -1, 0);
@@ -19401,6 +19439,7 @@ function getPlayerSnapshot() {
 // Empty hands (Role Play's third slot, a Tomahawk Tag runner): no gun, no knife.
 function setCharacterHands(d) {
   if (d.gunMesh) { if (d.gunHolder) d.gunHolder.remove(d.gunMesh); d.gunMesh = null; }
+  d.gunFadeMats = null; d.gunFadeOp = 1;
   d.gunFlash = null;
   if (d.knifeMesh) d.knifeMesh.visible = false;
   d.weaponId = 'hands';
