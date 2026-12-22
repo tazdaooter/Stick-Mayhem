@@ -19,7 +19,7 @@
   'use strict';
   const THREE = global.THREE;
   // A real slice of New York (East Harlem + the Bronx over the Harlem River,
-  // 420 m more on every side so the streets run on past the old edge toward
+  // 260 m more on every side so the streets run on past the old edge toward
   // 161st St instead of ending into the water) at true human scale: 1 unit =
   // 1 m, so walking across the whole map takes over two minutes at a real
   // walking pace.
@@ -33,10 +33,10 @@
   const BASE = 0.25;
   const HALF = GAME / 2;
   // the city does not stop at the 1.25 km slice: the real streets, buildings,
-  // water and hills are fetched 420 m further past it on every side, so the
+  // water and hills are fetched 260 m further past it on every side, so the
   // north edge of the old slice keeps going toward 161st St instead of
   // ending straight into the water plane. The walk edge is EDGE.
-  const EXT = 420;
+  const EXT = 260;
   const EDGE = HALF + EXT;
   const EYE = 1.65;
   const SW = 4.2;             // real sidewalk width each side of the street
@@ -1268,7 +1268,7 @@
     bridges: [], props: [],
     time: 10.5, skyT: -1, day: 1,
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
-    hillH: null, hCount: 0, HG: 4.0, hX0: -HALF, cellIn: null, flat: null,
+    hillH: null, hCount: 0, HG: 6.0, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: []
   };
   // real water: the holes cut out of the solid map floor
@@ -1520,7 +1520,7 @@
     root.add(landMesh);
 
     // exact hills
-    const HG = R.HG || 4.0, cw = Math.floor(EDGE * 2 / HG);
+    const HG = R.HG || 6.0, cw = Math.ceil(EDGE * 2 / HG);
     const hCount = cw + 1, hX0 = -EDGE;
     R.HG = HG; R.hCount = hCount; R.hX0 = hX0;
     const hillH = new Float32Array(hCount * hCount);
@@ -1716,8 +1716,8 @@
               const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
               for (let s3 = -1; s3 <= 1; s3 += 2) {
                 const ex3 = mx3 + nx3 * halfB * s3, ez3 = mz3 + nz3 * halfB * s3;
-                sbEdge.box(G.low, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
-                sbEdge.box(G.low, ex3, yc3 - 0.06, ez3, l3 + 0.12, 1.0, 0.22, yaw3, parapetC);
+                sbEdge.box(G.plain, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
+                sbEdge.box(G.plain, ex3, yc3 - 0.06, ez3, l3 + 0.12, 1.0, 0.22, yaw3, parapetC);
                 R.props.push({ x: ex3, z: ez3, hw: l3 / 2, hd: 0.16, yaw: yaw3 });
               }
             }
@@ -1736,8 +1736,8 @@
       // sidewalks: two raised kerb strips either side of the carriageway, with
       // the middle dropped below the road so the asphalt and its paint show
       const Wtot = st.w + SW * 2, rr = st.w / (2 * Wtot);
-      const walkProfSt = [[-0.5, -0.06], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.16], [-rr, 0.02],
-        [rr, 0.02], [rr, 0.16], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, -0.06]];
+      const walkProfSt = [[-0.5, -0.06], [-rr - 0.015, 0.16], [-rr, 0.02],
+        [rr, 0.02], [rr + 0.015, 0.16], [0.5, -0.06]];
       for (let ri = 0; ri < runs.length; ri++) {
         if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0, true);
       }
@@ -1971,11 +1971,11 @@
       // door never floats or sinks when the ground slopes along the wall
       const dcol = rgb(PAL.door), trim = rgb(PAL.trim);
       const dG = Math.min(worldGroundY(doorX, doorZ), worldGroundY(doorX + nx * 0.7, doorZ + nz * 0.7));
-      db.box(G2.low, doorX + nx * 0.06, dG + 0.08, doorZ + nz * 0.06, 1.25, 2.25, 0.24, doorYaw, dcol);
+      db.box(G2.plain, doorX + nx * 0.06, dG + 0.08, doorZ + nz * 0.06, 1.25, 2.25, 0.24, doorYaw, dcol);
       // textured paneled wood on the street face of the door (CC0 photo, same
       // dark wood as the interior doors)
       doorFaceB.uvQuad(doorX + nx * 0.19, dG + 0.1, doorZ + nz * 0.19, 1.16, 2.2, doorYaw, [1.0, 0.98, 0.94], 0.1, 0.08, 0.43, 0.75);
-      db.box(G2.low, doorX + nx * 0.34, dG - 0.1, doorZ + nz * 0.34, 1.5, 0.3, 0.85, doorYaw, rgb(PAL.sidewalk));
+      db.box(G2.plain, doorX + nx * 0.34, dG - 0.1, doorZ + nz * 0.34, 1.5, 0.3, 0.85, doorYaw, rgb(PAL.sidewalk));
       if (h < 10 && brng() < 0.42) {
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
         db.box(G2.low, doorX + nx * 0.5, dG + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
@@ -3377,7 +3377,7 @@
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const l = Math.hypot(dx, dz);
       if (l < 1e-4) continue;
-      const n = Math.max(1, Math.ceil(l / 6.0));
+      const n = Math.max(1, Math.ceil(l / 10.0));
       let straight = inLand(a[0], a[1]) && inLand(b[0], b[1]);
       if (straight && n > 1) {
         const ya = worldGroundY(a[0], a[1]), yb = worldGroundY(b[0], b[1]);
@@ -3386,7 +3386,7 @@
           const x = a[0] + dx * t, z = a[1] + dz * t;
           if (!inLand(x, z)) { straight = false; break; }
           const y = worldGroundY(x, z);
-          if (Math.abs(y - (ya + (yb - ya) * t)) > 0.012) { straight = false; break; }
+          if (Math.abs(y - (ya + (yb - ya) * t)) > 0.02) { straight = false; break; }
         }
       } else if (n > 1) {
         straight = false;
