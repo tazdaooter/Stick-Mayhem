@@ -7657,12 +7657,13 @@ function applyGtaModeBody(d, dt) {
   }
   // the gun fades in from 0 to 1 opacity as her hand pulls it out of the
   // waistband and brings it round her right side (switch 0.52..0.66), so it
-  // never shows at her back; putting it away it fades out as it is tucked in
+  // never shows at her back; putting it away it fades out as the hand brings
+  // it round her side to the waistband (0.14..0.30), again never at her back
   if (d.gunFadeMats) {
     let op = 1;
     if (switchFrac >= 0 && switchFrac < 1) {
       op = d.gtaStow
-        ? 1 - gtaSmooth01((switchFrac - 0.38) / 0.16)
+        ? 1 - gtaSmooth01((switchFrac - 0.14) / 0.16)
         : gtaSmooth01((switchFrac - 0.52) / 0.14);
     }
     gtaApplyGunFade(d, d.gunFadeMats, 'gunFadeOp', op);
@@ -7671,11 +7672,11 @@ function applyGtaModeBody(d, dt) {
   // faded out there instead of vanishing from her hand on the press
   if (d.gtaOldHolder) {
     if (switchFrac >= 0 && switchFrac < 1) {
-      const oldFade = switchFrac < 0.28 ? 1
-        : (switchFrac < 0.42 ? 1 - gtaSmooth01((switchFrac - 0.28) / 0.14) : 0);
+      const oldFade = switchFrac < 0.10 ? 1
+        : (switchFrac < 0.26 ? 1 - gtaSmooth01((switchFrac - 0.10) / 0.16) : 0);
       gtaApplyGunFade(d, d.gtaOldMats, 'gtaOldOp',
         (d.gtaOldBaseOp === undefined ? 1 : d.gtaOldBaseOp) * oldFade);
-      d.gtaOldHolder.visible = switchFrac < 0.46;
+      d.gtaOldHolder.visible = switchFrac < 0.30;
     } else {
       d.gtaOldHolder.visible = false;
     }
@@ -8029,8 +8030,8 @@ function applyGtaModeBody(d, dt) {
   if (switchFrac >= 0 && switchFrac < 1) {
     gtaTuckInPants(d, torso);
     if (stowing) {
-      if (switchFrac < 0.34) tuckW = 0;
-      else if (switchFrac < 0.48) tuckW = gtaSmooth01((switchFrac - 0.34) / 0.14);
+      if (switchFrac < 0.26) tuckW = 0;
+      else if (switchFrac < 0.40) tuckW = gtaSmooth01((switchFrac - 0.26) / 0.14);
       else tuckW = 1;
     } else {
       if (switchFrac < 0.46) tuckW = 1;
@@ -8038,8 +8039,8 @@ function applyGtaModeBody(d, dt) {
       else tuckW = 0;
     }
     // the old gun goes into the waistband first, as the hand reaches back
-    tuckWOld = switchFrac < 0.24 ? 0
-      : (switchFrac < 0.38 ? gtaSmooth01((switchFrac - 0.24) / 0.14) : 1);
+    tuckWOld = switchFrac < 0.12 ? 0
+      : (switchFrac < 0.26 ? gtaSmooth01((switchFrac - 0.12) / 0.14) : 1);
   }
   let swIkW = 0;
   if (switchFrac >= 0 && switchFrac < 1) {
