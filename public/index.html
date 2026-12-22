@@ -2741,7 +2741,9 @@ function menuMusicResume() {
   try { ensureAudio(); } catch (_) {}
   const el = menuMusicEl();
   if (el.src && !el.paused) { menuMusicRoute(); return; }
-  if (!el.src || el.ended || el.readyState === 0) { menuMusicNext(); } else {
+  // a song that is already chosen is tried again (a blocked autoplay play is
+  // simply retried): only a missing or finished song moves on to the next one
+  if (!el.src || el.ended) { menuMusicNext(); } else {
     const p = el.play();
     if (p && p.catch) p.catch(() => {});
   }
