@@ -1584,7 +1584,7 @@
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
-    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv) {
+    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv, taper) {
       const n = pts.length;
       if (n < 2) return;
       const ys = new Array(n);
@@ -1614,11 +1614,15 @@
         const y1off = (typeof yOff === 'function') ? yOff(p1) : yOff;
         for (let q = 0; q < prof.length - 1; q++) {
           const o0 = prof[q][0] * width, o1 = prof[q + 1][0] * width;
-          const h0 = prof[q][1], h1 = prof[q + 1][1];
+          // a tapered end sinks the kerb down to the road at a junction corner
+          const tap0 = taper && k === 0 ? 0.15 : 1;
+          const tap1 = taper && k === n - 2 ? 0.15 : 1;
+          const h0 = prof[q][1] * tap0, h1 = prof[q + 1][1] * tap0;
+          const g0 = prof[q][1] * tap1, g1 = prof[q + 1][1] * tap1;
           const a0 = [p0[0] + nx * o0, ys[k] + y0off + h0, p0[1] + nz * o0];
           const a1 = [p0[0] + nx * o1, ys[k] + y0off + h1, p0[1] + nz * o1];
-          const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + h0, p1[1] + nz * o0];
-          const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + h1, p1[1] + nz * o1];
+          const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + g0, p1[1] + nz * o0];
+          const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + g1, p1[1] + nz * o1];
           for (let t = 0; t < 6; t++) {
             const vv = t === 0 ? a0 : t === 1 ? b0 : t === 2 ? b1 : t === 3 ? a0 : t === 4 ? b1 : a1;
             bld.p.push(vv[0], vv[1], vv[2]);
@@ -1630,7 +1634,7 @@
         }
       }
     }
-    rawStreets.forEach(function (st) {
+    rawStreets.forEach(function (st, si) {
       // the ribbon follows the real hills: on a slope it is subdivided so the
       // street surface is always the ground she stands on (no sinking)
       const pts = followGround(st.pts);
@@ -1639,30 +1643,45 @@
       // water is a real bridge span (3rd Ave, Willis Ave, RFK, the Harlem
       // River Drive ramp), and the ribbon lifts it into a walkable deck
       ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 1.4, 7.0);
+      // the street's own parts that are not inside another street's road:
+      // sidewalks and paint stop at every junction (no kerb strip across a
+      // crossing street), and end with a kerb ramp down to the asphalt
+      const runs = freeRuns(pts, si);
       // sidewalks: two raised kerb strips either side of the carriageway, with
       // the middle dropped below the road so the asphalt and its paint show
       const Wtot = st.w + SW * 2, rr = st.w / (2 * Wtot);
       const walkProfSt = [[-0.5, -0.06], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.16], [-rr, 0.02],
         [rr, 0.02], [rr, 0.16], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, -0.06]];
-      ribbon(sbWalk, pts, Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0);
+      for (let ri = 0; ri < runs.length; ri++) {
+        if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0, true);
+      }
       // painted road markings: yellow centre line on every street, white
       // parking-lane lines on the avenues. Each line sits on the crown of the
       // asphalt it is painted on (8 mm proud), never flat over the curve
-      if (st.w >= 8.5) ribbon(sbMark, pts, 0.2, markProf, lineY, 0.04 + roadProfileH(0) + 0.008, 1.4, 0);
+      if (st.w >= 8.5) {
+        const yLine = 0.04 + roadProfileH(0) + 0.008;
+        for (let ri = 0; ri < runs.length; ri++) {
+          if (runs[ri].length >= 2) ribbon(sbMark, runs[ri], 0.2, markProf, lineY, yLine, 1.4, 0);
+        }
+      }
       if (st.w >= 13) {
         const pLat = 1 - 6.2 / st.w;
         const pY = 0.04 + roadProfileH(pLat) + 0.008;
         for (const side of [1, -1]) {
           const off = (st.w / 2 - 3.1) * side;
-          const op = [];
-          for (let i = 0; i < pts.length; i++) {
-            const p = pts[i];
-            const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-            let dx = b[0] - a[0], dz = b[1] - a[1];
-            const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-            op.push([p[0] + dz * off, p[1] - dx * off]);
+          for (let ri = 0; ri < runs.length; ri++) {
+            const run = runs[ri];
+            if (run.length < 2) continue;
+            const op = [];
+            for (let i = 0; i < run.length; i++) {
+              const p = run[i];
+              const a = run[Math.max(0, i - 1)], b = run[Math.min(run.length - 1, i + 1)];
+              let dx = b[0] - a[0], dz = b[1] - a[1];
+              const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+              op.push([p[0] + dz * off, p[1] - dx * off]);
+            }
+            ribbon(sbMark, op, 0.13, markProf, lineW, pY, 1.4, 0);
           }
-          ribbon(sbMark, op, 0.13, markProf, lineW, pY, 1.4, 0);
         }
       }
     });
@@ -2124,7 +2143,7 @@
     {
       const dk = rgb(PAL.dark), stC = rgb(PAL.steel), trC = rgb(PAL.trim);
       const whC = rgb(0xd8d4c8), redC = rgb(0xa8342a), ambC = rgb(0xc8822a), grnC = rgb(0x2f8a4a), bluC = rgb(0x2f5a8a);
-      const seaC = rgb(0x8f8676), railC = rgb(0x3f4248);
+      const seaC = rgb(PAL.landEdge), railC = rgb(0x3f4248);
       const roadTop = (x, z) => worldGroundY(x, z) + streetTopAt(x, z);
       function segDirNear(st, x, z, maxD) {
         let bd = 1e9, bx = 1, bz = 0;
@@ -2356,10 +2375,10 @@
             const gy = worldGroundY(wx, wz);
             const yaw = Math.atan2(dx, dz) + Math.PI / 2;
             const seg = l / pieces + 0.25;
-            pb.box(G2.plain, wx, gy - 0.05, wz, seg, 1.0, 0.55, yaw, seaC);
-            pb.box(G2.plain, wx, gy + 0.95, wz, seg, 0.08, 0.5, yaw, railC);
-            pb.box(G2.pill, wx, gy + 1.03, wz, 0.07, 0.62, 0.07, 0, railC);
-            R.props.push({ x: wx, z: wz, hw: seg * 0.5, hd: 0.36, yaw: yaw });
+            // a low clay bulkhead along the water: same clay as the banks,
+            // no railing clutter, and it blocks her body from the water
+            pb.box(G2.low, wx, gy - 0.08, wz, seg, 0.42, 0.5, yaw, seaC);
+            R.props.push({ x: wx, z: wz, hw: seg * 0.5, hd: 0.32, yaw: yaw });
             wallN++;
           }
         }
@@ -3287,7 +3306,7 @@
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const l = Math.hypot(dx, dz);
       if (l < 1e-4) continue;
-      const n = Math.max(1, Math.ceil(l / 8.0));
+      const n = Math.max(1, Math.ceil(l / 6.0));
       let straight = inLand(a[0], a[1]) && inLand(b[0], b[1]);
       if (straight && n > 1) {
         const ya = worldGroundY(a[0], a[1]), yb = worldGroundY(b[0], b[1]);
@@ -3296,7 +3315,7 @@
           const x = a[0] + dx * t, z = a[1] + dz * t;
           if (!inLand(x, z)) { straight = false; break; }
           const y = worldGroundY(x, z);
-          if (Math.abs(y - (ya + (yb - ya) * t)) > 0.03) { straight = false; break; }
+          if (Math.abs(y - (ya + (yb - ya) * t)) > 0.012) { straight = false; break; }
         }
       } else if (n > 1) {
         straight = false;
@@ -3305,6 +3324,54 @@
       for (let k = 1; k <= n; k++) {
         const t = k / n;
         out.push([a[0] + dx * t, a[1] + dz * t]);
+      }
+    }
+    return out;
+  }
+  // whether a point sits inside another street's carriageway (a junction)
+  function onOtherRoad(x, z, selfIdx) {
+    const list = R.streets;
+    for (let i = 0; i < list.length; i++) {
+      if (i === selfIdx) continue;
+      const st = list[i], pts = st.pts;
+      const lim = st.w / 2 - 0.45;
+      if (lim < 0.6) continue;
+      for (let k = 1; k < pts.length; k++) {
+        const ax = pts[k - 1][0], az = pts[k - 1][1], bx = pts[k][0], bz = pts[k][1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        if (l2 < 1e-6) continue;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+        const px = ax + dx * t, pz = az + dz * t;
+        if (Math.hypot(x - px, z - pz) < lim) return true;
+      }
+    }
+    return false;
+  }
+  // the street's own runs outside every junction: a polyline is cut where it
+  // enters another street's road, so its sidewalk and paint stop at the corner
+  function freeRuns(pts, selfIdx) {
+    const out = [];
+    let cur = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const l = Math.hypot(dx, dz);
+      if (l < 1e-4) continue;
+      const n = Math.max(1, Math.ceil(l / 1.5));
+      let prevFree = !onOtherRoad(a[0], a[1], selfIdx);
+      let prevPt = a;
+      for (let k = 1; k <= n; k++) {
+        const t = k / n;
+        const p = [a[0] + dx * t, a[1] + dz * t];
+        const isFree = !onOtherRoad(p[0], p[1], selfIdx);
+        if (isFree) {
+          if (!cur || !prevFree) { cur = [prevPt]; out.push(cur); }
+          cur.push(p);
+        } else {
+          cur = null;
+        }
+        prevFree = isFree;
+        prevPt = p;
       }
     }
     return out;
