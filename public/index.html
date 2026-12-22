@@ -34453,7 +34453,7 @@ if (window.visualViewport) {
     var m = document.querySelector('meta[name="sm-build"]');
     var cur = m ? (m.getAttribute('content') || '') : '';
     if (!cur || !window.fetch) return;
-    fetch(location.pathname + '?_sm=' + Date.now(), { cache: 'no-store' })
+    fetch(location.pathname + '?_sm=' + Date.now(), { cache: 'no-store', headers: { Range: 'bytes=0-8191' } })
       .then(function (r) { return r.ok ? r.text() : ''; })
       .then(function (t) {
         var mm = t && t.match(/<meta name="sm-build" content="([^"]+)"/);
