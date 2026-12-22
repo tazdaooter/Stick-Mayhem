@@ -132,13 +132,15 @@
     .ph-lock-date { font-size: 10px; font-weight: 600; letter-spacing: 0.8px; opacity: 0.85; margin-top: -4px; }
     .ph-lock-hint { font-size: 9px; letter-spacing: 1px; opacity: 0.8; animation: phUp 1.8s ease-in-out infinite; }
     @keyframes phUp { 0%,100% { transform: translateY(0); opacity: 0.5; } 50% { transform: translateY(-5px); opacity: 0.95; } }
-    .ph-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 5px; padding: 4px 1px; overflow-y: auto; flex: 1; align-content: start; }
-    .ph-app { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; touch-action: manipulation; }
+    .ph-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 4px; padding: 4px 0; overflow-y: auto; flex: 1; align-content: start; }
+    .ph-grid::-webkit-scrollbar, .ph-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
+    .ph-app { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; touch-action: manipulation; min-width: 0; }
     .ph-appic { width: 40px; height: 40px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
       box-shadow: 0 5px 11px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.22); position: relative; }
     .ph-appic svg { width: 22px; height: 22px; fill: #fff; stroke: #fff; }
     .ph-app:active .ph-appic { transform: scale(0.92); }
-    .ph-appn { font-size: 8px; font-weight: 600; letter-spacing: 0.1px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+    .ph-appn { font-size: 7.5px; font-weight: 600; letter-spacing: 0; text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ph-badge { position: absolute; right: -4px; top: -4px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 8px;
       background: #e33a3a; color: #fff; font-size: 8px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
     .ph-dock { flex: none; display: flex; justify-content: space-around; align-items: center; margin: 4px 4px 8px; padding: 6px 6px;
