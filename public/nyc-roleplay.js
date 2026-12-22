@@ -546,8 +546,76 @@
     });
     return out;
   }
+  // the map's real square (the game square in lon/lat, a hair wider so every
+  // feature that touches the edge is returned and then clipped in game space)
+  function mapBoxSQL() {
+    const s = latOf(HALF) - 0.0002, n = latOf(-HALF) + 0.0002;
+    const w = BB.w - 0.0001, e = BB.e + 0.0001;
+    return 'POLYGON((' + w + ' ' + s + ',' + e + ' ' + s + ',' + e + ' ' + n + ',' + w + ' ' + n + ',' + w + ' ' + s + '))';
+  }
+  // the real water in this slice (NYC Planimetric Hydrography): the Harlem
+  // River, the Bronx Kill and any other real waterbody inside the map. The
+  // land is the map floor with these real water shapes cut out of it, so the
+  // shore matches the real place and every real street and building is on land
+  async function loadWater() {
+    const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
+    const url = 'https://data.cityofnewyork.us/resource/pjs3-c3z5.json?$select=name,feat_code,the_geom&$limit=100&$where=' + encodeURIComponent(where);
+    const rows = await fetchJSON(url);
+    const out = [];
+    function clean(ring) {
+      const res = [];
+      for (let i = 0; i < ring.length; i++) {
+        const p = ring[i], q = res.length ? res[res.length - 1] : null;
+        if (q && Math.abs(p[0] - q[0]) < 1e-4 && Math.abs(p[1] - q[1]) < 1e-4) continue;
+        res.push(p);
+      }
+      while (res.length > 3) {
+        const a = res[0], b = res[res.length - 1];
+        if (Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4) res.pop(); else break;
+      }
+      return res;
+    }
+    rows.forEach(function (f) {
+      const g = f.the_geom; if (!g) return;
+      const polys = g.type === 'MultiPolygon' ? g.coordinates : (g.type === 'Polygon' ? [g.coordinates] : []);
+      polys.forEach(function (poly) {
+        const rings = [];
+        for (let r = 0; r < poly.length; r++) {
+          let src = poly[r];
+          if (!src || src.length < 4) continue;
+          if (src[0][0] === src[src.length - 1][0] && src[0][1] === src[src.length - 1][1]) src = src.slice(0, src.length - 1);
+          let ring = src.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
+          ring = clipPoly(ring, -HALF, -HALF, HALF, HALF);
+          ring = clean(ring);
+          if (ring.length < 3) continue;
+          ring = simplify(ring, 0.35, true);
+          ring = clean(ring);
+          if (ring.length < 3) continue;
+          const area = Math.abs(signedArea(ring));
+          if (area < (r === 0 ? 8 : 0.5)) continue;
+          let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+          for (let i = 0; i < ring.length; i++) {
+            const p = ring[i];
+            if (p[0] < bx0) bx0 = p[0]; if (p[0] > bx1) bx1 = p[0];
+            if (p[1] < bz0) bz0 = p[1]; if (p[1] > bz1) bz1 = p[1];
+          }
+          rings.push({ ring: ring, area: area, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1 });
+        }
+        if (!rings.length) return;
+        rings.sort(function (a, b) { return b.area - a.area; });
+        const outer = rings[0];
+        out.push({
+          name: String(f.name || ''), code: String(f.feat_code || ''),
+          ring: outer.ring, bx0: outer.bx0, bx1: outer.bx1, bz0: outer.bz0, bz1: outer.bz1,
+          area: outer.area,
+          holes: rings.slice(1).map(function (h) { return h.ring; })
+        });
+      });
+    });
+    return out;
+  }
   async function loadBuildings() {
-    const where = 'within_box(the_geom,' + BB.s + ',' + BB.w + ',' + BB.n + ',' + BB.e + ')';
+    const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
     const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year&$limit=2000&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
@@ -557,11 +625,13 @@
       polys.forEach(function (poly) {
         const outer = poly[0].slice(0, poly[0].length - 1);
         if (outer.length < 3) return;
-        let cl = clipPoly(outer, BB.w, BB.s, BB.e, BB.n);
-        if (cl.length < 3) return;
-        cl = simplify(cl, 0.000008, true);
-        if (cl.length < 3) return;
-        const ring = cl.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
+        // every real building that touches the slice is kept, clipped to the
+        // map square so the edge blocks are complete instead of missing
+        let ring = outer.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
+        ring = clipPoly(ring, -HALF, -HALF, HALF, HALF);
+        if (ring.length < 3) return;
+        ring = simplify(ring, 0.7, true);
+        if (ring.length < 3) return;
         const area = Math.abs(signedArea(ring));
         if (area < 1.6) return;
         out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0, cy: parseInt(f.construction_year, 10) || 0 });
@@ -570,20 +640,48 @@
     return out;
   }
   async function loadStreets() {
-    const where = 'within_box(the_geom,' + BB.s + ',' + BB.w + ',' + BB.n + ',' + BB.e + ')';
+    const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
     const url = 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth,full_street_name&$limit=2000&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
+    function clipSegBox(ax, az, bx, bz, x0, z0, x1, z1) {
+      let t0 = 0, t1 = 1;
+      const dx = bx - ax, dz = bz - az;
+      function cp(p, q) {
+        if (Math.abs(p) < 1e-12) return q >= 0;
+        const r = q / p;
+        if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+        else { if (r < t0) return false; if (r < t1) t1 = r; }
+        return true;
+      }
+      if (!cp(-dx, ax - x0)) return null;
+      if (!cp(dx, x1 - ax)) return null;
+      if (!cp(-dz, az - z0)) return null;
+      if (!cp(dz, z1 - az)) return null;
+      if (t1 - t0 < 1e-6) return null;
+      return [[ax + dx * t0, az + dz * t0], [ax + dx * t1, az + dz * t1]];
+    }
     rows.forEach(function (f) {
       const g = f.the_geom; if (!g) return;
       const parts = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
       const wm = clamp((parseFloat(f.streetwidth) || 30) * 0.3048, 6, 60);
+      const name = (f.full_street_name || '').trim();
       parts.forEach(function (part) {
         if (!part || part.length < 2) return;
-        const pts = simplify(part, 0.000015, false);
-        if (pts.length < 2) return;
-        const ring = pts.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
-        out.push({ pts: ring, w: clamp(wm, 7, 30), name: (f.full_street_name || '').trim() });
+        const src = simplify(part, 0.000015, false);
+        if (src.length < 2) return;
+        const pts = src.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
+        let cur = null;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const seg = clipSegBox(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], -HALF, -HALF, HALF, HALF);
+          if (!seg) { cur = null; continue; }
+          if (cur && Math.abs(cur[cur.length - 1][0] - seg[0][0]) < 1e-4 && Math.abs(cur[cur.length - 1][1] - seg[0][1]) < 1e-4) {
+            cur.push(seg[1]);
+          } else {
+            cur = [seg[0], seg[1]];
+            out.push({ pts: cur, w: clamp(wm, 7, 30), name: name });
+          }
+        }
       });
     });
     return out;
@@ -1147,20 +1245,41 @@
 
   // ---- Role Play runtime state
   const R = {
-    active: false, ready: false, land: [], buildings: [], streets: [], terrain: null,
+    active: false, ready: false, land: [], water: [], buildings: [], streets: [], terrain: null,
     bridges: [], props: [],
     time: 10.5, skyT: -1, day: 1,
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
     hillH: null, hCount: 0, HG: 4.0, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: []
   };
-  function inLand(x, z) {
-    for (let i = 0; i < R.land.length; i++) if (pointInRing(x, z, R.land[i].ring)) return true;
+  // real water: the holes cut out of the solid map floor
+  function inWater(x, z) {
+    const W = R.water;
+    for (let i = 0; i < W.length; i++) {
+      const w = W[i];
+      if (x < w.bx0 - 0.02 || x > w.bx1 + 0.02 || z < w.bz0 - 0.02 || z > w.bz1 + 0.02) continue;
+      if (!pointInRing(x, z, w.ring)) continue;
+      let inHole = false;
+      for (let h = 0; h < w.holes.length; h++) if (pointInRing(x, z, w.holes[h])) { inHole = true; break; }
+      if (!inHole) return true;
+    }
     return false;
+  }
+  // the whole map floor is land except where the real water is
+  function inLand(x, z) {
+    if (x < -HALF || x > HALF || z < -HALF || z > HALF) return false;
+    return !inWater(x, z);
   }
   function landNameAt(x, z) {
     for (let i = 0; i < R.land.length; i++) if (pointInRing(x, z, R.land[i].ring)) return R.land[i].name;
-    return '';
+    // the real shoreline is more detailed than the borough outline: a block
+    // between them belongs to the borough whose outline is nearest
+    let bn = '', bd = 1e9;
+    for (let i = 0; i < R.land.length; i++) {
+      const d = ringInfo(x, z, R.land[i].ring).d;
+      if (d < bd) { bd = d; bn = R.land[i].name; }
+    }
+    return bd < 160 ? bn : '';
   }
   function hillAt(x, z) {
     if (!R.flat) return 0;
@@ -1178,8 +1297,8 @@
   function elevAt(x, z) { return R.terrain ? Math.max(0, R.terrain.at(lonOf(x), latOf(z))) : 0; }
   function insideObstacle(x, z, r) {
     // exact building footprints (no bounding boxes swallowing streets and
-    // sidewalks), with a thin skin so bodies never sink into the clay walls
-    const skin = 0.08 + (r || 0.42) * 0.12;
+    // sidewalks), with the whole body radius so no part of her clips a wall
+    const skin = 0.05 + (r || 0.42);
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
       if (x < b.bx0 - skin || x > b.bx1 + skin || z < b.bz0 - skin || z > b.bz1 + skin) continue;
@@ -1259,10 +1378,12 @@
       skinTexture('textures/wood_door.jpg'),
       skinTexture('textures/wood_floor.jpg')
     ]).then(function (t) { t.push(glassCurtainTexture(), groundDetailTexture()); return t; });
-    const [land, rawBuildings, rawStreets, texes] = await Promise.all([loadLand(), loadBuildings(), loadStreets(), texP]);
+    const [land, water, rawBuildings, rawStreets, texes] = await Promise.all([
+      loadLand(), loadWater().catch(function () { return []; }), loadBuildings(), loadStreets(), texP
+    ]);
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
-    R.land = land; R.terrain = terrain; R.streets = rawStreets;
+    R.land = land; R.water = water; R.terrain = terrain; R.streets = rawStreets;
     const root = new THREE.Group();
     root.name = 'nyc-roleplay';
     mapWorldGroup.add(root);
@@ -1310,34 +1431,50 @@
     root.add(water);
     R.waterMat = water.material;
 
-    // land slabs with smooth banks
+    // the map floor: one solid slab over the whole square, cut only where the
+    // real water (Harlem River, Bronx Kill) actually is, with sloped clay
+    // banks down into the water so nothing is ever floating over a gap
     const lb = new Build();
-    land.forEach(function (L) {
-      const ring = L.ring, m = ring.length;
-      const A = signedArea(ring);
-      const contour = ring.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    const topCol = rgb(PAL.land), edgeCol = rgb(PAL.landEdge);
+    const landRect = [[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]];
+    function landTop(ring2, holes) {
+      const src = [ring2].concat(holes || []);
+      const all = [], vec = [];
+      for (let r = 0; r < src.length; r++) {
+        let pts = src[r];
+        if (pts.length > 3) {
+          const pa = pts[0], pb = pts[pts.length - 1];
+          if (pa[0] === pb[0] && pa[1] === pb[1]) pts = pts.slice(0, pts.length - 1);
+        }
+        vec.push(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }));
+        for (let i = 0; i < pts.length; i++) all.push(pts[i]);
+      }
       let faces = [];
-      try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { faces = []; }
-      const topCol = rgb(PAL.land), edgeCol = rgb(PAL.landEdge);
+      try { faces = THREE.ShapeUtils.triangulateShape(vec[0], vec.slice(1)); } catch (e) { faces = []; }
       for (let f = 0; f < faces.length; f++) {
         const a = faces[f][0], b = faces[f][1], c = faces[f][2];
-        const ax = ring[a][0], az = ring[a][1], bx = ring[b][0], bz = ring[b][1], cx = ring[c][0], cz = ring[c][1];
+        const ax = all[a][0], az = all[a][1], bx = all[b][0], bz = all[b][1], cx = all[c][0], cz = all[c][1];
         const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
         const order = ny >= 0 ? [a, b, c] : [a, c, b];
         for (let q = 0; q < 3; q++) {
-          const p = ring[order[q]];
+          const p = all[order[q]];
           lb.p.push(p[0], BASE, p[1]); lb.n.push(0, 1, 0); lb.c.push(topCol[0], topCol[1], topCol[2]);
         }
         const base = lb.v; lb.i.push(base, base + 1, base + 2); lb.v += 3;
       }
-      const dir = A > 0 ? 1 : -1;
+    }
+    function landBank(ring2, into) {
+      const m = ring2.length;
+      if (m < 3) return;
+      const A = signedArea(ring2);
+      const dir = (A > 0 ? 1 : -1) * into;
       for (let i = 0; i < m; i++) {
-        const p = ring[i], q = ring[(i + 1) % m];
+        const p = ring2[i], q = ring2[(i + 1) % m];
         let ex = q[0] - p[0], ez = q[1] - p[1];
         const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
         const nx1 = ez * dir, nz1 = -ex * dir;
-        const pOut = [p[0] + nx1 * 0.55, 0.0, p[1] + nz1 * 0.55];
-        const qOut = [q[0] + nx1 * 0.55, 0.0, q[1] + nz1 * 0.55];
+        const pOut = [p[0] + nx1 * 0.55, -0.06, p[1] + nz1 * 0.55];
+        const qOut = [q[0] + nx1 * 0.55, -0.06, q[1] + nz1 * 0.55];
         const pTop = [p[0], BASE, p[1]], qTop = [q[0], BASE, q[1]];
         const nxm = nx1 * 0.6, nzz = nz1 * 0.6, nyy = 0.8, nl = Math.hypot(nxm, nyy, nzz);
         const quad = [pOut, qOut, qTop, pTop];
@@ -1349,7 +1486,16 @@
         }
         const b2 = lb.v; lb.i.push(b2, b2 + 1, b2 + 2, b2, b2 + 2, b2 + 3); lb.v += 4;
       }
+    }
+    const waterOuter = [], waterIslands = [];
+    R.water.forEach(function (W) {
+      waterOuter.push(W.ring);
+      (W.holes || []).forEach(function (h) { waterIslands.push(h); });
     });
+    landTop(landRect, waterOuter);
+    landBank(landRect, 1);                      // the map edge, facing out
+    waterOuter.forEach(function (r) { landBank(r, -1); });   // the real banks, facing the water
+    waterIslands.forEach(function (r) { landTop(r, []); landBank(r, 1); });
     const landMesh = new THREE.Mesh(lb.geo(), clayMat);
     landMesh.name = 'nyc-land';
     root.add(landMesh);
@@ -1427,6 +1573,12 @@
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
+    // the road crown the asphalt ribbon actually draws: 8 cm at the centre,
+    // 6 cm at 84% of the half width, 2 cm at the kerb (relative to its base)
+    function roadProfileH(lat) {
+      const t = Math.min(1, Math.abs(lat));
+      return t <= 0.84 ? lerp(0.08, 0.06, t / 0.84) : lerp(0.06, 0.02, (t - 0.84) / 0.16);
+    }
     function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv) {
       const n = pts.length;
       if (n < 2) return;
@@ -1453,13 +1605,15 @@
         const l = Math.hypot(dx, dz); if (l < 1e-4) continue;
         dx /= l; dz /= l;
         const nx = dz, nz = -dx;
+        const y0off = (typeof yOff === 'function') ? yOff(p0) : yOff;
+        const y1off = (typeof yOff === 'function') ? yOff(p1) : yOff;
         for (let q = 0; q < prof.length - 1; q++) {
           const o0 = prof[q][0] * width, o1 = prof[q + 1][0] * width;
           const h0 = prof[q][1], h1 = prof[q + 1][1];
-          const a0 = [p0[0] + nx * o0, ys[k] + yOff + h0, p0[1] + nz * o0];
-          const a1 = [p0[0] + nx * o1, ys[k] + yOff + h1, p0[1] + nz * o1];
-          const b0 = [p1[0] + nx * o0, ys[k + 1] + yOff + h0, p1[1] + nz * o0];
-          const b1 = [p1[0] + nx * o1, ys[k + 1] + yOff + h1, p1[1] + nz * o1];
+          const a0 = [p0[0] + nx * o0, ys[k] + y0off + h0, p0[1] + nz * o0];
+          const a1 = [p0[0] + nx * o1, ys[k] + y0off + h1, p0[1] + nz * o1];
+          const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + h0, p1[1] + nz * o0];
+          const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + h1, p1[1] + nz * o1];
           for (let t = 0; t < 6; t++) {
             const vv = t === 0 ? a0 : t === 1 ? b0 : t === 2 ? b1 : t === 3 ? a0 : t === 4 ? b1 : a1;
             bld.p.push(vv[0], vv[1], vv[2]);
@@ -1485,9 +1639,12 @@
         [rr, 0.02], [rr, 0.16], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, 0.0]];
       ribbon(sbWalk, pts, Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0);
       // painted road markings: yellow centre line on every street, white
-      // parking-lane lines on the avenues
-      if (st.w >= 8.5) ribbon(sbMark, pts, 0.2, markProf, lineY, 0.132, 1.4, 0);
+      // parking-lane lines on the avenues. Each line sits on the crown of the
+      // asphalt it is painted on (8 mm proud), never flat over the curve
+      if (st.w >= 8.5) ribbon(sbMark, pts, 0.2, markProf, lineY, 0.04 + roadProfileH(0) + 0.008, 1.4, 0);
       if (st.w >= 13) {
+        const pLat = 1 - 6.2 / st.w;
+        const pY = 0.04 + roadProfileH(pLat) + 0.008;
         for (const side of [1, -1]) {
           const off = (st.w / 2 - 3.1) * side;
           const op = [];
@@ -1498,7 +1655,7 @@
             const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
             op.push([p[0] + dz * off, p[1] - dx * off]);
           }
-          ribbon(sbMark, op, 0.13, markProf, lineW, 0.132, 1.4, 0);
+          ribbon(sbMark, op, 0.13, markProf, lineW, pY, 1.4, 0);
         }
       }
     });
@@ -1601,6 +1758,13 @@
       const hReal = B.hft > 3 ? B.hft * 0.3048 : 9 + Math.min(36, Math.sqrt(B.area / GS / GS) * 0.42);
       const h = clamp(hReal * VS, 3.2, 140);   // real New York heights
       const gy = worldGroundY(ox, oz);
+      // the footing reaches down past the lowest point of the footprint, so
+      // on a slope no corner of the building is ever floating above the ground
+      let gyMin = gy;
+      for (let i = 0; i < n; i++) {
+        const yy = worldGroundY(ring[i][0], ring[i][1]);
+        if (yy < gyMin) gyMin = yy;
+      }
       const seed = hashStr(Math.round(ox * 13) + ',' + Math.round(oz * 13));
       const brng = makeRng(seed);
       // the real construction year of this building (NYC OpenData footprints)
@@ -1648,7 +1812,7 @@
       const roofCol = [rv, rv, rv];
       // the walls are the real footprint: an extruded prism textured with the
       // brick / concrete / glass that belongs on this street
-      gbList[fam].prism(ring, gy - 0.45, h + 0.45, col, roofCol, gbRoof, wallUs);
+      gbList[fam].prism(ring, gyMin - 0.5, gy + h - (gyMin - 0.5), col, roofCol, gbRoof, wallUs);
 
       // door on the wall that faces the nearest street
       let doorX = cx, doorZ = cz, nx = 0, nz = 0, doorYaw = 0, winEdge = -1, doorT = 0.5;
@@ -1706,16 +1870,18 @@
       R.buildings.push(bld);
       // building collision is the exact ring test in insideObstacle
 
-      // door slab, stoop, awning
+      // door slab, stoop, awning — seated on the sidewalk at the door, so the
+      // door never floats or sinks when the ground slopes along the wall
       const dcol = rgb(PAL.door), trim = rgb(PAL.trim);
-      db.box(G2.low, doorX + nx * 0.06, gy + 0.02, doorZ + nz * 0.06, 1.25, 2.25, 0.24, doorYaw, dcol);
+      const dG = Math.min(worldGroundY(doorX, doorZ), worldGroundY(doorX + nx * 0.7, doorZ + nz * 0.7));
+      db.box(G2.low, doorX + nx * 0.06, dG + 0.08, doorZ + nz * 0.06, 1.25, 2.25, 0.24, doorYaw, dcol);
       // textured paneled wood on the street face of the door (CC0 photo, same
       // dark wood as the interior doors)
-      doorFaceB.uvQuad(doorX + nx * 0.19, gy + 0.05, doorZ + nz * 0.19, 1.16, 2.2, doorYaw, [1.0, 0.98, 0.94], 0.1, 0.08, 0.43, 0.75);
-      db.box(G2.low, doorX + nx * 0.34, gy - 0.05, doorZ + nz * 0.34, 1.5, 0.22, 0.85, doorYaw, rgb(PAL.sidewalk));
+      doorFaceB.uvQuad(doorX + nx * 0.19, dG + 0.1, doorZ + nz * 0.19, 1.16, 2.2, doorYaw, [1.0, 0.98, 0.94], 0.1, 0.08, 0.43, 0.75);
+      db.box(G2.low, doorX + nx * 0.34, dG - 0.1, doorZ + nz * 0.34, 1.5, 0.3, 0.85, doorYaw, rgb(PAL.sidewalk));
       if (h < 10 && brng() < 0.42) {
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
-        db.box(G2.low, doorX + nx * 0.5, gy + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
+        db.box(G2.low, doorX + nx * 0.5, dG + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
       }
       // windows on every wall that faces a street (party walls stay blank;
       // glass towers carry their panes in the curtain-wall texture)
@@ -1844,8 +2010,10 @@
       glowB.add(G2.ball, x + Math.sin(yaw) * 1.75, gy + 5.8, z + Math.cos(yaw) * 1.75, 0.52, 0.34, 0.52, 0, [1.0, 0.82, 0.5]);
       R.props.push({ x: x, z: z, r: 0.28 });
     }
-    function addCab(x, z, yaw) {
-      const gy = worldGroundY(x, z) + 0.12;
+    function addCab(x, z, yaw, roadW) {
+      // parked on the crown of the asphalt at the kerb lane, wheels on the road
+      const lat = roadW ? Math.max(0, 1 - 2.7 / roadW) : 0;
+      const gy = worldGroundY(x, z) + 0.04 + roadProfileH(lat);
       const body = rgb(PAL.cab), dark = rgb(PAL.dark), glass = rgb(PAL.glass);
       pb.box(G2.box, x, gy + 0.4, z, 1.9, 0.86, 4.5, yaw, body);
       pb.box(G2.low, x, gy + 1.26, z - Math.cos(yaw) * 0.15, 1.72, 0.68, 2.3, yaw, glass);
@@ -1855,7 +2023,7 @@
         const sx = (q % 2 ? 0.9 : -0.9), sz = (q < 2 ? 1.45 : -1.45);
         const wx = x + Math.cos(yaw) * sx + Math.sin(yaw) * sz;
         const wz = z - Math.sin(yaw) * sx + Math.cos(yaw) * sz;
-        pb.box(G2.low, wx, gy + 0.06, wz, 0.68, 0.68, 0.68, yaw, dark);
+        pb.box(G2.low, wx, gy - 0.01, wz, 0.68, 0.68, 0.68, yaw, dark);
       }
       R.props.push({ x: x, z: z, hw: 1.05, hd: 2.35, yaw: yaw });
     }
@@ -1932,7 +2100,7 @@
           const px = x0 + ux * cl, pz = z0 + uz * cl;
           const off = st.w / 2 - 1.35;
           const cx2 = px + nx * off, cz2 = pz + nz * off;
-          if (inLand(cx2, cz2) && st.w > 9.5) addCab(cx2, cz2, Math.atan2(ux, uz));
+          if (inLand(cx2, cz2) && st.w > 9.5) addCab(cx2, cz2, Math.atan2(ux, uz), st.w);
           nextC += 72 + (si % 5) * 22;
           cl = nextC - acc;
         }
@@ -2002,8 +2170,8 @@
           const dA = segDirNear(A, cx, cz, 4.5), dB = segDirNear(B, cx, cz, 4.5);
           if (!dA || !dB) continue;
           junctions++;
-          // crosswalks: stripes across the road on both sides of the junction
-          const ry = roadTop(cx, cz);
+          // crosswalks: stripes across the road on both sides of the junction,
+          // each laid on the crown of the asphalt under it (not floating over)
           for (let s = 0; s < 2; s++) {
             const B2 = s ? B : A, d2 = s ? dB : dA, o2 = s ? A : B;
             const off = (s ? A.w : B.w) / 2 + 1.4;
@@ -2016,7 +2184,8 @@
               for (let o = -B2.w / 2 + 0.8; o <= B2.w / 2 - 0.8; o += 1.05) {
                 const sx2 = ox + n2.x * o, sz2 = oz + n2.z * o;
                 if (!inLand(sx2, sz2) || insideObstacle(sx2, sz2, 0.3)) continue;
-                pb.box(G2.plain, sx2, ry + 0.035, sz2, 0.5, 0.02, 1.25, yawStripe, whC);
+                const sy2 = worldGroundY(sx2, sz2) + 0.04 + roadProfileH(o / (B2.w / 2));
+                pb.box(G2.plain, sx2, sy2 - 0.015, sz2, 0.5, 0.026, 1.25, yawStripe, whC);
               }
             }
           }
@@ -2144,9 +2313,10 @@
           while (th < l && manN < 60) {
             const sp = sideSpot(th, true);
             if (sp) {
-              const gy = roadTop(sp[0], sp[1]);
-              pb.box(G2.disc, sp[0], gy + 0.012, sp[1], 0.72, 0.03, 0.72, 0, dk);
-              pb.box(G2.disc, sp[0], gy + 0.02, sp[1], 0.5, 0.03, 0.5, 0, stC);
+              // on the crown of the asphalt under it, flush with the road
+              const gy = worldGroundY(sp[0], sp[1]) + 0.04 + roadProfileH(1 - 2.6 / st.w);
+              pb.box(G2.disc, sp[0], gy - 0.008, sp[1], 0.72, 0.018, 0.72, 0, dk);
+              pb.box(G2.disc, sp[0], gy + 0.002, sp[1], 0.5, 0.014, 0.5, 0, stC);
               manN++;
             }
             nextMn += 34 + (si % 3) * 8;
@@ -2155,24 +2325,29 @@
           acc += l;
         }
       });
-      // the shore: a low sea wall with a railing round every land ring, so the
-      // edge of the city reads as a place instead of an invisible wall
+      // the shore: the real waterfront sea wall and railing along every real
+      // water body's bank, sitting on the ground and blocking her body so she
+      // can lean on it but never clip through it
       let wallN = 0;
-      for (let li = 0; li < R.land.length && wallN < 220; li++) {
-        const ring = R.land[li].ring;
-        for (let k = 0; k < ring.length && wallN < 220; k++) {
+      for (let li = 0; li < R.water.length && wallN < 420; li++) {
+        const ring = R.water[li].ring;
+        for (let k = 0; k < ring.length && wallN < 420; k++) {
           const a = ring[k], b = ring[(k + 1) % ring.length];
+          if (Math.abs(a[0]) > HALF - 0.05 && Math.abs(b[0]) > HALF - 0.05) continue;   // clipped at the map edge, not a real shore
+          if (Math.abs(a[1]) > HALF - 0.05 && Math.abs(b[1]) > HALF - 0.05) continue;
           const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
           if (l < 1.2) continue;
           const pieces = Math.min(3, Math.max(1, Math.round(l / 9)));
-          for (let q = 0; q < pieces && wallN < 220; q++) {
+          for (let q = 0; q < pieces && wallN < 420; q++) {
             const t = (q + 0.5) / pieces;
             const wx = a[0] + dx * t, wz = a[1] + dz * t;
             const gy = worldGroundY(wx, wz);
             const yaw = Math.atan2(dx, dz) + Math.PI / 2;
-            pb.box(G2.plain, wx, gy + 0.5, wz, l / pieces + 0.25, 1.15, 0.55, yaw, seaC);
-            pb.box(G2.plain, wx, gy + 1.18, wz, l / pieces + 0.25, 0.08, 0.5, yaw, railC);
-            pb.box(G2.pill, wx, gy + 1.55, wz, 0.07, 0.75, 0.07, 0, railC);
+            const seg = l / pieces + 0.25;
+            pb.box(G2.plain, wx, gy - 0.05, wz, seg, 1.0, 0.55, yaw, seaC);
+            pb.box(G2.plain, wx, gy + 0.95, wz, seg, 0.08, 0.5, yaw, railC);
+            pb.box(G2.pill, wx, gy + 1.03, wz, 0.07, 0.62, 0.07, 0, railC);
+            R.props.push({ x: wx, z: wz, hw: seg * 0.5, hd: 0.36, yaw: yaw });
             wallN++;
           }
         }
@@ -2672,13 +2847,23 @@
       }
       ctx.closePath();
     }
-    // water, land, building footprints, then the street grid on top
+    // water, land (the map floor with the real water cut out), building
+    // footprints, then the street grid on top
     ctx.fillStyle = '#18232e'; ctx.fillRect(0, 0, S, S);
     ctx.fillStyle = '#343b44';
-    (R.land || []).forEach(function (L) {
-      const ring = L.ring; if (!ring || ring.length < 3) return;
-      path(ring); ctx.fill();
+    ctx.beginPath();
+    ctx.rect(0, 0, S, S);
+    (R.water || []).forEach(function (W) {
+      [W.ring].concat(W.holes || []).forEach(function (ring) {
+        if (!ring || ring.length < 3) return;
+        for (let i = 0; i < ring.length; i++) {
+          const p = ring[i];
+          if (i) ctx.lineTo(X(p[0]), Z(p[1])); else ctx.moveTo(X(p[0]), Z(p[1]));
+        }
+        ctx.closePath();
+      });
     });
+    ctx.fill('evenodd');
     ctx.fillStyle = '#454d58';
     (R.buildings || []).forEach(function (b) {
       const ring = b.ring; if (!ring || ring.length < 3) return;
@@ -3010,7 +3195,7 @@
   function reset() {
     disposeInterior();
     R.active = false; R.ready = false;
-    R.land = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
+    R.land = []; R.water = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
@@ -3102,6 +3287,12 @@
     if (sup !== null && sup > (feetY || 0) + 1.05) return true;
     if (bridgeAt(x, z) !== null) return insideObstacle(x, z, r);
     if (!inLand(x, z)) return true;
+    // her body is wider than a point: no part of it may hang over the water
+    const br = r * 0.85;
+    for (let a = 0; a < 4; a++) {
+      const px = x + Math.cos(a * Math.PI * 0.5) * br, pz = z + Math.sin(a * Math.PI * 0.5) * br;
+      if (!inLand(px, pz)) return true;
+    }
     return insideObstacle(x, z, r);
   }
 

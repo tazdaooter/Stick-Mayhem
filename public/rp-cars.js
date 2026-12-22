@@ -69,6 +69,113 @@
   CARS.forEach((c) => { CAR_BY_ID[c.id] = c; });
   const CLASS_NAMES = { muscle: 'MUSCLE', sports: 'SPORTS', sedan: 'SEDAN', suv: 'SUV', city: 'CITY', van: 'VAN', truck: 'TRUCK' };
 
+  // ---- the real downloaded 3D car models -------------------------------------
+  // Kenney Car Kit (CC0, kenney.nl): real low-poly GLB models with their own
+  // body and wheel meshes. Every car on the street is one of these models,
+  // sized to the catalogue car's real width and painted in the chosen colour;
+  // the in-code sculpt is only the placeholder while the model streams in.
+  const CAR_MODELS = {
+    hellcat: 'hatchback-sports.glb', challenger: 'sedan-sports.glb', charger: 'sedan-sports.glb',
+    '300': 'sedan.glb', impala: 'sedan.glb', camaro: 'hatchback-sports.glb',
+    mustang: 'hatchback-sports.glb', corvette: 'race.glb', crownvic: 'police.glb',
+    tahoe: 'suv.glb', escalade: 'suv-luxury.glb', durango: 'suv.glb', jeep: 'suv.glb',
+    altima: 'sedan.glb', civic: 'sedan.glb', infiniti: 'sedan.glb', bmw: 'sedan.glb',
+    benz: 'sedan.glb', taxi: 'taxi.glb', van: 'van.glb', boxtruck: 'delivery.glb'
+  };
+  const MODEL_CACHE = {};
+  function loadCarModel(file) {
+    if (MODEL_CACHE[file]) return MODEL_CACHE[file];
+    MODEL_CACHE[file] = new Promise(function (res, rej) {
+      if (typeof THREE === 'undefined' || !THREE.GLTFLoader) { rej(new Error('no gltf loader')); return; }
+      new THREE.GLTFLoader().load('models/cars/' + file, res, undefined, function (e) { rej(e || new Error('no model')); });
+    });
+    return MODEL_CACHE[file];
+  }
+  // the colour the model's own colormap texture paints its body (in linear
+  // light), so the catalogue paint can replace it while the glass, lights and
+  // trim of the real model keep their look
+  function modelBodyTint(mesh, colorHex) {
+    try {
+      const map = mesh.material && mesh.material.map;
+      const img = map && map.image;
+      const uv = mesh.geometry && mesh.geometry.attributes && mesh.geometry.attributes.uv;
+      if (!img || !uv) return null;
+      const S = 64, cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(img, 0, 0, S, S);
+      const d = ctx.getImageData(0, 0, S, S).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      const step = Math.max(1, Math.floor(uv.count / 512));
+      for (let i = 0; i < uv.count; i += step) {
+        const u = uv.getX(i), v = uv.getY(i);
+        const px = Math.min(S - 1, Math.max(0, Math.floor(u * S)));
+        const py = Math.min(S - 1, Math.max(0, Math.floor((1 - v) * S)));
+        const o = (py * S + px) * 4;
+        const rr = d[o] / 255, gg = d[o + 1] / 255, bb = d[o + 2] / 255;
+        if ((rr + gg + bb) / 3 < 0.16) continue;         // glass, tyres, grilles
+        r += Math.pow(rr, 2.2); g += Math.pow(gg, 2.2); b += Math.pow(bb, 2.2);
+        n++;
+      }
+      if (!n) return null;
+      r /= n; g /= n; b /= n;
+      const tc = new THREE.Color(colorHex);
+      return new THREE.Color(
+        Math.min(12, tc.r / Math.max(0.015, r)),
+        Math.min(12, tc.g / Math.max(0.015, g)),
+        Math.min(12, tc.b / Math.max(0.015, b))
+      );
+    } catch (_) { return null; }
+  }
+  function fitCarModel(gltf, g, def, colorHex) {
+    const src = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+    if (!src) return false;
+    const root = src.clone(true);
+    const bb = new THREE.Box3().setFromObject(root);
+    if (!isFinite(bb.min.x) || !isFinite(bb.max.x) || bb.max.x - bb.min.x < 0.05) return false;
+    const cx = (bb.min.x + bb.max.x) * 0.5, cz = (bb.min.z + bb.max.z) * 0.5;
+    const s = def.wid / Math.max(0.2, bb.max.x - bb.min.x);
+    const wrap = new THREE.Group();
+    wrap.name = 'car-model';
+    wrap.scale.setScalar(s);
+    root.position.set(-cx, -bb.min.y, -cz);
+    wrap.add(root);
+    const wheels = [];
+    let bodyMesh = null;
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      const nm = String(o.name || '').toLowerCase();
+      const pnm = o.parent ? String(o.parent.name || '').toLowerCase() : '';
+      const isWheel = nm.indexOf('wheel') === 0 || pnm.indexOf('wheel') === 0;
+      if (isWheel) {
+        o.rotation.order = 'YXZ';
+        o.userData.front = nm.indexOf('front') >= 0 || pnm.indexOf('front') >= 0;
+        wheels.push(o);
+      } else if (!bodyMesh && nm.indexOf('body') === 0) bodyMesh = o;
+      o.frustumCulled = true;
+    });
+    // the yellow cab and the police interceptor keep their real livery
+    const keepPaint = def.id === 'taxi' || def.id === 'crownvic';
+    const tint = (bodyMesh && !keepPaint) ? modelBodyTint(bodyMesh, colorHex || def.colors[0]) : null;
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      const old = o.material;
+      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      if (old && old.map) mat.map = old.map;
+      const nm = String(o.name || '').toLowerCase();
+      const pnm = o.parent ? String(o.parent.name || '').toLowerCase() : '';
+      const isWheel = nm.indexOf('wheel') === 0 || pnm.indexOf('wheel') === 0;
+      if (!isWheel && o === bodyMesh && tint) mat.color.copy(tint);
+      o.material = mat;
+    });
+    g.userData.modelWrap = wrap;
+    g.userData.hasModel = true;
+    g.userData.wheels = wheels;
+    g.userData.tireR = 0.3 * s;
+    g.add(wrap);
+    return true;
+  }
+
   const C = {
     ready: false, cars: {}, order: [], inCar: null, targetOf: {}, pw: 0,
     speedMph: 0, rpm: 0, audio: null, engine: null, engineGain: null, tyreGain: null, tyreOn: false,
@@ -252,6 +359,9 @@
         wheels.push(wm);
       }
     }
+    // the code-built parts are only the placeholder: the real downloaded
+    // GLB model replaces them the moment it arrives
+    const placeholder = g.children.slice();
     const headGlow = new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.28, depthWrite: false });
     const beamL = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.5, 12, 1, true), headGlow);
     beamL.rotation.x = Math.PI / 2;
@@ -268,6 +378,15 @@
       wheels: wheels, beams: [beamL, beamR], headMat: headM,
       visual: new THREE.Group(), model: def.id, tireR: R
     };
+    // swap the in-code sculpt for the real downloaded 3D model
+    const file = CAR_MODELS[def.id];
+    if (file) {
+      loadCarModel(file).then(function (gltf) {
+        if (g.userData.hasModel) return;
+        if (!fitCarModel(gltf, g, def, colorHex)) return;
+        for (let i = 0; i < placeholder.length; i++) g.remove(placeholder[i]);
+      }).catch(function () {});
+    }
     return g;
   }
 
@@ -316,9 +435,11 @@
     if (d.wheels) {
       const spin = (car.speed || 0) * dt / (d.tireR || 0.34);
       for (let i = 0; i < d.wheels.length; i++) {
-        d.wheels[i].rotation.x -= spin;
-        // the front pair steers
-        d.wheels[i].rotation.y = i >= 2 ? (car.steer || 0) * 0.5 : 0;
+        const w = d.wheels[i];
+        w.rotation.x -= spin;
+        // the front pair steers (real model wheels keep their own front flag)
+        const front = w.userData.front !== undefined ? w.userData.front : (i < 2);
+        w.rotation.y = front ? (car.steer || 0) * 0.5 : 0;
       }
     }
     // body roll (lateral g), pitch (accel), small suspension bounce
