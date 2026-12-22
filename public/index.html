@@ -1970,7 +1970,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=30"></script>
+<script src="nyc-roleplay.js?v=31"></script>
 <script>
 
 let audioCtx = null;
@@ -7320,12 +7320,22 @@ function triggerGtaRagdoll(root, d, dx, dz, lethal) {
   dx /= len; dz /= len;
   const old = d.gtaRagdoll;
   if (old && old.active && old.lethal && !lethal) return false; // the dead stay down
+  if (old && old.active && !old.lethal && !lethal) {
+    // already staggering: a second hit only deepens it where she stands; the
+    // direction and the place never flip (no wacky re-launch)
+    old.t = 0;
+    old.dur = Math.max(old.dur * 0.85, GTA_MOVE.staggerDur * 0.6);
+    old.seed = old.seed + 1.7;
+    return true;
+  }
   const local = gtaLocalDir(root, dx, dz);
   let floorY = root.position.y;
   if (d.grounded === false) {
     floorY = getSupportHeightAtPoint(root.position.x, root.position.z, root.position.y + 0.4);
   }
-  const push = lethal ? 3.3 : 1.5;
+  // the knocked body moves only a short step (about a metre) so it falls
+  // where it was hit, never sliding away across the street
+  const push = lethal ? 2.1 : 1.0;
   d.gtaRagdoll = {
     active: true,
     lethal: !!lethal,
@@ -7334,7 +7344,7 @@ function triggerGtaRagdoll(root, d, dx, dz, lethal) {
     lx: local.lx,
     lz: local.lz,
     vx: dx * push,
-    vy: lethal ? 2.2 : 0.7,
+    vy: lethal ? 1.5 : 0.5,
     vz: dz * push,
     floorY,
     seed: Math.random() * Math.PI * 2,
@@ -7356,10 +7366,10 @@ function updateGtaRagdollRoot(root, d, dt) {
   root.position.y += R.vy * dt;
   if (root.position.y <= R.floorY) {
     root.position.y = R.floorY;
-    if (R.vy < -1.5) R.vy = -R.vy * 0.22;
+    if (R.vy < -1.5) R.vy = -R.vy * 0.18;
     else R.vy = 0;
-    R.vx *= Math.exp(-7 * dt);
-    R.vz *= Math.exp(-7 * dt);
+    R.vx *= Math.exp(-9 * dt);
+    R.vz *= Math.exp(-9 * dt);
   }
 }
 
@@ -7380,7 +7390,8 @@ function updateGtaRagdollPose(d, dt) {
   if (!la || !ra || !ll || !rl) return false;
   if (lsj) lsj.rotation.set(0, 0, 0);
   if (rsj) rsj.rotation.set(0, 0, 0);
-  if (d.gunHolder) d.gunHolder.visible = false;
+  // a light stagger keeps the gun in her hand; only death drops it
+  if (d.gunHolder && R.lethal) d.gunHolder.visible = false;
   // soft ragdoll joints: the limbs and torso ease between frames so the flail
   // never pops, and the impact blends out of whatever pose she was in
   const rk = 1 - Math.exp(-18 * dt);
@@ -7396,22 +7407,24 @@ function updateGtaRagdollPose(d, dt) {
     const u = THREE.MathUtils.clamp(t / R.dur, 0, 1);
     const dip = Math.sin(Math.PI * u);
     const buckle = dip * dip;
-    bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, 0.88 - 0.20 * buckle, rk);
+    // in-place stagger: the feet stay planted on the floor (leg IK), the body
+    // rocks back with the hit and recovers, knees soften a few centimetres
+    // and the arms stay tucked at her sides (no flung-out T-pose, no slide)
+    bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, 0.95 - 0.075 * buckle, rk);
+    bodyRig.position.x = THREE.MathUtils.lerp(bodyRig.position.x, 0, rk);
+    bodyRig.position.z = THREE.MathUtils.lerp(bodyRig.position.z, 0, rk);
     gtaLerpRot(bodyRig,
-      R.lz * 0.55 * buckle + flail * 0.05, flailB * 0.04,
-      -R.lx * 0.55 * buckle + flailB * 0.05, rk);
-    if (torso) gtaLerpRot(torso, 0.34 * buckle + flail * 0.09, 0, -R.lx * 0.16 * buckle, rk);
-    if (headP) gtaLerpRot(headP, 0.30 * buckle + flail * 0.12, flailB * 0.06, 0, rk);
-    // knees give way from her standing bend: they only fold deeper, no snap
-    gtaLerpRot(ll.rootPivot, -0.38 - 0.32 * buckle + flail * 0.10, 0, -0.04, rk);
-    gtaLerpRot(rl.rootPivot, -0.38 - 0.32 * buckle - flail * 0.10, 0, 0.04, rk);
-    gtaLerpRot(ll.jointPivot, 0.78 + 0.55 * buckle, 0, 0, rk);
-    gtaLerpRot(rl.jointPivot, 0.78 + 0.55 * buckle, 0, 0, rk);
-    // arms fly out for balance, elbows bent
-    gtaLerpRot(la.rootPivot, -0.25 - 0.55 * buckle + flail * 0.48, 0.15, -0.45 - 0.55 * buckle, rk);
-    gtaLerpRot(la.jointPivot, -0.65 + flail * 0.48, 0, 0, rk);
-    gtaLerpRot(ra.rootPivot, -0.25 - 0.55 * buckle - flail * 0.48, -0.15, 0.45 + 0.55 * buckle, rk);
-    gtaLerpRot(ra.jointPivot, -0.65 - flail * 0.48, 0, 0, rk);
+      -R.lz * 0.16 * buckle + flail * 0.02, flailB * 0.025,
+      -R.lx * 0.16 * buckle + flailB * 0.025, rk);
+    if (torso) gtaLerpRot(torso, -0.14 * buckle + flail * 0.035, 0, -R.lx * 0.09 * buckle, rk);
+    if (headP) gtaLerpRot(headP, 0.14 * buckle + flail * 0.05, flailB * 0.03, 0, rk);
+    gtaPoleV.set(0, 0, 1);
+    gtaPlaceFoot(d, ll, -1, 0, 0, -0.11, rk);
+    gtaPlaceFoot(d, rl, 1, 0, 0, 0.11, rk);
+    gtaLerpRot(la.rootPivot, -0.14 - 0.16 * buckle + flail * 0.09, 0.12, -0.2, rk);
+    gtaLerpRot(la.jointPivot, -0.16 - 0.35 * buckle + flail * 0.09, 0, 0, rk);
+    gtaLerpRot(ra.rootPivot, -0.1 - 0.16 * buckle - flail * 0.09, -0.16, 0.16, rk);
+    gtaLerpRot(ra.jointPivot, -0.9 - 0.15 * buckle - flail * 0.09, 0, 0, rk);
     if (u >= 1) {
       // the normal GTA move driver picks the body up from this recovery pose
       d.gtaRagdoll = null;
@@ -7667,7 +7680,10 @@ function applyGtaModeBody(d, dt) {
     // the hips tip on the swing side and the head stays level on the target
     const bounce = Math.cos(4 * Math.PI * (u - 0.45));
     const dip = (1 - bounce) * 0.5;
-    pelvisY = 0.945 - dip * (0.045 * speedFactor + 0.01 * runBlend);
+    // a little gravity on every step: the hips sink with the weight of the
+    // landing (more dip) and the torso tips into it, then she lifts through
+    // the flight beat
+    pelvisY = 0.945 - dip * (0.075 * speedFactor + 0.02 * runBlend);
     leanX = 0.04 + 0.10 * speedFactor + 0.04 * runScale +
       THREE.MathUtils.clamp((d.gtaAccel || 0) * 0.012, -0.09, 0.13) +
       0.07 * Math.max(0, pushNow);
@@ -7675,7 +7691,7 @@ function applyGtaModeBody(d, dt) {
     bodyZ = 0.03 * Math.max(0, pushNow) + 0.012 * speedFactor + 0.006 * runScale;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.02, -0.14, 0.14) +
       THREE.MathUtils.clamp((d.gtaTurnRate || 0) * 0.07, -0.12, 0.12);
-    torsoPitch = 0.02 + 0.05 * speedFactor + 0.02 * runScale;
+    torsoPitch = 0.02 + 0.05 * speedFactor + 0.02 * runScale + 0.03 * dip * speedFactor;
     torsoYaw = -s * 0.10 * runScale;
     torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.008, -0.05, 0.05) +
       Math.sin(2 * Math.PI * u) * 0.03 * runScale;
