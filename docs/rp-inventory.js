@@ -343,6 +343,11 @@
     #rp-enter-btn { left: calc(160px + env(safe-area-inset-left, 0px)); top: calc(24px + env(safe-area-inset-top, 0px));
       width: 88px; height: 44px; border-radius: 14px; padding: 3px 6px; }
     #rp-enter-btn span { font-size: 8px; letter-spacing: 0.4px; text-align: center; line-height: 1.1; max-width: 80px; }
+    /* the blunt is lit: a HUD button hands it to the friend next to her */
+    #btn-passblunt { left: calc(160px + env(safe-area-inset-left, 0px)); top: calc(74px + env(safe-area-inset-top, 0px));
+      width: 88px; height: 44px; border-radius: 14px; padding: 3px 6px; display: none; align-items: center; justify-content: center;
+      font-size: 8px; font-weight: 800; letter-spacing: 0.5px; }
+    #btn-passblunt.on { display: flex; }
     #rp-cash { position: fixed; right: 14px; top: 44px; z-index: 30; font-size: 11px; font-weight: 800; letter-spacing: 1px;
       color: #9fe08a; text-shadow: 0 1px 3px #000; display: none; pointer-events: none; }
     body.in-match.rp-cash #rp-cash { display: block; }
@@ -716,6 +721,7 @@
     }
     root.innerHTML = html;
     wireCells();
+    syncPassBtn();
   }
 
   // ---- drag and drop between slots and containers ---------------------------
@@ -968,9 +974,25 @@
     });
     RP.pack[ps++] = makeGunItem('m4');
   }
+  // the HUD PASS button shows only while a blunt is lit in her hand
+  function syncPassBtn() {
+    const b = $('btn-passblunt');
+    if (!b) return;
+    b.classList.toggle('on', !!SMOKE.on);
+    if (!SMOKE.on) return;
+    const near = (typeof RPWorld !== 'undefined' && RPWorld.online) && typeof head !== 'undefined' && head &&
+      RPWorld.nearestPlayer(head.position.x, head.position.z, 3.2);
+    b.textContent = near ? 'PASS BLUNT' : 'PASS BLUNT';
+  }
   function boot() {
     if (RP.ready) return;
     injectCss();
+    const pb = $('btn-passblunt');
+    if (pb) {
+      const go = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } if (SMOKE.on) SMOKE.pass(); };
+      pb.addEventListener('touchstart', go, { passive: false });
+      pb.addEventListener('mousedown', go);
+    }
     const root = document.createElement('div');
     root.id = 'rp-inv-root';
     root.addEventListener('click', (e) => { if (e.target === root) API.close(); });
@@ -1208,10 +1230,12 @@
     SMOKE.puffPhase = 0;
     ensureSmokeModel(typeof playerCharacter !== 'undefined' && playerCharacter ? playerCharacter.userData : null);
     if (SMOKE.model) SMOKE.model.visible = true;
+    syncPassBtn();
     window.showRpToast('BLUNT LIT');
   };
   SMOKE.putOut = function () {
     SMOKE.on = false;
+    syncPassBtn();
     window.showRpToast('PUT IT OUT');
     render();
   };
@@ -1285,6 +1309,7 @@
   };
   SMOKE.frame = function (dt) {
     if (typeof THREE === 'undefined') return;
+    syncPassBtn();
     const d = (typeof playerCharacter !== 'undefined' && playerCharacter) ? playerCharacter.userData : null;
     const active = SMOKE.on && d;
     // smoke puffs drift from the ember up and away, and fade
