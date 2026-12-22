@@ -3270,8 +3270,9 @@
   }
   // subdivide a street line wherever the real ground under it is not straight:
   // flat stretches stay one segment, a slope or a bridge gets a sample every
-  // 3 m, so the road, sidewalk and paint ribbons always lie on the ground she
-  // stands on and never sink into the hills or hang over the shore
+  // 8 m (the elevation data is gentle: 8 m is a centimetre of error), so the
+  // road, sidewalk and paint ribbons always lie on the ground she stands on
+  // and never sink into the hills or hang over the shore
   function followGround(pts) {
     if (!pts || pts.length < 2) return pts || [];
     const out = [pts[0]];
@@ -3280,7 +3281,7 @@
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const l = Math.hypot(dx, dz);
       if (l < 1e-4) continue;
-      const n = Math.max(1, Math.ceil(l / 3.0));
+      const n = Math.max(1, Math.ceil(l / 8.0));
       let straight = inLand(a[0], a[1]) && inLand(b[0], b[1]);
       if (straight && n > 1) {
         const ya = worldGroundY(a[0], a[1]), yb = worldGroundY(b[0], b[1]);
@@ -3289,7 +3290,7 @@
           const x = a[0] + dx * t, z = a[1] + dz * t;
           if (!inLand(x, z)) { straight = false; break; }
           const y = worldGroundY(x, z);
-          if (Math.abs(y - (ya + (yb - ya) * t)) > 0.02) { straight = false; break; }
+          if (Math.abs(y - (ya + (yb - ya) * t)) > 0.03) { straight = false; break; }
         }
       } else if (n > 1) {
         straight = false;
