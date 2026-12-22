@@ -7232,6 +7232,18 @@ function gtaSupportPoint(d, out) {
   return out;
 }
 
+// World position of the tip of a character's gun: every tracer must come out
+// of the end of the barrel, not from the camera or the chest. Returns false
+// when there is no gun in the rig (empty hands, knife).
+function gtaMuzzleWorld(d, out) {
+  if (!d || !d.gunMesh || !d.gunHolder || d.aiUsingKnife) return false;
+  const tip = d.gunMesh.userData && d.gunMesh.userData.muzzleLocal;
+  if (!tip) return false;
+  d.gunMesh.updateWorldMatrix(true, false);
+  out.copy(tip).applyMatrix4(d.gunMesh.matrixWorld);
+  return true;
+}
+
 // Pose a gun holder in the gun hand: the grip point sits in her palm, the
 // barrel follows the forearm, and tuckW blends it into the waistband stow.
 function gtaPoseGunGrip(d, la, holder, tuckW, kick, upW, reloadW, dirW) {
@@ -8214,6 +8226,12 @@ function applyGtaModeBody(d, dt) {
     gtaPoseGunGrip(d, la, d.gtaOldHolder, tuckWOld, 0,
       Math.max(aimW, reloadW, hipW), 0, 0);
   }
+  // the muzzle flash on the body's own gun, at the barrel tip (the first-
+  // person flash helper never runs in the GTA body)
+  if (d.gunFlash) {
+    d.gunFlash.visible = fireKickNow > 0.65 && !d.aiUsingKnife &&
+      (!d.gunFadeMats || (d.gunFadeOp || 0) > 0.5);
+  }
   // reload: the off hand (rightArm, +X) comes across to the magazine well
   // and pulls the magazine down and back up into the gun
   if (reloadReach > 0.001 && d.gunHolder && rsj) {
@@ -8244,10 +8262,13 @@ function applyGtaModeBody(d, dt) {
       .add(d.gunHolder.position);
     gtaIkTarget.copy(gtaFootV).sub(rsj.position);
     solveArm(gtaArmIk, gtaIkTarget, 1);
-    const kTwo = 1 - Math.exp(-22 * dt);
-    const blend = Math.min(1, twoHandW) * kTwo;
-    ra.rootPivot.quaternion.slerp(gtaArmIk.rootPivot.quaternion, blend);
-    ra.jointPivot.quaternion.slerp(gtaArmIk.jointPivot.quaternion, blend);
+    // absolute blend from the rest/pump pose onto the IK grip (weighted slerp
+    // each frame must not be pulled back by the rest lerp, or the hand only
+    // gets halfway to the gun)
+    gtaRestQ1.setFromEuler(gtaRestE.set(oX, oY, oZ, 'XYZ'));
+    gtaRestQ2.setFromEuler(gtaRestE.set(oE, 0, 0, 'XYZ'));
+    ra.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, twoHandW);
+    ra.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, twoHandW);
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife && !d.rpHands;
 
@@ -25962,8 +25983,12 @@ function triggerAttack() {
   }
   const spread = ((spec.sniper || spec.marksman) && !state.isADS) ? (spec.spreadHip || 0) : 0;
   const hits = castExactAimRay(spec.sniper ? 110 : (spec.marksman ? 95 : 75), spread);
-  muzzleWorldPos.copy(rifleMuzzleLocal);
-  activeWeaponModelRig.localToWorld(muzzleWorldPos);
+  // the tracer starts at the end of the gun she is holding (the visible gun in
+  // her hand in third person), not at the first-person viewmodel
+  if (!gtaMuzzleWorld(typeof playerCharacter !== 'undefined' && playerCharacter ? playerCharacter.userData : null, muzzleWorldPos)) {
+    muzzleWorldPos.copy(rifleMuzzleLocal);
+    activeWeaponModelRig.localToWorld(muzzleWorldPos);
+  }
   if (hits.length > 0) {
     bulletEndPos.copy(hits[0].point);
   } else {
@@ -26034,8 +26059,10 @@ function fireShotgun(spec) {
   const tally = new Map();
   for (let i = 0; i < spec.pellets; i++) {
     const hits = castExactAimRay(spec.maxRange, spread);
-    muzzleWorldPos.copy(rifleMuzzleLocal);
-    activeWeaponModelRig.localToWorld(muzzleWorldPos);
+    if (!gtaMuzzleWorld(typeof playerCharacter !== 'undefined' && playerCharacter ? playerCharacter.userData : null, muzzleWorldPos)) {
+      muzzleWorldPos.copy(rifleMuzzleLocal);
+      activeWeaponModelRig.localToWorld(muzzleWorldPos);
+    }
     if (hits.length > 0) bulletEndPos.copy(hits[0].point);
     else bulletEndPos.copy(camWorldOrigin).addScaledVector(camWorldDir, spec.maxRange);
     spawnBulletProjectile(muzzleWorldPos, bulletEndPos);
@@ -26968,7 +26995,10 @@ function updateBotsArticulationAndAI(dt) {
         botAimDir.z += (Math.random() - 0.5) * spread;
         botAimDir.normalize();
 
-        botMuzzlePos.copy(botAimOrigin).addScaledVector(botAimDir, 0.75);
+        // the tracer comes out of the end of the bot's gun (its own barrel tip)
+        if (!gtaMuzzleWorld(d, botMuzzlePos)) {
+          botMuzzlePos.copy(botAimOrigin).addScaledVector(botAimDir, 0.75);
+        }
         const endPt = new THREE.Vector3().copy(botAimOrigin).addScaledVector(botAimDir, Math.min(45, horizDist + 4));
 
         if (d.aiTargetType === 'player' && !state.playerDead) {
@@ -29725,9 +29755,19 @@ const SMNet = {
   onLocalAttack() {
     if (!this.online || this.phase !== 'playing' || !this.room) return;
     if (state.activeMode === 'shooting-range') return;
+    camera.getWorldPosition(smShotStart);
     camera.getWorldDirection(smDirTmp);
+    // the tracer for everyone else starts at the end of her gun and runs to
+    // the point she is aiming at (fallback: her head when there is no gun)
+    smShotEnd.copy(smShotStart).addScaledVector(smDirTmp, 30);
+    if (typeof playerCharacter !== 'undefined' && playerCharacter &&
+        gtaMuzzleWorld(playerCharacter.userData, smShotStart)) {
+      smDirTmp.subVectors(smShotEnd, smShotStart).normalize();
+    } else {
+      smShotStart.copy(head.position);
+    }
     this.room.send('fire', [
-      head.position.x, head.position.y, head.position.z,
+      smShotStart.x, smShotStart.y, smShotStart.z,
       smDirTmp.x, smDirTmp.y, smDirTmp.z,
     ]);
   },
@@ -31296,7 +31336,10 @@ function updateQuickDraw(dt) {
         const motion = Math.hypot(state.velX || 0, state.velZ || 0) + Math.abs(state.velY || 0) * 0.8;
         const chance = Math.max(0.28, Math.min(0.8, 0.7 - motion * 0.03 - (quickDraw.round | 0) * 0.02));
         const hit = Math.random() < chance;
-        const from = new THREE.Vector3(enemy.position.x, enemy.position.y + 1.45, enemy.position.z);
+        const from = new THREE.Vector3();
+        if (!(enemy.userData && gtaMuzzleWorld(enemy.userData, from))) {
+          from.set(enemy.position.x, enemy.position.y + 1.45, enemy.position.z);
+        }
         const to = new THREE.Vector3(head.position.x, head.position.y - 0.55, head.position.z);
         if (!hit) {
           const side = Math.random() < 0.5 ? -1 : 1;
