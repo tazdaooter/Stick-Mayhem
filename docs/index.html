@@ -2694,7 +2694,15 @@ function menuMusicEl() {
   return el;
 }
 function menuMusicShouldPlay() {
-  return menuMusic.on && typeof state !== 'undefined' && !!state && !state.activeMode;
+  if (!menuMusic.on) return false;
+  // the menu music block is built before the game state exists: no music
+  // until the state is there (the load retries and the title screen start it)
+  try {
+    if (!state || state.activeMode) return false;
+  } catch (_) {
+    return false;
+  }
+  return true;
 }
 // Phones ignore a media element's own volume (it is always the speaker
 // volume). Once the audio context runs, the songs are routed through a gain so
