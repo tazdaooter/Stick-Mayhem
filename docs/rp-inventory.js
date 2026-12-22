@@ -264,7 +264,7 @@
     if (!RP.open) return;
     let html = '';
     // the boxed panels: your inventory first, then the open container beside it
-    html += panelHtml('INVENTORY', 'FIRST ROW = HOTBAR · ' + RP.money + ' CASH', RP.inv, { hot: true, list: 'inv' });
+    html += panelHtml('INVENTORY', 'FIRST ROW = HOTBAR · ' + RP.money + ' CASH', RP.inv, { hot: true, list: 'inv', closable: true });
     if (RP.box) {
       html += panelHtml(RP.box.title, RP.box.sub || 'CONTAINER', RP.box.slots, { list: 'box', narrow: true, maxW: RP.box.maxW || 80 });
     } else if (RP.packOpen) {
@@ -278,6 +278,10 @@
   function listOf(name) { return name === 'pack' ? RP.pack : (name === 'box' ? (RP.box ? RP.box.slots : null) : RP.inv); }
   function wireCells() {
     const dragEl = $('rp-drag');
+    document.querySelectorAll('#rp-inv-root .rp-close').forEach((b) => {
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); API.close(); });
+      b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); API.close(); }, { passive: false });
+    });
     const cells = document.querySelectorAll('#rp-inv-root .rp-cell');
     cells.forEach((cell) => {
       const listName = cell.getAttribute('data-list');
@@ -424,6 +428,7 @@
     injectCss();
     const root = document.createElement('div');
     root.id = 'rp-inv-root';
+    root.addEventListener('click', (e) => { if (e.target === root) API.close(); });
     document.body.appendChild(root);
     const drag = document.createElement('div');
     drag.id = 'rp-drag';
