@@ -839,7 +839,7 @@
         for (let i = 0; i < others.length; i++) {
           const p = others[i];
           if (sid && p.sid !== sid) continue;
-          if (Math.hypot(p.x - head.position.x, p.z - head.position.z) < 6.5) { still = true; break; }
+          if (Math.hypot(p.x - head.position.x, p.z - head.position.z) < 16) { still = true; break; }
         }
         if (!still && (S.tradeId || S.tradeReq)) {
           S.msg = 'WALKED OFF · TRADE CANCELLED';
