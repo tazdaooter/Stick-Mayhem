@@ -259,7 +259,7 @@
     return {
       id: o.id, model: def.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw || 0,
       color: o.color || def.colors[0], fuel: o.fuel === undefined ? 1 : o.fuel, dmg: o.dmg || 0,
-      host: o.host || '', owner: o.owner || '', vx: 0, vz: 0, speed: 0,
+      host: o.host || '', owner: o.owner || '', plate: o.plate || '', vx: 0, vz: 0, speed: 0,
       trunk: o.trunk || new Array(12).fill(null), glove: o.glove || new Array(6).fill(null),
       locked: o.locked === undefined ? true : !!o.locked
     };
@@ -811,6 +811,8 @@
     if (op === 'pose') {
       const car = C.cars[String(d.id || '')];
       if (!car) return;
+      if (d.locked !== undefined) car.locked = !!d.locked;
+      if (typeof d.plate === 'string' && d.plate) car.plate = d.plate;
       if (C.inCar === car) return; // I am the host of this one
       // ease other hosts' cars in to the new pose
       car.tx = +d.x || 0; car.ty = +d.y || 0; car.tz = +d.z || 0; car.tyaw = +d.yaw || 0;
@@ -905,11 +907,75 @@
     if (typeof NYCRolePlay === 'undefined' || !NYCRolePlay.active()) return;
     bindServer();
   }
+  // ---- the player's own cars (the phone's CARS app) ------------------------------
+  function frontSpot(dist) {
+    const hx = (typeof head !== 'undefined' && head) ? head.position.x : 0;
+    const hz = (typeof head !== 'undefined' && head) ? head.position.z : 0;
+    const yaw = (typeof state !== 'undefined' && state) ? (state.bodyYaw || state.yaw || 0) : 0;
+    const d = dist || 3.4;
+    const x = hx - Math.sin(yaw) * d, z = hz - Math.cos(yaw) * d;
+    return { x: x, z: z, yaw: yaw + Math.PI };
+  }
+  // spawn any car model from the app: it is yours (owner), right in front of you
+  function spawnOwnCar(modelId, colorHex) {
+    const def = CAR_BY_ID[modelId] || CARS[0];
+    const p = frontSpot(3.6);
+    const y = carY(p.x, p.z) + 0.02;
+    const color = colorHex || def.colors[0];
+    const plate = 'NY ' + (1000 + (Math.abs(hashStr(modelId + def.id + myKey())) % 9000));
+    if (online()) {
+      if (!send('car', { op: 'spawn', model: def.id, color: color, plate: plate, x: p.x, y: y, z: p.z, yaw: p.yaw })) {
+        toast('CARS NEED THE ONLINE CITY');
+        return null;
+      }
+      return { pending: true, model: def.id };
+    }
+    const id = 'm' + Date.now().toString(36) + (C.order.length + 1);
+    const car = makeCarRecord({ id: id, model: def.id, x: p.x, y: y, z: p.z, yaw: p.yaw, color: color, plate: plate, owner: offlineKey(), locked: true });
+    if (!addCarMesh(car)) return null;
+    C.order.push(car.id);
+    C.cars[car.id] = car;
+    toast('YOUR ' + def.name + ' IS OUTSIDE');
+    return car;
+  }
+  function offlineKey() { return 'local'; }
+  function lockCar(car, locked) {
+    if (!car) return;
+    car.locked = locked;
+    if (online()) send('car', { op: 'lock', id: car.id, locked: locked ? 1 : 0 });
+    toast(locked ? 'LOCKED · ' + car.def.name : 'UNLOCKED · ' + car.def.name);
+    beep(locked ? 620 : 480, 0.09, 0.05);
+  }
+  function callCar(car) {
+    if (!car) return false;
+    if (car.host && car.host !== ((typeof SMNet !== 'undefined' && SMNet) ? SMNet.sessionId : '')) { toast('SOMEONE IS DRIVING IT'); return false; }
+    const p = frontSpot(4.2);
+    const y = carY(p.x, p.z) + 0.02;
+    car.x = p.x; car.y = y; car.z = p.z; car.yaw = p.yaw;
+    if (car.mesh) syncCarVisual(car, 0.016);
+    if (online()) send('car', { op: 'call', id: car.id, x: p.x, y: y, z: p.z, yaw: p.yaw });
+    else send('car', { op: 'park', id: car.id, x: p.x, y: y, z: p.z, yaw: p.yaw, fuel: car.fuel, dmg: car.dmg });
+    toast('YOUR ' + car.def.name + ' IS HERE');
+    beep(520, 0.1, 0.05); setTimeout(() => beep(700, 0.12, 0.05), 120);
+    return true;
+  }
+  function myCars() {
+    const key = online() ? myKey() : offlineKey();
+    const out = [];
+    for (let i = 0; i < C.order.length; i++) {
+      const c = C.cars[C.order[i]];
+      if (c && c.owner === key && c.owner) out.push(c);
+    }
+    return out;
+  }
   window.RPCars = {
     frame: frame, postFrame: postFrame,
     useKit: useKit,
     enter: enterCar, exit: exitCar, nearest: nearestEnterable,
     radio: radioToggle, horn: horn,
+    models: CARS, classes: CLASS_NAMES,
+    spawn: spawnOwnCar, lock: lockCar, call: callCar, mine: myCars,
+    remove(car) { if (car && online()) send('car', { op: 'remove', id: car.id }); },
     state: C,
     onRolePlayStart(saved) {
       bindServer();

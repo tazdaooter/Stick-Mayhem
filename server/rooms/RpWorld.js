@@ -1130,7 +1130,8 @@ class RpWorld {
       const x = +d.x || 0, y = +d.y || 0, z = +d.z || 0, yaw = +d.yaw || 0;
       w.cars.push({
         id: id, model: model, x: x, y: y, z: z, yaw: yaw,
-        color: cleanStr(d.color, 12) || "0", fuel: 1, dmg: 0,
+        color: cleanStr(d.color, 12) || "0", plate: cleanStr(d.plate, 16), fuel: 1, dmg: 0,
+        locked: d.locked === 0 ? 0 : 1,
         host: client.sessionId, hostKey: key, owner: key, at: Date.now()
       });
       if (w.cars.length > 60) w.cars.splice(0, w.cars.length - 60);
@@ -1165,6 +1166,25 @@ class RpWorld {
         op: "pose", id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw,
         host: car.host, fuel: car.fuel, dmg: car.dmg, color: car.color, driver: car.driver || ""
       }, { except: client });
+      return;
+    }
+    if (op === "lock") {
+      // the owner's key fob: lock or unlock their car for everyone
+      if (car.owner !== key) return;
+      car.locked = d.locked ? 1 : 0;
+      worldDirty = true;
+      this.broadcast("car", { op: "lock", id: car.id, locked: car.locked });
+      this.save(false);
+      return;
+    }
+    if (op === "call") {
+      // the owner calls their car: it parks right beside them (never while driven)
+      if (car.owner !== key || car.host) return;
+      if (!Number.isFinite(+d.x) || !Number.isFinite(+d.z)) return;
+      car.x = +d.x || 0; car.y = +d.y || 0; car.z = +d.z || 0; car.yaw = +d.yaw || 0;
+      worldDirty = true;
+      this.broadcast("car", { op: "pose", id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw, host: "", fuel: car.fuel, dmg: car.dmg, color: car.color, driver: "" });
+      this.save(false);
       return;
     }
     if (op === "park") {

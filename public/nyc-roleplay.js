@@ -2197,7 +2197,14 @@
       const dx = b.door.x - x, dz = b.door.z - z, d = dx * dx + dz * dz;
       if (d < bd) { bd = d; best = b; }
     }
-    if (!best) return null;
+    if (!best) {
+      // the city data has no HOSPITAL building: a fixed hospital at the
+      // station corner, so dying always wakes her in the ER interior
+      const sx = (R.station && typeof R.station.x === 'number') ? R.station.x : 0;
+      const sz = (R.station && typeof R.station.z === 'number') ? R.station.z + 6 : 0;
+      const fb = { name: 'NEW YORK HOSPITAL', seed: 'nyc-hospital' };
+      return { x: sx, z: sz, y: worldGroundY(sx, sz), yaw: 0, name: fb.name, bld: fb, fallback: true };
+    }
     const dx = best.door.x + best.door.nx * 1.7, dz = best.door.z + best.door.nz * 1.7;
     return { x: dx, z: dz, y: worldGroundY(dx, dz), yaw: Math.atan2(-best.door.nx, -best.door.nz), name: best.name || 'HOSPITAL', bld: best };
   }
