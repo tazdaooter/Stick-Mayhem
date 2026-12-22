@@ -1,0 +1,1197 @@
+// ============================================================================
+// ROLE PLAY — the phone (our own iPhone look-alike)
+// ----------------------------------------------------------------------------
+// A full-screen phone screen drawn in code: Dynamic Island / notch, status bar
+// (clock, signal, wifi, battery), lock screen with swipe-up, home screen icon
+// grid on a blurred wallpaper, dock, app switcher and notification banners.
+// Apps: Contacts, Messages, Camera (selfie / regular / gallery), Twitter,
+// Instagram, FaceTime (1:1 WebRTC over the room's signaling), Live (low-fps
+// frames over the room), Map, Bank, Jobs, Marketplace and Music. Social posts,
+// DMs and signaling are kept by the server (RpWorld → /data/rp-social.json).
+// ============================================================================
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const WP_MAX = 44;           // photos kept in the phone gallery
+  const STUN = [{ urls: 'stun:stun.l.google.com:19302' }];
+
+  // ---- our own app icons, drawn as tiny SVG (no Apple marks) ----------------
+  const ICON = {
+    contacts: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    messages: '<svg viewBox="0 0 24 24"><path d="M3 5h18v12H9l-6 4z"/></svg>',
+    camera: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="14" rx="3"/><circle cx="12" cy="13" r="4.2" fill="#14161a"/><circle cx="12" cy="13" r="2.2"/></svg>',
+    twitter: '<svg viewBox="0 0 24 24"><path d="M4 4l7 9-7 7h3l5-5 4 5h5l-7-9 7-7h-3l-6 6-4-6z"/></svg>',
+    instagram: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke-width="2.2"/><circle cx="12" cy="12" r="4.4" fill="none" stroke-width="2.2"/><circle cx="17" cy="7" r="1.6"/></svg>',
+    facetime: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M16 10l6-3v10l-6-3z"/></svg>',
+    live: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M6.3 6.3a8 8 0 000 11.4M17.7 6.3a8 8 0 010 11.4M3.5 3.5a12 12 0 000 17M20.5 3.5a12 12 0 010 17" fill="none" stroke-width="2" stroke-linecap="round"/></svg>',
+    map: '<svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke-width="2.2"/><path d="M9 4v14M15 6v14" fill="none" stroke-width="2"/></svg>',
+    bank: '<svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5z"/><rect x="5" y="11" width="2.6" height="7"/><rect x="10.7" y="11" width="2.6" height="7"/><rect x="16.4" y="11" width="2.6" height="7"/><rect x="3" y="19" width="18" height="2"/></svg>',
+    jobs: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.6"/><path d="M9 7V5.4A1.4 1.4 0 0110.4 4h3.2A1.4 1.4 0 0115 5.4V7" fill="none" stroke-width="2.2"/></svg>',
+    market: '<svg viewBox="0 0 24 24"><path d="M4 8h16l-1.6 11H5.6z"/><path d="M9 8a3 3 0 016 0" fill="none" stroke-width="2.2"/></svg>',
+    music: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13" fill="none" stroke-width="2.4"/><circle cx="6.4" cy="18" r="3"/><circle cx="17.4" cy="16" r="3"/></svg>'
+  };
+  const APPS = [
+    { id: 'contacts', name: 'CONTACTS', col: '#6f7a8a' },
+    { id: 'messages', name: 'MESSAGES', col: '#33b15e' },
+    { id: 'camera', name: 'CAMERA', col: '#3a3d45' },
+    { id: 'twitter', name: 'TWITTER', col: '#2596d6' },
+    { id: 'instagram', name: 'INSTAGRAM', col: '#c8428f' },
+    { id: 'facetime', name: 'FACETIME', col: '#22b56b' },
+    { id: 'live', name: 'LIVE', col: '#d8452f' },
+    { id: 'map', name: 'MAP', col: '#3f7d55' },
+    { id: 'bank', name: 'BANK', col: '#2f7a56' },
+    { id: 'jobs', name: 'JOBS', col: '#c98a2a' },
+    { id: 'market', name: 'MARKET', col: '#7a5ad0' },
+    { id: 'music', name: 'MUSIC', col: '#d05061' }
+  ];
+  const DOCK_APPS = ['messages', 'camera', 'map', 'music'];
+  const AVATAR_COL = ['#c8428f', '#2f7ad0', '#33b15e', '#d8862a', '#7a5ad0', '#d8452f'];
+
+  const P = {
+    open: false, screen: 'lock', app: 'home', appStack: [],
+    people: [], feed: [], follows: [], me: { handle: '@newyorker', bio: '', avatar: 0 },
+    threads: {}, thread: '', dmAcc: 0,
+    photos: [], camMode: 'back', camLast: null, camOn: false, camAcc: 0,
+    liveOn: false, liveAcc: 0, liveFrames: {}, liveComments: [], liveJpg: null,
+    call: { state: 'idle' },
+    wp: null, mapAcc: 0, mapCanvas: null, mapView: null,
+    musicIdx: 0, musicOn: false, audio: null, musicList: [],
+    text: '', postText: '', commentText: '', dmText: '', at: 0, banner: null, bannerAt: 0, bannerTimer: 0,
+    sigQ: [], ready: false, booted: false
+  };
+
+  function toast(t) { if (typeof window.showRpToast === 'function') window.showRpToast(String(t || '').slice(0, 40)); }
+  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  function online() { return typeof RPWorld !== 'undefined' && RPWorld.online; }
+  function send(t, d) { return online() ? RPWorld.send(t, d) : false; }
+  function mySid() { return (typeof SMNet !== 'undefined' && SMNet) ? SMNet.sessionId : ''; }
+  function appDef(id) { return APPS.find((a) => a.id === id) || null; }
+  function timeStr() {
+    const d = new Date();
+    const h = d.getHours(), m = d.getMinutes();
+    const hh = ((h + 11) % 12) + 1;
+    return hh + ':' + String(m).padStart(2, '0');
+  }
+  function dateStr() {
+    const d = new Date();
+    return ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'][d.getDay()] + ' · ' +
+      d.getDate() + ' ' + ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][d.getMonth()];
+  }
+
+  // ---- CSS: the phone screen itself -----------------------------------------
+  function injectCss() {
+    if ($('rp-phone-css')) return;
+    const s = document.createElement('style');
+    s.id = 'rp-phone-css';
+    s.textContent = `
+    #btn-phone { left: calc(96px + env(safe-area-inset-left, 0px)); top: calc(24px + env(safe-area-inset-top, 0px)); width: 52px; height: 52px;
+      display: none; }
+    body.rp-map.in-match #btn-phone { display: flex; }
+    #btn-bag { left: calc(96px + env(safe-area-inset-left, 0px)); top: calc(84px + env(safe-area-inset-top, 0px)); width: 52px; height: 52px; }
+    body.no-touch #btn-phone { display: none !important; }
+    #rp-phone-root { position: fixed; inset: 0; z-index: 273; display: none; font-family: -apple-system, system-ui, 'Segoe UI', sans-serif;
+      user-select: none; -webkit-user-select: none; }
+    #rp-phone-root.open { display: block; }
+    .ph-screen { position: absolute; inset: 0; overflow: hidden; color: #fff;
+      background: linear-gradient(160deg, #2a2450 0%, #4a2a5a 38%, #1a2a4a 70%, #0d1220 100%); }
+    .ph-wall { position: absolute; inset: -20%; filter: blur(26px); opacity: 0.85;
+      background: radial-gradient(circle at 30% 25%, #7a4ad0 0%, transparent 45%), radial-gradient(circle at 75% 65%, #2f8ad0 0%, transparent 45%),
+        radial-gradient(circle at 50% 90%, #d04a8a 0%, transparent 45%), #101528; }
+    .ph-status { position: absolute; left: 0; right: 0; top: 0; height: calc(34px + env(safe-area-inset-top, 0px));
+      padding: calc(8px + env(safe-area-inset-top, 0px)) calc(22px + env(safe-area-inset-right, 0px)) 0 calc(22px + env(safe-area-inset-left, 0px));
+      display: flex; align-items: center; justify-content: space-between; z-index: 6; pointer-events: none;
+      font-size: 13px; font-weight: 700; letter-spacing: 0.3px; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+    .ph-island { position: absolute; left: 50%; top: calc(8px + env(safe-area-inset-top, 0px)); width: 112px; height: 30px;
+      transform: translateX(-50%); background: #000; border-radius: 16px; box-shadow: 0 0 0 1px rgba(255,255,255,0.04); }
+    .ph-sig { display: flex; align-items: center; gap: 5px; }
+    .ph-bars { display: flex; align-items: flex-end; gap: 2px; height: 11px; }
+    .ph-bars i { display: block; width: 3px; background: #fff; border-radius: 1px; }
+    .ph-wifi { width: 15px; height: 11px; position: relative; }
+    .ph-wifi i { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); border: 2px solid #fff; border-bottom: none;
+      border-left-color: transparent; border-right-color: transparent; border-radius: 50% 50% 0 0; }
+    .ph-batt { width: 24px; height: 11px; border: 1.5px solid rgba(255,255,255,0.7); border-radius: 3px; position: relative; padding: 1px; }
+    .ph-batt::after { content: ''; position: absolute; right: -4px; top: 3px; width: 2px; height: 5px; background: rgba(255,255,255,0.7); border-radius: 1px; }
+    .ph-batt i { display: block; height: 100%; width: 78%; background: #fff; border-radius: 1.5px; }
+    .ph-body { position: absolute; left: 0; right: 0; top: calc(34px + env(safe-area-inset-top, 0px));
+      bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: flex; flex-direction: column;
+      padding: 0 calc(18px + env(safe-area-inset-right, 0px)) 0 calc(18px + env(safe-area-inset-left, 0px)); }
+    .ph-homebar { position: absolute; left: 50%; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); width: 130px; height: 5px;
+      border-radius: 3px; background: rgba(255,255,255,0.9); transform: translateX(-50%); z-index: 7; cursor: pointer; touch-action: none; }
+    .ph-lock { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 4vh 0 2vh;
+      touch-action: none; }
+    .ph-lock-time { font-size: 64px; font-weight: 300; letter-spacing: -1px; text-shadow: 0 3px 12px rgba(0,0,0,0.35); }
+    .ph-lock-date { font-size: 13px; font-weight: 600; letter-spacing: 1px; opacity: 0.85; margin-top: -4px; }
+    .ph-lock-hint { font-size: 11px; letter-spacing: 1.2px; opacity: 0.8; animation: phUp 1.8s ease-in-out infinite; }
+    @keyframes phUp { 0%,100% { transform: translateY(0); opacity: 0.5; } 50% { transform: translateY(-6px); opacity: 0.95; } }
+    .ph-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 10px; padding: 6px 4px; overflow-y: auto; flex: 1; align-content: start; }
+    .ph-app { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; touch-action: manipulation; }
+    .ph-appic { width: 58px; height: 58px; border-radius: 15px; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 14px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.22); position: relative; }
+    .ph-appic svg { width: 30px; height: 30px; fill: #fff; stroke: #fff; }
+    .ph-app:active .ph-appic { transform: scale(0.92); }
+    .ph-appn { font-size: 10px; font-weight: 600; letter-spacing: 0.2px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+    .ph-badge { position: absolute; right: -5px; top: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
+      background: #e33a3a; color: #fff; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    .ph-dock { flex: none; display: flex; justify-content: space-around; align-items: center; margin: 6px 8px 10px; padding: 8px 10px;
+      border-radius: 24px; background: rgba(255,255,255,0.16); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+    .ph-dock .ph-appn { display: none; }
+    .ph-appview { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .ph-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; }
+    .ph-back { border: none; background: rgba(255,255,255,0.16); color: #fff; border-radius: 14px; font-size: 11px; font-weight: 700;
+      padding: 6px 11px; cursor: pointer; display: flex; align-items: center; gap: 4px; }
+    .ph-h { font-size: 15px; font-weight: 800; letter-spacing: 0.4px; flex: 1; }
+    .ph-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-right: 2px; }
+    .ph-row { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .ph-av { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 800; color: #fff; flex: none; }
+    .ph-name { font-size: 12px; font-weight: 700; }
+    .ph-sub { font-size: 10px; opacity: 0.65; }
+    .ph-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .ph-btn { border: none; border-radius: 14px; background: rgba(255,255,255,0.18); color: #fff; font-size: 11px; font-weight: 700;
+      padding: 7px 12px; cursor: pointer; flex: none; }
+    .ph-btn.hot { background: #2f9a5a; }
+    .ph-btn.red { background: #d33a3a; }
+    .ph-btn:active { filter: brightness(1.25); }
+    .ph-input { flex: 1; min-width: 0; border: 1px solid rgba(255,255,255,0.25); border-radius: 14px; background: rgba(0,0,0,0.28);
+      color: #fff; font-size: 12px; padding: 8px 11px; outline: none; font-family: inherit; }
+    .ph-input::placeholder { color: rgba(255,255,255,0.45); }
+    .ph-post { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .ph-post img { width: 100%; border-radius: 10px; margin-top: 6px; display: block; max-height: 40vh; object-fit: cover; }
+    .ph-postacts { display: flex; gap: 14px; margin-top: 6px; font-size: 11px; opacity: 0.8; }
+    .ph-postacts span { cursor: pointer; }
+    .ph-postacts span.lit { color: #ff6b8a; opacity: 1; }
+    .ph-gridpics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .ph-gridpics img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; display: block; }
+    .ph-cam { flex: 1; position: relative; border-radius: 12px; overflow: hidden; background: #000; min-height: 0; }
+    .ph-cam canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ph-shutter { position: absolute; left: 50%; bottom: 12px; width: 54px; height: 54px; margin-left: -27px; border-radius: 50%;
+      border: 4px solid #fff; background: rgba(255,255,255,0.25); cursor: pointer; }
+    .ph-flip { position: absolute; right: 12px; top: 12px; border-radius: 16px; border: none; background: rgba(0,0,0,0.45); color: #fff;
+      font-size: 11px; font-weight: 700; padding: 7px 10px; cursor: pointer; }
+    .ph-badge-live { position: absolute; left: 12px; top: 12px; background: #e33a3a; color: #fff; font-size: 10px; font-weight: 800;
+      padding: 4px 8px; border-radius: 10px; letter-spacing: 0.8px; }
+    .ph-feedimg { width: 100%; border-radius: 14px; display: block; flex: 1; min-height: 0; object-fit: contain; background: #000; }
+    .ph-comments { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 3px; pointer-events: none; }
+    .ph-comment { font-size: 11px; padding: 4px 8px; border-radius: 10px; background: rgba(0,0,0,0.5); align-self: flex-start; }
+    .ph-call { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 8vh 0 3vh; }
+    .ph-callav { width: 96px; height: 96px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 34px; font-weight: 800; background: #2f8a5a; }
+    .ph-callbtns { display: flex; gap: 26px; }
+    .ph-callbtn { width: 62px; height: 62px; border-radius: 50%; border: none; font-size: 11px; font-weight: 800; color: #fff; cursor: pointer; }
+    .ph-video { width: 100%; height: 100%; object-fit: cover; background: #000; border-radius: 12px; display: block; }
+    .ph-switcher { flex: 1; display: flex; gap: 10px; align-items: center; overflow-x: auto; padding: 10px; }
+    .ph-card { flex: none; width: 40%; height: 82%; border-radius: 16px; padding: 12px; cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.35); display: flex; flex-direction: column; justify-content: space-between; }
+    .ph-banner { position: absolute; left: 50%; top: calc(40px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+      width: min(92%, 420px); display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 16px;
+      background: rgba(36, 38, 46, 0.94); color: #fff; font-size: 11px; z-index: 275; box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+      opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease; pointer-events: none; }
+    #rp-phone-banner.on { opacity: 1; transform: translateX(-50%) translateY(4px); }
+    .ph-banner .ph-appic { width: 34px; height: 34px; border-radius: 9px; }
+    .ph-banner .ph-appic svg { width: 19px; height: 19px; }
+    .ph-sheet { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: #14161c; color: #fff; }
+    .ph-reels { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 6px 0; }
+    .ph-songs { flex: 1; overflow-y: auto; }
+    .ph-song { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); cursor: pointer; }
+    .ph-song.sel { color: #ffd76a; }
+    .ph-empty { font-size: 11px; opacity: 0.6; padding: 14px 0; text-align: center; }`;
+    document.head.appendChild(s);
+  }
+
+  // ---- the phone DOM ---------------------------------------------------------
+  let root = null, bodyEl = null, bannerEl = null, timeEl = null;
+  function makeDom() {
+    if (root) return;
+    injectCss();
+    root = document.createElement('div');
+    root.id = 'rp-phone-root';
+    root.innerHTML = `
+      <div class="ph-screen">
+        <div class="ph-wall"></div>
+        <div class="ph-status"><span id="ph-time">${timeStr()}</span>
+          <div class="ph-island"></div>
+          <span class="ph-sig"><span class="ph-bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:11px"></i></span>
+            <span class="ph-wifi"><i style="width:9px;height:6px"></i></span>
+            <span class="ph-batt"><i></i></span></span></span>
+        <div class="ph-body" id="ph-body"></div>
+        <div class="ph-homebar" id="ph-homebar"></div>
+      </div>`;
+    document.body.appendChild(root);
+    bodyEl = $('ph-body');
+    timeEl = $('ph-time');
+    bannerEl = document.createElement('div');
+    bannerEl.id = 'rp-phone-banner';
+    bannerEl.className = 'ph-banner';
+    document.body.appendChild(bannerEl);
+    bannerEl.addEventListener('click', () => {
+      const b = P.banner;
+      P.banner = null; bannerEl.classList.remove('on');
+      if (b) openApp(b.app);
+    });
+    const bar = $('ph-homebar');
+    const goHome = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      homebarTap();
+    };
+    bar.addEventListener('click', goHome);
+    bar.addEventListener('touchstart', goHome, { passive: false });
+    root.addEventListener('click', (e) => { if (e.target === root) closePhone(); });
+  }
+
+  function homebarTap() {
+    if (!P.open) return;
+    if (P.screen === 'lock') { P.screen = 'home'; render(); return; }
+    if (P.screen === 'app' || P.screen === 'switcher') { P.screen = 'home'; P.appStack = []; render(); return; }
+    if (P.screen === 'home') {
+      // a second tap on the home bar opens the app switcher
+      P.screen = 'switcher'; render();
+    }
+  }
+  function openPhone(screen) {
+    makeDom();
+    bindServer();
+    P.open = true;
+    P.screen = screen || (P.screen === 'lock' ? 'lock' : 'home');
+    root.classList.add('open');
+    if (bannerEl) { bannerEl.classList.remove('on'); }
+    if (!online()) send('soc', { op: 'people' });
+    else send('soc', { op: 'feed' });
+    if (P.people.length === 0) loadPeopleLocal();
+    render();
+  }
+  function closePhone() {
+    endCall(true);
+    stopBroadcast();
+    P.camOn = false;
+    P.open = false;
+    if (root) root.classList.remove('open');
+  }
+  function openApp(id) {
+    P.app = id; P.screen = 'app';
+    if (P.appStack[P.appStack.length - 1] !== id) P.appStack.push(id);
+    if (id === 'camera') { P.camOn = true; P.camAcc = 0; }
+    else P.camOn = false;
+    if (id === 'map') mapInit();
+    if (id === 'music') musicInit();
+    if (id === 'messages') P.thread = '';
+    if (id === 'twitter' || id === 'instagram') send('soc', { op: 'feed' });
+    if (!online() && id === 'contacts') loadPeopleLocal();
+    render();
+  }
+  function loadPeopleLocal() {
+    // offline test: the local bots stand in as the people in the city
+    const out = [];
+    if (typeof targets !== 'undefined' && targets) {
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        const n = (t && t.userData && t.userData.name) || ('PLAYER ' + (i + 1));
+        out.push({ sid: 'local' + i, key: 'local' + i, name: n, handle: '@' + n.toLowerCase().replace(/[^a-z0-9]/g, ''), avatar: i % 6, x: 0, z: 0 });
+      }
+    }
+    P.people = out;
+  }
+
+  // ---- the game view (camera + live) ------------------------------------------
+  function grabGame(w, q) {
+    try {
+      if (typeof renderer === 'undefined' || !renderer || !renderer.domElement) return null;
+      if (typeof scene !== 'undefined' && typeof camera !== 'undefined') renderer.render(scene, camera);
+      const src = renderer.domElement;
+      const cv = document.createElement('canvas');
+      const ww = w || 320;
+      cv.width = ww; cv.height = Math.max(1, Math.round(ww * src.height / Math.max(1, src.width)));
+      const c = cv.getContext('2d');
+      c.drawImage(src, 0, 0, cv.width, cv.height);
+      return cv.toDataURL('image/jpeg', q || 0.7);
+    } catch (_) { return null; }
+  }
+  function cameraFrame() {
+    // the viewfinder: the real game camera, mirrored in selfie mode
+    const img = grabGame(300, 0.6);
+    if (img) P.camLive = img;
+    const cv = $('ph-cam-canvas');
+    if (!cv) return;
+    const c = cv.getContext('2d');
+    if (!img) return;
+    const im = new Image();
+    im.onload = () => {
+      const cv2 = $('ph-cam-canvas');
+      if (!cv2) return;
+      const ctx = cv2.getContext('2d');
+      const r = Math.min(cv2.width / im.width, cv2.height / im.height);
+      const dw = im.width * r, dh = im.height * r;
+      const dx = (cv2.width - dw) / 2, dy = (cv2.height - dh) / 2;
+      ctx.save();
+      if (P.camMode === 'front') { ctx.translate(cv2.width, 0); ctx.scale(-1, 1); }
+      ctx.drawImage(im, dx, dy, dw, dh);
+      ctx.restore();
+    };
+    im.src = img;
+  }
+  function shootPhoto() {
+    const img = P.camLive || grabGame(640, 0.78);
+    if (!img) return;
+    P.photos.unshift({ url: img, at: Date.now(), front: P.camMode === 'front' });
+    if (P.photos.length > WP_MAX) P.photos.length = WP_MAX;
+    P.camLast = img;
+    toast('PHOTO SAVED TO GALLERY');
+  }
+  function stopBroadcast() {
+    if (!P.liveOn) return;
+    P.liveOn = false;
+    send('live', { on: 0 });
+  }
+  function liveFrame() {
+    if (!P.liveOn) return;
+    const img = grabGame(180, 0.42);
+    if (img) send('live', { on: 1, jpg: img });
+  }
+
+  // ---- music -----------------------------------------------------------------
+  function musicInit() {
+    if (P.musicList.length) return;
+    try {
+      if (typeof menuMusicTracks === 'function') {
+        const list = menuMusicTracks();
+        if (Array.isArray(list)) P.musicList = list.map((t) => (typeof t === 'string' ? { title: t.replace(/^.*\//, '').replace(/\.(mp3|m4a|ogg)$/i, ''), url: t } : t));
+      }
+    } catch (_) {}
+  }
+  function musicPlay(i) {
+    musicInit();
+    if (!P.musicList.length) { toast('NO SONGS ON THIS PHONE'); return; }
+    if (i !== undefined) P.musicIdx = (i + P.musicList.length) % P.musicList.length;
+    const t = P.musicList[P.musicIdx];
+    try {
+      if (!P.audio) { P.audio = new Audio(); P.audio.addEventListener('ended', () => { P.musicIdx = (P.musicIdx + 1) % P.musicList.length; musicPlay(); }); }
+      P.audio.src = (typeof t === 'string') ? t : (t.url || '');
+      const pr = P.audio.play();
+      if (pr && pr.catch) pr.catch(() => {});
+      P.musicOn = true;
+    } catch (_) { P.musicOn = false; }
+    render();
+  }
+  function musicToggle() {
+    if (!P.audio) { musicPlay(); return; }
+    if (P.musicOn) { try { P.audio.pause(); } catch (_) {} P.musicOn = false; }
+    else { try { P.audio.play(); P.musicOn = true; } catch (_) {} }
+    render();
+  }
+
+  // ---- FaceTime: 1:1 WebRTC through the room's signaling ---------------------
+  function callClear(keep) {
+    const c = P.call;
+    try { if (c.pc) { c.pc.onicecandidate = null; c.pc.ontrack = null; c.pc.close(); } } catch (_) {}
+    try { if (c.stream) c.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    P.call = { state: 'idle' };
+    if (!keep && P.screen === 'app' && P.app === 'facetime') render();
+  }
+  function callNew(peer, sdp, incoming) {
+    const pc = new RTCPeerConnection({ iceServers: STUN });
+    const call = { state: incoming ? 'accepting' : 'calling', peerSid: peer.sid || '', peerName: peer.name || 'NEW YORKER',
+      pc: pc, stream: null, remote: null, sdp: sdp || null, candQ: [], using: false };
+    P.call = call;
+    pc.onicecandidate = (e) => {
+      if (e && e.candidate && P.call === call) {
+        send('sig', { to: call.peerSid, kind: 'face', call: 'cand', cand: e.candidate });
+      }
+    };
+    pc.ontrack = (e) => {
+      if (!P.call || P.call !== call) return;
+      call.remote = (e.streams && e.streams[0]) ? e.streams[0] : null;
+      attachRemote();
+    };
+    // the phone camera's own video (the game view) and the microphone
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
+        if (P.call !== call) { st.getTracks().forEach((t) => t.stop()); return; }
+        call.stream = st;
+        st.getTracks().forEach((t) => { try { pc.addTrack(t, st); } catch (_) {} });
+        offerCall(call, incoming);
+      }).catch(() => { call.using = false; offerCall(call, incoming); });
+    } else {
+      call.using = false;
+      offerCall(call, incoming);
+    }
+    return call;
+  }
+  function offerCall(call, incoming) {
+    if (P.call !== call || !call.pc) return;
+    if (incoming) {
+      // the callee answers the offer that came in
+      call.pc.setRemoteDescription({ type: 'offer', sdp: call.sdp }).then(() => call.pc.createAnswer()).then((a) => {
+        if (P.call !== call) return null;
+        return call.pc.setLocalDescription(a).then(() => {
+          send('sig', { to: call.peerSid, kind: 'face', call: 'answer', sdp: a.sdp });
+          call.state = 'active';
+          flushCand(call);
+          render();
+        });
+      }).catch(() => { toast('CALL FAILED'); callClear(); });
+      return;
+    }
+    call.pc.createOffer().then((o) => {
+      if (P.call !== call) return null;
+      return call.pc.setLocalDescription(o).then(() => {
+        call.sdp = o.sdp;
+        send('sig', { to: call.peerSid, kind: 'face', call: 'offer', sdp: o.sdp });
+      });
+    }).catch(() => { toast('CALL FAILED'); callClear(); });
+    call.sdp = null;
+    render();
+  }
+  function flushCand(call) {
+    if (!call || !call.pc || !call.pc.remoteDescription) return;
+    while (call.candQ.length) {
+      const c = call.candQ.shift();
+      try { call.pc.addIceCandidate(c); } catch (_) {}
+    }
+  }
+  function attachRemote() {
+    const c = P.call;
+    const v = $('ph-fc-video');
+    if (v && c && c.remote) {
+      try { v.srcObject = c.remote; const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+    }
+  }
+  function startCall(peer) {
+    if (P.call.state !== 'idle') { toast('ALREADY ON A CALL'); return; }
+    if (!online()) { toast('CALLS NEED THE ONLINE CITY'); return; }
+    P.app = 'facetime'; P.screen = 'app';
+    if (typeof RTCPeerConnection === 'undefined') { toast('NO CALLS ON THIS BROWSER'); return; }
+    const call = callNew({ sid: peer.sid, name: peer.name }, null, false);
+    render();
+  }
+  function endCall(silent) {
+    const c = P.call;
+    if (!c || c.state === 'idle') return;
+    if (!silent && c.peerSid) send('sig', { to: c.peerSid, kind: 'face', call: 'end' });
+    if (!silent && c.state === 'incoming' && c.peerSid) send('sig', { to: c.peerSid, kind: 'face', call: 'reject' });
+    callClear(true);
+    if (!silent && P.screen === 'app' && P.app === 'facetime') render();
+  }
+
+  // ---- server messages --------------------------------------------------------
+  function bindServer() {
+    if (typeof RPWorld === 'undefined' || P.ready) return;
+    P.ready = true;
+    RPWorld.on('soc', onSoc);
+    RPWorld.on('dm', onDm);
+    RPWorld.on('sig', onSig);
+    RPWorld.on('live', onLive);
+  }
+  function onSoc(d) {
+    if (!d || typeof d !== 'object') return;
+    const op = String(d.op || '');
+    if (op === 'feed') {
+      P.feed = Array.isArray(d.posts) ? d.posts : [];
+      P.follows = Array.isArray(d.follows) ? d.follows : [];
+      if (d.me) P.me = d.me;
+      if (P.open && (P.app === 'twitter' || P.app === 'instagram')) render();
+      return;
+    }
+    if (op === 'people') {
+      P.people = Array.isArray(d.people) ? d.people : [];
+      if (P.open && P.app === 'contacts') render();
+      return;
+    }
+    if (op === 'new') {
+      const p = d.post;
+      if (!p) return;
+      if (!P.feed.some((x) => x.id === p.id)) P.feed.push(p);
+      if (P.feed.length > 80) P.feed.splice(0, P.feed.length - 80);
+      if (!(P.open && P.screen === 'app' && (P.app === 'twitter' || P.app === 'instagram'))) {
+        banner(p.kind === 'gram' ? 'instagram' : 'twitter', String(p.name || 'NEW YORKER'), String(p.text || 'posted a photo').slice(0, 60));
+      } else render();
+      return;
+    }
+    if (op === 'update') {
+      const p = d.post;
+      if (!p) return;
+      for (let i = 0; i < P.feed.length; i++) if (P.feed[i].id === p.id) { P.feed[i] = p; break; }
+      if (P.open && (P.app === 'twitter' || P.app === 'instagram')) render();
+    }
+  }
+  function onDm(d) {
+    if (!d || typeof d !== 'object') return;
+    const op = String(d.op || '');
+    if (op === 'msg') {
+      const m = d.m;
+      if (!m) return;
+      const mine = m.fromSid === mySid();
+      const sid = mine ? String(m.toSid || '') : String(m.fromSid || '');
+      if (!sid) return;
+      if (!P.threads[sid]) P.threads[sid] = [];
+      P.threads[sid].push({ mine: mine, text: String(m.text || ''), at: m.at || Date.now() });
+      if (P.threads[sid].length > 60) P.threads[sid].splice(0, P.threads[sid].length - 60);
+      if (mine) return;
+      if (P.open && P.screen === 'app' && P.app === 'messages' && P.thread === sid) render();
+      else banner('messages', String(m.fromName || 'NEW MESSAGE').slice(0, 20), String(m.text || '').slice(0, 60));
+    }
+  }
+  function onSig(d) {
+    if (!d || typeof d !== 'object') return;
+    if (String(d.kind || '') !== 'face') return;
+    const op = String(d.call || '');
+    const from = String(d.from || '');
+    if (!from) return;
+    if (op === 'offer') {
+      if (P.call.state !== 'idle') {
+        // busy: decline
+        send('sig', { to: from, kind: 'face', call: 'reject' });
+        return;
+      }
+      const peer = P.people.find((x) => x.sid === from) || { sid: from, name: String(d.name || 'NEW YORKER') };
+      P.call = { state: 'incoming', peerSid: from, peerName: peer.name || 'NEW YORKER', sdp: d.sdp || '', pc: null, stream: null, remote: null, candQ: [] };
+      if (P.open && P.app !== 'live') render();
+      else banner('facetime', String(peer.name || 'NEW YORKER'), 'INCOMING CALL');
+      return;
+    }
+    if (op === 'answer') {
+      const c = P.call;
+      if (!c || !c.pc || c.peerSid !== from) return;
+      c.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }).then(() => {
+        c.state = 'active';
+        flushCand(c);
+        render();
+      }).catch(() => { toast('CALL FAILED'); callClear(); });
+      return;
+    }
+    if (op === 'cand') {
+      const c = P.call;
+      if (!c || c.peerSid !== from) return;
+      if (c.pc && c.pc.remoteDescription) { try { c.pc.addIceCandidate(d.cand); } catch (_) {} }
+      else c.candQ.push(d.cand);
+      return;
+    }
+    if (op === 'reject' || op === 'end') {
+      const c = P.call;
+      if (!c || c.peerSid !== from) return;
+      if (c.state === 'active') toast(op === 'end' ? 'CALL ENDED' : 'CALL DECLINED');
+      callClear();
+      if (P.open && P.app === 'facetime') render();
+    }
+  }
+  function onLive(d) {
+    if (!d || typeof d !== 'object') return;
+    const from = String(d.from || '');
+    if (!from) return;
+    if (d.on) {
+      if (d.jpg) {
+        P.liveFrames[from] = { jpg: d.jpg, name: String(d.name || 'NEW YORKER'), at: Date.now() };
+        if (P.open && P.screen === 'app' && P.app === 'live') livePaint();
+      }
+    } else {
+      delete P.liveFrames[from];
+    }
+    if (d.text) {
+      P.liveComments.push({ from: from, text: String(d.text).slice(0, 80), at: Date.now() });
+      if (P.liveComments.length > 6) P.liveComments.shift();
+      if (P.open && P.screen === 'app' && P.app === 'live') livePaint();
+    }
+  }
+  function banner(app, title, text) {
+    if (!bannerEl) makeDom();
+    if (!bannerEl) return;
+    P.banner = { app: app, title: title, text: text };
+    const a = appDef(app) || { col: '#444' };
+    bannerEl.innerHTML = `<div class="ph-appic" style="background:${a.col}">${ICON[app] || ''}</div>
+      <div class="ph-grow"><div class="ph-name">${esc(title)}</div><div class="ph-sub">${esc(text)}</div></div>`;
+    bannerEl.classList.add('on');
+    clearTimeout(P.bannerTimer);
+    P.bannerTimer = setTimeout(() => { bannerEl.classList.remove('on'); }, 4200);
+  }
+  function livePaint() {
+    const img = $('ph-live-img');
+    if (!img) return;
+    const keys = Object.keys(P.liveFrames);
+    if (!keys.length) return;
+    let best = null;
+    for (let i = 0; i < keys.length; i++) {
+      const f = P.liveFrames[keys[i]];
+      if (!best || f.at > best.at) best = f;
+    }
+    if (best && img.getAttribute('src') !== best.jpg) img.src = best.jpg;
+    const cw = $('ph-live-comments');
+    if (cw) {
+      cw.innerHTML = P.liveComments.map((c) => `<div class="ph-comment">${esc(c.text)}</div>`).join('');
+    }
+  }
+
+  // ---- Map app: the real city streets, you, the players -----------------------
+  function mapInit() {
+    P.mapCanvas = $('ph-map-canvas');
+    const cv = P.mapCanvas;
+    if (!cv) return;
+    const draw = () => drawMap();
+    if (!cv.__bound) {
+      cv.__bound = true;
+      cv.addEventListener('click', (e) => {
+        const r = cv.getBoundingClientRect();
+        const v = mapScreenToWorld(e.clientX - r.left, e.clientY - r.top);
+        if (v) {
+          P.wp = { x: v.x, z: v.z };
+          toast('CHECKPOINT SET');
+          drawMap();
+        }
+      });
+    }
+    drawMap();
+  }
+  function mapView() {
+    const cv = P.mapCanvas;
+    const st = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.state) ? NYCRolePlay.state : null;
+    if (!st || !st.streets) return null;
+    let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    for (let i = 0; i < st.streets.length; i++) {
+      const pts = st.streets[i].pts || [];
+      for (let k = 0; k < pts.length; k++) {
+        if (pts[k][0] < minX) minX = pts[k][0];
+        if (pts[k][0] > maxX) maxX = pts[k][0];
+        if (pts[k][1] < minZ) minZ = pts[k][1];
+        if (pts[k][1] > maxZ) maxZ = pts[k][1];
+      }
+    }
+    if (!isFinite(minX)) return null;
+    const w = cv ? cv.clientWidth || 320 : 320, h = cv ? cv.clientHeight || 200 : 200;
+    const span = Math.max(maxX - minX, maxZ - minZ) * 1.06;
+    const scale = Math.min(w, h) / span;
+    return { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ, scale: scale,
+      ox: w / 2 - ((minX + maxX) / 2) * scale, oz: h / 2 - ((minZ + maxZ) / 2) * scale };
+  }
+  function mapScreenToWorld(sx, sy) {
+    const v = P.mapView;
+    if (!v) return null;
+    return { x: (sx - v.ox) / v.scale, z: (sy - v.oz) / v.scale };
+  }
+  function drawMap() {
+    const cv = $('ph-map-canvas');
+    if (!cv) return;
+    const st = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.state) ? NYCRolePlay.state : null;
+    const w = cv.width = cv.clientWidth || 320, h = cv.height = cv.clientHeight || 200;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#10161e'; c.fillRect(0, 0, w, h);
+    if (!st || !st.streets) return;
+    const v = P.mapView = mapView();
+    if (!v) return;
+    // buildings
+    c.fillStyle = '#1b2530';
+    const bl = st.buildings || [];
+    for (let i = 0; i < bl.length; i++) {
+      const b = bl[i];
+      if (Math.abs(b.bx1 - b.bx0) > 400) continue;
+      const x = b.bx0 * v.scale + v.ox, y = b.bz0 * v.scale + v.oz;
+      c.fillRect(x, y, Math.max(1, (b.bx1 - b.bx0) * v.scale), Math.max(1, (b.bz1 - b.bz0) * v.scale));
+    }
+    // streets
+    c.strokeStyle = '#3f4a56'; c.lineWidth = 1.4;
+    c.beginPath();
+    for (let i = 0; i < st.streets.length; i++) {
+      const pts = st.streets[i].pts || [];
+      if (pts.length < 2) continue;
+      c.moveTo(pts[0][0] * v.scale + v.ox, pts[0][1] * v.scale + v.oz);
+      for (let k = 1; k < pts.length; k++) c.lineTo(pts[k][0] * v.scale + v.ox, pts[k][1] * v.scale + v.oz);
+    }
+    c.stroke();
+    // players
+    if (typeof RPWorld !== 'undefined' && RPWorld.online) {
+      const pl = RPWorld.players();
+      c.fillStyle = '#f6c95a';
+      for (let i = 0; i < pl.length; i++) {
+        const px = pl[i].x * v.scale + v.ox, pz = pl[i].z * v.scale + v.oz;
+        c.beginPath(); c.arc(px, pz, 3, 0, Math.PI * 2); c.fill();
+      }
+    }
+    // me
+    if (typeof head !== 'undefined' && head && (!st.interior)) {
+      const mx = head.position.x * v.scale + v.ox, mz = head.position.z * v.scale + v.oz;
+      c.fillStyle = '#3ad07a';
+      c.beginPath(); c.arc(mx, mz, 5, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke();
+    }
+    // checkpoint
+    if (P.wp) {
+      const wx = P.wp.x * v.scale + v.ox, wz = P.wp.z * v.scale + v.oz;
+      c.strokeStyle = '#ff5a5a'; c.lineWidth = 2;
+      c.beginPath(); c.arc(wx, wz, 6, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.moveTo(wx - 9, wz); c.lineTo(wx + 9, wz); c.moveTo(wx, wz - 9); c.lineTo(wx, wz + 9); c.stroke();
+    }
+  }
+
+  // ---- screens ---------------------------------------------------------------
+  function statusIcons() { return ''; }
+  function lockHtml() {
+    return `<div class="ph-lock" id="ph-lock">
+      <div style="text-align:center"><div class="ph-lock-time">${timeStr()}</div><div class="ph-lock-date">${dateStr()}</div></div>
+      <div class="ph-lock-hint">SWIPE UP TO OPEN</div></div>`;
+  }
+  function appIconHtml(a, big) {
+    let badge = '';
+    if (a.id === 'messages') {
+      let n = 0;
+      Object.keys(P.threads).forEach((k) => {
+        const list = P.threads[k];
+        if (list && list.length && !list[list.length - 1].mine) n++;
+      });
+      if (n > 0) badge = `<div class="ph-badge">${n}</div>`;
+    }
+    return `<div class="ph-app" data-app="${a.id}"><div class="ph-appic" style="background:${a.col}">${ICON[a.id] || ''}${badge}</div>
+      ${big === false ? '' : `<div class="ph-appn">${a.name}</div>`}</div>`;
+  }
+  function homeHtml() {
+    let grid = '';
+    for (let i = 0; i < APPS.length; i++) grid += appIconHtml(APPS[i]);
+    let dock = '';
+    for (let i = 0; i < DOCK_APPS.length; i++) {
+      const a = appDef(DOCK_APPS[i]);
+      if (a) dock += appIconHtml(a, false);
+    }
+    return `<div class="ph-grid">${grid}</div><div class="ph-dock">${dock}</div>`;
+  }
+  function avatar(name, idx) {
+    const n = String(name || 'N');
+    const ch = n.trim().charAt(0).toUpperCase() || 'N';
+    return `<div class="ph-av" style="background:${AVATAR_COL[(idx | 0) % AVATAR_COL.length]}">${esc(ch)}</div>`;
+  }
+  function appBar(title, extra) {
+    return `<div class="ph-bar"><button class="ph-back" data-go="home">‹ HOME</button><div class="ph-h">${esc(title)}</div>${extra || ''}</div>`;
+  }
+  function contactsHtml() {
+    let rows = '';
+    const list = P.people;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      rows += `<div class="ph-row">${avatar(p.name, p.avatar || i)}
+        <div class="ph-grow"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.handle || '@newyorker')} · ONLINE</div></div>
+        <button class="ph-btn" data-msg="${esc(p.sid)}">MSG</button>
+        <button class="ph-btn hot" data-call="${esc(p.sid)}">FACE</button></div>`;
+    }
+    if (!rows) rows = '<div class="ph-empty">NOBODY ELSE IS IN THE CITY RIGHT NOW</div>';
+    return `<div class="ph-appview">${appBar('CONTACTS', '<button class="ph-btn" data-soc-refresh="1">↻</button>')}
+      <div class="ph-scroll">${rows}</div></div>`;
+  }
+  function threadTitle(sid) {
+    const p = P.people.find((x) => x.sid === sid);
+    return p ? p.name : 'NEW YORKER';
+  }
+  function messagesHtml() {
+    if (P.thread) {
+      const list = P.threads[P.thread] || [];
+      let msgs = '';
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        msgs += `<div style="display:flex;justify-content:${m.mine ? 'flex-end' : 'flex-start'};padding:2px 0">
+          <div style="max-width:72%;padding:7px 11px;border-radius:16px;font-size:12px;background:${m.mine ? '#2f9a5a' : 'rgba(255,255,255,0.18)'}">${esc(m.text)}</div></div>`;
+      }
+      if (!msgs) msgs = '<div class="ph-empty">SAY SOMETHING</div>';
+      return `<div class="ph-appview">${appBar(threadTitle(P.thread), '<button class="ph-btn red" data-call-thread="1">CALL</button>')}
+        <div class="ph-scroll" id="ph-thread-scroll">${msgs}</div>
+        <div class="ph-bar" style="padding:6px 0 2px"><input class="ph-input" id="ph-dm-input" placeholder="MESSAGE…" maxlength="240" value="${esc(P.dmText)}">
+          <button class="ph-btn hot" data-dm-send="1">SEND</button></div></div>`;
+    }
+    let rows = '';
+    Object.keys(P.threads).forEach((sid) => {
+      const list = P.threads[sid];
+      const last = list[list.length - 1];
+      if (!last) return;
+      rows += `<div class="ph-row" data-thread="${esc(sid)}">${avatar(threadTitle(sid), 0)}
+        <div class="ph-grow"><div class="ph-name">${esc(threadTitle(sid))}</div><div class="ph-sub">${esc(last.text).slice(0, 44)}</div></div></div>`;
+    });
+    const pl = P.people;
+    for (let i = 0; i < pl.length; i++) {
+      const p = pl[i];
+      if (P.threads[p.sid]) continue;
+      rows += `<div class="ph-row" data-thread="${esc(p.sid)}">${avatar(p.name, p.avatar || i)}
+        <div class="ph-grow"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">START A MESSAGE</div></div></div>`;
+    }
+    if (!rows) rows = '<div class="ph-empty">NOBODY TO MESSAGE YET</div>';
+    return `<div class="ph-appview">${appBar('MESSAGES', '')}<div class="ph-scroll">${rows}</div></div>`;
+  }
+  function cameraHtml() {
+    const pics = P.photos;
+    let grid = '';
+    for (let i = 0; i < pics.length; i++) grid += `<img src="${pics[i].url}" data-photo="${i}">`;
+    if (!grid) grid = '<div class="ph-empty">NO PHOTOS YET</div>';
+    return `<div class="ph-appview">${appBar('CAMERA', `<button class="ph-btn" data-cam-mode="1">${P.camMode === 'front' ? 'SELFIE' : 'PHOTO'}</button>`)}
+      <div class="ph-cam"><canvas id="ph-cam-canvas" width="600" height="340"></canvas>
+        <button class="ph-flip" data-cam-flip="1">FLIP</button>
+        <button class="ph-shutter" data-shutter="1"></button></div>
+      <div class="ph-scroll" style="flex:none;max-height:34%;margin-top:8px"><div class="ph-sub" style="padding:4px 0">GALLERY</div>
+        <div class="ph-gridpics">${grid}</div></div></div>`;
+  }
+  function postHtml(p, i) {
+    const mine = p.by && P.me && p.by === P.me.key;
+    const img = p.img ? `<img src="${p.img}">` : '';
+    const liked = p.liked ? 'lit' : '';
+    return `<div class="ph-post">
+      <div class="ph-row" style="border:none;padding:4px 0">${avatar(p.name, (p.avatar | 0) || i)}
+        <div class="ph-grow"><div class="ph-name">${esc(p.name)} <span class="ph-sub">${esc(p.handle || '')}</span></div>
+          <div class="ph-sub">${esc(p.text || '')}</div></div>
+        ${mine ? `<button class="ph-btn" data-del="${esc(p.id)}">X</button>` : ''}</div>
+      ${img}
+      <div class="ph-postacts">
+        <span class="${liked}" data-like="${esc(p.id)}">♥ ${p.likes | 0}</span>
+        <span data-open-post="${esc(p.id)}">◌ ${(p.comments || []).length}</span>
+        <span data-repost="${esc(p.id)}">↻ ${p.reposts | 0}</span>
+        ${p.by ? `<span data-follow="${esc(p.by)}">${P.follows.indexOf(p.by) >= 0 ? 'FOLLOWING' : 'FOLLOW'}</span>` : ''}
+      </div>
+      ${(P.openPost === p.id) ? commentsHtml(p) : ''}</div>`;
+  }
+  function commentsHtml(p) {
+    let c = '';
+    const list = p.comments || [];
+    for (let i = 0; i < list.length; i++) c += `<div class="ph-sub" style="padding:2px 0"><b>${esc(list[i].name)}</b> ${esc(list[i].text)}</div>`;
+    if (!c) c = '<div class="ph-sub">NO COMMENTS YET</div>';
+    return `<div style="padding:6px 0 2px">${c}
+      <div class="ph-bar" style="padding:4px 0 0"><input class="ph-input" id="ph-comment-input" placeholder="COMMENT…" maxlength="120" value="${esc(P.commentText)}">
+        <button class="ph-btn" data-comment="${esc(p.id)}">SEND</button></div></div>`;
+  }
+  function socialHtml(gram) {
+    let items = P.feed;
+    if (gram) items = items.filter((p) => p.img);
+    let rows = '';
+    for (let i = 0; i < items.length; i++) rows += postHtml(items[i], i);
+    if (!rows) rows = '<div class="ph-empty">NO POSTS YET · BE THE FIRST</div>';
+    const photo = P.camLast ? `<button class="ph-btn" data-attach-photo="1" style="flex:none">${P.postImg ? 'PHOTO ✓' : 'ADD PHOTO'}</button>` : '';
+    return `<div class="ph-appview">${appBar(gram ? 'INSTAGRAM' : 'TWITTER', '<button class="ph-btn" data-soc-refresh="1">↻</button>')}
+      <div class="ph-bar"><input class="ph-input" id="ph-post-input" placeholder="${gram ? 'CAPTION…' : 'WHAT IS HAPPENING IN THE CITY…'}" maxlength="200" value="${esc(P.postText)}">
+        ${photo}<button class="ph-btn hot" data-post="1">POST</button></div>
+      <div class="ph-scroll">${rows}</div></div>`;
+  }
+  function facetimeHtml() {
+    const c = P.call;
+    if (c.state === 'incoming') {
+      return `<div class="ph-appview"><div class="ph-call">
+        <div style="text-align:center"><div class="ph-callav">${esc(String(c.peerName || 'N').charAt(0))}</div>
+          <div class="ph-name" style="margin-top:10px">${esc(c.peerName)}</div><div class="ph-sub">FACETIME · INCOMING CALL</div></div>
+        <div class="ph-callbtns"><button class="ph-callbtn" style="background:#d33a3a" data-call-decline="1">DECLINE</button>
+          <button class="ph-callbtn" style="background:#2f9a5a" data-call-accept="1">ACCEPT</button></div></div></div>`;
+    }
+    if (c.state === 'calling' || c.state === 'accepting' || c.state === 'active') {
+      return `<div class="ph-appview"><div class="ph-call" style="padding:2vh 0 2vh">
+        <div class="ph-name">${esc(c.peerName || 'NEW YORKER')} <span class="ph-sub">${c.state === 'active' ? 'CONNECTED' : 'CALLING…'}</span></div>
+        <div style="flex:1;width:100%;min-height:0;margin:8px 0"><video id="ph-fc-video" class="ph-video" autoplay playsinline></video></div>
+        <div class="ph-callbtns"><button class="ph-callbtn" style="background:#d33a3a" data-call-end="1">END</button></div></div></div>`;
+    }
+    const pl = P.people;
+    let rows = '';
+    for (let i = 0; i < pl.length; i++) {
+      const p = pl[i];
+      rows += `<div class="ph-row">${avatar(p.name, p.avatar || i)}
+        <div class="ph-grow"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.handle || '')}</div></div>
+        <button class="ph-btn hot" data-call="${esc(p.sid)}">CALL</button></div>`;
+    }
+    if (!rows) rows = '<div class="ph-empty">NOBODY TO CALL RIGHT NOW</div>';
+    return `<div class="ph-appview">${appBar('FACETIME', '')}<div class="ph-scroll">${rows}</div></div>`;
+  }
+  function liveHtml() {
+    let comments = '';
+    for (let i = 0; i < P.liveComments.length; i++) comments += `<div class="ph-comment">${esc(P.liveComments[i].text)}</div>`;
+    const keys = Object.keys(P.liveFrames);
+    const watching = keys.length > 0;
+    return `<div class="ph-appview">${appBar('LIVE', `<button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'STOP' : 'GO LIVE'}</button>`)}
+      <div class="ph-cam" style="display:flex;flex-direction:column">
+        ${watching
+          ? `<img id="ph-live-img" class="ph-feedimg" src="${P.liveFrames[keys[keys.length - 1]].jpg || ''}">`
+          : `<div class="ph-empty" style="margin:auto;padding:20px">${P.liveOn ? 'YOU ARE LIVE · OTHERS CAN WATCH' : 'NOBODY IS LIVE IN THE CITY'}</div>`}
+        ${P.liveOn ? '<div class="ph-badge-live">● LIVE</div>' : ''}
+        <div class="ph-comments" id="ph-live-comments">${comments}</div>
+      </div>
+      <div class="ph-bar" style="padding:6px 0 2px"><input class="ph-input" id="ph-live-input" placeholder="COMMENT ON THE LIVE…" maxlength="80">
+        <button class="ph-btn" data-live-comment="1">SEND</button></div></div>`;
+  }
+  function mapHtml() {
+    return `<div class="ph-appview">${appBar('MAP', P.wp ? '<button class="ph-btn" data-wp-clear="1">CLEAR</button>' : '')}
+      <div class="ph-cam" style="background:#10161e"><canvas id="ph-map-canvas"></canvas></div>
+      <div class="ph-sub" style="padding:6px 0">TAP THE MAP TO SET A CHECKPOINT${P.wp ? ' · ' + (P.wp.x | 0) + ', ' + (P.wp.z | 0) : ''}</div></div>`;
+  }
+  function bankHtml() {
+    const cash = (window.RPInv ? RPInv.money() : 0) | 0;
+    const bank = (window.RPInv && RPInv.state ? RPInv.state.bank : 0) | 0;
+    return `<div class="ph-appview">${appBar('BANK', '')}<div class="ph-scroll">
+      <div class="ph-row"><div class="ph-grow">CASH ON HAND</div><div class="ph-name">$${cash}</div></div>
+      <div class="ph-row"><div class="ph-grow">BANK ACCOUNT</div><div class="ph-name">$${bank}</div></div>
+      <div class="ph-row" style="border:none;padding-top:10px"><button class="ph-btn hot" data-open-bank="1">OPEN THE ATM</button></div>
+      <div class="ph-sub">DEPOSIT, WITHDRAW — THE ATM AT THE STATION TAKES AND GIVES CASH</div></div></div>`;
+  }
+  function jobsHtml() {
+    return `<div class="ph-appview">${appBar('JOBS', '')}<div class="ph-scroll">
+      <div class="ph-row" style="border:none"><div class="ph-grow">PAYING RUNS ACROSS THE CITY (DELIVERIES, CAB FARES, STORE RUNS)</div>
+        <button class="ph-btn hot" data-open-jobs="1">JOB BOARD</button></div>
+      <div class="ph-sub">THE BOARD STANDS AT THE TRAIN STATION — TAKE A JOB, WALK INTO THE GOLD RING, GET PAID</div></div></div>`;
+  }
+  function marketHtml() {
+    return `<div class="ph-appview">${appBar('MARKET', '')}<div class="ph-scroll">
+      <div class="ph-row" style="border:none"><div class="ph-grow">BUY AND SELL WITH OTHER NEW YORKERS</div>
+        <button class="ph-btn hot" data-open-market="1">OPEN MARKETPLACE</button></div>
+      <div class="ph-sub">LIST WHAT YOU CARRY, SET YOUR PRICE, THE CASH LANDS WHEN IT SELLS</div></div></div>`;
+  }
+  function musicHtml() {
+    musicInit();
+    let rows = '';
+    for (let i = 0; i < P.musicList.length; i++) {
+      const t = P.musicList[i];
+      const title = (typeof t === 'string') ? t.replace(/^.*\//, '').replace(/\.(mp3|m4a|ogg)$/i, '') : (t.title || ('TRACK ' + (i + 1)));
+      rows += `<div class="ph-song ${i === P.musicIdx && P.musicOn ? 'sel' : ''}" data-song="${i}">♫ ${esc(title)}</div>`;
+    }
+    if (!rows) rows = '<div class="ph-empty">NO SONGS ON THIS PHONE</div>';
+    return `<div class="ph-appview">${appBar('MUSIC', `<button class="ph-btn ${P.musicOn ? 'red' : 'hot'}" data-music-toggle="1">${P.musicOn ? 'PAUSE' : 'PLAY'}</button>`)}
+      <div class="ph-scroll">${rows}</div></div>`;
+  }
+  function switcherHtml() {
+    let cards = '';
+    const list = P.appStack;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const a = appDef(list[i]);
+      if (!a) continue;
+      cards += `<div class="ph-card" data-app="${a.id}" style="background:${a.col}">
+        <div class="ph-appic" style="background:rgba(0,0,0,0.2)">${ICON[a.id] || ''}</div>
+        <div class="ph-name">${a.name}</div></div>`;
+    }
+    if (!cards) cards = '<div class="ph-empty" style="margin:auto">NO APPS OPEN</div>';
+    return `<div class="ph-switcher">${cards}</div>`;
+  }
+  function appBody() {
+    switch (P.app) {
+      case 'contacts': return contactsHtml();
+      case 'messages': return messagesHtml();
+      case 'camera': return cameraHtml();
+      case 'twitter': return socialHtml(false);
+      case 'instagram': return socialHtml(true);
+      case 'facetime': return facetimeHtml();
+      case 'live': return liveHtml();
+      case 'map': return mapHtml();
+      case 'bank': return bankHtml();
+      case 'jobs': return jobsHtml();
+      case 'market': return marketHtml();
+      case 'music': return musicHtml();
+      default: return '';
+    }
+  }
+  function render() {
+    if (!root || !bodyEl) return;
+    if (timeEl) timeEl.textContent = timeStr();
+    if (!P.open) { root.classList.remove('open'); return; }
+    root.classList.add('open');
+    if (P.screen === 'lock') bodyEl.innerHTML = lockHtml();
+    else if (P.screen === 'home') bodyEl.innerHTML = homeHtml();
+    else if (P.screen === 'switcher') bodyEl.innerHTML = switcherHtml();
+    else bodyEl.innerHTML = appBody();
+    wire();
+    if (P.screen === 'app') {
+      if (P.app === 'camera') { requestAnimationFrame(() => { const cv = $('ph-cam-canvas'); if (cv) { cv.width = cv.clientWidth || 600; cv.height = cv.clientHeight || 340; cameraFrame(); } }); }
+      if (P.app === 'map') requestAnimationFrame(() => { const cv = $('ph-map-canvas'); if (cv) { cv.width = cv.clientWidth || 320; cv.height = cv.clientHeight || 200; P.mapCanvas = cv; P.mapView = mapView(); drawMap(); } });
+      if (P.app === 'facetime') requestAnimationFrame(() => { attachRemote(); });
+      if (P.app === 'live') requestAnimationFrame(() => livePaint());
+      if (P.app === 'messages' && P.thread) {
+        const sc = $('ph-thread-scroll');
+        if (sc) sc.scrollTop = sc.scrollHeight;
+      }
+    }
+  }
+  function on(sel, ev, fn) {
+    document.querySelectorAll('#rp-phone-root ' + sel).forEach((el) => {
+      el.addEventListener(ev, (e) => {
+        if (ev === 'click' || ev === 'touchstart') { e.preventDefault(); e.stopPropagation(); }
+        fn(el, e);
+      });
+      if (ev === 'touchstart') el.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); fn(el, e); });
+    });
+  }
+  function input(sel) {
+    const el = document.querySelector('#rp-phone-root ' + sel);
+    if (el) el.addEventListener('input', () => {
+      if (sel === '#ph-post-input') P.postText = el.value;
+      else if (sel === '#ph-comment-input') P.commentText = el.value;
+      else if (sel === '#ph-dm-input') P.dmText = el.value;
+      else if (sel === '#ph-live-input') P.liveTemp = el.value;
+    });
+  }
+  function wire() {
+    // lock screen: swipe up (drag) or tap to unlock
+    const lock = $('ph-lock');
+    if (lock) {
+      let sy = 0;
+      lock.addEventListener('pointerdown', (e) => { sy = e.clientY; });
+      lock.addEventListener('pointerup', (e) => { if (sy - e.clientY > 24) { P.screen = 'home'; render(); } });
+      lock.addEventListener('click', () => { P.screen = 'home'; render(); });
+    }
+    on('[data-go="home"]', 'click', () => { P.screen = 'home'; P.appStack = []; P.camOn = false; P.openPost = ''; render(); });
+    on('[data-app]', 'click', (el) => { openApp(el.getAttribute('data-app')); });
+    on('[data-soc-refresh]', 'click', () => { send('soc', { op: 'people' }); send('soc', { op: 'feed' }); render(); });
+    on('[data-msg]', 'click', (el) => { P.thread = el.getAttribute('data-msg'); P.app = 'messages'; P.dmText = ''; render(); });
+    on('[data-call]', 'click', (el) => {
+      const sid = el.getAttribute('data-call');
+      const p = P.people.find((x) => x.sid === sid);
+      if (p) startCall(p);
+    });
+    on('[data-call-thread]', 'click', () => {
+      const p = P.people.find((x) => x.sid === P.thread);
+      if (p) startCall(p);
+    });
+    on('[data-thread]', 'click', (el) => { P.thread = el.getAttribute('data-thread'); P.dmText = ''; render(); });
+    on('[data-dm-send]', 'click', () => {
+      const el = document.querySelector('#rp-phone-root #ph-dm-input');
+      const text = String((el && el.value) || P.dmText || '').trim();
+      if (!text || !P.thread) return;
+      if (send('dm', { op: 'send', to: P.thread, text: text })) {
+        P.dmText = '';
+        render();
+      } else toast('MESSAGES NEED THE ONLINE CITY');
+    });
+    on('[data-post]', 'click', () => {
+      const el = document.querySelector('#rp-phone-root #ph-post-input');
+      const text = String((el && el.value) || P.postText || '').trim();
+      const img = P.postImg || '';
+      if (!text && !img) return;
+      if (!send('soc', { op: 'post', text: text, img: img, kind: P.app === 'instagram' ? 'gram' : 'post' })) {
+        // offline: it still shows on this phone
+        const post = { id: 'p' + Date.now().toString(36), by: 'me', name: 'YOU', handle: P.me.handle, avatar: P.me.avatar | 0,
+          text: text, img: img, at: Date.now(), likes: 0, liked: false, reposts: 0, comments: [] };
+        P.feed.push(post);
+      }
+      P.postText = ''; P.postImg = '';
+      render();
+    });
+    on('[data-attach-photo]', 'click', () => { P.postImg = P.postImg ? '' : (P.camLast || ''); render(); });
+    on('[data-like]', 'click', (el) => {
+      const id = el.getAttribute('data-like');
+      if (send('soc', { op: 'like', id: id })) return;
+      const p = P.feed.find((x) => x.id === id);
+      if (p) { p.liked = !p.liked; p.likes = Math.max(0, (p.likes | 0) + (p.liked ? 1 : -1)); render(); }
+    });
+    on('[data-open-post]', 'click', (el) => {
+      const id = el.getAttribute('data-open-post');
+      P.openPost = P.openPost === id ? '' : id;
+      render();
+    });
+    on('[data-comment]', 'click', (el) => {
+      const id = el.getAttribute('data-comment');
+      const inp = document.querySelector('#rp-phone-root #ph-comment-input');
+      const text = String((inp && inp.value) || P.commentText || '').trim();
+      if (!text) return;
+      if (send('soc', { op: 'comment', id: id, text: text })) { P.commentText = ''; render(); return; }
+      const p = P.feed.find((x) => x.id === id);
+      if (p) { p.comments = p.comments || []; p.comments.push({ by: 'me', name: 'YOU', text: text, at: Date.now() }); P.commentText = ''; render(); }
+    });
+    on('[data-repost]', 'click', (el) => { send('soc', { op: 'repost', id: el.getAttribute('data-repost') }); });
+    on('[data-del]', 'click', (el) => {
+      const id = el.getAttribute('data-del');
+      if (send('soc', { op: 'del', id: id })) return;
+      P.feed = P.feed.filter((x) => x.id !== id);
+      render();
+    });
+    on('[data-follow]', 'click', (el) => {
+      const by = el.getAttribute('data-follow');
+      if (send('soc', { op: 'follow', by: by })) return;
+      const i = P.follows.indexOf(by);
+      if (i >= 0) P.follows.splice(i, 1); else P.follows.push(by);
+      render();
+    });
+    on('[data-shutter]', 'click', () => { shootPhoto(); render(); });
+    on('[data-cam-flip]', 'click', () => { P.camMode = P.camMode === 'front' ? 'back' : 'front'; render(); });
+    on('[data-cam-mode]', 'click', () => { P.camMode = P.camMode === 'front' ? 'back' : 'front'; render(); });
+    on('[data-photo]', 'click', (el) => {
+      const i = +el.getAttribute('data-photo');
+      const ph = P.photos[i];
+      if (ph) {
+        P.camLast = ph.url;
+        toast('PHOTO PICKED · POST IT');
+      }
+    });
+    on('[data-live-toggle]', 'click', () => {
+      if (P.liveOn) { stopBroadcast(); render(); return; }
+      if (!send('live', { on: 1, jpg: grabGame(180, 0.42) || '' })) { toast('LIVE NEEDS THE ONLINE CITY'); return; }
+      P.liveOn = true; P.liveAcc = 0;
+      render();
+    });
+    on('[data-live-comment]', 'click', () => {
+      const el = document.querySelector('#rp-phone-root #ph-live-input');
+      const text = String((el && el.value) || P.liveTemp || '').trim();
+      if (!text) return;
+      send('live', { text: text });
+      P.liveComments.push({ from: 'me', text: text, at: Date.now() });
+      if (P.liveComments.length > 6) P.liveComments.shift();
+      P.liveTemp = '';
+      render();
+    });
+    on('[data-wp-clear]', 'click', () => { P.wp = null; P.mapCanvas = $('ph-map-canvas'); P.mapView = mapView(); drawMap(); render(); });
+    on('[data-open-bank]', 'click', () => { closePhone(); if (window.RPShops) RPShops.openAtm(); });
+    on('[data-open-jobs]', 'click', () => { closePhone(); if (window.RPShops) RPShops.openBoard(); });
+    on('[data-open-market]', 'click', () => { closePhone(); if (window.RPShops) RPShops.openMarket(); });
+    on('[data-music-toggle]', 'click', () => musicToggle());
+    on('[data-song]', 'click', (el) => { musicPlay(+el.getAttribute('data-song')); });
+    on('[data-call-accept]', 'click', () => {
+      const c = P.call;
+      if (!c || c.state !== 'incoming') return;
+      const peer = { sid: c.peerSid, name: c.peerName };
+      const sdp = c.sdp;
+      callClear(true);
+      const nc = callNew(peer, sdp, true);
+      P.app = 'facetime'; P.screen = 'app';
+      render();
+    });
+    on('[data-call-decline]', 'click', () => { endCall(false); });
+    on('[data-call-end]', 'click', () => { endCall(false); });
+    input('#ph-post-input'); input('#ph-comment-input'); input('#ph-dm-input'); input('#ph-live-input');
+  }
+
+  // ---- frame -------------------------------------------------------------------
+  function frame(dt) {
+    if (!P.open) {
+      // the phone still listens for calls and banners while it is in her pocket
+      if (P.call.state === 'incoming' || P.call.state === 'active') { /* keep */ }
+      return;
+    }
+    P.at += dt || 0.016;
+    if (timeEl && P.at > 1) { P.at = 0; timeEl.textContent = timeStr(); }
+    if (P.screen === 'app' && P.app === 'camera') {
+      P.camAcc += dt || 0.016;
+      if (P.camAcc > 0.35) { P.camAcc = 0; cameraFrame(); }
+    }
+    if (P.liveOn) {
+      P.liveAcc += dt || 0.016;
+      if (P.liveAcc > 0.85) { P.liveAcc = 0; liveFrame(); }
+    }
+    if (P.screen === 'app' && P.app === 'map') {
+      P.mapAcc += dt || 0.016;
+      if (P.mapAcc > 1.0) { P.mapAcc = 0; if (!P.wp) { P.mapCanvas = $('ph-map-canvas'); P.mapView = mapView(); drawMap(); } }
+    }
+    if (P.call.state === 'incoming' && P.at > 30) endCall(false);
+  }
+
+  // ---- boot --------------------------------------------------------------------
+  function bootButton() {
+    if (P.booted) return;
+    P.booted = true;
+    injectCss();
+    const b = $('btn-phone');
+    if (!b) return;
+    const go = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } if (P.open) closePhone(); else openPhone(P.screen === 'lock' ? 'home' : null); render(); };
+    b.addEventListener('touchstart', go, { passive: false });
+    b.addEventListener('mousedown', go);
+  }
+  function updateButton() {
+    const b = $('btn-phone');
+    if (!b) return;
+    const on = typeof state !== 'undefined' && state && state.activeMode === 'role-play' && !state.isPaused;
+    b.style.display = on ? 'flex' : '';
+    if (document.body) document.body.classList.toggle('rp-map', on || (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.active()));
+  }
+  window.addEventListener('DOMContentLoaded', () => { bootButton(); bindServer(); updateButton(); });
+  window.RP_PHONE = {
+    open: openPhone, close: closePhone, toggle() { if (P.open) closePhone(); else openPhone('home'); },
+    frame: frame, state: P,
+    onRolePlayStart(saved) {
+      bootButton(); bindServer(); updateButton();
+      P.screen = 'home'; P.app = 'home'; P.appStack = [];
+      if (saved && Array.isArray(saved.photos)) {
+        P.photos = saved.photos.filter((p) => p && typeof p.url === 'string').slice(0, WP_MAX);
+      }
+      if (saved && saved.wp && isFinite(saved.wp.x)) P.wp = { x: saved.wp.x, z: saved.wp.z };
+      render();
+    },
+    snapshot() {
+      return { photos: P.photos.slice(0, 8), wp: P.wp };
+    }
+  };
+})();

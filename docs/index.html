@@ -1715,6 +1715,7 @@
   <div id="btn-swap" class="touch-btn hud-movable">SWAP</div>
   <div id="rp-enter-btn" class="touch-btn hud-movable"><span>ENTER</span></div>
   <div id="btn-bag" class="touch-btn hud-movable">BAG</div>
+  <div id="btn-phone" class="touch-btn hud-movable">PHONE</div>
   <div id="btn-inspect" class="touch-btn hud-movable">INSPECT</div>
   <div id="btn-reload" class="touch-btn hud-movable">RLD</div>
   <div id="btn-grapple" class="touch-btn hud-movable">HOOK 2</div>
@@ -2049,6 +2050,7 @@
 <script src="rp-world.js?v=1"></script>
 <script src="rp-inventory.js?v=7"></script>
 <script src="rp-shops.js?v=1"></script>
+<script src="rp-phone.js?v=1"></script>
 <script>
 
 let audioCtx = null;
@@ -34082,6 +34084,7 @@ function animate(now) {
   if (window.RPInv) RPInv.frame(dt, typeof SMNet !== 'undefined' ? SMNet : null);
   if (window.RP_SMOKE) RP_SMOKE.frame(dt);
   if (window.RPShops) RPShops.frame(dt);
+  if (window.RP_PHONE) RP_PHONE.frame(dt);
   updateRain(dt);
   updateSpectate(dt);
   updateHeldLaserBeam();
