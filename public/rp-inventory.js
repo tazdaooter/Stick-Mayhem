@@ -267,6 +267,34 @@
   function drawnGun() {
     return (RP.hot >= 0 && RP.hot < ROW) ? gunInSlot(RP.hot) : null;
   }
+  // keep the hotbar's drawn gun in step with what the game holds: the SWAP
+  // button and the game's weapon slots change the gun in hand on their own,
+  // so the inventory follows the hand (highlight + ammo of the right gun)
+  function syncHotWithHand() {
+    if (typeof state === 'undefined' || !state || state.activeMode !== 'role-play') return;
+    let wantGun = null;
+    try {
+      if (!state.rpHands && !state.usingKnife) {
+        wantGun = loadoutState[loadoutState.activeSlot] || loadoutState.primary;
+      }
+    } catch (_) { return; }
+    if (!wantGun) {
+      if (RP.hot >= 0) { RP.hot = -1; RP.dirty = true; syncHud(); if (RP.open) render(); }
+      return;
+    }
+    const cur = RP.hot >= 0 ? RP.inv[RP.hot] : null;
+    if (cur && cur.id === 'weapon' && cur.gun === wantGun) return;
+    let slot = -1;
+    for (let i = 0; i < ROW; i++) {
+      const it = RP.inv[i];
+      if (it && it.id === 'weapon' && it.gun === wantGun) { slot = i; break; }
+    }
+    if (slot === RP.hot) return;
+    RP.hot = slot;
+    RP.dirty = true;
+    syncHud();
+    if (RP.open) render();
+  }
   function holsterAll() {
     RP.hot = -1;
     if (typeof state !== 'undefined' && state) {
@@ -1827,6 +1855,7 @@
         if (!RP.started) { RP.started = true; holsterAll(); }
         worldFrame();
         bindServer();
+        syncHotWithHand();
         syncAmmo();
       }
       const inRp = state.activeMode === 'role-play' && !state.isPaused;

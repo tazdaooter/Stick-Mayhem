@@ -1936,6 +1936,15 @@
       </div>
 
       <div class="settings-category">
+        <div class="category-heading">ARENA MUSIC</div>
+        <div class="category-desc">The songs that play by themselves in every arena match. Turn it off and the arenas are silent for you; the menu music and Role Play's STICKPODS are separate. On by default.</div>
+        <div class="mode-toggle-group" style="flex-wrap: wrap;">
+          <button id="btn-arenamusic-on" class="mode-opt-btn active" type="button">ON</button>
+          <button id="btn-arenamusic-off" class="mode-opt-btn" type="button">OFF</button>
+        </div>
+      </div>
+
+      <div class="settings-category">
         <div class="category-heading">CAMERA SENSITIVITY</div>
         <div class="sens-row">
           <div class="sens-header"><span>CAMERA SENSITIVITY</span><span id="val-sens-regular">1.00</span></div>
@@ -2061,9 +2070,9 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=48"></script>
+<script src="nyc-roleplay.js?v=49"></script>
 <script src="rp-world.js?v=2"></script>
-<script src="rp-inventory.js?v=19"></script>
+<script src="rp-inventory.js?v=20"></script>
 <script src="rp-shops.js?v=3"></script>
 <script src="rp-phone.js?v=18"></script>
 <script src="rp-cars.js?v=8"></script>
@@ -2626,8 +2635,9 @@ function botSoundOut(bot, range = 55, falloff = 10, muffle = 0) {
 function playBotShotSound(bot) {
   const ctx = ensureAudio();
   // a gunshot carries a long way: a block or two away it is still heard, but
-  // quieter and duller, and past the range it is silent
-  const out = botSoundOut(bot, 260, 85, 60);
+  // quieter and duller, and past the range it is silent (steep falloff so a
+  // shot across the street never sounds as loud as your own)
+  const out = botSoundOut(bot, 220, 16, 30);
   if (!ctx || !out) return;
   const now = ctx.currentTime;
   // the recorded rifle shot, at the bot's place: its one shot, not the echoes
@@ -2730,11 +2740,16 @@ function menuMusicEl() {
 const POD_MUSIC_KEY = 'sketch_fps_pod_music_v1';
 const podMusic = { on: false };
 try { podMusic.on = localStorage.getItem(POD_MUSIC_KEY) === '1'; } catch (_) {}
+// arena music: the shuffled songs that play by themselves in every arena match
+// can be turned off for you in Settings (on by default, remembered on the phone)
+const ARENA_MUSIC_KEY = 'sketch_fps_arena_music_v1';
+let arenaMusicOn = true;
+try { arenaMusicOn = localStorage.getItem(ARENA_MUSIC_KEY) !== '0'; } catch (_) {}
 const arenaMusic = {
   speaker: null, prop: null, distGain: null, lowpass: null, panner: null, wet: null, conv: null
 };
 function arenaOn() {
-  try { return !!(state && state.activeMode && state.activeMode !== 'role-play'); } catch (_) { return false; }
+  try { return !!(arenaMusicOn && state && state.activeMode && state.activeMode !== 'role-play'); } catch (_) { return false; }
 }
 function menuMusicShouldPlay() {
   // the menu music block is built before the game state exists: no music
@@ -2744,8 +2759,9 @@ function menuMusicShouldPlay() {
     if (state.activeMode) {
       // Role Play: nothing unless STICKPODS is on (the songs in her ears)
       if (state.activeMode === 'role-play') return !!podMusic.on;
-      // every arena match plays the shuffled songs by itself
-      return true;
+      // every arena match plays the shuffled songs by itself — unless the
+      // ARENA MUSIC setting is off on this phone
+      return arenaMusicOn;
     }
   } catch (_) {
     return false;
@@ -2938,7 +2954,7 @@ function menuMusicNext() {
   if (p && p.catch) p.catch(() => {});
 }
 function menuMusicResume() {
-  if (!menuMusicShouldPlay()) return;
+  if (!menuMusicShouldPlay()) { menuMusicPause(); return; }
   try { ensureAudio(); } catch (_) {}
   const el = menuMusicEl();
   if (el.src && !el.paused) { menuMusicRoute(); return; }
@@ -7609,7 +7625,7 @@ const GTA_MOVE = {
   ankleGroundY: 0.03,     // ankle height above the root floor
   lift: 0.30,             // swing foot lift (higher knee drive, human stride)
   strideReach: 0.72,      // how far the foot reaches ahead/behind the hip
-  switchDur: 1.9,         // pull-out / weapon switch length (s)
+  switchDur: 0.6,         // pull-out / weapon switch length (s): quick swap, gun in hand in a third of a second
   staggerDur: 0.95,       // non-lethal flinch length (s)
   deathDur: 2.35          // lethal ragdoll length before the body is hidden (s)
 };
@@ -31703,7 +31719,7 @@ const SMNet = {
     // their shot comes from where they are: quieter and duller the further away
     // they are, panned to the side they are on and silent once out of range
     const shotFrom = { position: smShotStart };
-    const out = botSoundOut(shotFrom, 260, 85, 60);
+    const out = botSoundOut(shotFrom, 220, 16, 30);
     if (out) playM4ShotSound(out);
   },
 
@@ -32849,6 +32865,34 @@ if (typeof document !== 'undefined') {
   const bn = document.getElementById('btn-look-night');
   if (bd) bd.addEventListener('click', () => setNightLook(false));
   if (bn) bn.addEventListener('click', () => setNightLook(true));
+}
+// arena music setting (ON by default): the shuffled songs that play by
+// themselves in an arena match — a local setting, the menu music and Role
+// Play's STICKPODS are unaffected
+function syncArenaMusicUI() {
+  const on = document.getElementById('btn-arenamusic-on');
+  const off = document.getElementById('btn-arenamusic-off');
+  if (on) on.classList.toggle('active', arenaMusicOn);
+  if (off) off.classList.toggle('active', !arenaMusicOn);
+}
+function setArenaMusic(on) {
+  arenaMusicOn = !!on;
+  try { localStorage.setItem(ARENA_MUSIC_KEY, arenaMusicOn ? '1' : '0'); } catch (_) {}
+  syncArenaMusicUI();
+  try {
+    if (typeof state !== 'undefined' && state && state.activeMode && state.activeMode !== 'role-play') {
+      if (arenaMusicOn) menuMusicResume(); else menuMusicPause();
+    } else if (menuMusicShouldPlay()) {
+      menuMusicResume();
+    }
+  } catch (_) {}
+}
+if (typeof document !== 'undefined') {
+  const aon = document.getElementById('btn-arenamusic-on');
+  const aoff = document.getElementById('btn-arenamusic-off');
+  if (aon) aon.addEventListener('click', () => setArenaMusic(true));
+  if (aoff) aoff.addEventListener('click', () => setArenaMusic(false));
+  syncArenaMusicUI();
 }
 // The arena maps (Overhaul, the Shooting Range and the Neon hall) can wear a
 // night look: darker sky and cooler light, plus falling rain around the camera.

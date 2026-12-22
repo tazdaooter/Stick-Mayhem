@@ -1584,12 +1584,6 @@
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
-    // the road crown the asphalt ribbon actually draws: 8 cm at the centre,
-    // 6 cm at 84% of the half width, 2 cm at the kerb (relative to its base)
-    function roadProfileH(lat) {
-      const t = Math.min(1, Math.abs(lat));
-      return t <= 0.84 ? lerp(0.08, 0.06, t / 0.84) : lerp(0.06, 0.02, (t - 0.84) / 0.16);
-    }
     function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv) {
       const n = pts.length;
       if (n < 2) return;
@@ -1637,7 +1631,9 @@
       }
     }
     rawStreets.forEach(function (st) {
-      const pts = st.pts;
+      // the ribbon follows the real hills: on a slope it is subdivided so the
+      // street surface is always the ground she stands on (no sinking)
+      const pts = followGround(st.pts);
       if (pts.length < 2) return;
       // every real street is drawn: a piece whose centreline lies over the
       // water is a real bridge span (3rd Ave, Willis Ave, RFK, the Harlem
@@ -2354,6 +2350,9 @@
           for (let q = 0; q < pieces && wallN < 420; q++) {
             const t = (q + 0.5) / pieces;
             const wx = a[0] + dx * t, wz = a[1] + dz * t;
+            // the street mouths at the shore: the bridge decks pass through
+            // here, so no sea wall or railing is ever across a bridge
+            if (onAnyRoad(wx, wz, SW + 1.2)) continue;
             const gy = worldGroundY(wx, wz);
             const yaw = Math.atan2(dx, dz) + Math.PI / 2;
             const seg = l / pieces + 0.25;
@@ -3260,7 +3259,48 @@
       }
     }
     if (!best) return 0;
-    return bd <= best.w / 2 ? 0.12 : 0.18;
+    if (bd <= best.w / 2) return 0.04 + roadProfileH(bd / (best.w / 2));
+    return 0.18;
+  }
+  // the road crown the asphalt ribbon actually draws: 8 cm at the centre,
+  // 6 cm at 84% of the half width, 2 cm at the kerb (relative to its base)
+  function roadProfileH(lat) {
+    const t = Math.min(1, Math.abs(lat));
+    return t <= 0.84 ? lerp(0.08, 0.06, t / 0.84) : lerp(0.06, 0.02, (t - 0.84) / 0.16);
+  }
+  // subdivide a street line wherever the real ground under it is not straight:
+  // flat stretches stay one segment, a slope or a bridge gets a sample every
+  // 3 m, so the road, sidewalk and paint ribbons always lie on the ground she
+  // stands on and never sink into the hills or hang over the shore
+  function followGround(pts) {
+    if (!pts || pts.length < 2) return pts || [];
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const l = Math.hypot(dx, dz);
+      if (l < 1e-4) continue;
+      const n = Math.max(1, Math.ceil(l / 3.0));
+      let straight = inLand(a[0], a[1]) && inLand(b[0], b[1]);
+      if (straight && n > 1) {
+        const ya = worldGroundY(a[0], a[1]), yb = worldGroundY(b[0], b[1]);
+        for (let k = 1; k < n; k++) {
+          const t = k / n;
+          const x = a[0] + dx * t, z = a[1] + dz * t;
+          if (!inLand(x, z)) { straight = false; break; }
+          const y = worldGroundY(x, z);
+          if (Math.abs(y - (ya + (yb - ya) * t)) > 0.02) { straight = false; break; }
+        }
+      } else if (n > 1) {
+        straight = false;
+      }
+      if (straight) { out.push(b); continue; }
+      for (let k = 1; k <= n; k++) {
+        const t = k / n;
+        out.push([a[0] + dx * t, a[1] + dz * t]);
+      }
+    }
+    return out;
   }
   function propBlocked(x, z, rr) {
     const list = R.props;
