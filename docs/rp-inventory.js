@@ -1207,6 +1207,8 @@
       if (!RP.ready && state.activeMode === 'role-play') boot();
       if (!RP.ready) return;
       if (state.activeMode === 'role-play') {
+        // she comes into the city with her hands empty (not a gun in them)
+        if (!RP.started) { RP.started = true; holsterAll(); }
         worldFrame();
         bindServer();
         syncAmmo();
