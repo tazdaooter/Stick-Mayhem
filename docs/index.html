@@ -2686,20 +2686,6 @@ function menuMusicEl() {
   const el = new Audio();
   el.preload = 'auto';
   el.volume = menuMusic.volume;
-  // phones ignore a media element's own volume (it is always the speaker
-  // volume), so the songs are routed through a gain when the audio context is
-  // there: the menu music sits at a sane level instead of full blast
-  const ctx = ensureAudio();
-  if (ctx && ctx.createMediaElementSource) {
-    try {
-      const src = ctx.createMediaElementSource(el);
-      const g = ctx.createGain();
-      g.gain.value = menuMusic.volume;
-      src.connect(g);
-      g.connect(ctx.destination);
-      menuMusic.gain = g;
-    } catch (_) {}
-  }
   el.addEventListener('ended', () => { menuMusicNext(); });
   el.addEventListener('error', () => {
     if (menuMusic.on) setTimeout(() => { menuMusicNext(); }, 800);
@@ -2709,6 +2695,23 @@ function menuMusicEl() {
 }
 function menuMusicShouldPlay() {
   return menuMusic.on && typeof state !== 'undefined' && !!state && !state.activeMode;
+}
+// Phones ignore a media element's own volume (it is always the speaker
+// volume). Once the audio context runs, the songs are routed through a gain so
+// the menu music sits at a sane level; until then the element plays on its own
+// so a song is never silent.
+function menuMusicRoute() {
+  if (menuMusic.gain || !menuMusic.el) return;
+  const ctx = audioCtx || ensureAudio();
+  if (!ctx || ctx.state !== 'running' || !ctx.createMediaElementSource) return;
+  try {
+    const src = ctx.createMediaElementSource(menuMusic.el);
+    const g = ctx.createGain();
+    g.gain.value = menuMusic.volume;
+    src.connect(g);
+    g.connect(ctx.destination);
+    menuMusic.gain = g;
+  } catch (_) {}
 }
 function menuMusicNext() {
   const tracks = menuMusicTracks();
@@ -2727,11 +2730,16 @@ function menuMusicNext() {
 }
 function menuMusicResume() {
   if (!menuMusicShouldPlay()) return;
+  try { ensureAudio(); } catch (_) {}
   const el = menuMusicEl();
-  if (el.src && !el.paused) return;
-  if (!el.src || el.ended || el.readyState === 0) { menuMusicNext(); return; }
-  const p = el.play();
-  if (p && p.catch) p.catch(() => {});
+  if (el.src && !el.paused) { menuMusicRoute(); return; }
+  if (!el.src || el.ended || el.readyState === 0) { menuMusicNext(); } else {
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+  // the context may come back a beat after the tap: route the song once it does
+  setTimeout(menuMusicRoute, 400);
+  setTimeout(menuMusicRoute, 1200);
 }
 function menuMusicPause() {
   const el = menuMusic.el;
