@@ -1741,8 +1741,8 @@
       // sidewalks: two raised kerb strips either side of the carriageway, with
       // the middle dropped below the road so the asphalt and its paint show
       const Wtot = st.w + SW * 2, rr = st.w / (2 * Wtot);
-      const walkProfSt = [[-0.5, -0.06], [-rr - 0.015, 0.16], [-rr, 0.02],
-        [rr, 0.02], [rr + 0.015, 0.16], [0.5, -0.06]];
+      const walkProfSt = [[-0.5, -0.06], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.02],
+        [rr, 0.02], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, -0.06]];
       for (let ri = 0; ri < runs.length; ri++) {
         if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0, true);
       }
@@ -3342,7 +3342,10 @@
         const h0 = lerp(br.yA, br.yB, k0 / n) + Math.sin((k0 / n) * Math.PI) * 1.4;
         const h1 = lerp(br.yA, br.yB, (k0 + 1) / n) + Math.sin(((k0 + 1) / n) * Math.PI) * 1.4;
         const ys = lerp(h0, h1, kf);
-        return ys + (off <= br.rh ? 0.12 : 0.18);
+        // the deck's road and sidewalk exactly as the two ribbons draw them
+        const top = off <= br.rh ? 0.04 + roadProfileH(off / br.rh)
+          : 0.02 + walkProfileH(off / (br.w - 0.4), { w: br.rh * 2 });
+        return ys + top;
       }
     }
     return null;
@@ -3369,10 +3372,33 @@
         if (d < bd) bd = d;
       }
       if (bd >= st.w / 2 + SW) continue;
-      const h = bd <= st.w / 2 ? 0.04 + roadProfileH(bd / (st.w / 2)) : 0.18;
+      let h;
+      if (bd <= st.w / 2) {
+        h = 0.04 + roadProfileH(bd / (st.w / 2));
+      } else {
+        // the sidewalk ribbon exactly as it is drawn at this lateral offset:
+        // the same profile and the same 2 cm lift as the sidewalk mesh, so
+        // she stands flat on the concrete slab and down its outer bevel
+        h = 0.02 + walkProfileH(bd / (st.w + SW * 2), st);
+      }
       if (h > top) top = h;
     }
     return top;
+  }
+  // the sidewalk ribbon's own profile at lateral lat = distance / full width
+  // (0 = the road centre, 0.5 = the outer edge): the road edge at 2 cm, the
+  // kerb rising 14 cm at the road edge, the slab easing 16 -> 12 cm, and the
+  // outer 17 cm bevel down to below the kerb — the exact profile the
+  // sidewalk mesh is drawn with, so the walk height and the drawn concrete
+  // are the same surface
+  function walkProfileH(lat, st) {
+    const Wtot = st.w + SW * 2;
+    const rr = st.w / (2 * Wtot);
+    const l = Math.min(0.5, Math.abs(lat));
+    if (l <= rr) return 0.02;
+    if (l <= rr + 0.015) return lerp(0.02, 0.16, (l - rr) / 0.015);
+    if (l <= 0.46) return lerp(0.16, 0.12, (l - rr - 0.015) / Math.max(1e-6, 0.46 - rr - 0.015));
+    return lerp(0.12, -0.06, (l - 0.46) / 0.04);
   }
   // the road crown the asphalt ribbon actually draws: 8 cm at the centre,
   // 6 cm at 84% of the half width, 2 cm at the kerb (relative to its base)
