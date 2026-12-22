@@ -113,10 +113,12 @@
     return p && p.x > 2900 && p.z > 2900;
   }
 
-  window.RPWorld = {
+  const API = {
     on: on, emit: emit, send: send, attach: attach, detach: detach,
-    online: isOnline, me: me, players: players, nearestPlayer: nearestPlayer,
-    sameRoom: sameRoom,
-    state: W
+    isOnline: isOnline, me: me, players: players, nearestPlayer: nearestPlayer,
+    sameRoom: sameRoom, state: W
   };
+  // RPWorld.online is a plain true/false the RP modules check every frame
+  Object.defineProperty(API, 'online', { get: function () { return isOnline(); }, enumerable: true });
+  window.RPWorld = API;
 })();

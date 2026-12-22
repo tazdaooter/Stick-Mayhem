@@ -334,12 +334,14 @@
     .rp-close { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(30, 32, 38, 0.9); color: #d9d3c4;
       border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.8px; padding: 5px 9px; cursor: pointer; }
     .rp-close + .rp-close { margin-left: 5px; }
-    #rp-enter-btn { display: none; }
+    #rp-enter-btn { display: none; align-items: center; justify-content: center; }
     /* the old bottom-centre prompt is gone: interaction is a regular HUD button */
     #nyc-prompt { display: none !important; }
     .rp-enter-btn { display: none; flex-direction: column; align-items: center; justify-content: center; }
     .rp-enter-btn.on { display: flex; }
-    .rp-enter-btn span { font-size: 9px; letter-spacing: 0.6px; text-align: center; line-height: 1.1; max-width: 60px; }
+    #rp-enter-btn { left: calc(160px + env(safe-area-inset-left, 0px)); top: calc(24px + env(safe-area-inset-top, 0px));
+      width: 88px; height: 44px; border-radius: 14px; padding: 3px 6px; }
+    #rp-enter-btn span { font-size: 8px; letter-spacing: 0.4px; text-align: center; line-height: 1.1; max-width: 80px; }
     #rp-cash { position: fixed; right: 14px; top: 44px; z-index: 30; font-size: 11px; font-weight: 800; letter-spacing: 1px;
       color: #9fe08a; text-shadow: 0 1px 3px #000; display: none; pointer-events: none; }
     body.in-match.rp-cash #rp-cash { display: block; }
@@ -1053,7 +1055,20 @@
       const cached = RPWorld.state.lastBox && RPWorld.state.lastBox['box:' + id];
       if (cached && Array.isArray(cached.slots)) RP.box.slots = cached.slots;
     } else {
-      RP.box = { title: title, sub: sub, slots: (slots || new Array(8).fill(null)), kind: kind, maxW: 80, server: false };
+      let localSlots = slots;
+      if (!localSlots || kind === 'dumpster') {
+        // an offline test city: the dumpster still holds its loot (own copy)
+        localSlots = new Array(8).fill(null);
+        if (kind === 'dumpster') {
+          if (Math.random() < 0.45) {
+            const g = GUN_IDS[Math.floor(Math.random() * GUN_IDS.length)];
+            localSlots[Math.floor(Math.random() * 8)] = makeGunItem(g);
+          }
+          if (Math.random() < 0.3) localSlots[2 + Math.floor(Math.random() * 5)] = { uid: newUid('bd'), id: 'bandage', count: 1 };
+          if (Math.random() < 0.25) localSlots[1 + Math.floor(Math.random() * 6)] = { uid: newUid('lt'), id: 'lighter', count: 1 };
+        }
+      }
+      RP.box = { title: title, sub: sub, slots: localSlots, kind: kind, maxW: 80, server: false };
     }
     RP.open = true;
     render();
