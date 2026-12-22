@@ -899,6 +899,20 @@ class RpWorld {
   }
 
   // ---- social feed (Twitter / Instagram) + DMs ----------------------------
+  // every player owns one real New York phone number, kept for good: the same
+  // number on every visit (212 / 917 / 646 / 347 / 929)
+  phoneOf(key) {
+    const p = this.player(key);
+    if (typeof p.phone !== "string" || !p.phone) {
+      const h = Math.abs(hashStr("nyc-phone|" + key));
+      const area = ["212", "917", "646", "347", "929"][h % 5];
+      const mid = 200 + ((h >> 3) % 800);
+      const last = 1000 + ((h >> 7) % 9000);
+      p.phone = area + "-" + String(mid).padStart(3, "0") + "-" + String(last).slice(0, 4);
+      worldDirty = true;
+    }
+    return p.phone;
+  }
   profileOf(key) {
     const s = this.store().social;
     const name = this.nameOf(key);
@@ -911,6 +925,7 @@ class RpWorld {
       };
     }
     pr.name = name;
+    pr.phone = this.phoneOf(key);
     return pr;
   }
   postOut(p) {
@@ -918,7 +933,7 @@ class RpWorld {
     const key = p.by;
     const pr = this.profileOf(key);
     return {
-      id: p.id, by: key, name: pr.name, handle: pr.handle, avatar: pr.avatar,
+      id: p.id, by: key, name: pr.name, handle: pr.handle, phone: pr.phone, avatar: pr.avatar,
       text: p.text, img: p.img || "", at: p.at,
       likes: Object.keys(p.likes || {}).length,
       liked: false,
@@ -1038,7 +1053,7 @@ class RpWorld {
         const pr = this.profileOf(k);
         people.push({
           sid: c.sessionId, key: k, name: pl ? pl.name : pr.name,
-          handle: pr.handle, avatar: pr.avatar, x: pl ? pl.x : 0, z: pl ? pl.z : 0
+          handle: pr.handle, avatar: pr.avatar, phone: this.phoneOf(k), x: pl ? pl.x : 0, z: pl ? pl.z : 0
         });
       }
       this.send(client, "soc", { op: "people", people: people });

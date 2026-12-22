@@ -48,7 +48,7 @@
   const P = {
     open: false, screen: 'lock', app: 'home', appStack: [],
     instaLive: false, camFlash: false, camZoom: 1,
-    people: [], feed: [], follows: [], me: { handle: '@newyorker', bio: '', avatar: 0 },
+    people: [], feed: [], follows: [], me: { handle: '@newyorker', bio: '', avatar: 0, phone: '' },
     threads: {}, thread: '', dmAcc: 0,
     photos: [], camMode: 'back', camLast: null, camOn: false, camAcc: 0,
     liveOn: false, liveAcc: 0, liveFrames: {}, liveComments: [], liveJpg: null,
@@ -348,16 +348,35 @@
     render();
   }
   function loadPeopleLocal() {
-    // offline test: the local bots stand in as the people in the city
+    // offline test: the local bots stand in as the people in the city, each
+    // with their own number (and so does she)
     const out = [];
+    const h = myKeyHash();
+    const area = ['212', '917', '646', '347', '929'][h % 5];
+    const num = area + '-' + String(200 + ((h >> 3) % 800)).padStart(3, '0') + '-' + String(1000 + ((h >> 7) % 9000)).slice(0, 4);
+    if (!P.me.phone) P.me.phone = num;
     if (typeof targets !== 'undefined' && targets) {
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
         const n = (t && t.userData && t.userData.name) || ('PLAYER ' + (i + 1));
-        out.push({ sid: 'local' + i, key: 'local' + i, name: n, handle: '@' + n.toLowerCase().replace(/[^a-z0-9]/g, ''), avatar: i % 6, x: 0, z: 0 });
+        out.push({ sid: 'local' + i, key: 'local' + i, name: n,
+          handle: '@' + n.toLowerCase().replace(/[^a-z0-9]/g, ''), avatar: i % 6,
+          phone: '212-555-01' + String(10 + i).slice(-2), x: 0, z: 0 });
       }
     }
     P.people = out;
+  }
+  function myKeyHash() {
+    let key = 'local';
+    try { if (typeof smDeviceId === 'function') key = smDeviceId() || 'local'; } catch (_) {}
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return Math.abs(h | 0);
+  }
+  function myNumber() { return (P.me && P.me.phone) ? P.me.phone : 'NO NUMBER YET'; }
+  function phoneOfSid(sid) {
+    const p = P.people.find((x) => x.sid === sid);
+    return p && p.phone ? p.phone : '';
   }
 
   // ---- the game view (camera + live) ------------------------------------------
@@ -441,7 +460,9 @@
   function liveFrame() {
     if (!P.liveOn) return;
     const img = grabGame(180, 0.42);
-    if (img) { P.liveJpg = img; send('live', { on: 1, jpg: img }); }
+    if (!img) return;
+    P.liveJpg = img;
+    if (!send('live', { on: 1, jpg: img }) && P.open && P.screen === 'app' && P.app === 'instagram' && P.instaLive) livePaint();
   }
 
   // ---- music -----------------------------------------------------------------
@@ -748,8 +769,13 @@
   }
   function livePaint() {
     const img = $('ph-live-img');
-    if (!img) return;
     const keys = Object.keys(P.liveFrames);
+    // her own broadcast (it works offline too) or the newest live from the city
+    if (P.liveJpg && (P.liveOn || !keys.length)) {
+      if (img && img.getAttribute('src') !== P.liveJpg) img.src = P.liveJpg;
+      return;
+    }
+    if (!img) return;
     if (!keys.length) return;
     let best = null;
     for (let i = 0; i < keys.length; i++) {
@@ -907,13 +933,14 @@
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       rows += `<div class="ph-row"><span data-contact="${esc(p.sid)}">${avatar(p.name, p.avatar || i)}</span>
-        <div class="ph-grow" data-contact="${esc(p.sid)}"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.handle || '@newyorker')} · ONLINE</div></div>
+        <div class="ph-grow" data-contact="${esc(p.sid)}"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.phone || p.handle || '@newyorker')} · ONLINE</div></div>
         <button class="ph-btn" data-msg="${esc(p.sid)}">MSG</button>
         <button class="ph-btn hot" data-call="${esc(p.sid)}">FACE</button></div>`;
     }
+    const mine = `<div class="ph-row" style="border:none"><div class="ph-grow"><div class="ph-sub">YOUR NUMBER</div><div class="ph-name">${esc(myNumber())}</div></div></div>`;
     if (!rows) rows = '<div class="ph-empty">NOBODY ELSE IS IN THE CITY RIGHT NOW</div>';
     return `<div class="ph-appview">${appBar('CONTACTS', '<button class="ph-btn" data-life-board="1">TOP</button><button class="ph-btn" data-soc-refresh="1">↻</button>')}
-      <div class="ph-scroll">${rows}</div></div>`;
+      ${mine}<div class="ph-scroll">${rows}</div></div>`;
   }
   function threadTitle(sid) {
     const p = P.people.find((x) => x.sid === sid);
@@ -957,9 +984,12 @@
     let grid = '';
     for (let i = 0; i < pics.length; i++) grid += `<img src="${pics[i].url}" data-photo="${i}">`;
     if (!grid) grid = '<div class="ph-empty">NO PHOTOS YET</div>';
-    return `<div class="ph-appview">${appBar('CAMERA', `<button class="ph-btn ${P.camFlash ? 'sel' : ''}" data-cam-flash="1">⚡ FLASH</button><button class="ph-btn" data-cam-zoom="1">${P.camZoom}x</button>`)}
+    return `<div class="ph-appview">${appBar('CAMERA', '')}
       <div class="ph-cam"><canvas id="ph-cam-canvas" width="600" height="340"></canvas>
         <div id="ph-cam-flash" style="position:absolute;inset:0;background:#fff;opacity:0;transition:opacity 0.1s;pointer-events:none"></div>
+        <div style="position:absolute;left:8px;top:8px;display:flex;gap:4px">
+          <button class="ph-flip" style="position:static" data-cam-flash="1">${P.camFlash ? '⚡ ON' : '⚡'}</button>
+          <button class="ph-flip" style="position:static" data-cam-zoom="1">${P.camZoom}x</button></div>
         <button class="ph-flip" data-cam-flip="1">${P.camMode === 'front' ? 'SELFIE' : 'REAR'}</button>
         <button class="ph-shutter" data-shutter="1"></button></div>
       <div class="ph-scroll" style="flex:none;max-height:30%;margin-top:6px">
@@ -1043,7 +1073,7 @@
     for (let i = 0; i < pl.length; i++) {
       const p = pl[i];
       rows += `<div class="ph-row">${avatar(p.name, p.avatar || i)}
-        <div class="ph-grow"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.handle || '')}</div></div>
+        <div class="ph-grow"><div class="ph-name">${esc(p.name)}</div><div class="ph-sub">${esc(p.phone || p.handle || '')}</div></div>
         <button class="ph-btn hot" data-call="${esc(p.sid)}">CALL</button></div>`;
     }
     if (!rows) rows = '<div class="ph-empty">NOBODY TO CALL RIGHT NOW</div>';
@@ -1294,8 +1324,10 @@
     });
     on('[data-live-toggle]', 'click', () => {
       if (P.liveOn) { stopBroadcast(); render(); return; }
-      if (!send('live', { on: 1, jpg: grabGame(180, 0.42) || '' })) { toast('LIVE NEEDS THE ONLINE CITY'); return; }
-      P.liveOn = true; P.liveAcc = 0;
+      const first = grabGame(180, 0.42) || '';
+      const sent = send('live', { on: 1, jpg: first });
+      P.liveOn = true; P.liveJpg = first || null; P.liveAcc = 0;
+      if (!sent) toast('LIVE ON THIS PHONE (OFFLINE)');
       render();
     });
     on('[data-live-comment]', 'click', () => {
@@ -1331,6 +1363,8 @@
 
   // ---- frame -------------------------------------------------------------------
   function frame(dt) {
+    // offline (or before the server answers): she still has her own number
+    if (!online() && !P.me.phone) loadPeopleLocal();
     // a FaceTime call's frames go out to the peer every ~0.7 s (the camera view)
     if (P.call && P.call.state === 'active' && P.call.peerSid) {
       P.call.frameT += dt || 0.016;
