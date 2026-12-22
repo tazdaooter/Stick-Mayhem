@@ -1378,12 +1378,12 @@
       skinTexture('textures/wood_door.jpg'),
       skinTexture('textures/wood_floor.jpg')
     ]).then(function (t) { t.push(glassCurtainTexture(), groundDetailTexture()); return t; });
-    const [land, water, rawBuildings, rawStreets, texes] = await Promise.all([
+    const [boroLand, waterBodies, rawBuildings, rawStreets, texes] = await Promise.all([
       loadLand(), loadWater().catch(function () { return []; }), loadBuildings(), loadStreets(), texP
     ]);
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
-    R.land = land; R.water = water; R.terrain = terrain; R.streets = rawStreets;
+    R.land = boroLand; R.water = waterBodies; R.terrain = terrain; R.streets = rawStreets;
     const root = new THREE.Group();
     root.name = 'nyc-roleplay';
     mapWorldGroup.add(root);
