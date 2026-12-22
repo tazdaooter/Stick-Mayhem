@@ -452,10 +452,64 @@
     render();
   }
   function stopBroadcast() {
+    // the broadcast audio closes with the video
+    if (P.liveOn || P.liveViewers) {
+      Object.keys(P.liveViewers || {}).forEach((sid) => {
+        const v = P.liveViewers[sid];
+        try { if (v && v.pc) v.pc.close(); } catch (_) {}
+      });
+      P.liveViewers = {};
+      if (P.liveStream) { P.liveStream.getTracks().forEach((t) => t.stop()); P.liveStream = null; }
+      P.liveAudio = false;
+    }
     if (!P.liveOn) return;
     P.liveOn = false;
     P.liveJpg = null;
     send('live', { on: 0 });
+  }
+  // the live's own sound: her mic goes to whoever watches her live, so they
+  // hear her like a FiveM live
+  function liveStartAudio() {
+    if (P.liveStream) return;
+    if (typeof RTCPeerConnection === 'undefined') return;
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return;
+    navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
+      if (!P.liveOn) { st.getTracks().forEach((t) => t.stop()); return; }
+      P.liveStream = st;
+      P.liveAudio = true;
+    }).catch(() => { toast('NO MIC FOR THE LIVE'); });
+  }
+  function liveStopWatchAudio() {
+    const w = P.watchAudio;
+    if (!w) return;
+    try { w.pc.close(); } catch (_) {}
+    if (w.audio) { try { w.audio.pause(); } catch (_) {} if (w.audio.parentNode) w.audio.parentNode.removeChild(w.audio); }
+    P.watchAudio = null;
+  }
+  function liveWatchAudio(sid) {
+    if (!sid || typeof RTCPeerConnection === 'undefined') return;
+    if (P.watchAudio && P.watchAudio.peer === sid) return;
+    liveStopWatchAudio();
+    const pc = new RTCPeerConnection({ iceServers: STUN });
+    const w = P.watchAudio = { peer: sid, pc: pc, audio: null };
+    pc.onicecandidate = (e) => {
+      if (e && e.candidate) send('sig', { to: sid, kind: 'live', call: 'cand', cand: e.candidate });
+    };
+    pc.ontrack = (e) => {
+      const st = (e.streams && e.streams[0]) ? e.streams[0] : null;
+      if (!st) return;
+      const a = document.createElement('audio');
+      a.autoplay = true; a.style.display = 'none';
+      document.body.appendChild(a);
+      w.audio = a;
+      try { a.srcObject = st; const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+    };
+    try {
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+      pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => {
+        send('sig', { to: sid, kind: 'live', call: 'offer', sdp: pc.localDescription.sdp });
+      }).catch(() => {});
+    } catch (_) {}
   }
   function liveFrame() {
     if (!P.liveOn) return;
@@ -680,7 +734,9 @@
   }
   function onSig(d) {
     if (!d || typeof d !== 'object') return;
-    if (String(d.kind || '') !== 'face') return;
+    const kind = String(d.kind || '');
+    if (kind === 'live') { onSigLive(d); return; }
+    if (kind !== 'face') return;
     const op = String(d.call || '');
     const from = String(d.from || '');
     if (!from) return;
@@ -719,6 +775,49 @@
       if (c.state === 'active') toast(op === 'end' ? 'CALL ENDED' : 'CALL DECLINED');
       callClear();
       if (P.open && P.app === 'facetime') render();
+    }
+  }
+  // the live's sound connection: the watcher offers, the broadcaster answers
+  // with her microphone, and the watcher plays it
+  function onSigLive(d) {
+    const from = String(d.from || '');
+    const op = String(d.call || '');
+    if (!from) return;
+    if (op === 'offer' && P.liveOn) {
+      if (typeof RTCPeerConnection === 'undefined') return;
+      if (!P.liveViewers) P.liveViewers = {};
+      if (P.liveViewers[from]) return;
+      const pc = new RTCPeerConnection({ iceServers: STUN });
+      const v = P.liveViewers[from] = { pc: pc };
+      pc.onicecandidate = (e) => {
+        if (e && e.candidate) send('sig', { to: from, kind: 'live', call: 'cand', cand: e.candidate });
+      };
+      const addMic = (st) => {
+        st.getTracks().forEach((t) => { try { pc.addTrack(t, st); } catch (_) {} });
+        pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }).then(() => pc.createAnswer()).then((a) => {
+          return pc.setLocalDescription(a).then(() => {
+            send('sig', { to: from, kind: 'live', call: 'answer', sdp: pc.localDescription.sdp });
+          });
+        }).catch(() => {});
+      };
+      if (P.liveStream) addMic(P.liveStream);
+      else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
+          if (!P.liveOn) { st.getTracks().forEach((t) => t.stop()); return; }
+          P.liveStream = st;
+          addMic(st);
+        }).catch(() => {});
+      }
+      return;
+    }
+    if (op === 'answer' && P.watchAudio && P.watchAudio.peer === from) {
+      try { P.watchAudio.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }).catch(() => {}); } catch (_) {}
+      return;
+    }
+    if (op === 'cand') {
+      const v = P.liveViewers && P.liveViewers[from];
+      const pc = v ? v.pc : ((P.watchAudio && P.watchAudio.peer === from) ? P.watchAudio.pc : null);
+      if (pc && pc.remoteDescription) { try { pc.addIceCandidate(d.cand).catch(() => {}); } catch (_) {} }
     }
   }
   function onLive(d) {
@@ -782,7 +881,12 @@
       const f = P.liveFrames[keys[i]];
       if (!best || f.at > best.at) best = f;
     }
-    if (best && img.getAttribute('src') !== best.jpg) img.src = best.jpg;
+    if (best) {
+      if (img && img.getAttribute('src') !== best.jpg) img.src = best.jpg;
+      // hear the live: connect to the broadcaster's microphone
+      const who = keys[keys.length - 1];
+      if (who) liveWatchAudio(who);
+    }
     const cw = $('ph-live-comments');
     if (cw) {
       cw.innerHTML = P.liveComments.map((c) => `<div class="ph-comment">${esc(c.text)}</div>`).join('');
@@ -1310,6 +1414,7 @@
     on('[data-insta-watch]', 'click', () => { P.instaLive = true; livePaint(); render(); });
     on('[data-insta-live-close]', 'click', () => {
       stopBroadcast();
+      liveStopWatchAudio();
       P.instaLive = false;
       render();
     });
@@ -1327,6 +1432,7 @@
       const first = grabGame(180, 0.42) || '';
       const sent = send('live', { on: 1, jpg: first });
       P.liveOn = true; P.liveJpg = first || null; P.liveAcc = 0;
+      liveStartAudio();
       if (!sent) toast('LIVE ON THIS PHONE (OFFLINE)');
       render();
     });
