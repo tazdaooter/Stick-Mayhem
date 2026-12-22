@@ -1970,7 +1970,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=29"></script>
+<script src="nyc-roleplay.js?v=30"></script>
 <script>
 
 let audioCtx = null;
@@ -6736,6 +6736,17 @@ const rigTmpB = new THREE.Matrix4();
 const rigTmpInv = new THREE.Matrix4();
 const rigTmpLocal = new THREE.Matrix4();
 const rigTmpHand = new THREE.Matrix4();
+const rigFootM = new THREE.Matrix4();
+const rigFootP = new THREE.Vector3();
+const rigHeadM = new THREE.Matrix4();
+const rigHeadP = new THREE.Vector3();
+const rigChestP = new THREE.Vector3();
+const rigNeckQ = new THREE.Quaternion();
+const rigNeckM = new THREE.Matrix4();
+const rigQChest = new THREE.Quaternion();
+const rigQHead = new THREE.Quaternion();
+const rigSpinQ = new THREE.Quaternion();
+const rigEuler = new THREE.Euler();
 const rigBoneL = {};
 ['hips', 'spine1', 'spine2', 'chest', 'neck', 'head',
   'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR',
@@ -6780,36 +6791,49 @@ function syncSkinnedCharacter(d) {
 
   const S = CHARACTER_SPEC;
 
-  // Torso (hips, spine1, spine2, chest): rigid with the torso pivot at
-  // y = 1.24, so the skinned torso shell and every shirt/backpack match.
+  // Spine chain: the lean, twist and roll are shared along hips, spine1,
+  // spine2 and chest (a real spine curves), not one rigid torso block
+  const spineSplit = { hips: 0.14, spine1: 0.4, spine2: 0.72, chest: 1 };
   ['hips', 'spine1', 'spine2', 'chest'].forEach((name) => {
     const yb = RIG_BONE_BIND_Y[name];
-    rigTorsoRigid.makeRotationFromQuaternion(torso.quaternion);
-    rigTmpV.set(0, yb - 1.24, 0).applyQuaternion(torso.quaternion);
+    rigSpinQ.identity().slerp(torso.quaternion, spineSplit[name]);
+    rigTorsoRigid.makeRotationFromQuaternion(rigSpinQ);
+    rigTmpV.set(0, yb - 1.24, 0).applyQuaternion(rigSpinQ);
     rigTorsoRigid.setPosition(rigTmpV.x, 1.24 + rigTmpV.y, rigTmpV.z);
     rigBoneL[name].copy(rigTorsoRigid);
   });
 
-  // Neck: the old neck sleeve stayed upright with the bodyRig.
-  rigBoneL.neck.identity().setPosition(0, RIG_BONE_BIND_Y.neck, 0);
+  // Neck and head: the neck takes part of the head's turn and tilt so the
+  // whole neck bends, then the head follows the head pivot fully
+  rigHeadM.copy(rigT0).multiply(headProxy.matrix);
+  rigHeadM.decompose(rigHeadP, rigQHead, rigTmpS);
+  rigBoneL.head.copy(rigHeadM);
+  rigQChest.setFromRotationMatrix(rigBoneL.chest);
+  rigChestP.setFromMatrixPosition(rigBoneL.chest);
+  rigNeckQ.copy(rigQChest).slerp(rigQHead, 0.45);
+  rigNeckM.makeRotationFromQuaternion(rigNeckQ);
+  rigTmpV.copy(rigChestP).lerp(rigHeadP, 0.5);
+  rigNeckM.setPosition(rigTmpV);
+  rigBoneL.neck.copy(rigNeckM);
 
-  // Head: rigid with the old head pivot at bodyRig (0, 0.82, 0).
-  rigBoneL.head.copy(rigT0).multiply(headProxy.matrix);
-
-  // Arms: shoulder pivot in the torso, shoulder rotation, elbow, hand.
-  function armChain(suffix, shoulderProxy, arm) {
+  // Arms: shoulder pivot in the torso, shoulder rotation, elbow, wrist turn
+  // and hand. The wrist bends a little on empty hands (never on a gun).
+  function armChain(suffix, shoulderProxy, arm, wristBend) {
     rigTmpA.multiplyMatrices(torso.matrix, shoulderProxy.matrix);   // shoulder in bodyRig
     rigTmpB.multiplyMatrices(rigTmpA, arm.rootPivot.matrix);          // shoulder pivot
     rigBoneL['arm' + suffix].copy(rigT0).multiply(rigTmpB);
     rigTmpA.multiplyMatrices(rigTmpB, arm.jointPivot.matrix);         // elbow
     rigBoneL['fore' + suffix].copy(rigT0).multiply(rigTmpA);
-    rigTmpHand.makeTranslation(0, -S.armLower, 0);                     // hand at the wrist
+    rigTmpHand.makeRotationFromEuler(rigEuler.set(wristBend || 0, 0, (wristBend || 0) * 0.6, 'XYZ'));
+    rigTmpHand.setPosition(0, -S.armLower, 0);                         // hand at the wrist
     rigBoneL['hand' + suffix].multiplyMatrices(rigBoneL['fore' + suffix], rigTmpHand);
   }
-  armChain('L', lsj, lt);
-  armChain('R', rsj, rt);
+  armChain('L', lsj, lt, d.gtaWristL);
+  armChain('R', rsj, rt, d.gtaWristR);
 
-  // Legs: hip pivot on bodyRig, then knee, then ankle.
+  // Legs: hip pivot on bodyRig, knee, ankle, and an ankle that keeps the
+  // foot flat on the floor through stance while it rolls with the calf in
+  // the swing (so the foot bone is driven, not rigid to the shin)
   function legChain(suffix, leg) {
     rigTmpB.copy(leg.rootPivot.matrix);                               // hip in bodyRig
     rigBoneL['thigh' + suffix].copy(rigT0).multiply(rigTmpB);
@@ -6817,6 +6841,11 @@ function syncSkinnedCharacter(d) {
     rigBoneL['calf' + suffix].copy(rigT0).multiply(rigTmpA);
     rigTmpHand.makeTranslation(0, -S.legLower, 0);                     // ankle
     rigBoneL['foot' + suffix].multiplyMatrices(rigBoneL['calf' + suffix], rigTmpHand);
+    rigTmpQ.setFromRotationMatrix(rigBoneL['calf' + suffix]);
+    rigSpinQ.identity().slerp(rigTmpQ, 0.4);
+    rigFootM.makeRotationFromQuaternion(rigSpinQ);
+    rigFootM.setPosition(rigFootP.setFromMatrixPosition(rigBoneL['foot' + suffix]));
+    setSkinnedBoneLocal(bones['foot' + suffix], rigBoneL['calf' + suffix], rigFootM);
   }
   legChain('L', ll);
   legChain('R', rl);
@@ -6834,6 +6863,20 @@ function syncSkinnedCharacter(d) {
   setSkinnedBoneLocal(bones.foreR, rigBoneL.armR, rigBoneL.foreR);
   setSkinnedBoneLocal(bones.handL, rigBoneL.foreL, rigBoneL.handL);
   setSkinnedBoneLocal(bones.handR, rigBoneL.foreR, rigBoneL.handR);
+  // Every remaining bone of the 24-bone rig: the mitten curls into a grip and
+  // the thumb wraps with it (open hand when empty), and the toe bone bends
+  // the front of the stump as the foot rolls off the floor
+  function setFingerBone(suffix, amount) {
+    const a = THREE.MathUtils.clamp(amount || 0, 0, 1);
+    const mitt = bones['mitt' + suffix], thumb = bones['thumb' + suffix];
+    if (mitt) mitt.quaternion.setFromEuler(rigEuler.set(-a * 1.15, 0, 0, 'XYZ'));
+    if (thumb) thumb.quaternion.setFromEuler(rigEuler.set(-a * 0.3, 0, (suffix === 'L' ? 1 : -1) * a * 0.75, 'XYZ'));
+  }
+  setFingerBone('L', d.gtaGripL);
+  setFingerBone('R', d.gtaGripR);
+  const toeL = bones.toeL, toeR = bones.toeR;
+  if (toeL) toeL.quaternion.setFromEuler(rigEuler.set(THREE.MathUtils.clamp(d.gtaToeL || 0, -0.7, 0.7), 0, 0, 'XYZ'));
+  if (toeR) toeR.quaternion.setFromEuler(rigEuler.set(THREE.MathUtils.clamp(d.gtaToeR || 0, -0.7, 0.7), 0, 0, 'XYZ'));
   setSkinnedBoneLocal(bones.thighL, rigBoneL.hips, rigBoneL.thighL);
   setSkinnedBoneLocal(bones.thighR, rigBoneL.hips, rigBoneL.thighR);
   setSkinnedBoneLocal(bones.calfL, rigBoneL.thighL, rigBoneL.calfL);
@@ -7445,6 +7488,11 @@ function applyGtaModeBody(d, dt) {
   d.fireKick = Math.max(0, fireKickNow - dt * 9);
   if (lsj) lsj.rotation.set(0, 0, 0);
   if (rsj) rsj.rotation.set(0, 0, 0);
+  // finger, thumb, toe and wrist bones: eased back to rest until the gait
+  // and the hold set them (every bone is driven, none left frozen)
+  d.gtaGripL = 0.18; d.gtaGripR = 0.25;
+  d.gtaToeL = 0; d.gtaToeR = 0;
+  d.gtaWristL = 0; d.gtaWristR = 0;
 
   // weapon pull-out / switch timer (behind the back -> out to the right -> carry)
   let switchFrac = -1;
@@ -7539,13 +7587,16 @@ function applyGtaModeBody(d, dt) {
   // grows with speed (walk short steps, run long) while the cadence stays at
   // the GTA run timing (about 0.52 s at run speed, 0.43 s at sprint).
   const runBlend = moving ? gtaSmooth01((speed - 3.2) / 2.2) : 0;
+  // the push off the back foot while getting up to speed (0..1)
+  const pushNow = THREE.MathUtils.clamp((d.gtaAccel || 0) / 6, -0.4, 1);
   // sideways steps exist only while aiming (the body faces the camera there);
   // free movement always walks forward in the travel direction
   const lateralOnly = moving && Math.abs(moveX) > 0.55 && Math.abs(moveZ) < 0.6;
-  // GTA full stride: a long run stride (up to 0.98 m half step) at the GTA
-  // cadence (0.53 s run, 0.46 s sprint); a walk keeps short steps
-  const strideTarget = THREE.MathUtils.clamp(speed * (0.17 - 0.06 * runBlend), 0.06, 0.98);
-  let stanceFrac = 0.6 - 0.2 * runBlend;
+  // GTA full stride with a longer step: half stride up to 1.1 m at a run and a
+  // shorter planted part (0.34 of the cycle) so the flight beat and the push
+  // read; a walk keeps its short steps at 0.6 stance
+  const strideTarget = THREE.MathUtils.clamp(speed * (0.17 - 0.055 * runBlend), 0.06, 1.1);
+  let stanceFrac = 0.6 - 0.26 * runBlend;
   let strideNow = strideTarget;
   if (ads || crouch) { stanceFrac = 0.58; strideNow = Math.min(strideNow, 0.42); }
   // a sideways shuffle takes short steps so the legs never scissor
@@ -7576,6 +7627,7 @@ function applyGtaModeBody(d, dt) {
   // hips 0.02 m above the pelvis, so standing straight needs the pelvis at
   // 0.95 m (legs were 0.88: that left the knees bent 44 degrees at rest)
   let pelvisY = 0.95;
+  let bodyZ = 0;
   let leanX = 0.03;
   let leanZ = 0;
   let torsoPitch = 0.02;
@@ -7617,7 +7669,10 @@ function applyGtaModeBody(d, dt) {
     const dip = (1 - bounce) * 0.5;
     pelvisY = 0.945 - dip * (0.045 * speedFactor + 0.01 * runBlend);
     leanX = 0.04 + 0.10 * speedFactor + 0.04 * runScale +
-      THREE.MathUtils.clamp((d.gtaAccel || 0) * 0.012, -0.09, 0.13);
+      THREE.MathUtils.clamp((d.gtaAccel || 0) * 0.012, -0.09, 0.13) +
+      0.07 * Math.max(0, pushNow);
+    // the body drives ahead of the feet while pushing and at full run
+    bodyZ = 0.03 * Math.max(0, pushNow) + 0.012 * speedFactor + 0.006 * runScale;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.02, -0.14, 0.14) +
       THREE.MathUtils.clamp((d.gtaTurnRate || 0) * 0.07, -0.12, 0.12);
     torsoPitch = 0.02 + 0.05 * speedFactor + 0.02 * runScale;
@@ -7658,7 +7713,7 @@ function applyGtaModeBody(d, dt) {
   leanX += 0.04 * swBehind;
   bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, pelvisY, k);
   bodyRig.position.x = THREE.MathUtils.lerp(bodyRig.position.x, 0, k);
-  bodyRig.position.z = THREE.MathUtils.lerp(bodyRig.position.z, 0, k);
+  bodyRig.position.z = THREE.MathUtils.lerp(bodyRig.position.z, bodyZ, k);
   gtaLerpRot(bodyRig, leanX, pelvisYaw, leanZ, k);
   gtaLerpRot(torso, torsoPitch, torsoYaw, torsoRoll, k);
   if (headP) gtaLerpRot(headP, headPitch, headYaw, 0, k);
@@ -7693,6 +7748,9 @@ function applyGtaModeBody(d, dt) {
     const liftShown = liftAmp * (0.4 + 0.6 * swingScale);
     const liftL = gaitLegLift(u, liftShown, stanceFrac);
     const liftR = gaitLegLift(u + 0.5, liftShown, stanceFrac);
+    // the toe bends the front of the foot as it pushes off and clears the floor
+    d.gtaToeL = 0.55 * THREE.MathUtils.clamp(liftL / 0.18, 0, 1.2);
+    d.gtaToeR = 0.55 * THREE.MathUtils.clamp(liftR / 0.18, 0, 1.2);
     gtaPlaceFoot(d, ll, -1, zL, liftL, -0.11 + xL, kLeg);
     gtaPlaceFoot(d, rl, 1, zR, liftR, 0.11 + xR, kLeg);
   } else {
@@ -7849,6 +7907,19 @@ function applyGtaModeBody(d, dt) {
   gtaLerpRot(la.jointPivot, gE, gEY, gEZ, k);
   gtaLerpRot(ra.rootPivot, oX, oY, oZ, k);
   gtaLerpRot(ra.jointPivot, oE, 0, 0, k);
+  // ---- hands and wrists (the finger and wrist bones follow the hold) ----
+  // the gun hand closes on the grip, the off hand closes on the foregrip of a
+  // primary while aiming/firing and on the magazine while reloading; empty
+  // hands stay relaxed and the wrists bend a little with the swing
+  const holdingNow = !!(d.gunMesh && d.gunHolder && d.gunHolder.visible) || !!d.aiUsingKnife;
+  const shootingNow = !!(aimW > 0.1 || hipW > 0.1 || firingNow);
+  const twoNow = longGunNow && !d.aiUsingKnife && (aimW > 0.15 || hipW > 0.35 || firingNow);
+  d.gtaGripL = d.aiUsingKnife ? 0.9 : (holdingNow ? 0.88 : 0.18);
+  d.gtaGripR = (twoNow || reloadReach > 0.05) ? 0.8 : 0.25;
+  // the wrist stays straight on the gun hand whenever she is shooting or
+  // aiming, and on the off hand while it is on the gun; empty hands relax
+  d.gtaWristL = holdingNow ? (shootingNow ? 0 : s * 0.05 * swingScale) : s * 0.18 * swingScale;
+  d.gtaWristR = (twoNow || reloadReach > 0.05) ? 0 : -s * 0.18 * swingScale * (1 - aimW);
 
   // the gun rides in her right hand (leftArm): its grip point sits in the palm
   // and the barrel follows the forearm with a stable, natural roll. During a
