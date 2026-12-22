@@ -52,7 +52,7 @@
     threads: {}, thread: '', dmAcc: 0,
     photos: [], camMode: 'back', camLast: null, camOn: false, camAcc: 0,
     liveOn: false, liveAcc: 0, liveFrames: {}, liveComments: [], liveJpg: null,
-    faceStuck: false, camGallery: false, liveLikes: 0, liveLiked: false, liveSub: false,
+    faceStuck: false, camGallery: false, liveLikes: 0, liveLiked: false, liveSub: false, faceNear: 0.08, faceFov: 78,
     call: { state: 'idle' },
     wp: null, mapAcc: 0, mapCanvas: null, mapView: null,
     musicIdx: 0, musicOn: false, audio: null, musicList: [],
@@ -406,7 +406,7 @@
     endCall(true);
     stopBroadcast();
     P.camOn = false;
-    P.faceStuck = false;
+    if (P.faceStuck) { P.faceStuck = false; releaseSelfieCamera(); }
     P.camGallery = false;
     P.open = false;
     if (root) root.classList.remove('open');
@@ -636,6 +636,21 @@
       camera.updateMatrixWorld(true);
       return true;
     } catch (_) { return false; }
+  }
+  // the selfie lens just closed (flipped to the rear lens, left the camera or
+  // closed the phone): give the game's camera back exactly as the game keeps
+  // it — the game only ever sets its position and its roll, never its turning,
+  // so the face camera's aim is cleared here (or the whole view stays turned)
+  function releaseSelfieCamera() {
+    if (typeof camera === 'undefined' || !camera) return;
+    try {
+      camera.quaternion.set(0, 0, 0, 1);
+      if (camera.rotation) camera.rotation.set(0, 0, 0);
+      if (P.faceNear) camera.near = P.faceNear;
+      if (P.faceFov) camera.fov = P.faceFov;
+      if (camera.updateProjectionMatrix) camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+    } catch (_) {}
   }
   function cameraFrame() {
     // the viewfinder: the real game camera for the rear lens, her face for
@@ -2013,7 +2028,7 @@
     }
     if (!P.open) {
       // the phone still listens for calls and banners while it is in her pocket
-      P.faceStuck = false;
+      if (P.faceStuck) { P.faceStuck = false; releaseSelfieCamera(); }
       if (P.call.state === 'incoming' || P.call.state === 'active') { /* keep */ }
       return;
     }
@@ -2021,7 +2036,20 @@
     if (timeEl && P.at > 1) { P.at = 0; timeEl.textContent = timeStr(); }
     // the GTA-style selfie camera: on the front lens the game camera is held
     // stuck in front of her face every frame (camera app, live, FaceTime)
-    P.faceStuck = selfieOn() && stickSelfieCamera();
+    const wantStick = selfieOn();
+    if (wantStick && !P.faceStuck) {
+      // remember the game camera's own lens and near plane, to hand them back
+      P.faceNear = camera.near;
+      P.faceFov = camera.fov;
+    }
+    if (wantStick) {
+      P.faceStuck = stickSelfieCamera();
+    } else if (P.faceStuck) {
+      // flipped to the rear lens (or left the camera): hand the game camera
+      // back exactly as the game keeps it, or the whole view stays turned
+      P.faceStuck = false;
+      releaseSelfieCamera();
+    }
     if (P.screen === 'app' && P.app === 'camera') {
       P.camAcc += dt || 0.016;
       if (P.camAcc > 0.35) { P.camAcc = 0; cameraFrame(); }
