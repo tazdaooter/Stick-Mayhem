@@ -1970,7 +1970,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=31"></script>
+<script src="nyc-roleplay.js?v=32"></script>
 <script>
 
 let audioCtx = null;
@@ -7253,10 +7253,16 @@ function gaitLegZ(u, stride, stanceFrac) {
 }
 function gaitLegLift(u, liftAmp, stanceFrac) {
   u = ((u % 1) + 1) % 1;
-  if (u < stanceFrac) return 0;
+  if (u < stanceFrac) {
+    // the heel lifts off just before toe-off (the push off the back foot)
+    const k = u / stanceFrac;
+    return liftAmp * 0.22 * gtaSmooth01((k - 0.84) / 0.16);
+  }
   const k = (u - stanceFrac) / (1 - stanceFrac);
-  // the heel kicks up early in the swing and comes down for the contact
-  return liftAmp * Math.sin(Math.PI * Math.pow(k, 0.8)) * (1 - 0.45 * k * k);
+  // the heel kicks up early in the swing (high knee fold) and comes down to
+  // meet the floor at the contact
+  return liftAmp * Math.sin(Math.PI * Math.pow(k, 0.72)) * (1 - 0.3 * k * k) +
+    liftAmp * 0.22 * (1 - gtaSmooth01(k / 0.16));
 }
 
 function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
@@ -7633,7 +7639,9 @@ function applyGtaModeBody(d, dt) {
   const runScale = moving ? Math.min(1, speed / 6.5) : 0;
   d.gtaMoveBlend = THREE.MathUtils.lerp(d.gtaMoveBlend || 0, moving ? 1 : 0, Math.min(1, 10 * dt));
   const strideAmp = d.gtaMoveBlend * strideNow;
-  const liftAmp = d.gtaMoveBlend * THREE.MathUtils.clamp(strideNow * 0.38, 0.04, 0.36);
+  // the run folds the leg harder: the heel kicks up higher toward the hip
+  // (a bigger knee bend) at run speeds, while a walk keeps a light lift
+  const liftAmp = d.gtaMoveBlend * THREE.MathUtils.clamp(strideNow * (0.34 + 0.14 * runBlend), 0.04, 0.42);
 
   // ---- body core: pelvis drop, forward lean, chest twist ----
   // the legs are 0.48 + 0.46 m with the ankle 0.03 m off the floor and the
