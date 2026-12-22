@@ -1355,7 +1355,7 @@
       <div class="menu-title">SKINS</div>
       <div class="settings-category">
         <div class="category-heading">GENDER</div>
-        <div class="category-desc" id="gender-note">Boy: dark lips. Girl: rose lips.</div>
+        <div class="category-desc" id="gender-note">Boy: lips in your body color. Girl: rose lips.</div>
         <div class="mode-toggle-group">
           <button id="btn-gender" class="mode-opt-btn" type="button">BOY</button>
         </div>
@@ -22609,9 +22609,6 @@ function dressCharacter(character, look) {
   const key = JSON.stringify(L);
   if (d.lookKey === key) return;
   d.lookKey = key;
-  // the GENDER slot: a girl wears rose lips, a boy keeps the plain dark line
-  const lips = d.skinnedRig && d.skinnedRig.char && d.skinnedRig.char.lipsMat;
-  if (lips) lips.color.setHex(L.gender === 'girl' ? 0xe0607a : 0x161616);
   (d.extras || []).forEach((m) => m.parent && m.parent.remove(m));
   d.extras = [];
 
@@ -22627,6 +22624,12 @@ function dressCharacter(character, look) {
     if (role === 'body') o.material.color.setHex(ownColor != null ? ownColor : (magma ? MAGMA.rock : base.body));
     if (role === 'trim') o.material.color.setHex(ownColor != null ? ownColor : (magma ? MAGMA.rockDark : base.trim));
   });
+  // the GENDER slot: a girl wears rose lips, a boy's lips take whatever color
+  // his body is in right now (the COLOR slot, the default tone or Magma rock)
+  const lips = d.skinnedRig && d.skinnedRig.char && d.skinnedRig.char.lipsMat;
+  if (lips) {
+    lips.color.setHex(L.gender === 'girl' ? 0xe0607a : (ownColor != null ? ownColor : (magma ? MAGMA.rock : base.body)));
+  }
 
   const add = (parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
     const mesh = new THREE.Mesh(geo, mat);
