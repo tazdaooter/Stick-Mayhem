@@ -1174,6 +1174,17 @@
     .sm-play-btn { padding: 10px 12px; font-size: 15px; }
   }
 
+  /* Role Play: STICKPODS turns the shuffled songs in her ears on or off */
+  #btn-stickpods {
+    left: calc(160px + env(safe-area-inset-left, 0px)); top: calc(124px + env(safe-area-inset-top, 0px));
+    width: 88px; height: 44px; border-radius: 14px; padding: 3px 6px; display: none;
+    align-items: center; justify-content: center;
+    font-size: 8px; font-weight: 800; letter-spacing: 0.5px;
+    border-color: #7a5ad0; color: #7a5ad0;
+  }
+  body.rp-map.in-match #btn-stickpods { display: flex; }
+  body.no-touch #btn-stickpods { display: none !important; }
+  #btn-stickpods.off { background: rgba(229, 226, 218, 0.6); color: #5a564e; box-shadow: none; }
   /* controller navigation: the button the gamepad cursor is on */
   button.gp-focus {
     outline: 3px solid #ffd75e;
@@ -1719,6 +1730,7 @@
   <div id="btn-emote" class="touch-btn hud-movable">EMOTE</div>
   <div id="btn-voice" class="touch-btn hud-movable">TALK</div>
   <div id="btn-passblunt" class="touch-btn hud-movable">PASS BLUNT</div>
+  <div id="btn-stickpods" class="touch-btn hud-movable off">STICKPODS</div>
   <div id="btn-inspect" class="touch-btn hud-movable">INSPECT</div>
   <div id="btn-reload" class="touch-btn hud-movable">RLD</div>
   <div id="btn-grapple" class="touch-btn hud-movable">HOOK 2</div>
@@ -2644,7 +2656,9 @@ const MENU_MUSIC_KEY = 'sketch_fps_menu_music_v1';
 // the songs that ship with the game; music/songs.json can add or replace them
 const MENU_MUSIC_FILES = [
   'music/aint-nun.mp3', 'music/my-everything.mp3',
-  'music/belt-boys.mp3', 'music/funtime.mp3'
+  'music/belt-boys.mp3', 'music/funtime.mp3',
+  'music/in-the-party.mp3', 'music/boo.mp3',
+  'music/no-hands.mp3', 'music/bodies-in-boxes.mp3'
 ];
 const menuMusic = {
   el: null, gain: null, tracks: null, order: [], at: 0, lastTrack: -1,
@@ -2705,16 +2719,38 @@ function menuMusicEl() {
   menuMusic.el = el;
   return el;
 }
+// ---- arena music: the songs play by themselves in every arena match ------
+// Shuffled like the menu (every song once, then a fresh shuffle, never the
+// same song twice in a row) and heard as if it came from a speaker on the
+// map: quieter and duller the further you are from that speaker and panned to
+// the side of you it stands on. It is yours alone — no other player hears it
+// — and an arena match never turns it off. Role Play keeps its own sound:
+// there the shuffled songs play in her ears only while STICKPODS (a Role Play
+// HUD button) is on.
+const POD_MUSIC_KEY = 'sketch_fps_pod_music_v1';
+const podMusic = { on: false };
+try { podMusic.on = localStorage.getItem(POD_MUSIC_KEY) === '1'; } catch (_) {}
+const arenaMusic = {
+  speaker: null, prop: null, distGain: null, lowpass: null, panner: null
+};
+function arenaOn() {
+  try { return !!(state && state.activeMode && state.activeMode !== 'role-play'); } catch (_) { return false; }
+}
 function menuMusicShouldPlay() {
-  if (!menuMusic.on) return false;
   // the menu music block is built before the game state exists: no music
   // until the state is there (the load retries and the title screen start it)
   try {
-    if (!state || state.activeMode) return false;
+    if (!state) return false;
+    if (state.activeMode) {
+      // Role Play: nothing unless STICKPODS is on (the songs in her ears)
+      if (state.activeMode === 'role-play') return !!podMusic.on;
+      // every arena match plays the shuffled songs by itself
+      return true;
+    }
   } catch (_) {
     return false;
   }
-  return true;
+  return menuMusic.on;
 }
 // Phones ignore a media element's own volume (it is always the speaker
 // volume). Once the audio context runs, the songs are routed through a gain so
@@ -2729,9 +2765,124 @@ function menuMusicRoute() {
     const g = ctx.createGain();
     g.gain.value = menuMusic.volume;
     src.connect(g);
-    g.connect(ctx.destination);
     menuMusic.gain = g;
+    // the speaker chain: gain -> distance gain -> dull low-pass when far
+    // -> panner (which side of you the speaker is on) -> speakers. The menu
+    // and STICKPODS leave it straight and clear (gain 1, 20 kHz, pan 0);
+    // in an arena match the speaker on the map sets them every frame
+    let tail = g;
+    const dg = ctx.createGain();
+    dg.gain.value = 1;
+    tail.connect(dg);
+    arenaMusic.distGain = dg;
+    tail = dg;
+    if (ctx.createBiquadFilter) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 20000;
+      lp.Q.value = 0.7;
+      tail.connect(lp);
+      arenaMusic.lowpass = lp;
+      tail = lp;
+    }
+    if (ctx.createStereoPanner) {
+      const pn = ctx.createStereoPanner();
+      pn.pan.value = 0;
+      tail.connect(pn);
+      arenaMusic.panner = pn;
+      tail = pn;
+    }
+    tail.connect(ctx.destination);
   } catch (_) {}
+}
+// the speaker on the map: a loudspeaker on a pole at the middle of the
+// arena — the music is heard from there, never in her ear
+function placeArenaSpeaker(mapKey) {
+  arenaMusic.speaker = null;
+  arenaMusic.prop = null;
+  if (!mapKey || mapKey === 'roleplay' || mapKey === 'role-play') return;
+  let sx = 0, sz = 0;
+  const pts = (typeof FFA_SPAWN_POINTS !== 'undefined') ? FFA_SPAWN_POINTS[mapKey] : null;
+  if (Array.isArray(pts) && pts.length) {
+    let ax = 0, az = 0, n = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!Array.isArray(p)) continue;
+      ax += +p[0] || 0; az += +p[1] || 0; n++;
+    }
+    if (n) { sx = ax / n; sz = az / n; }
+  }
+  let baseY = 0;
+  try { baseY = (typeof getSupportHeightAtPoint === 'function') ? getSupportHeightAtPoint(sx, sz, 0.05) : 0; } catch (_) { baseY = 0; }
+  if (!isFinite(baseY)) baseY = 0;
+  arenaMusic.speaker = { x: sx, z: sz, y: baseY };
+  try {
+    if (typeof THREE === 'undefined' || typeof mapWorldGroup === 'undefined' || !mapWorldGroup) return;
+    const g = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.4, 8), new THREE.MeshLambertMaterial({ color: 0x24262b }));
+    pole.position.y = 1.2;
+    g.add(pole);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.84, 0.5), new THREE.MeshLambertMaterial({ color: 0x15161a }));
+    box.position.y = 2.8;
+    g.add(box);
+    const face = new THREE.MeshLambertMaterial({ color: 0x3b3e46 });
+    const cone = new THREE.Mesh(new THREE.CircleGeometry(0.26, 20), face);
+    cone.position.set(0, 2.8, 0.26);
+    g.add(cone);
+    const coneB = new THREE.Mesh(new THREE.CircleGeometry(0.26, 20), face);
+    coneB.position.set(0, 2.8, -0.26);
+    coneB.rotation.y = Math.PI;
+    g.add(coneB);
+    const capMat = new THREE.MeshBasicMaterial({ color: 0x22242a });
+    const cap = new THREE.Mesh(new THREE.CircleGeometry(0.11, 16), capMat);
+    cap.position.set(0, 2.8, 0.265);
+    g.add(cap);
+    const capB = new THREE.Mesh(new THREE.CircleGeometry(0.11, 16), capMat);
+    capB.position.set(0, 2.8, -0.265);
+    capB.rotation.y = Math.PI;
+    g.add(capB);
+    g.position.set(sx, baseY, sz);
+    mapWorldGroup.add(g);
+    arenaMusic.prop = g;
+  } catch (_) {}
+}
+// every frame: the arena music comes from the speaker on the map — quieter
+// and duller further away, panned to the side of you it stands on
+function arenaMusicFrame() {
+  if (!menuMusic.gain) return;
+  const a = arenaMusic;
+  const ctx = audioCtx || ensureAudio();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  if (!arenaOn() || !a.speaker) {
+    // the menu and Role Play's Stickpods: straight and clear
+    if (a.distGain) a.distGain.gain.setTargetAtTime(1, now, 0.06);
+    if (a.lowpass) a.lowpass.frequency.setTargetAtTime(20000, now, 0.06);
+    if (a.panner) a.panner.pan.setTargetAtTime(0, now, 0.06);
+    return;
+  }
+  const hx = (typeof head !== 'undefined' && head) ? head.position.x : 0;
+  const hz = (typeof head !== 'undefined' && head) ? head.position.z : 0;
+  const dx = a.speaker.x - hx;
+  const dz = a.speaker.z - hz;
+  const dist = Math.hypot(dx, dz);
+  // loud right beside the speaker, fading with the distance to it
+  const fall = 1 / (1 + (dist / 9) * (dist / 9));
+  if (a.distGain) a.distGain.gain.setTargetAtTime(Math.max(0.04, fall), now, 0.12);
+  // far off it is dull: the air between you and the speaker muffles it
+  if (a.lowpass) {
+    const f = Math.max(650, 16000 / (1 + Math.max(0, dist - 6) / 16));
+    a.lowpass.frequency.setTargetAtTime(f, now, 0.12);
+  }
+  // which side of you the speaker stands on
+  if (a.panner) {
+    let pan = 0;
+    if (dist > 0.01) {
+      const yaw = (typeof head !== 'undefined' && head && head.rotation) ? head.rotation.y : 0;
+      pan = Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist));
+    }
+    a.panner.pan.setTargetAtTime(pan, now, 0.12);
+  }
 }
 function menuMusicNext() {
   const tracks = menuMusicTracks();
@@ -2796,6 +2947,22 @@ function menuMusicToggle() {
   // the page the moment it becomes audible (never before a tap on a phone)
   kick();
   [120, 400, 900, 1800, 3000, 5000].forEach((ms) => setTimeout(kick, ms));
+})();
+// STICKPODS (Role Play only): the shuffled songs in her ears — tap the HUD
+// button to turn the shuffle on or off (remembered on this phone)
+(function initStickpods() {
+  const btn = document.getElementById('btn-stickpods');
+  const sync = () => { if (btn) btn.classList.toggle('off', !podMusic.on); };
+  if (btn) {
+    btn.addEventListener('click', (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      podMusic.on = !podMusic.on;
+      try { localStorage.setItem(POD_MUSIC_KEY, podMusic.on ? '1' : '0'); } catch (_) {}
+      sync();
+      if (podMusic.on) menuMusicResume(); else menuMusicPause();
+    });
+  }
+  sync();
 })();
 
 // A bot's grapple: the same realistic whoosh as the player's, from the bot's
@@ -21314,6 +21481,7 @@ function showTitleScreen() {
   if (privEl) privEl.classList.remove('open');
   titleScreen.classList.add('open');
   // the main menu music comes back in and takes the next song in the shuffle
+  if (typeof arenaMusic !== 'undefined' && arenaMusic) arenaMusic.speaker = null;
   if (typeof menuMusicResume === 'function') menuMusicResume();
   if (document.pointerLockElement === canvas && document.exitPointerLock) {
     try { document.exitPointerLock(); } catch (_) {}
@@ -21793,9 +21961,9 @@ var smNetSuppressBots = false;
 async function enterMatchLocal(modeKey, mapKey, net) {
   // the attachment card is part of the loadout menu only, never of the game
   closeAttachMenu();
-  // the main menu music stops when a match starts (the next song is waiting
-  // in the shuffle when the menu comes back)
-  if (typeof menuMusicPause === 'function') menuMusicPause();
+  // the music plays on into every arena match (from the speaker on the map);
+  // Role Play keeps its own sound, so the music stops there (unless STICKPODS)
+  if (modeKey === 'role-play' && typeof menuMusicPause === 'function') menuMusicPause();
   const isGunGame = modeKey === 'gun-game';
   const isOneChamber = modeKey === 'one-chamber';
   const isQuickDraw = modeKey === 'quick-draw';
@@ -22038,6 +22206,10 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     state.yaw = 0;
     state.pitch = 0;
   }
+  // the match music: in an arena the speaker on the map plays the shuffled
+  // songs by itself (no speaker and no music in Role Play)
+  if (typeof placeArenaSpeaker === 'function') placeArenaSpeaker(isRolePlay ? null : mapKey);
+  if (typeof menuMusicResume === 'function') menuMusicResume();
 
   // the night rain arena look (a local setting) on top of the map's own lights
   applyArenaNightLook();
@@ -34094,6 +34266,8 @@ function animate(now) {
   if (window.RP_PHONE) RP_PHONE.frame(dt);
   if (window.RPCars) RPCars.frame(dt);
   if (window.RP_LIFE) RP_LIFE.frame(dt);
+  // the arena music comes from the speaker on the map (quieter, duller, panned)
+  if (typeof arenaMusicFrame === 'function') arenaMusicFrame();
   updateRain(dt);
   updateSpectate(dt);
   updateHeldLaserBeam();
