@@ -960,7 +960,7 @@ class RpWorld {
     if (op === "feed") { sendFeed(); return; }
     if (op === "post") {
       const text = cleanStr(d.text, 200);
-      const img = cleanStr(d.img, 60000);
+      const img = cleanStr(d.img, 400000);
       if (!text && !img) return;
       const post = {
         id: "p" + Date.now().toString(36) + (++this.seq).toString(36),

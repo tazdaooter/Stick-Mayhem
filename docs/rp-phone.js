@@ -219,7 +219,9 @@
     if (!deviceEl) return;
     const box = deviceEl.classList.contains('moved') ? null : deviceEl.getBoundingClientRect();
     const h = Math.max(200, window.innerHeight || 400);
-    const s = Math.max(0.45, Math.min(1.25, (h * 0.93) / 424));
+    const w = Math.max(200, window.innerWidth || 400);
+    // fits the phone's height and its width (a portrait screen holds it too)
+    const s = Math.max(0.4, Math.min(1.25, Math.min((h * 0.93) / 424, (w * 0.92) / 216)));
     deviceEl.style.transform = 'scale(' + s.toFixed(3) + ')';
     if (box) deviceEl.style.transformOrigin = 'bottom right';
   }
@@ -396,10 +398,57 @@
       return cv.toDataURL('image/jpeg', q || 0.7);
     } catch (_) { return null; }
   }
+  // the phone's FRONT ("face") camera: held in front of her face, looking back
+  // at her — never the game camera behind her. Used by selfie, FaceTime and
+  // going live.
+  const camKeep = { p: null, q: null, fov: 70, near: 0.1, aspect: 1 };
+  function grabFace(w, q, zoom) {
+    if (typeof renderer === 'undefined' || !renderer || !renderer.domElement) return null;
+    if (typeof scene === 'undefined' || typeof camera === 'undefined' || !camera) return null;
+    if (typeof THREE === 'undefined') return null;
+    const yaw = (typeof state !== 'undefined' && state && typeof state.bodyYaw === 'number') ? state.bodyYaw : 0;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const hx = head.position.x, hy = head.position.y, hz = head.position.z;
+    if (!camKeep.p) { camKeep.p = new THREE.Vector3(); camKeep.q = new THREE.Quaternion(); }
+    const dist = 0.95 / Math.max(1, Math.min(4, zoom || 1));
+    // remember the game's own camera exactly, and put it back untouched
+    camera.updateMatrixWorld(true);
+    camKeep.p.copy(camera.position);
+    camKeep.q.copy(camera.quaternion);
+    camKeep.fov = camera.fov;
+    camKeep.near = camera.near;
+    camKeep.aspect = camera.aspect;
+    let out = null;
+    try {
+      camera.position.set(hx + fx * dist, hy + 0.16, hz + fz * dist);
+      camera.fov = 40;
+      camera.near = 0.05;
+      if (camera.updateProjectionMatrix) camera.updateProjectionMatrix();
+      camera.lookAt(hx, hy + 0.06, hz);
+      camera.updateMatrixWorld(true);
+      renderer.render(scene, camera);
+      const src = renderer.domElement;
+      const cv = document.createElement('canvas');
+      const ww = w || 180;
+      cv.width = ww; cv.height = Math.max(1, Math.round(ww * src.height / Math.max(1, src.width)));
+      cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+      out = cv.toDataURL('image/jpeg', q || 0.5);
+    } catch (_) { out = null; }
+    try {
+      camera.position.copy(camKeep.p);
+      camera.quaternion.copy(camKeep.q);
+      camera.fov = camKeep.fov;
+      camera.near = camKeep.near;
+      camera.aspect = camKeep.aspect;
+      if (camera.updateProjectionMatrix) camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+    } catch (_) {}
+    return out;
+  }
   function cameraFrame() {
-    // the viewfinder: the real game camera (the FiveM camera view), zoomed
-    // by the lens, mirrored on the selfie camera
-    const img = grabGame(360, 0.62, P.camZoom);
+    // the viewfinder: the real game camera for the rear lens, her face for
+    // the front (selfie) lens — zoomed by the lens
+    const img = P.camMode === 'front' ? grabFace(360, 0.62, P.camZoom) : grabGame(360, 0.62, P.camZoom);
     if (img) P.camLive = img;
     const cv = $('ph-cam-canvas');
     if (!cv) return;
@@ -443,11 +492,13 @@
   }
   function shootPhoto() {
     if (P.camFlash) camFlashFx();
-    const img = grabGame(760, 0.82, P.camZoom);
+    const img = P.camMode === 'front' ? grabFace(720, 0.8, P.camZoom) : grabGame(760, 0.82, P.camZoom);
     if (!img) return;
     P.photos.unshift({ url: img, at: Date.now(), front: P.camMode === 'front' });
     if (P.photos.length > WP_MAX) P.photos.length = WP_MAX;
     P.camLast = img;
+    P.camLastSmall = null;
+    smallJpeg(img, 260, 0.6, (small) => { P.camLastSmall = small; });
     toast(P.camFlash ? 'PHOTO SAVED · FLASH' : 'PHOTO SAVED TO GALLERY');
     render();
   }
@@ -513,7 +564,8 @@
   }
   function liveFrame() {
     if (!P.liveOn) return;
-    const img = grabGame(180, 0.42);
+    // the live shows her face (the phone's front camera), not her back
+    const img = grabFace(180, 0.45, 1);
     if (!img) return;
     P.liveJpg = img;
     if (!send('live', { on: 1, jpg: img }) && P.open && P.screen === 'app' && P.app === 'instagram' && P.instaLive) livePaint();
@@ -842,7 +894,7 @@
     if (d.on) {
       if (d.jpg) {
         P.liveFrames[from] = { jpg: d.jpg, name: String(d.name || 'NEW YORKER'), at: Date.now() };
-        if (P.open && P.screen === 'app' && P.app === 'instagram' && (P.instaLive || P.socialLive)) {
+        if (P.open && P.screen === 'app' && P.app === 'instagram') {
           if (P.instaLive) livePaint(); else render();
         }
       }
@@ -1384,7 +1436,7 @@
     });
     on('[data-attach-photo]', 'click', () => {
       if (P.postImg) { P.postImg = ''; render(); return; }
-      const src = P.camLast || '';
+      const src = P.camLastSmall || P.camLast || '';
       if (!src) return;
       P.postImg = src;
       smallJpeg(src, 260, 0.55, (small) => {
