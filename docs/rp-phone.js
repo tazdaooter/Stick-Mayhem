@@ -441,6 +441,9 @@
       camera.fov = faceFov;
       camera.near = 0.05;
       if (camera.updateProjectionMatrix) camera.updateProjectionMatrix();
+      // lookAt aims from the camera's world matrix: bring it up to date
+      // first, or it aims from where the game camera was (the wall behind)
+      camera.updateMatrixWorld(true);
       camera.lookAt(hx, hy + 0.06, hz);
       camera.updateMatrixWorld(true);
       renderer.render(scene, camera);
