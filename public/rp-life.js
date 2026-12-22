@@ -335,24 +335,20 @@
         if (sx < -60 || sx > window.innerWidth + 60 || sy < -20 || sy > window.innerHeight + 60) continue;
         let el = L.tagEls.get(p.sid);
         if (!el) {
+          // only the health bar floats over other players: no names above heads
           el = document.createElement('div');
           el.className = 'rl-tag';
-          el.innerHTML = '<div class="n"></div><div class="b"><i></i></div>';
+          el.innerHTML = '<div class="b"><i></i></div>';
           document.body.appendChild(el);
           L.tagEls.set(p.sid, el);
         }
         seen.add(p.sid);
-        const nameEl = el.querySelector('.n');
-        const nm = String(p.name || 'PLAYER').slice(0, 14);
-        if (nameEl.textContent !== nm) nameEl.textContent = nm;
         el.style.left = sx + 'px';
         el.style.top = sy + 'px';
         const hp = Math.max(0, Math.min(1, (pl.hp || 0) / (pl.maxHp || 300)));
         const bar = el.querySelector('.b i');
         bar.style.width = Math.round(hp * 100) + '%';
         bar.style.background = hp > 0.5 ? '#9fe08a' : (hp > 0.2 ? '#f6c95a' : '#f06a6a');
-        // a bounty on them shows in the tag
-        if (pl.bounty > 0) nameEl.textContent = nm + ' · $' + (pl.bounty | 0);
         el.style.display = '';
       }
     }
