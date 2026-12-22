@@ -1403,7 +1403,7 @@
   }
   const smokeWorldV = { a: null };
   let smokeAimZ = null, smokeAimV = null, smokeAimM = null, smokeHandV = null, smokeMouthV = null;
-  let smokeRootQ = null, smokeFwdV = null;
+  let smokeRootQ = null, smokeFwdV = null, smokeFlipV = null;
   // online: which players in the city have a lit blunt right now (the server
   // relays every light / put out / pass / toss), so their blunt shows in
   // their hand on every client, not only on their own
@@ -1554,7 +1554,11 @@
           }
         }
       }
-      const aimLocal = d.bluntAim || dirV.set(0.3, 0.9, 0.3).normalize();
+      // the angle is right, flipped 180°: the lit end must point AWAY (up and
+      // out of her fist), not toward her mouth
+      const aimLocal = smokeFlipV || (smokeFlipV = new THREE.Vector3());
+      const baseAim = d.bluntAim || dirV.set(0.3, 0.9, 0.3).normalize();
+      aimLocal.copy(baseAim).negate();
       if (!smokeAimZ) smokeAimZ = new THREE.Vector3(0, 0, 1);
       mine.quaternion.setFromUnitVectors(smokeAimZ, aimLocal);
       // the fist holds it near the twisted end, the ember rising out of it
@@ -1828,12 +1832,23 @@
       const doorOn = !!(doorEl && doorEl.style.display === 'block');
       if (inRp) {
         const t = nearestTarget();
-        const label = t ? t.label : (doorOn ? (($('nyc-prompt-btn') || {}).textContent || 'ENTER') : '');
+        const doorTxt = doorOn ? (($('nyc-prompt-btn') || {}).textContent || 'ENTER') : '';
+        // inside a room a door prompt (exit / back to the hallway) comes
+        // first unless a container is right beside her: a stash a few steps
+        // away never keeps her from leaving the apartment
+        let useT = t;
+        if (t && doorOn && typeof NYCRolePlay !== 'undefined' && NYCRolePlay.state &&
+            NYCRolePlay.state.interior && /EXIT|BACK TO|LEAVE|HALLWAY|STREET/i.test(doorTxt) &&
+            typeof head !== 'undefined' && head) {
+          const dx = t.x - head.position.x, dz = t.z - head.position.z;
+          if (dx * dx + dz * dz > 1.5 * 1.5) useT = null;
+        }
+        const label = useT ? useT.label : doorTxt;
         if (btn) {
           btn.classList.toggle('on', !!label);
           const lbl = btn.querySelector('span');
           if (lbl) lbl.textContent = label;
-          btn.setAttribute('data-target', t ? String(RP_TARGETS.indexOf(t)) : '-1');
+          btn.setAttribute('data-target', useT ? String(RP_TARGETS.indexOf(useT)) : '-1');
           btn.style.display = label ? 'flex' : 'none';
         }
       } else if (btn) btn.classList.remove('on');

@@ -252,12 +252,15 @@
     const key = I.ox + ':' + I.oz;
     if (key === safeMade) return;
     safeMade = key;
-    // near the front door of the flat: a closet (stash) and the bed (sleep)
-    const sx = I.ox + 1.2, sz = I.oz + 1.5;
+    // the stash stands in the bedroom corner and the bed target on the real
+    // bed — never by the front door: the stash used to sit right on the door
+    // and the spawn, so the ENTER button opened the stash and she could not
+    // leave the apartment
+    const sx = I.ox + 0.9, sz = I.oz + 9.7;
     RPInv.addTarget(sx, sz, 'STASH', function () {
       if (window.RPInv) RPInv.openStash();
     });
-    const bx = I.ox + 0.6, bz = I.oz + 9.6;
+    const bx = I.ox + 5.7, bz = I.oz + 8.3;
     RPInv.addTarget(bx, bz, 'BED · SLEEP', function () { sleep(); });
   }
   function sleep() {
