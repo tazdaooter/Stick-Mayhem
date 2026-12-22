@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="9f7235a" />
+<meta name="sm-build" content="20261222-2" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -9429,6 +9429,9 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
     if (switching) {
       if (d.gtaOldHolder) { if (d.gtaOldHolder.parent) d.gtaOldHolder.parent.remove(d.gtaOldHolder); }
       else d.gtaOldHolder = new THREE.Group();
+      // only one gun is ever being put away: a swap pressed mid-draw drops
+      // the gun that was already leaving, so two guns never stack at her side
+      while (d.gtaOldHolder.children.length) d.gtaOldHolder.remove(d.gtaOldHolder.children[0]);
       const torsoMesh = d.torsoMesh || d.torso || d.gunHolder.parent;
       torsoMesh.add(d.gtaOldHolder);
       // start from where the gun sits in her hand right now (no jump)
@@ -9458,7 +9461,7 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   // GTA / FiveM modes: a weapon change pulls the new gun out from behind.
   // The local player's switch is started by applyEquippedWeaponToRig instead,
   // so a spawn snapshot that re-syncs the same gun never starts a pull-out.
-  if (gtaModeOn && !isLocal) {
+  if (gtaModeOn && !isLocal && !(d.gtaSwitch > 0)) {
     d.gtaSwitch = GTA_MOVE.switchDur;
   }
   if (d.knifeMesh) d.knifeMesh.visible = false;
@@ -20267,9 +20270,10 @@ function applyCharacterSnapshot(character, snap, dt) {
       if (gtaStateReady && state.activeMode === 'role-play' && isGtaMoveMode(state.activeMode) &&
           d.gunMesh && !d.gtaStow) {
         d.gtaStow = true;
-        d.gtaOldHolder = null;
-        d.gtaOldMats = null;
-        d.gtaSwitch = GTA_MOVE.switchDur;
+        // drop any gun a half-finished draw was still putting away (it is
+        // detached, never left hanging at her side)
+        clearGtaOldGun(d);
+        if (!(d.gtaSwitch > 0)) d.gtaSwitch = GTA_MOVE.switchDur;
       } else if (!d.gtaStow) {
         setCharacterHands(d);
       }
@@ -22597,9 +22601,15 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGta
   // GTA / FiveM modes: a weapon switch pulls the new gun out from behind her
   // (not on a spawn or respawn: the gun is already in her hand then)
   if (!skipGtaDraw && isGtaMoveMode(state.activeMode) && typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
-    playerCharacter.userData.gtaSwitch = GTA_MOVE.switchDur;
-    state.gtaSwitchTimer = GTA_MOVE.switchDur;
-    state.gtaSwitchDur = GTA_MOVE.switchDur;
+    // a swap pressed while a draw is still running keeps that beat going than
+    // restarting it from zero: spamming SWAP never leaves the gun in her
+    // waistband waiting on a draw that keeps starting over
+    const ud = playerCharacter.userData;
+    if (!(ud.gtaSwitch > 0)) {
+      ud.gtaSwitch = GTA_MOVE.switchDur;
+      state.gtaSwitchTimer = GTA_MOVE.switchDur;
+      state.gtaSwitchDur = GTA_MOVE.switchDur;
+    }
   }
   if (state.activeMode === 'tomahawk-tag') {
     // TOMAHAWK TAG: nothing at all sits in her hands — the axe is thrown, so
