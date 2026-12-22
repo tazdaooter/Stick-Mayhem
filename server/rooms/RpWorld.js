@@ -811,7 +811,8 @@ class RpWorld {
     });
     const both = () => { this.sendKey(t.a, "trade", state()); this.sendKey(t.b, "trade", state()); };
     if (op === "accept") {
-      if (!isA) return;
+      // the player who was asked accepts: both sides get the trade window
+      if (isA) return;
       both();
       return;
     }
