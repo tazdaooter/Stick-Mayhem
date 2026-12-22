@@ -1953,6 +1953,8 @@
 
     // the train station: everyone spawns at it (player + bots)
     buildStation(root, clayMat, G, onAnyRoad);
+    // the job board and the ATM stand beside the station canopy
+    if (global.RPShops) { try { global.RPShops.addStationTargets(R.station); } catch (_) {} }
 
     // invisible boundary walls around the map
     const wallH = 60, wallY = wallH / 2;
@@ -2106,6 +2108,8 @@
     state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
     R.bldName = bld.name || 'NEW YORK';
+    // the store's own shelf: the shop panel opens as you walk in
+    if (global.RPShops) { try { global.RPShops.openShop(bld); } catch (_) {} }
   }
   function enterHall(bld, floorNo) {
     if (bld && bld.store >= 0 && !(floorNo || 0)) { enterStore(bld); return; }
@@ -2140,6 +2144,36 @@
       state.bodyYaw = state.yaw;
       state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
     }
+  }
+  // back into the room she left (a saved hallway, apartment or store): the
+  // server keeps the room, the building and her spot inside it, so joining the
+  // persistent city puts her back exactly where she stood
+  function restore(saved) {
+    if (!saved || typeof saved !== 'object' || !R.active) return false;
+    const kind = String(saved.room || '');
+    if (!kind || kind === 'int') return false;
+    const parts = String(saved.bld || '').split('|');
+    const bname = parts[0] || '', label = parts[1] || '';
+    let bld = null;
+    for (let i = 0; i < R.buildings.length; i++) {
+      const b = R.buildings[i];
+      if ((b.name || '') !== bname) continue;
+      if (kind === 'deli' ? b.store < 0 : b.store >= 0) continue;
+      bld = b; break;
+    }
+    if (!bld) return false;
+    if (kind === 'deli') enterStore(bld);
+    else if (kind === 'apt') enterApt(bld, label.split(' · ')[0]);
+    else enterHall(bld, 0);
+    const I = R.interior;
+    if (!I) return false;
+    const sp = I.kit.spawn || { x: 0, z: 1 };
+    const lx = typeof saved.lx === 'number' ? saved.lx : sp.x;
+    const lz = typeof saved.lz === 'number' ? saved.lz : sp.z;
+    head.position.set(I.ox + lx, EYE, I.oz + lz);
+    if (typeof saved.yaw === 'number') { state.yaw = saved.yaw; state.bodyYaw = saved.yaw; }
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+    return true;
   }
 
   // ---- prompts & interaction
@@ -2714,6 +2748,7 @@
 
   global.NYCRolePlay = {
     build: build, reset: reset, update: update, interact: interact,
+    restore: restore,
     active: function () { return R.active; },
     supportY: supportY, blocksAt: blocksAt,
     ceilingAbove: interiorCeilingY,

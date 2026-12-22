@@ -6,16 +6,20 @@
 // of item slots with counts, a weight bar, the first row as the hotbar (guns in
 // that row are the ones that can be drawn), drag and drop between slots and
 // containers (backpack, dumpsters, wardrobe, ground), guns as items with their
-// own random/default attachments, exclusive holster state, and cash.
+// own random/default attachments, exclusive holster state, live ammo, a real
+// blunt she smokes in her left hand, ground drops and cash.
 //
-// State lives in RP_INV (client) and is saved through the Role Play room
-// (SMNet room message "rp") so the persistent server keeps it between visits.
+// Online (Role Play room) the server is the source of truth for cash, the
+// inventory and every shared container; the snapshot is saved through the
+// room ("rp") so a persistent server keeps it between visits.
 // ============================================================================
 (function () {
   const $ = (id) => document.getElementById(id);
   const SLOTS = 30;            // 3 rows of 10: row 1 is the hotbar
   const ROW = 10;
   const WEIGHT_MAX = 60;       // kg
+  const PACK_SLOTS = 16;
+  const STASH_SLOTS = 20;
 
   // ---- item registry -------------------------------------------------------
   // icon: short code drawn in the slot box; col: its box colour
@@ -23,12 +27,16 @@
     money: { name: 'CASH', col: '#2f9a52', code: '$', stack: 100000, w: 0, kind: 'cash' },
     greenleaf: { name: 'GREEN LEAF', col: '#3f7d33', code: 'GL', stack: 50, w: 0.05, kind: 'leaf', price: 60 },
     blunt: { name: 'BLUNT', col: '#4f7a3a', code: 'BL', stack: 5, w: 0.02, kind: 'blunt' },
-    water: { name: 'WATER', col: '#2f6aa8', code: 'WA', stack: 10, w: 0.5, kind: 'food', heal: 15 },
-    snack: { name: 'SNACK', col: '#b7752a', code: 'SN', stack: 10, w: 0.1, kind: 'food', heal: 10 },
+    water: { name: 'WATER', col: '#2f6aa8', code: 'WA', stack: 10, w: 0.5, kind: 'food', heal: 15, thirst: 45 },
+    snack: { name: 'SNACK', col: '#b7752a', code: 'SN', stack: 10, w: 0.1, kind: 'food', heal: 10, hunger: 35 },
     bandage: { name: 'BANDAGE', col: '#c8bda6', code: 'BD', stack: 10, w: 0.05, kind: 'heal', heal: 25 },
     medkit: { name: 'MEDKIT', col: '#b83a3a', code: 'MK', stack: 5, w: 0.6, kind: 'heal', heal: 80 },
     ammo_pistol: { name: 'PISTOL AMMO', col: '#8a6a2a', code: 'AP', stack: 200, w: 0.01, kind: 'ammo', ammo: 'pistol', count: 30 },
-    ammo_rifle: { name: 'RIFLE AMMO', col: '#8a6a2a', code: 'AR', stack: 200, w: 0.02, kind: 'ammo', ammo: 'rifle', count: 30 }
+    ammo_rifle: { name: 'RIFLE AMMO', col: '#8a6a2a', code: 'AR', stack: 200, w: 0.02, kind: 'ammo', ammo: 'rifle', count: 30 },
+    lighter: { name: 'LIGHTER', col: '#c0392b', code: 'LT', stack: 5, w: 0.02, kind: 'misc', price: 12 },
+    wrap: { name: 'BLUNT WRAP', col: '#6b8e4a', code: 'WR', stack: 10, w: 0.01, kind: 'wrap', price: 6 },
+    fuel: { name: 'FUEL CAN', col: '#b04a2a', code: 'FU', stack: 5, w: 1.5, kind: 'fuel', price: 40 },
+    repairkit: { name: 'REPAIR KIT', col: '#5a6a7a', code: 'RK', stack: 3, w: 1.2, kind: 'repair', price: 150 }
   };
   const WEAPONS = {
     deagle: { name: 'DEAGLE', ammo: 'pistol', w: 1.4 },
@@ -56,14 +64,24 @@
     return s;
   }
   let itemSeq = 0;
+  function newUid(p) {
+    itemSeq++;
+    return (p || 'i') + Date.now().toString(36) + (itemSeq % 46656).toString(36);
+  }
   function makeGunItem(gun, attach) {
     const w = WEAPONS[gun] || WEAPONS.deagle;
-    itemSeq++;
     return {
       uid: 'g' + Date.now().toString(36) + (itemSeq % 97),
       id: 'weapon', gun: gun, attach: attach || rndAttach(gun),
       count: 1, ammo: w.ammo === 'pistol' ? 12 : 20
     };
+  }
+  function clothesStyle(it) {
+    // owned clothes carry their style as an index into CLOTHES_SLOTS[slot]
+    const slot = String(it.id).slice(5);
+    const list = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS[slot]) || [];
+    const n = parseInt(it.style, 10);
+    return (n >= 0 && n < list.length) ? list[n] : null;
   }
   function itemDef(it) {
     if (!it) return null;
@@ -73,21 +91,35 @@
     }
     if (String(it.id).indexOf('wear_') === 0) {
       const slot = String(it.id).slice(5);
-      const lab = (typeof CLOTHES_LABELS === 'object' && CLOTHES_LABELS[equippedLook[slot]]) || slot.toUpperCase();
-      return { name: lab, col: '#6a5aa0', code: slot.slice(0, 2).toUpperCase(), kind: 'wear', w: 0, stack: 1 };
+      const st = clothesStyle(it);
+      const lab = st ? ((typeof CLOTHES_LABELS === 'object' && CLOTHES_LABELS[st]) || slot.toUpperCase()) : slot.toUpperCase();
+      return { name: lab, col: '#6a5aa0', code: slot.slice(0, 2).toUpperCase(), kind: 'wear', w: 0, stack: 1, slot: slot, style: st };
     }
     return ITEMS[it.id] || { name: String(it.id).toUpperCase(), col: '#444', code: '??', kind: 'misc', w: 0.1, stack: 1 };
+  }
+  function sameStack(a, b) {
+    if (!a || !b) return false;
+    if (a.id !== b.id) return false;
+    if (a.id === 'weapon') return a.gun === b.gun;
+    if (String(a.id).indexOf('wear_') === 0) return a.style === b.style;
+    return true;
+  }
+  function stackOf(it) {
+    const def = itemDef(it);
+    return def.stack || 1;
   }
 
   // ---- state ---------------------------------------------------------------
   const RP = {
-    ready: false, open: false, money: 2000,
+    ready: false, open: false, money: 2000, bank: 0, hunger: 100, thirst: 100,
     inv: new Array(SLOTS).fill(null),       // slot -> item or null
-    pack: new Array(16).fill(null),         // backpack (nested)
+    pack: new Array(PACK_SLOTS).fill(null), // backpack (nested)
+    stash: new Array(STASH_SLOTS).fill(null), // safehouse stash
     hot: -1,                                // drawn gun slot (-1 = empty hands)
     lastGun: -1,
-    box: null,                              // open container { id, title, slots, kind }
-    saveAcc: 0, dirty: true, panel: null, drag: null
+    box: null,                              // open container {id,title,sub,slots,kind,server}
+    packOpen: false,
+    saveAcc: 0, dirty: true, drag: null
   };
   window.RP_INV = RP;
 
@@ -112,11 +144,11 @@
   }
   function addTo(slots, it, from) {
     const def = itemDef(it);
-    // stack first (same id, same gun/attach, room in the stack)
+    // stack first (same id, same gun/style, room in the stack)
     if ((def.stack || 1) > 1) {
       for (let i = 0; i < slots.length; i++) {
         const s = slots[i];
-        if (!s || s.id !== it.id || s.gun !== it.gun || s.attach !== it.attach) continue;
+        if (!s || !sameStack(s, it)) continue;
         const room = (def.stack || 1) - (s.count || 1);
         if (room <= 0) continue;
         const put = Math.min(room, it.count || 1);
@@ -130,11 +162,30 @@
     slots[at] = { ...it };
     return true;
   }
+  function countOf(slots, it) {
+    // is there room for this item? (stack room or an empty slot)
+    const def = itemDef(it);
+    let need = it.count || 1;
+    if ((def.stack || 1) > 1) {
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i];
+        if (!s || !sameStack(s, it)) continue;
+        need -= Math.max(0, (def.stack || 1) - (s.count || 1));
+        if (need <= 0) return true;
+      }
+    }
+    let empty = 0;
+    for (let i = 0; i < slots.length; i++) if (!slots[i]) empty++;
+    return empty >= Math.ceil(need / Math.max(1, def.stack || 1));
+  }
   function giveItem(it, silent) {
+    if (!it || !it.id) return false;
     if (it.id === 'money') { RP.money += it.count || 0; RP.dirty = true; syncHud(); return true; }
     const ok = addTo(RP.inv, it, 0);
-    if (ok) { RP.dirty = true; render(); syncHud(); if (typeof playPickupBlip === 'function') playPickupBlip(); }
-    else if (!silent && typeof showRpToast === 'function') showRpToast('INVENTORY FULL');
+    if (ok) {
+      RP.dirty = true; render(); syncHud();
+      if (typeof window.playPickupBlip === 'function' && !silent) window.playPickupBlip();
+    } else if (!silent && typeof window.showRpToast === 'function') window.showRpToast('INVENTORY FULL');
     return ok;
   }
   function removeFrom(slots, i, n) {
@@ -146,6 +197,64 @@
     RP.dirty = true;
     return out;
   }
+  function removeById(id, n) {
+    // take rounds / items of one id out of the inventory (ammo for a reload)
+    let need = n;
+    for (let i = 0; i < SLOTS && need > 0; i++) {
+      const it = RP.inv[i];
+      if (!it || it.id !== id) continue;
+      const take = Math.min(need, it.count || 1);
+      if ((it.count || 1) > take) it.count = (it.count || 1) - take;
+      else RP.inv[i] = null;
+      need -= take;
+    }
+    if (need !== n) { RP.dirty = true; render(); }
+    return n - need;
+  }
+  function countId(id) {
+    let c = 0;
+    for (let i = 0; i < SLOTS; i++) {
+      const it = RP.inv[i];
+      if (it && it.id === id) c += it.count || 1;
+    }
+    return c;
+  }
+
+  // ---- server apply (authoritative cash / inventory) -----------------------
+  function onServerApply(d) {
+    if (!d || typeof d !== 'object') return;
+    if (typeof d.money === 'number' && isFinite(d.money)) RP.money = d.money | 0;
+    if (typeof d.bank === 'number' && isFinite(d.bank)) RP.bank = d.bank | 0;
+    if (Array.isArray(d.inv)) {
+      const keepHot = RP.hot >= 0 ? RP.inv[RP.hot] : null;
+      const newInv = new Array(SLOTS).fill(null);
+      for (let i = 0; i < Math.min(SLOTS, d.inv.length); i++) {
+        const it = d.inv[i];
+        if (it && it.id) newInv[i] = { ...it };
+      }
+      RP.inv = newInv;
+      // the drawn gun may have been moved out of the first row: holster it
+      const g = RP.hot >= 0 ? RP.inv[RP.hot] : null;
+      if (RP.hot >= 0 && (!g || g.id !== 'weapon' || (keepHot && g.uid !== keepHot.uid) || RP.hot >= ROW)) holsterAll();
+      if (RP.hot >= 0 && RP.inv[RP.hot] && RP.inv[RP.hot].id === 'weapon' && typeof state !== 'undefined' && state && state.ammo !== undefined) {
+        RP.inv[RP.hot].ammo = state.ammo | 0;
+      }
+    }
+    if (Array.isArray(d.pack)) {
+      RP.pack = new Array(PACK_SLOTS).fill(null);
+      for (let i = 0; i < Math.min(PACK_SLOTS, d.pack.length); i++) {
+        if (d.pack[i] && d.pack[i].id) RP.pack[i] = { ...d.pack[i] };
+      }
+    }
+    if (Array.isArray(d.stash)) {
+      RP.stash = new Array(STASH_SLOTS).fill(null);
+      for (let i = 0; i < Math.min(STASH_SLOTS, d.stash.length); i++) {
+        if (d.stash[i] && d.stash[i].id) RP.stash[i] = { ...d.stash[i] };
+      }
+    }
+    RP.dirty = true;
+    render(); syncHud();
+  }
 
   // ---- weapon / holster wiring (the FiveM rule) -----------------------------
   // The first row is the hotbar: only a gun in the first row can be drawn. The
@@ -155,29 +264,35 @@
     const it = RP.inv[i];
     return (it && it.id === 'weapon') ? it : null;
   }
+  function drawnGun() {
+    return (RP.hot >= 0 && RP.hot < ROW) ? gunInSlot(RP.hot) : null;
+  }
   function holsterAll() {
     RP.hot = -1;
     if (typeof state !== 'undefined' && state) {
-      loadoutState.activeSlot = 'melee';
-      loadoutState.melee = 'knife';
-      state.usingKnife = true;
+      // Role Play's empty slot is her hands (no knife blade); other modes keep
+      // the knife in the melee slot
+      if (state.activeMode === 'role-play') loadoutState.activeSlot = 'hands';
+      else { loadoutState.activeSlot = 'melee'; loadoutState.melee = 'knife'; }
       try { applyEquippedWeaponToRig(true); } catch (_) {}
     }
+    RP.dirty = true;
+    syncHud();
   }
   function drawSlot(i) {
-    if (i < 0 || i >= ROW) { holsterAll(); syncHud(); return; }
+    if (i < 0 || i >= ROW) { holsterAll(); render(); return; }
     const it = gunInSlot(i);
-    if (!it) { holsterAll(); syncHud(); return; }
-    if (RP.hot === i) { holsterAll(); syncHud(); return; } // holster what is in hand
+    if (!it) { holsterAll(); render(); return; }
+    if (RP.hot === i) { holsterAll(); render(); return; } // holster what is in hand
     RP.hot = i; RP.lastGun = i;
     if (typeof state !== 'undefined' && state) {
       loadoutState.activeSlot = 'primary';
       loadoutState.primary = it.gun;
-      loadoutState.melee = 'knife';
       state.usingKnife = false;
       try {
         applyEquippedWeaponToRig(true);
-        state.ammo = Math.min(getMagCapacity(getEquippedWeaponSpec()), it.ammo || 1);
+        state.ammo = Math.min(getMagCapacity(getEquippedWeaponSpec()), it.ammo | 0);
+        if (state.activeMode === 'role-play') it.ammo = state.ammo;
         updateHUD();
       } catch (_) {}
     }
@@ -201,11 +316,10 @@
     .rp-title { font-size: 11px; font-weight: 800; letter-spacing: 1.4px; color: #f6c95a; }
     .rp-sub { font-size: 10px; color: #9d9686; letter-spacing: 0.6px; }
     .rp-grid { display: grid; grid-template-columns: repeat(10, 40px); gap: 5px; }
-    .rp-grid.narrow { grid-template-columns: repeat(8, 40px); }
     .rp-cell { width: 40px; height: 40px; border-radius: 7px; background: rgba(30, 32, 38, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.06); position: relative; display: flex; align-items: center; justify-content: center;
       font-size: 10px; font-weight: 800; letter-spacing: 0.4px; color: #f1ece1; cursor: pointer; touch-action: none;
-      transition: transform 0.06s ease, border-color 0.1s ease; user-select: none; }
+      transition: transform 0.06s ease, border-color 0.1s ease; user-select: none; -webkit-user-select: none; }
     .rp-cell.hot { border-color: rgba(246, 201, 90, 0.5); }
     .rp-cell.hotrow { border-color: rgba(246, 201, 90, 0.2); }
     .rp-cell.on { border-color: #f6c95a; box-shadow: 0 0 0 1px rgba(246, 201, 90, 0.35) inset; }
@@ -219,6 +333,7 @@
     .rp-weight i { display: block; height: 100%; background: linear-gradient(90deg, #f6c95a, #e09a2a); width: 0%; }
     .rp-close { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(30, 32, 38, 0.9); color: #d9d3c4;
       border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.8px; padding: 5px 9px; cursor: pointer; }
+    .rp-close + .rp-close { margin-left: 5px; }
     #rp-enter-btn { display: none; }
     /* the old bottom-centre prompt is gone: interaction is a regular HUD button */
     #nyc-prompt { display: none !important; }
@@ -239,25 +354,26 @@
   }
 
   // ---- DOM -----------------------------------------------------------------
-  function slotHtml(it, i, slots, opts) {
+  function slotHtml(it, i, opts) {
     const def = itemDef(it);
     const key = opts && opts.hot ? `<div class="k">${i < ROW ? (i + 1) : ''}</div>` : '';
-    const on = opts && opts.hot && i === RP.hot ? ' on' : '';
+    const on = opts && opts.hot && opts.list === 'inv' && i === RP.hot ? ' on' : '';
     const hotrow = opts && opts.hot && i < ROW ? ' hotrow' : '';
     const draggable = it ? ` data-uid="${it.uid}"` : '';
     const ico = it ? `<div class="ico" style="background:${def.col}">${def.code}</div>` : '';
     const cnt = it && (it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : '';
-    return `<div class="rp-cell${on}${hotrow}" data-slot="${i}" data-list="${opts && opts.list}"${draggable}>${key}${ico}${cnt}</div>`;
+    const ammo = it && it.id === 'weapon' ? `<div class="k">${(it.ammo | 0)}</div>` : '';
+    return `<div class="rp-cell${on}${hotrow}" data-slot="${i}" data-list="${opts && opts.list}"${draggable}>${key}${ico}${cnt}${ammo}</div>`;
   }
   function panelHtml(title, sub, slots, opts) {
     let cells = '';
-    for (let i = 0; i < slots.length; i++) cells += slotHtml(slots[i], i, slots, opts);
+    for (let i = 0; i < slots.length; i++) cells += slotHtml(slots[i], i, opts);
     const w = weightOf(slots), wMax = opts && opts.maxW ? opts.maxW : WEIGHT_MAX;
     const pct = Math.max(0, Math.min(100, (w / wMax) * 100));
-    const cls = opts && opts.narrow ? 'rp-grid narrow' : 'rp-grid';
+    const colCls = (opts && opts.cols) ? ` style="grid-template-columns: repeat(${opts.cols}, 40px)"` : '';
     return `<div class="rp-box"><div class="rp-head"><div><div class="rp-title">${title}</div>
-      <div class="rp-sub">${sub}</div></div>${opts && opts.closable ? '<button class="rp-close">CLOSE</button>' : ''}</div>
-      <div class="${cls}">${cells}</div>
+      <div class="rp-sub">${sub}</div></div><div>${(opts && opts.buttons) || ''}${opts && opts.closable ? '<button class="rp-close" data-act="close">CLOSE</button>' : ''}</div></div>
+      <div class="rp-grid"${colCls}>${cells}</div>
       <div class="rp-weight"><i style="width:${pct.toFixed(1)}%"></i></div>
       <div class="rp-sub">${w.toFixed(1)} / ${wMax} KG</div></div>`;
   }
@@ -269,23 +385,44 @@
     if (!RP.open) return;
     let html = '';
     // the boxed panels: your inventory first, then the open container beside it
-    html += panelHtml('INVENTORY', 'FIRST ROW = HOTBAR · ' + RP.money + ' CASH', RP.inv, { hot: true, list: 'inv', closable: true });
+    let acts = '';
+    if (SMOKE.on) acts += '<button class="rp-close" data-act="smoke-pass">PASS</button><button class="rp-close" data-act="smoke-toss">TOSS</button>';
+    if (typeof RPWorld !== 'undefined' && RPWorld.online && typeof head !== 'undefined' && head &&
+        RPWorld.nearestPlayer(head.position.x, head.position.z, 3.4)) {
+      acts += '<button class="rp-close" data-act="trade">TRADE</button>';
+    }
+    html += panelHtml('INVENTORY', 'FIRST ROW = HOTBAR · $' + (RP.money | 0), RP.inv,
+      { hot: true, list: 'inv', closable: true, buttons: acts });
     if (RP.box) {
-      html += panelHtml(RP.box.title, RP.box.sub || 'CONTAINER', RP.box.slots, { list: 'box', narrow: true, maxW: RP.box.maxW || 80 });
+      html += panelHtml(RP.box.title, RP.box.sub || 'CONTAINER', RP.box.slots,
+        { list: 'box', cols: RP.box.slots.length === 8 ? 8 : 10, maxW: RP.box.maxW || 80 });
     } else if (RP.packOpen) {
-      html += panelHtml('BACKPACK', 'STORAGE (NESTED)', RP.pack, { list: 'pack', narrow: true, maxW: 25 });
+      html += panelHtml('BACKPACK', 'STORAGE (NESTED)', RP.pack, { list: 'pack', cols: 8, maxW: 25 });
     }
     root.innerHTML = html;
     wireCells();
   }
 
   // ---- drag and drop between slots and containers ---------------------------
-  function listOf(name) { return name === 'pack' ? RP.pack : (name === 'box' ? (RP.box ? RP.box.slots : null) : RP.inv); }
+  function listOf(name) {
+    if (name === 'pack') return RP.pack;
+    if (name === 'stash') return RP.stash;
+    if (name === 'box') return RP.box ? RP.box.slots : null;
+    return RP.inv;
+  }
   function wireCells() {
     const dragEl = $('rp-drag');
     document.querySelectorAll('#rp-inv-root .rp-close').forEach((b) => {
-      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); API.close(); });
-      b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); API.close(); }, { passive: false });
+      const act = b.getAttribute('data-act');
+      const go = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (act === 'close') API.close();
+        else if (act === 'trade') { API.close(); if (window.RPShops) window.RPShops.openTrade(); }
+        else if (act === 'smoke-pass') SMOKE.pass();
+        else if (act === 'smoke-toss') SMOKE.toss();
+      };
+      b.addEventListener('click', go);
+      b.addEventListener('touchstart', go, { passive: false });
     });
     const cells = document.querySelectorAll('#rp-inv-root .rp-cell');
     cells.forEach((cell) => {
@@ -318,17 +455,63 @@
     const fi = findSlot(from, d.uid);
     if (fi < 0) return;
     const it = from[fi];
-    if (target.list === 'inv' && target.slot >= ROW ? false : true) { /* noop */ }
+    // the open dumpster is server-owned: move through the server
+    if (target.list === 'box' && RP.box && RP.box.server && typeof RPWorld !== 'undefined' && RPWorld.online) {
+      if (d.from === 'inv') RPWorld.send('box-put', { id: RP.box.id, uid: it.uid, slot: target.slot });
+      else if (d.from === 'box') useSlot('box', fi);
+      return;
+    }
+    if (d.from === 'box' && RP.box && RP.box.server && typeof RPWorld !== 'undefined' && RPWorld.online) {
+      if (target.list === 'inv') RPWorld.send('box-take', { id: RP.box.id, slot: fi });
+      return;
+    }
     if (fi === target.slot && target.list === d.from) return;
     const dst = to[target.slot];
-    // gun rule: a gun in a nested container cannot be used; it is only moved
     if (dst && dst.uid === it.uid) return;
+    // nested storage (backpack) only holds items; guns are dragged to the first
+    // row to be drawn (a gun in storage is storage until it is dragged up)
     from[fi] = dst || null;
     to[target.slot] = it;
     RP.dirty = true;
-    // if the drawn gun was moved out of the first row, holster it
     if (d.from === 'inv' && fi === RP.hot && (target.list !== 'inv' || target.slot >= ROW)) holsterAll();
     if (target.list === 'inv' && target.slot === RP.hot && it.id !== 'weapon') holsterAll();
+    render(); syncHud();
+  }
+  // dragged out of the panel: drop on the ground at her feet, or hand it to the
+  // player standing right next to her
+  function dropOut() {
+    const d = RP.drag; RP.drag = null;
+    const dragEl = $('rp-drag'); if (dragEl) dragEl.style.display = 'none';
+    if (!d || !d.moved) return;
+    const from = listOf(d.from);
+    if (!from) return;
+    const fi = findSlot(from, d.uid);
+    if (fi < 0) return;
+    const it = from[fi];
+    if (!it) return;
+    const online = (typeof RPWorld !== 'undefined' && RPWorld.online) && typeof head !== 'undefined' && head;
+    // a dumpster item goes out through the container first
+    if (d.from === 'box' && RP.box && RP.box.server) {
+      if (online && RPWorld.send('box-take', { id: RP.box.id, slot: fi })) return;
+      removeFrom(from, fi, 1);
+      render(); return;
+    }
+    // hand it to a player close by
+    if (online && d.from === 'inv') {
+      const other = RPWorld.nearestPlayer(head.position.x, head.position.z, 3.2);
+      if (other && RPWorld.send('give', { to: other.sid, uid: it.uid })) {
+        window.showRpToast('GAVE IT TO ' + String(other.name || 'THEM').slice(0, 12));
+        return;
+      }
+    }
+    if (online && d.from === 'inv' && RPWorld.send('drop', { uid: it.uid, count: 1 })) {
+      window.showRpToast('DROPPED IT ON THE GROUND');
+      return;
+    }
+    // offline: it is just gone from her hands (there is no server to share it)
+    removeFrom(from, fi, 1);
+    if (typeof window.playPickupBlip === 'function') window.playPickupBlip();
+    window.showRpToast('DROPPED IT');
     render(); syncHud();
   }
   function useSlot(listName, slot) {
@@ -338,51 +521,53 @@
     const def = itemDef(it);
     if (it.id === 'weapon') {
       if (listName === 'inv' && slot < ROW) drawSlot(slot);
-      else showRpToast('MOVE THE GUN TO THE FIRST ROW');
+      else window.showRpToast('MOVE THE GUN TO THE FIRST ROW');
       return;
     }
     if (def.kind === 'food' || def.kind === 'heal') {
       if (typeof state === 'undefined' || !state) return;
+      if (window.RP_LIFE && window.RP_LIFE.useItem && !window.RP_LIFE.useItem(it, def)) return;
       state.hp = Math.min(state.maxHp || 300, (state.hp || 0) + (def.heal || 10));
       try { updateHUD(); } catch (_) {}
       removeFrom(slots, slot, 1);
-      showRpToast('USED ' + def.name);
+      window.showRpToast('USED ' + def.name);
       render(); syncHud();
       return;
     }
-    if (def.kind === 'leaf') {
-      // smoke it: a blunt appears in her left hand (held, puffed, passed or
-      // dropped through the RP smoke helpers)
+    if (def.kind === 'wrap' || def.kind === 'leaf') {
+      // roll it: a straight roll off the leaf (or their own wrap when carried)
       removeFrom(slots, slot, 1);
-      giveItem({ uid: 'b' + Date.now().toString(36), id: 'blunt', count: 1 }, true);
-      showRpToast('ROLLED A BLUNT · USE IT AGAIN TO LIGHT IT');
+      giveItem({ uid: newUid('b'), id: 'blunt', count: 1 }, true);
+      window.showRpToast('ROLLED A BLUNT · TAP IT TO LIGHT IT');
+      render(); syncHud();
       return;
     }
     if (def.kind === 'wear') {
-      // the wardrobe: tapping a slot puts the next piece on her right there in
-      // the room (no extra screen) — her look travels to everyone online
-      const slot = String(it.id).slice(5);
-      const list = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS[slot]) || [];
-      const next = list.indexOf(equippedLook[slot]) + 1;
-      equippedLook[slot] = next >= list.length ? null : list[next];
+      // the wardrobe: tapping a piece puts it on her right there in the room
+      // (no extra screen) — her look travels to everyone online
+      const wt = clothesStyle(it);
+      if (!wt) return;
+      if (equippedLook[def.slot] === wt) equippedLook[def.slot] = null;
+      else equippedLook[def.slot] = wt;
       try { applyEquippedLook(); } catch (_) {}
-      showRpToast(equippedLook[slot] ? (CLOTHES_LABELS[equippedLook[slot]] || equippedLook[slot]) : 'REMOVED');
-      if (RP.box) {
-        for (let i = 0; i < RP.box.slots.length; i++) {
-          const s = RP.box.slots[i];
-          if (s && s.id === it.id) { RP.box.title = 'WARDROBE'; break; }
-        }
-      }
+      window.showRpToast(equippedLook[def.slot] ? def.name : 'REMOVED');
+      RP.dirty = true;
       render();
       return;
     }
-    if (def.kind === 'blunt' && window.RP_SMOKE) {
-      RP_SMOKE.toggle(true);
+    if (def.kind === 'blunt') {
+      if (SMOKE.on) { SMOKE.putOut(); return; }
+      SMOKE.light(it, slots, slot);
       render();
+      return;
     }
+    if (def.kind === 'fuel' || def.kind === 'repair') {
+      if (window.RPCars && window.RPCars.useKit && window.RPCars.useKit(def.kind, it, slots, slot)) { render(); return; }
+    }
+    window.showRpToast(def.name);
   }
 
-  // ---- pointer wiring (window level: drag/drop + tap) ------------------------
+  // ---- pointer wiring (window level: drag/drop + tap) -----------------------
   window.addEventListener('pointermove', (e) => {
     if (!RP.drag) return;
     const dx = e.clientX - RP.drag.x, dy = e.clientY - RP.drag.y;
@@ -397,10 +582,10 @@
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const cell = el && el.closest ? el.closest('#rp-inv-root .rp-cell') : null;
     if (cell) dropOn({ list: cell.getAttribute('data-list'), slot: +cell.getAttribute('data-slot') });
-    else { const dragEl = $('rp-drag'); if (dragEl) dragEl.style.display = 'none'; RP.drag = null; }
+    else dropOut();
   });
 
-  // ---- world interactables: dumpsters + wardrobes ----------------------------
+  // ---- world interactables: dumpsters + wardrobes + drops --------------------
   const RP_TARGETS = [];
   function addBoxTarget(x, z, label, open) {
     RP_TARGETS.push({ x: x, z: z, label: label, open: open });
@@ -421,7 +606,7 @@
   function syncHud() {
     const el = $('rp-cash');
     if (el) el.textContent = '$' + (RP.money | 0).toLocaleString('en-US');
-    if (document.body) document.body.classList.toggle('rp-cash', !!RP.ready && typeof state !== 'undefined' && state.activeMode === 'role-play');
+    if (document.body) document.body.classList.toggle('rp-cash', !!RP.ready && typeof state !== 'undefined' && !!state && state.activeMode === 'role-play');
   }
   let toastTimer = 0;
   window.showRpToast = function (text) {
@@ -446,6 +631,28 @@
   };
 
   // ---- boot -----------------------------------------------------------------
+  function starterKit() {
+    RP.money = 2000; RP.bank = 0; RP.hunger = 100; RP.thirst = 100;
+    RP.inv[0] = makeGunItem('deagle');
+    RP.inv[2] = { uid: 'w1', id: 'water', count: 3 };
+    RP.inv[3] = { uid: 's1', id: 'snack', count: 3 };
+    RP.inv[4] = { uid: 'b1', id: 'bandage', count: 3 };
+    RP.inv[5] = { uid: 'm1', id: 'medkit', count: 1 };
+    RP.inv[6] = { uid: 'ap1', id: 'ammo_pistol', count: 60 };
+    RP.inv[7] = { uid: 'ar1', id: 'ammo_rifle', count: 90 };
+    RP.inv[8] = { uid: 'l1', id: 'greenleaf', count: 5 };
+    RP.inv[9] = { uid: 'bl1', id: 'blunt', count: 1 };
+    // the clothes she has on are hers: one piece of each for her wardrobe
+    const look0 = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap', back: 'schoolpack', face: 'mask' };
+    let ps = 0;
+    Object.keys(look0).forEach((slot) => {
+      const list = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS[slot]) || [];
+      const idx = list.indexOf((typeof equippedLook === 'object' && equippedLook[slot]) || look0[slot]);
+      if (idx < 0) return;
+      RP.pack[ps++] = { uid: 'c' + slot, id: 'wear_' + slot, style: String(idx), count: 1 };
+    });
+    RP.pack[ps++] = makeGunItem('m4');
+  }
   function boot() {
     if (RP.ready) return;
     injectCss();
@@ -462,40 +669,16 @@
     const toast = document.createElement('div');
     toast.id = 'rp-toast';
     document.body.appendChild(toast);
-    // starter kit (for now): $2,000 and one of everything that can be carried
-    // — two guns (first row, the hotbar), both ammo types, food, heals, a blunt
-    // and a small stack of Green Leaf (a stack, never unlimited)
-    if (!RP.inv.some(Boolean)) {
-      RP.money = 2000;
-      RP.inv[0] = makeGunItem('deagle');
-      RP.inv[1] = makeGunItem('m4');
-      RP.inv[2] = { uid: 'w1', id: 'water', count: 3 };
-      RP.inv[3] = { uid: 's1', id: 'snack', count: 3 };
-      RP.inv[4] = { uid: 'b1', id: 'bandage', count: 3 };
-      RP.inv[5] = { uid: 'm1', id: 'medkit', count: 1 };
-      RP.inv[6] = { uid: 'ap1', id: 'ammo_pistol', count: 60 };
-      RP.inv[7] = { uid: 'ar1', id: 'ammo_rifle', count: 90 };
-      RP.inv[8] = { uid: 'l1', id: 'greenleaf', count: 5 };
-      RP.inv[9] = { uid: 'bl1', id: 'blunt', count: 1 };
-    }
+    if (!RP.inv.some(Boolean)) starterKit();
     RP.ready = true;
     RP.open = true; render(); RP.open = false; render();   // pre-wire the cells once
     syncHud();
   }
 
-  // ---- public API ------------------------------------------------------------
   // ---- world: dumpsters along the streets + an apartment wardrobe -----------
-  let worldMade = false, lastWardrobe = '';
-  let cboxSeq = 0;
-  function makeDumpsterContent() {
-    const slots = new Array(8).fill(null);
-    if (Math.random() < 0.45) {
-      const g = GUN_IDS[Math.floor(Math.random() * GUN_IDS.length)];
-      slots[Math.floor(Math.random() * slots.length)] = makeGunItem(g);
-    }
-    if (Math.random() < 0.3) slots[2 + Math.floor(Math.random() * 5)] = { uid: 'tr' + (++cboxSeq), id: 'bandage', count: 1 };
-    return slots;
-  }
+  let worldMade = false, lastWardrobe = '', dropsMade = false;
+  let dropGroup = null;
+  const dropMeshes = {};
   function buildDumpsters() {
     if (worldMade) return;
     if (typeof NYCRolePlay === 'undefined' || !NYCRolePlay.active() || typeof THREE === 'undefined') return;
@@ -532,14 +715,51 @@
       lid.position.set(0, 0.68, 0);
       m.add(lid);
       group.add(m);
-      const slots = makeDumpsterContent();
+      const boxId = 'd' + placed;
       addBoxTarget(x, z, 'DUMPSTER', function () {
-        API.openBox('DUMPSTER', 'SEARCH · DRAG WHAT YOU WANT INTO YOUR POCKETS', slots, 'dumpster');
+        API.openBox('DUMPSTER', 'SHARED · DRAG WHAT YOU WANT IN OR OUT', null, 'dumpster', boxId);
       });
       placed++;
     }
     mapWorldGroup.add(group);
     RP.dumpstersPlaced = placed;
+  }
+  function buildDropMeshes() {
+    if (dropsMade) return;
+    if (typeof THREE === 'undefined' || typeof mapWorldGroup === 'undefined' || !mapWorldGroup) return;
+    dropsMade = true;
+    dropGroup = new THREE.Group();
+    dropGroup.name = 'rp-ground-drops';
+    mapWorldGroup.add(dropGroup);
+  }
+  function syncDrops(list) {
+    if (typeof THREE === 'undefined' || !dropGroup || !Array.isArray(list)) return;
+    const seen = {};
+    for (let i = 0; i < list.length; i++) {
+      const dr = list[i];
+      if (!dr || !dr.uid) continue;
+      seen[dr.uid] = true;
+      let m = dropMeshes[dr.uid];
+      if (!m) {
+        const def = itemDef(dr.item);
+        const col = parseInt(String(def.col || '#888888').slice(1), 16) || 0x888888;
+        m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.22), new THREE.MeshLambertMaterial({ color: col }));
+        m.position.set(dr.x, (dr.y || 0) + 0.09, dr.z);
+        dropGroup.add(m);
+        dropMeshes[dr.uid] = m;
+        const uid = dr.uid, x = dr.x, z = dr.z;
+        addBoxTarget(x, z, 'PICK UP ' + def.name, function () {
+          if (typeof RPWorld !== 'undefined' && RPWorld.online) RPWorld.send('drop-take', { id: uid });
+          else window.showRpToast('IT IS NOT A HOTBAR GUN');
+        });
+      }
+    }
+    Object.keys(dropMeshes).forEach((uid) => {
+      if (seen[uid]) return;
+      const m = dropMeshes[uid];
+      if (m && m.parent) m.parent.remove(m);
+      delete dropMeshes[uid];
+    });
   }
   function ensureWardrobe() {
     if (typeof NYCRolePlay === 'undefined' || typeof THREE === 'undefined') return;
@@ -555,19 +775,310 @@
     m.position.set(x, 1.05, z);
     I.group.add(m);
     addBoxTarget(x, z, 'WARDROBE', function () {
-      const slots = ['shirt', 'pants', 'shoes', 'hat', 'back', 'face'].map((sl) => ({ uid: 'wear_' + sl, id: 'wear_' + sl, count: 1 }));
-      API.openBox('WARDROBE', 'TAP A SLOT TO CYCLE · LIVE ON YOUR CHARACTER', slots, 'wardrobe');
+      const slots = [];
+      for (let i = 0; i < SLOTS; i++) {
+        const it = RP.inv[i];
+        if (it && String(it.id).indexOf('wear_') === 0) slots.push({ ...it, uid: it.uid });
+      }
+      for (let i = 0; i < PACK_SLOTS; i++) {
+        const it = RP.pack[i];
+        if (it && String(it.id).indexOf('wear_') === 0) slots.push({ ...it, uid: it.uid });
+      }
+      API.openBox('WARDROBE', slots.length ? 'TAP A PIECE TO WEAR IT · LIVE' : 'NOTHING IN YOUR CLOTHES · VISIT A CLOTHING STORE',
+        slots, 'wardrobe');
     });
   }
   function worldFrame() {
     buildDumpsters();
+    buildDropMeshes();
     ensureWardrobe();
   }
 
+  // ---- the real blunt: model, smoke, puff, pass, toss -----------------------
+  // Her LEFT hand is the off hand on this rig (rightArm, +X): the gun is in the
+  // other one. The pose is applied inside the body driver (RP_SMOKE.pose) so the
+  // rest of her body keeps walking, running, jumping and aiming normally.
+  const SMOKE = {
+    on: false, lit: 0, puffT: 0, puffPhase: 0, timer: 0, exhale: 0,
+    uid: '', model: null, ember: null, puffs: [], tex: null, arm: null
+  };
+  function smokeTex() {
+    if (SMOKE.tex) return SMOKE.tex;
+    const cv = document.createElement('canvas');
+    cv.width = 32; cv.height = 32;
+    const c = cv.getContext('2d');
+    const gr = c.createRadialGradient(16, 16, 1, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,0.6)');
+    gr.addColorStop(0.5, 'rgba(235,235,235,0.22)');
+    gr.addColorStop(1, 'rgba(230,230,230,0)');
+    c.fillStyle = gr; c.fillRect(0, 0, 32, 32);
+    const t = new THREE.CanvasTexture(cv);
+    SMOKE.tex = t;
+    return t;
+  }
+  function makeBluntModel() {
+    const g = new THREE.Group();
+    // a rolled blunt: brown paper cylinder, twisted end, lit ember at the tip
+    const paper = new THREE.MeshLambertMaterial({ color: 0x8a6a3c });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.0145, 0.11, 10), paper);
+    body.rotation.x = Math.PI / 2;     // lie it along the hand's forward axis
+    g.add(body);
+    const twist = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.018, 8), paper);
+    twist.rotation.x = -Math.PI / 2;
+    twist.position.z = -0.064;
+    g.add(twist);
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a });
+    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 8, 6), emberMat);
+    ember.position.z = 0.056;
+    g.add(ember);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.35, depthWrite: false });
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), glowMat);
+    glow.position.z = 0.056;
+    g.add(glow);
+    g.visible = false;
+    g.userData.ember = ember;
+    g.userData.glow = glow;
+    g.userData.body = body;
+    if (typeof scene !== 'undefined' && scene) scene.add(g);
+    return g;
+  }
+  function ensureSmokeModel(d) {
+    if (!d || !d.rightArm) return;
+    if (!SMOKE.model) SMOKE.model = makeBluntModel();
+    if (!SMOKE.model) return;
+    const arm = d.rightArm;
+    if (SMOKE.model.parent !== arm.jointPivot) {
+      arm.jointPivot.add(SMOKE.model);
+      // in her fist, poking out past her thumb
+      SMOKE.model.position.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03);
+      SMOKE.model.rotation.set(0.5, 0.3, -0.25);
+    }
+    SMOKE.arm = arm;
+    if (SMOKE.model.userData.ember) SMOKE.ember = SMOKE.model.userData.ember;
+  }
+  function makePuff() {
+    const mat = new THREE.SpriteMaterial({ map: smokeTex(), transparent: true, opacity: 0, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(0.1, 0.1, 0.1);
+    sp.visible = false;
+    if (typeof scene !== 'undefined' && scene) scene.add(sp);
+    return { sp: sp, life: 0, dur: 0.01, vx: 0, vy: 0, vz: 0, size: 0.1 };
+  }
+  function spawnPuff(x, y, z, big) {
+    if (typeof THREE === 'undefined' || typeof scene === 'undefined') return;
+    let p = SMOKE.puffs.find((q) => q.life <= 0);
+    if (!p) {
+      if (SMOKE.puffs.length >= 10) return;
+      p = makePuff();
+      SMOKE.puffs.push(p);
+    }
+    p.life = p.dur = big ? 1.9 : 1.4;
+    p.size = big ? 0.34 : 0.14;
+    p.sp.position.set(x, y, z);
+    p.sp.visible = true;
+    p.sp.scale.setScalar(0.04);
+    p.vx = (Math.random() - 0.5) * 0.1;
+    p.vy = big ? 0.28 : 0.22;
+    p.vz = (Math.random() - 0.5) * 0.1;
+  }
+  const smokeWorldV = { a: null };
+  SMOKE.light = function (it) {
+    SMOKE.on = true; SMOKE.uid = it.uid; SMOKE.lit = 0; SMOKE.timer = 0; SMOKE.puffT = 0;
+    SMOKE.puffPhase = 0;
+    ensureSmokeModel(typeof playerCharacter !== 'undefined' && playerCharacter ? playerCharacter.userData : null);
+    if (SMOKE.model) SMOKE.model.visible = true;
+    window.showRpToast('BLUNT LIT');
+  };
+  SMOKE.putOut = function () {
+    SMOKE.on = false;
+    window.showRpToast('PUT IT OUT');
+    render();
+  };
+  SMOKE.pass = function () {
+    if (typeof RPWorld === 'undefined' || !RPWorld.online || typeof head === 'undefined' || !head) { window.showRpToast('NOBODY CLOSE ENOUGH'); return; }
+    const uid = SMOKE.uid || (RP.inv.find((x) => x && x.id === 'blunt') || {}).uid;
+    if (!uid) { window.showRpToast('NO BLUNT'); return; }
+    const other = RPWorld.nearestPlayer(head.position.x, head.position.z, 3.2);
+    if (!other || !RPWorld.send('give', { to: other.sid, uid: uid })) { window.showRpToast('NOBODY CLOSE ENOUGH'); return; }
+    SMOKE.on = false; SMOKE.uid = '';
+    window.showRpToast('PASSED IT TO ' + String(other.name || 'THEM').slice(0, 12));
+    render();
+  };
+  SMOKE.toss = function () {
+    const uid = SMOKE.uid || (RP.inv.find((x) => x && x.id === 'blunt') || {}).uid;
+    if (!uid) { window.showRpToast('NO BLUNT'); return; }
+    if (typeof RPWorld !== 'undefined' && RPWorld.online && RPWorld.send('drop', { uid: uid, count: 1 })) {
+      SMOKE.on = false; SMOKE.uid = '';
+      window.showRpToast('THREW IT AWAY');
+      render();
+      return;
+    }
+    const at = findSlot(RP.inv, uid);
+    if (at >= 0) removeFrom(RP.inv, at, 1);
+    SMOKE.on = false; SMOKE.uid = '';
+    window.showRpToast('THREW IT AWAY');
+    render();
+  };
+  // the arm pose, called from inside the body driver right after it poses the
+  // arms (before the skinned body is synced), so the rest of her body is free
+  SMOKE.pose = function (d, dt) {
+    if (!d || typeof THREE === 'undefined') return;
+    const isMe = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
+    const active = SMOKE.on && isMe;
+    const rate = 1 - Math.exp(-13 * (dt || 0.016));
+    d.gtaBluntW = THREE.MathUtils.clamp((d.gtaBluntW || 0) + (active ? 1 : -1) * rate, 0, 1);
+    const w = d.gtaBluntW;
+    if (!d.rightArm || !d.rightArm.rootPivot) return;
+    if (w <= 0.002) {
+      if (SMOKE.model) SMOKE.model.visible = false;
+      return;
+    }
+    ensureSmokeModel(d);
+    if (SMOKE.model) SMOKE.model.visible = SMOKE.on || w > 0.1;
+    // the puff: raise the blunt up to her mouth for a beat, then lower it
+    const puff = SMOKE.puffPhase;
+    const up = puff > 0 ? Math.min(1, puff / 0.25) * (1 - Math.max(0, Math.min(1, (puff - 1.15) / 0.35))) : 0;
+    const b = (typeof gtaSmooth01 === 'function') ? gtaSmooth01(up) : up;
+    const ra = d.rightArm;
+    // shoulder slightly forward, elbow folded so the fist sits at her chest;
+    // the puff lifts the fist to her mouth and turns the wrist in
+    const sx = -0.55 - 0.42 * b;
+    const sy = 0.06 + 0.30 * b;
+    const sz = -0.26 - 0.22 * b;
+    const ex = -1.95 - 0.30 * b;
+    const ez = -0.18 - 0.35 * b;
+    ra.rootPivot.rotation.x = THREE.MathUtils.lerp(ra.rootPivot.rotation.x, sx, w);
+    ra.rootPivot.rotation.y = THREE.MathUtils.lerp(ra.rootPivot.rotation.y, sy, w);
+    ra.rootPivot.rotation.z = THREE.MathUtils.lerp(ra.rootPivot.rotation.z, sz, w);
+    ra.jointPivot.rotation.x = THREE.MathUtils.lerp(ra.jointPivot.rotation.x, ex, w);
+    ra.jointPivot.rotation.y = THREE.MathUtils.lerp(ra.jointPivot.rotation.y, 0, w);
+    ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, ez, w);
+    // burn down: the blunt shortens as it is smoked
+    if (SMOKE.model && SMOKE.model.userData.body) {
+      const left = Math.max(0.2, 1 - SMOKE.lit * 0.85);
+      SMOKE.model.userData.body.scale.y = left;
+      SMOKE.model.userData.body.position.z = -0.055 * (1 - left);
+    }
+  };
+  SMOKE.frame = function (dt) {
+    if (typeof THREE === 'undefined') return;
+    const d = (typeof playerCharacter !== 'undefined' && playerCharacter) ? playerCharacter.userData : null;
+    const active = SMOKE.on && d;
+    // smoke puffs drift from the ember up and away, and fade
+    for (let i = 0; i < SMOKE.puffs.length; i++) {
+      const p = SMOKE.puffs[i];
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      const t = 1 - p.life / p.dur;
+      p.sp.position.x += p.vx * dt;
+      p.sp.position.y += p.vy * dt;
+      p.sp.position.z += p.vz * dt;
+      p.sp.scale.setScalar(p.size * (0.5 + t * 1.6));
+      p.sp.material.opacity = Math.max(0, 0.34 * (1 - t));
+      if (p.life <= 0) p.sp.visible = false;
+    }
+    if (!active) {
+      if (SMOKE.model && !(d && (d.gtaBluntW || 0) > 0.05)) SMOKE.model.visible = false;
+      return;
+    }
+    SMOKE.lit = Math.min(1, SMOKE.lit + dt / 80);
+    SMOKE.timer += dt;
+    // puff every ~5.5 s
+    SMOKE.puffT += dt;
+    if (SMOKE.puffPhase <= 0 && SMOKE.puffT > 5.5) { SMOKE.puffPhase = 0.001; SMOKE.puffT = 0; }
+    if (SMOKE.puffPhase > 0) {
+      SMOKE.puffPhase += dt;
+      if (SMOKE.puffPhase > 1.5) SMOKE.puffPhase = 0;
+    }
+    // smoke at the lit end
+    if (SMOKE.model && SMOKE.model.visible && SMOKE.ember) {
+      SMOKE.model.updateWorldMatrix(true, true);
+      if (!smokeWorldV.a) smokeWorldV.a = new THREE.Vector3();
+      SMOKE.ember.getWorldPosition(smokeWorldV.a);
+      if (Math.random() < dt * 6) spawnPuff(smokeWorldV.a.x, smokeWorldV.a.y, smokeWorldV.a.z, false);
+    }
+    // the exhale: a bigger cloud in front of her face after the puff peaks
+    if (SMOKE.puffPhase > 1.0 && SMOKE.exhale < SMOKE.puffPhase) {
+      SMOKE.exhale = SMOKE.puffPhase;
+      if (typeof head !== 'undefined' && head) {
+        const fx = -Math.sin((typeof state !== 'undefined' && state && state.bodyYaw) || 0);
+        const fz = -Math.cos((typeof state !== 'undefined' && state && state.bodyYaw) || 0);
+        spawnPuff(head.position.x + fx * 0.3, head.position.y - 0.05, head.position.z + fz * 0.3, true);
+      }
+    }
+    if (SMOKE.puffPhase < 0.02) SMOKE.exhale = 0;
+    if (SMOKE.lit >= 1) {
+      // burned out: one blunt leaves the inventory
+      const at = findSlot(RP.inv, SMOKE.uid);
+      if (at >= 0) removeFrom(RP.inv, at, 1);
+      SMOKE.on = false; SMOKE.uid = '';
+      window.showRpToast('THE BLUNT IS FINISHED');
+      render();
+    }
+  };
+  window.RP_SMOKE = SMOKE;
+
+  // ---- live ammo: the drawn gun's item is the real magazine ----------------
+  function syncAmmo() {
+    if (typeof state === 'undefined' || !state || state.activeMode !== 'role-play') return;
+    const wasReload = RP.wasReload;
+    RP.wasReload = !!state.isReloading;
+    const g = drawnGun();
+    if (!g || state.usingKnife) return;
+    const pistol = (WEAPONS[g.gun] || WEAPONS.deagle).ammo === 'pistol';
+    const ammoId = pistol ? 'ammo_pistol' : 'ammo_rifle';
+    if (wasReload && !state.isReloading) {
+      // the reload just finished: fill the magazine from the ammo boxes she has
+      const cap = (typeof getMagCapacity === 'function') ? getMagCapacity(getEquippedWeaponSpec()) : 30;
+      const need = Math.max(0, cap - (g.ammo | 0));
+      const got = need > 0 ? removeById(ammoId, need) : 0;
+      g.ammo = (g.ammo | 0) + got;
+      state.ammo = Math.min(cap, g.ammo | 0);
+      if (got === 0) window.showRpToast('NO ' + (pistol ? 'PISTOL' : 'RIFLE') + ' AMMO');
+      RP.dirty = true;
+      try { updateHUD(); } catch (_) {}
+    } else if (!state.isReloading) {
+      // firing spends the gun item's own rounds
+      g.ammo = Math.max(0, state.ammo | 0);
+    }
+  }
+
+  // ---- boxes: open a container, shared dumpsters online ---------------------
+  function openBox(title, sub, slots, kind, boxId) {
+    const server = (kind === 'dumpster') && typeof RPWorld !== 'undefined' && RPWorld.online;
+    if (server) {
+      const id = boxId || 'd0';
+      RP.box = { id: id, title: title, sub: sub, slots: new Array(8).fill(null), kind: kind, maxW: 80, server: true };
+      RPWorld.send('box-open', { id: id });
+      const cached = RPWorld.state.lastBox && RPWorld.state.lastBox['box:' + id];
+      if (cached && Array.isArray(cached.slots)) RP.box.slots = cached.slots;
+    } else {
+      RP.box = { title: title, sub: sub, slots: (slots || new Array(8).fill(null)), kind: kind, maxW: 80, server: false };
+    }
+    RP.open = true;
+    render();
+  }
+
+  // ---- server events -------------------------------------------------------
+  function bindServer() {
+    if (typeof RPWorld === 'undefined' || RPWorld.__invBound) return;
+    RPWorld.__invBound = true;
+    RPWorld.on('rp-apply', onServerApply);
+    RPWorld.on('box', (d) => {
+      if (!RP.box || !RP.box.server) return;
+      if (d.id !== 'box:' + RP.box.id) return;
+      RP.box.slots = Array.isArray(d.slots) ? d.slots : new Array(8).fill(null);
+      render();
+    });
+    RPWorld.on('drops', (d) => syncDrops(d.list || []));
+  }
+
+  // ---- public API ------------------------------------------------------------
   const API = {
     boot: boot,
     state: RP,
     give: giveItem,
+    drop: function (uid) { if (typeof RPWorld !== 'undefined' && RPWorld.online) return RPWorld.send('drop', { uid: uid, count: 1 }); return false; },
     toggle(open) {
       RP.open = (open === undefined) ? !RP.open : !!open;
       if (!RP.open) { RP.box = null; RP.packOpen = false; }
@@ -576,47 +1087,110 @@
     },
     close() { RP.open = false; RP.box = null; render(); },
     // open a container panel beside the inventory (dumpster, wardrobe, ...)
-    openBox(title, sub, slots, kind) {
-      RP.box = { title: title, sub: sub, slots: slots, kind: kind || 'box', maxW: 80 };
-      RP.open = true;
-      render();
+    openBox: openBox,
+    openStash() {
+      RP.box = { title: 'STASH', sub: 'SAFEHOUSE STORAGE', slots: RP.stash, kind: 'stash', maxW: 60, server: false };
+      RP.open = true; render();
     },
+    findSlot: findSlot,
+    removeById: removeById,
+    countId: countId,
+    itemDef: itemDef,
+    sameStack: sameStack,
+    ITEMS: ITEMS,
+    WEAPONS: WEAPONS,
+    rndAttach: rndAttach,
+    newUid: newUid,
     addTarget: addBoxTarget,
     openTarget(i) { const t = RP_TARGETS[i]; if (t && t.open) t.open(); },
     targets: RP_TARGETS,
     nearest: nearestTarget,
-    money(v) { if (v !== undefined) { RP.money = Math.max(0, v | 0); syncHud(); } return RP.money; },
+    money(v) {
+      if (v !== undefined) { RP.money = Math.max(0, v | 0); RP.dirty = true; syncHud(); }
+      return RP.money;
+    },
     spend(n) { n = n | 0; if (RP.money < n) return false; RP.money -= n; RP.dirty = true; syncHud(); return true; },
+    earn(n) { RP.money += n | 0; RP.dirty = true; syncHud(); },
+    applyServer: onServerApply,
+    applyServerBank(d) { if (d && typeof d.bank === 'number') RP.bank = d.bank | 0; if (d && typeof d.money === 'number') RP.money = d.money | 0; syncHud(); },
     payoff: function (base, save) { return { base: base, save: save }; },
     onRolePlayStart(saved) {
       boot();
+      bindServer();
       if (saved && typeof saved === 'object') {
         if (typeof saved.money === 'number') RP.money = saved.money | 0;
+        if (typeof saved.bank === 'number') RP.bank = saved.bank | 0;
+        if (typeof saved.hunger === 'number') RP.hunger = saved.hunger;
+        if (typeof saved.thirst === 'number') RP.thirst = saved.thirst;
         if (Array.isArray(saved.inv) && saved.inv.length) {
           RP.inv = new Array(SLOTS).fill(null);
           for (let i = 0; i < Math.min(SLOTS, saved.inv.length); i++) {
             const it = saved.inv[i];
-            if (it && it.id) RP.inv[i] = { uid: it.uid || ('s' + i), id: it.id, gun: it.gun, attach: it.attach, count: it.count || 1, ammo: it.ammo };
+            if (it && it.id) RP.inv[i] = { uid: it.uid || ('s' + i), id: it.id, gun: it.gun, attach: it.attach, style: it.style, count: it.count || 1, ammo: it.ammo };
+          }
+        }
+        if (Array.isArray(saved.pack) && saved.pack.length) {
+          RP.pack = new Array(PACK_SLOTS).fill(null);
+          for (let i = 0; i < Math.min(PACK_SLOTS, saved.pack.length); i++) {
+            if (saved.pack[i] && saved.pack[i].id) RP.pack[i] = { ...saved.pack[i] };
+          }
+        }
+        if (Array.isArray(saved.stash) && saved.stash.length) {
+          RP.stash = new Array(STASH_SLOTS).fill(null);
+          for (let i = 0; i < Math.min(STASH_SLOTS, saved.stash.length); i++) {
+            if (saved.stash[i] && saved.stash[i].id) RP.stash[i] = { ...saved.stash[i] };
           }
         }
         RP.hot = -1; RP.lastGun = -1;
+        // back into the room she left: the server kept which one it was
+        if (window.NYCRolePlay && saved.room) {
+          try { window.NYCRolePlay.restore(saved); } catch (_) {}
+        }
       }
+      RP.dirty = true;
       if (document.body) document.body.classList.add('rp-map');
       syncHud();
+      // other RP systems come up with the same saved bundle
+      if (window.RPShops && window.RPShops.onRolePlayStart) { try { RPShops.onRolePlayStart(saved || {}); } catch (_) {} }
+      if (window.RP_LIFE && window.RP_LIFE.onRolePlayStart) { try { RP_LIFE.onRolePlayStart(saved || {}); } catch (_) {} }
+      if (window.RPCars && window.RPCars.onRolePlayStart) { try { RPCars.onRolePlayStart(saved || {}); } catch (_) {} }
+      if (window.RP_PHONE && window.RP_PHONE.onRolePlayStart) { try { RP_PHONE.onRolePlayStart(saved || {}); } catch (_) {} }
     },
     // save snapshot for the server (sent as the room's "rp" message)
     snapshot() {
-      const s = { money: RP.money, inv: [], hot: RP.hot };
+      const s = { money: RP.money, inv: [], hot: RP.hot, bank: RP.bank, hunger: RP.hunger, thirst: RP.thirst };
       for (let i = 0; i < SLOTS; i++) {
         const it = RP.inv[i];
-        s.inv.push(it ? { uid: it.uid, id: it.id, gun: it.gun, attach: it.attach, count: it.count, ammo: it.ammo } : null);
+        s.inv.push(it ? { uid: it.uid, id: it.id, gun: it.gun, attach: it.attach, style: it.style, count: it.count, ammo: it.ammo } : null);
       }
+      const packOne = (it) => it ? { uid: it.uid, id: it.id, gun: it.gun, attach: it.attach, style: it.style, count: it.count, ammo: it.ammo } : null;
+      s.pack = RP.pack.map(packOne);
+      s.stash = RP.stash.map(packOne);
+      try { s.name = (typeof smPlayerName === 'function') ? smPlayerName() : ''; } catch (_) {}
+      // real door coordinates for job destinations (the station + store doors)
+      try {
+        if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.state) {
+          const st = NYCRolePlay.state;
+          const spots = [];
+          if (st.station && st.station.x) spots.push({ x: Math.round(st.station.x), z: Math.round(st.station.z) });
+          const dl = st.doorList || [];
+          for (let i = 0; i < dl.length && spots.length < 16; i += Math.max(1, Math.floor(dl.length / 14))) {
+            const b = dl[i];
+            if (b && b.door) spots.push({ x: Math.round(b.door.x + b.door.nx * 1.6), z: Math.round(b.door.z + b.door.nz * 1.6) });
+          }
+          if (spots.length) s.spots = spots;
+        }
+      } catch (_) {}
       return s;
     },
     /* game frame hook: the ENTER HUD button, the bag button and saving */
     frame(dt, net) {
       if (!RP.ready || typeof state === 'undefined' || !state) return;
-      if (state.activeMode === 'role-play') worldFrame();
+      if (state.activeMode === 'role-play') {
+        worldFrame();
+        bindServer();
+        syncAmmo();
+      }
       const inRp = state.activeMode === 'role-play' && !state.isPaused;
       // the regular HUD ENTER button: a dumpster / wardrobe / door prompt
       const btn = $('rp-enter-btn');
@@ -638,18 +1212,17 @@
       if (inRp && net && net.room && net.phase === 'playing' && RP.saveAcc >= 1.5 && RP.dirty) {
         RP.saveAcc = 0; RP.dirty = false;
         const s = API.snapshot();
+        // world position + facing (interiors are far off the map: keep both)
         s.x = head.position.x; s.y = head.position.y - 1.65; s.z = head.position.z;
         s.yaw = state.bodyYaw || state.yaw || 0;
         if (typeof NYCRolePlay !== 'undefined') {
           const I = NYCRolePlay.state.interior;
           s.room = I ? (I.kind || 'int') : '';
           s.bld = I && I.bld ? (I.bld.name || '') + '|' + (I.label || '') : '';
-          if (I) { s.x = head.position.x - I.ox; s.y = head.position.y - 1.65; s.z = head.position.z - I.oz; }
+          if (I) { s.lx = head.position.x - I.ox; s.lz = head.position.z - I.oz; }
         }
         try { net.room.send('rp', s); } catch (_) {}
       }
-      // keys: B opens the bag, 1..5 draw the hotbar guns, G drops the blunt
-      if (RP.open && !RP.box && !RP.packOpen && state.isPaused) { /* keep open while the panel is up */ }
     }
   };
   window.RPInv = API;
@@ -662,38 +1235,7 @@
     else if (code === 'Escape' && RP.open) { API.close(); e.preventDefault(); }
     else if (/^Digit[1-5]$/.test(code) && !RP.open) { drawSlot(+code.slice(5) - 1); e.preventDefault(); }
     else if (code === 'KeyQ' && !RP.open) { drawSlot(RP.hot === RP.lastGun ? -1 : RP.lastGun); e.preventDefault(); }
+    else if (code === 'KeyG' && !RP.open) { if (SMOKE.on) SMOKE.toss(); e.preventDefault(); }
   });
   window.addEventListener('DOMContentLoaded', () => { /* boot is called when Role Play starts */ });
-
-  // ---- smoke: the blunt in her left hand (puff, pass, throw away) -------------
-  const SMOKE = {
-    on: false, lit: 0, puffT: 0, timer: 0,
-    toggle(v) {
-      SMOKE.on = (v === undefined) ? !SMOKE.on : !!v;
-      SMOKE.lit = SMOKE.on ? 0.01 : 0;
-      showRpToast(SMOKE.on ? 'BLUNT LIT' : 'PUT OUT');
-    },
-    frame(dt) {
-      if (!SMOKE.on) return;
-      SMOKE.lit = Math.min(1, SMOKE.lit + dt / 90);
-      SMOKE.timer += dt;
-      // the left hand holds it: the arm stays up in a smoking idle while the
-      // rest of her body keeps doing its own thing (walk, run, aim, fire)
-      const d = (typeof playerCharacter !== 'undefined' && playerCharacter) ? playerCharacter.userData : null;
-      if (d && d.leftArm && d.leftArm.rootPivot) {
-        const rest = SMOKE.timer * 1.4;
-        const up = 0.34 + Math.sin(SMOKE.puffT * 3.2) * 0.02;
-        d.leftArm.rootPivot.rotation.x = -1.15 - up;
-        d.leftArm.rootPivot.rotation.y = 0.28;
-        d.leftArm.rootPivot.rotation.z = -0.22;
-        d.leftArm.jointPivot.rotation.x = -1.05 + Math.sin(rest) * 0.03;
-      }
-      // puff every few seconds: a brief hand-to-mouth raise
-      SMOKE.puffT += dt;
-      if (SMOKE.puffT > 6.5) SMOKE.puffT = 0;
-      if (SMOKE.lit >= 1) { SMOKE.on = false; showRpToast('BLUNT FINISHED'); }
-    },
-    pass() { SMOKE.on = false; showRpToast('PASSED THE BLUNT'); }
-  };
-  window.RP_SMOKE = SMOKE;
 })();

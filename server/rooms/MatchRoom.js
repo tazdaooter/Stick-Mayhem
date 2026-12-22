@@ -14,6 +14,7 @@
 import { Room } from "colyseus";
 import { MatchState, NetPlayer } from "./MatchState.js";
 import { accounts } from "../accounts.js";
+import RpWorld from "./RpWorld.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -225,6 +226,9 @@ export class MatchRoom extends Room {
       this.autoDispose = false;
       this.rpStore = loadRpStore();
       this.rpSaveAcc = 0;
+      // the shared city world (shops, containers, trades, social, cars)
+      this.rpWorld = new RpWorld(this);
+      this.rpWorld.attach();
     }
     // A private / squad room is created by its host and only starts when the
     // host says so: it never gets matched into the public queue. A private
@@ -368,8 +372,11 @@ export class MatchRoom extends Room {
     if (typeof data.yaw === "number" && isFinite(data.yaw)) next.yaw = data.yaw;
     if (typeof data.room === "string") next.room = data.room.slice(0, 32);
     if (typeof data.bld === "string") next.bld = data.bld.slice(0, 64);
+    if (typeof data.lx === "number" && isFinite(data.lx)) next.lx = data.lx;
+    if (typeof data.lz === "number" && isFinite(data.lz)) next.lz = data.lz;
     next.at = Date.now();
     this.rpStore[key] = next;
+    if (this.rpWorld) this.rpWorld.onSnapshot(key, data, next);
   }
 
   rpSave(force) {
@@ -869,6 +876,7 @@ export class MatchRoom extends Room {
         }
       });
       this.rpSaveAcc = (this.rpSaveAcc || 0) + dt;
+      if (this.rpWorld) this.rpWorld.tick(dt);
       if (this.rpSaveAcc >= 4) { this.rpSaveAcc = 0; this.rpSave(false); }
       return;
     }

@@ -2045,8 +2045,10 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=39"></script>
-<script src="rp-inventory.js?v=4"></script>
+<script src="nyc-roleplay.js?v=40"></script>
+<script src="rp-world.js?v=1"></script>
+<script src="rp-inventory.js?v=5"></script>
+<script src="rp-shops.js?v=1"></script>
 <script>
 
 let audioCtx = null;
@@ -8576,6 +8578,9 @@ function applyGtaModeBody(d, dt) {
     la.jointPivot.rotation.x -= slash * 0.30;
     la.rootPivot.rotation.y -= slash * 0.55;
   }
+  // her own blunt (Role Play): her left hand holds it while the rest of her
+  // body keeps doing its own thing (walk, run, jump, aim, fire)
+  if (window.RP_SMOKE && RP_SMOKE.pose) RP_SMOKE.pose(d, dt);
 
   syncSkinnedCharacter(d);
 }
@@ -30919,6 +30924,7 @@ const SMNet = {
       // (RETURN TO LOBBY), a late message from it is ignored, so an old match
       // can never pop its result screen over the menu
       const live = () => this.room === room;
+      if (this.mode === 'role-play' && window.RPWorld) RPWorld.attach(room, live);
       room.onStateChange((state) => { if (!live()) return; this.roomState = state; });
       room.onMessage('welcome', (msg) => {
         if (!live() || !msg) return;
@@ -34075,6 +34081,7 @@ function animate(now) {
   // Role Play: FiveM-style inventory (HUD ENTER button, saving) and the blunt
   if (window.RPInv) RPInv.frame(dt, typeof SMNet !== 'undefined' ? SMNet : null);
   if (window.RP_SMOKE) RP_SMOKE.frame(dt);
+  if (window.RPShops) RPShops.frame(dt);
   updateRain(dt);
   updateSpectate(dt);
   updateHeldLaserBeam();
