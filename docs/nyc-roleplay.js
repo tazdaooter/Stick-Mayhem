@@ -18,9 +18,11 @@
 (function (global) {
   'use strict';
   const THREE = global.THREE;
-  // A real 1.25 km slice of New York (East Harlem + Mott Haven over the
-  // Harlem River) at true human scale: 1 unit = 1 m, so walking across the
-  // whole map takes over two minutes at a real walking pace.
+  // A real slice of New York (East Harlem + the Bronx over the Harlem River,
+  // 420 m more on every side so the streets run on past the old edge toward
+  // 161st St instead of ending into the water) at true human scale: 1 unit =
+  // 1 m, so walking across the whole map takes over two minutes at a real
+  // walking pace.
   const BB = { s: 40.7980, w: -73.9400, n: 40.8093, e: -73.9250 };
   const CLAT = (BB.s + BB.n) / 2, CLON = (BB.w + BB.e) / 2;
   const MLAT = 111000, MLON = 111320 * Math.cos(CLAT * Math.PI / 180);
@@ -30,6 +32,12 @@
   const VS = 1.0;               // vertical scale: real building + hill heights
   const BASE = 0.25;
   const HALF = GAME / 2;
+  // the city does not stop at the 1.25 km slice: the real streets, buildings,
+  // water and hills are fetched 420 m further past it on every side, so the
+  // north edge of the old slice keeps going toward 161st St instead of
+  // ending straight into the water plane. The walk edge is EDGE.
+  const EXT = 420;
+  const EDGE = HALF + EXT;
   const EYE = 1.65;
   const SW = 4.2;             // real sidewalk width each side of the street
   const HG = 4.0;               // hill grid step (m)
@@ -546,7 +554,7 @@
       polys.forEach(function (poly) {
         const outer = poly[0].slice(0, poly[0].length - 1);
         if (outer.length < 3) return;
-        let clipped = clipPoly(outer, BB.w, BB.s, BB.e, BB.n);
+        let clipped = clipPoly(outer, lonOf(-EDGE), latOf(EDGE), lonOf(EDGE), latOf(-EDGE));
         if (clipped.length < 3) return;
         clipped = simplify(clipped, 0.00002, true);
         if (clipped.length < 3) return;
@@ -560,8 +568,8 @@
   // the map's real square (the game square in lon/lat, a hair wider so every
   // feature that touches the edge is returned and then clipped in game space)
   function mapBoxSQL() {
-    const s = latOf(HALF) - 0.0002, n = latOf(-HALF) + 0.0002;
-    const w = BB.w - 0.0001, e = BB.e + 0.0001;
+    const s = latOf(EDGE) - 0.0002, n = latOf(-EDGE) + 0.0002;
+    const w = lonOf(-EDGE) - 0.0001, e = lonOf(EDGE) + 0.0001;
     return 'POLYGON((' + w + ' ' + s + ',' + e + ' ' + s + ',' + e + ' ' + n + ',' + w + ' ' + n + ',' + w + ' ' + s + '))';
   }
   // the real water in this slice (NYC Planimetric Hydrography): the Harlem
@@ -570,7 +578,7 @@
   // shore matches the real place and every real street and building is on land
   async function loadWater() {
     const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
-    const url = 'https://data.cityofnewyork.us/resource/pjs3-c3z5.json?$select=name,feat_code,the_geom&$limit=100&$where=' + encodeURIComponent(where);
+    const url = 'https://data.cityofnewyork.us/resource/pjs3-c3z5.json?$select=name,feat_code,the_geom&$limit=200&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
     function clean(ring) {
@@ -596,7 +604,7 @@
           if (!src || src.length < 4) continue;
           if (src[0][0] === src[src.length - 1][0] && src[0][1] === src[src.length - 1][1]) src = src.slice(0, src.length - 1);
           let ring = src.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
-          ring = clipPoly(ring, -HALF, -HALF, HALF, HALF);
+          ring = clipPoly(ring, -EDGE, -EDGE, EDGE, EDGE);
           ring = clean(ring);
           if (ring.length < 3) continue;
           ring = simplify(ring, 0.35, true);
@@ -627,7 +635,7 @@
   }
   async function loadBuildings() {
     const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
-    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year&$limit=2000&$where=' + encodeURIComponent(where);
+    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year&$limit=8000&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
     rows.forEach(function (f) {
@@ -639,7 +647,7 @@
         // every real building that touches the slice is kept, clipped to the
         // map square so the edge blocks are complete instead of missing
         let ring = outer.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
-        ring = clipPoly(ring, -HALF, -HALF, HALF, HALF);
+        ring = clipPoly(ring, -EDGE, -EDGE, EDGE, EDGE);
         if (ring.length < 3) return;
         ring = simplify(ring, 0.7, true);
         if (ring.length < 3) return;
@@ -652,7 +660,7 @@
   }
   async function loadStreets() {
     const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
-    const url = 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth,full_street_name&$limit=2000&$where=' + encodeURIComponent(where);
+    const url = 'https://data.cityofnewyork.us/resource/inkn-q76z.json?$select=the_geom,streetwidth,full_street_name&$limit=8000&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
     function clipSegBox(ax, az, bx, bz, x0, z0, x1, z1) {
@@ -684,7 +692,7 @@
         const pts = src.map(function (p) { return [GX(p[0]), GZ(p[1])]; });
         let cur = null;
         for (let i = 0; i < pts.length - 1; i++) {
-          const seg = clipSegBox(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], -HALF, -HALF, HALF, HALF);
+          const seg = clipSegBox(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], -EDGE, -EDGE, EDGE, EDGE);
           if (!seg) { cur = null; continue; }
           if (cur && Math.abs(cur[cur.length - 1][0] - seg[0][0]) < 1e-4 && Math.abs(cur[cur.length - 1][1] - seg[0][1]) < 1e-4) {
             cur.push(seg[1]);
@@ -1278,7 +1286,7 @@
   }
   // the whole map floor is land except where the real water is
   function inLand(x, z) {
-    if (x < -HALF || x > HALF || z < -HALF || z > HALF) return false;
+    if (x < -EDGE || x > EDGE || z < -EDGE || z > EDGE) return false;
     return !inWater(x, z);
   }
   function landNameAt(x, z) {
@@ -1425,7 +1433,7 @@
 
     // sky dome: a low-poly dome with a drawn gradient between the horizon haze
     // and the sky; the day/night clock repaints it as the hours pass
-    const skyGeo = new THREE.SphereGeometry(950, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.6);
+    const skyGeo = new THREE.SphereGeometry(EDGE * 1.05, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.6);
     const skyN = skyGeo.attributes.position.count;
     skyGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(skyN * 3), 3));
     const skyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false });
@@ -1447,7 +1455,7 @@
     // banks down into the water so nothing is ever floating over a gap
     const lb = new Build();
     const topCol = rgb(PAL.land), edgeCol = rgb(PAL.landEdge);
-    const landRect = [[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]];
+    const landRect = [[-EDGE, -EDGE], [EDGE, -EDGE], [EDGE, EDGE], [-EDGE, EDGE]];
     function landTop(ring2, holes) {
       const src = [ring2].concat(holes || []);
       const all = [], vec = [];
@@ -1512,8 +1520,8 @@
     root.add(landMesh);
 
     // exact hills
-    const HG = R.HG || 4.0, cw = Math.floor(GAME / HG);
-    const hCount = cw + 1, hX0 = -HALF;
+    const HG = R.HG || 4.0, cw = Math.floor(EDGE * 2 / HG);
+    const hCount = cw + 1, hX0 = -EDGE;
     R.HG = HG; R.hCount = hCount; R.hX0 = hX0;
     const hillH = new Float32Array(hCount * hCount);
     const hillIn = new Uint8Array(hCount * hCount);
@@ -1578,7 +1586,10 @@
 
     // streets: smooth ribbons (bridges lift over the river). Roads, sidewalks
     // and the painted markings are separate meshes, each with the right surface
-    const sbWalk = new Build(), sbRoad = new Build(), sbMark = new Build();
+    // the crowd for the railings and the sign atlas: the road, sidewalk and
+    // paint meshes, and the bridge sides (girders + parapets) beneath them
+    const sbWalk = new Build(), sbRoad = new Build(), sbMark = new Build(), sbEdge = new Build();
+    const steelC = rgb(0x70767c), parapetC = rgb(0x9a958a);
     const roadCol = texes[0] ? [0.92, 0.92, 0.92] : rgb(PAL.road);
     const walkCol = texes[1] ? [0.97, 0.95, 0.93] : rgb(PAL.sidewalk);
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
@@ -1672,6 +1683,48 @@
       // street surface is always the ground she stands on (no sinking)
       const pts = followGround(st.pts);
       if (pts.length < 2) return;
+      // bridge spans: the real water gap under the street, from the last land
+      // point before the water to the first land point after it — the same
+      // subdivided vertices the deck hump is drawn on, so the deck she walks
+      // on and the deck she sees are the same hump (no sinking at the ends)
+      {
+        let bI = 0;
+        while (bI < pts.length) {
+          if (inLand(pts[bI][0], pts[bI][1])) { bI++; continue; }
+          let aI = bI - 1, bJ = bI;
+          while (bJ < pts.length && !inLand(pts[bJ][0], pts[bJ][1])) bJ++;
+          if (aI >= 0 && bJ < pts.length) {
+            const yA2 = worldGroundY(pts[aI][0], pts[aI][1]);
+            const yB2 = worldGroundY(pts[bJ][0], pts[bJ][1]);
+            R.bridges.push({
+              ax: pts[aI][0], az: pts[aI][1], bx: pts[bJ][0], bz: pts[bJ][1],
+              yA: yA2, yB: yB2, w: st.w + SW * 2 + 0.4, rh: st.w / 2
+            });
+            // the bridge's sides: a steel girder under each deck edge and a
+            // concrete parapet on top of it, so a bridge is never a thin
+            // floating sheet and its ends meet the street at the bank
+            const halfB = st.w / 2 + SW;
+            for (let k3 = aI; k3 < bJ; k3++) {
+              const p3 = pts[k3], q3 = pts[k3 + 1];
+              let dx3 = q3[0] - p3[0], dz3 = q3[1] - p3[1];
+              const l3 = Math.hypot(dx3, dz3); if (l3 < 1e-3) continue;
+              dx3 /= l3; dz3 /= l3;
+              const nx3 = dz3, nz3 = -dx3;
+              const t3 = (k3 - aI + 0.5) / (bJ - aI);
+              const yc3 = lerp(yA2, yB2, t3) + Math.sin(t3 * Math.PI) * 1.4;
+              const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
+              const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
+              for (let s3 = -1; s3 <= 1; s3 += 2) {
+                const ex3 = mx3 + nx3 * halfB * s3, ez3 = mz3 + nz3 * halfB * s3;
+                sbEdge.box(G.low, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
+                sbEdge.box(G.low, ex3, yc3 - 0.06, ez3, l3 + 0.12, 1.0, 0.22, yaw3, parapetC);
+                R.props.push({ x: ex3, z: ez3, hw: l3 / 2, hd: 0.16, yaw: yaw3 });
+              }
+            }
+          }
+          bI = bJ;
+        }
+      }
       // every real street is drawn: a piece whose centreline lies over the
       // water is a real bridge span (3rd Ave, Willis Ave, RFK, the Harlem
       // River Drive ramp), and the ribbon lifts it into a walkable deck
@@ -1727,27 +1780,12 @@
     const markMesh = new THREE.Mesh(sbMark.geo(), clayMat);
     markMesh.name = 'nyc-road-marks';
     root.add(markMesh);
+    const edgeMesh = new THREE.Mesh(sbEdge.geo(), clayMat);
+    edgeMesh.name = 'nyc-bridge-sides';
+    root.add(edgeMesh);
 
-    // bridges over the Harlem River: the raised deck span from bank to bank is
-    // walkable (the same hump the street ribbon draws), so no bridge is a wall
-    rawStreets.forEach(function (st) {
-      const pts = st.pts, n = pts.length;
-      if (n < 2) return;
-      const ys = new Array(n);
-      for (let i = 0; i < n; i++) ys[i] = inLand(pts[i][0], pts[i][1]) ? worldGroundY(pts[i][0], pts[i][1]) : -1;
-      let i = 0;
-      while (i < n) {
-        if (ys[i] >= 0) { i++; continue; }
-        let a = i - 1, b = i;
-        while (b < n && ys[b] < 0) b++;
-        const A = a >= 0 ? pts[a] : pts[0];
-        const B = b < n ? pts[b] : pts[n - 1];
-        const yA = a >= 0 ? ys[a] : BASE;
-        const yB = b < n ? ys[b] : BASE;
-        R.bridges.push({ ax: A[0], az: A[1], bx: B[0], bz: B[1], yA: yA, yB: yB, w: st.w + SW * 2 + 0.4, rh: st.w / 2 });
-        i = b;
-      }
-    });
+    // every bridge span is already pushed above, on the very same subdivided
+    // vertices the street ribbon lifts its deck hump on
 
     // buildings: real textured prisms (one mesh per facade family), colliders
     // for the game
@@ -2390,16 +2428,16 @@
       // water body's bank, sitting on the ground and blocking her body so she
       // can lean on it but never clip through it
       let wallN = 0;
-      for (let li = 0; li < R.water.length && wallN < 420; li++) {
+      for (let li = 0; li < R.water.length && wallN < 900; li++) {
         const ring = R.water[li].ring;
-        for (let k = 0; k < ring.length && wallN < 420; k++) {
+        for (let k = 0; k < ring.length && wallN < 900; k++) {
           const a = ring[k], b = ring[(k + 1) % ring.length];
-          if (Math.abs(a[0]) > HALF - 0.05 && Math.abs(b[0]) > HALF - 0.05) continue;   // clipped at the map edge, not a real shore
-          if (Math.abs(a[1]) > HALF - 0.05 && Math.abs(b[1]) > HALF - 0.05) continue;
+          if (Math.abs(a[0]) > EDGE - 0.05 && Math.abs(b[0]) > EDGE - 0.05) continue;   // clipped at the map edge, not a real shore
+          if (Math.abs(a[1]) > EDGE - 0.05 && Math.abs(b[1]) > EDGE - 0.05) continue;
           const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
           if (l < 1.2) continue;
           const pieces = Math.min(3, Math.max(1, Math.round(l / 9)));
-          for (let q = 0; q < pieces && wallN < 420; q++) {
+          for (let q = 0; q < pieces && wallN < 900; q++) {
             const t = (q + 0.5) / pieces;
             const wx = a[0] + dx * t, wz = a[1] + dz * t;
             // the street mouths at the shore: the bridge decks pass through
@@ -2435,11 +2473,11 @@
     if (global.RPShops) { try { global.RPShops.addStationTargets(R.station); } catch (_) {} }
 
     // invisible boundary walls around the map
-    const wallH = 60, wallY = wallH / 2;
-    addBoxCollider(GAME + 8, wallH, 2, 0, wallY, -HALF - 1);
-    addBoxCollider(GAME + 8, wallH, 2, 0, wallY, HALF + 1);
-    addBoxCollider(2, wallH, GAME + 8, -HALF - 1, wallY, 0);
-    addBoxCollider(2, wallH, GAME + 8, HALF + 1, wallY, 0);
+    const wallH = 60, wallY = wallH / 2, wallL = EDGE * 2 + 8;
+    addBoxCollider(wallL, wallH, 2, 0, wallY, -EDGE - 1);
+    addBoxCollider(wallL, wallH, 2, 0, wallY, EDGE + 1);
+    addBoxCollider(2, wallH, wallL, -EDGE - 1, wallY, 0);
+    addBoxCollider(2, wallH, wallL, EDGE + 1, wallY, 0);
 
     R.active = true;
     R.ready = true;
@@ -2900,9 +2938,9 @@
     const S = MM.S;
     const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
     const ctx = cv.getContext('2d');
-    const k = S / GAME;
-    function X(x) { return (x + HALF) * k; }
-    function Z(z) { return (z + HALF) * k; }
+    const k = S / (EDGE * 2);
+    function X(x) { return (x + EDGE) * k; }
+    function Z(z) { return (z + EDGE) * k; }
     function path(ring) {
       ctx.beginPath();
       for (let i = 0; i < ring.length; i++) {
@@ -2995,11 +3033,11 @@
     const s = H / 92;  // GTA minimap zoom: about 92 m top to bottom
     if (!I) {
       const base = mapBase();
-      const kb = base.width / GAME;
+      const kb = base.width / (EDGE * 2);
       const a = (rx * s) / kb, c = (rz * s) / kb;
       const b = (-fx * s) / kb, d = (-fz * s) / kb;
-      const e = ((-HALF - px) * rx + (-HALF - pz) * rz) * s + W / 2;
-      const f = -((-HALF - px) * fx + (-HALF - pz) * fz) * s + H / 2;
+      const e = ((-EDGE - px) * rx + (-EDGE - pz) * rz) * s + W / 2;
+      const f = -((-EDGE - px) * fx + (-EDGE - pz) * fz) * s + H / 2;
       ctx.setTransform(a, b, c, d, e, f);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(base, 0, 0);
@@ -3033,7 +3071,7 @@
   }
   function mapFitZoom() {
     const cv = MM.canvas; if (!cv) return 0.5;
-    return Math.max(0.2, Math.min(cv.width, cv.height) / GAME * 0.98);
+    return Math.max(0.2, Math.min(cv.width, cv.height) / (EDGE * 2) * 0.98);
   }
   function mapResize() {
     const cv = MM.canvas; if (!cv) return;
@@ -3049,10 +3087,10 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#10151b'; ctx.fillRect(0, 0, W, H);
     const base = mapBase();
-    const kb = base.width / GAME;
+    const kb = base.width / (EDGE * 2);
     const z = MM.zoom;
     const a = z / kb;
-    ctx.setTransform(a, 0, 0, a, (-HALF - MM.cx) * z + W / 2, (-HALF - MM.cz) * z + H / 2);
+    ctx.setTransform(a, 0, 0, a, (-EDGE - MM.cx) * z + W / 2, (-EDGE - MM.cz) * z + H / 2);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(base, 0, 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3211,7 +3249,7 @@
       if (ptrs.size === 0 && !MM.moved && MM.open) {
         // a tap on the map drops the checkpoint there
         const w = mapWorld(p.x, p.y);
-        if (Math.abs(w.x) <= HALF && Math.abs(w.z) <= HALF) {
+        if (Math.abs(w.x) <= EDGE && Math.abs(w.z) <= EDGE) {
           MM.wp = { x: w.x, z: w.z };
           drawBigMap();
         }
