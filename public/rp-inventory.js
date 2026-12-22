@@ -434,14 +434,21 @@
     const toast = document.createElement('div');
     toast.id = 'rp-toast';
     document.body.appendChild(toast);
-    // starter kit: $2,000 and two guns in the first row (the FiveM rule)
+    // starter kit (for now): $2,000 and one of everything that can be carried
+    // — two guns (first row, the hotbar), both ammo types, food, heals, a blunt
+    // and a small stack of Green Leaf (a stack, never unlimited)
     if (!RP.inv.some(Boolean)) {
       RP.money = 2000;
       RP.inv[0] = makeGunItem('deagle');
       RP.inv[1] = makeGunItem('m4');
-      RP.inv[2] = { uid: 'w1', id: 'water', count: 2 };
-      RP.inv[3] = { uid: 'b1', id: 'bandage', count: 2 };
-      RP.inv[4] = { uid: 'l1', id: 'greenleaf', count: 5 };
+      RP.inv[2] = { uid: 'w1', id: 'water', count: 3 };
+      RP.inv[3] = { uid: 's1', id: 'snack', count: 3 };
+      RP.inv[4] = { uid: 'b1', id: 'bandage', count: 3 };
+      RP.inv[5] = { uid: 'm1', id: 'medkit', count: 1 };
+      RP.inv[6] = { uid: 'ap1', id: 'ammo_pistol', count: 60 };
+      RP.inv[7] = { uid: 'ar1', id: 'ammo_rifle', count: 90 };
+      RP.inv[8] = { uid: 'l1', id: 'greenleaf', count: 5 };
+      RP.inv[9] = { uid: 'bl1', id: 'blunt', count: 1 };
     }
     RP.ready = true;
     RP.open = true; render(); RP.open = false; render();   // pre-wire the cells once
