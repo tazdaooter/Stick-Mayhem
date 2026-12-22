@@ -1691,38 +1691,42 @@
         let bI = 0;
         while (bI < pts.length) {
           if (inLand(pts[bI][0], pts[bI][1])) { bI++; continue; }
-          let aI = bI - 1, bJ = bI;
-          while (bJ < pts.length && !inLand(pts[bJ][0], pts[bJ][1])) bJ++;
-          if (aI >= 0 && bJ < pts.length) {
-            const yA2 = worldGroundY(pts[aI][0], pts[aI][1]);
-            const yB2 = worldGroundY(pts[bJ][0], pts[bJ][1]);
-            R.bridges.push({
-              ax: pts[aI][0], az: pts[aI][1], bx: pts[bJ][0], bz: pts[bJ][1],
-              yA: yA2, yB: yB2, w: st.w + SW * 2 + 0.4, rh: st.w / 2
-            });
-            // the bridge's sides: a steel girder under each deck edge and a
-            // concrete parapet on top of it, so a bridge is never a thin
-            // floating sheet and its ends meet the street at the bank
-            const halfB = st.w / 2 + SW;
-            for (let k3 = aI; k3 < bJ; k3++) {
-              const p3 = pts[k3], q3 = pts[k3 + 1];
-              let dx3 = q3[0] - p3[0], dz3 = q3[1] - p3[1];
-              const l3 = Math.hypot(dx3, dz3); if (l3 < 1e-3) continue;
-              dx3 /= l3; dz3 /= l3;
-              const nx3 = dz3, nz3 = -dx3;
-              const t3 = (k3 - aI + 0.5) / (bJ - aI);
-              const yc3 = lerp(yA2, yB2, t3) + Math.sin(t3 * Math.PI) * 1.4;
-              const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
-              const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
-              for (let s3 = -1; s3 <= 1; s3 += 2) {
-                const ex3 = mx3 + nx3 * halfB * s3, ez3 = mz3 + nz3 * halfB * s3;
-                sbEdge.box(G.plain, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
-                sbEdge.box(G.plain, ex3, yc3 - 0.06, ez3, l3 + 0.12, 1.0, 0.22, yaw3, parapetC);
-                R.props.push({ x: ex3, z: ez3, hw: l3 / 2, hd: 0.16, yaw: yaw3 });
-              }
+          // the water run and the land vertices either side of it: the very
+          // span the ribbon's deck hump is interpolated over (a = the last
+          // land vertex, b = the first land vertex after the water)
+          const aI = bI - 1, nP = pts.length;
+          let bJ = bI;
+          while (bJ < nP && !inLand(pts[bJ][0], pts[bJ][1])) bJ++;
+          const pA = aI >= 0 ? pts[aI] : [2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]];
+          const pB = bJ < nP ? pts[bJ] : [2 * pts[nP - 1][0] - pts[nP - 2][0], 2 * pts[nP - 1][1] - pts[nP - 2][1]];
+          const yA2 = aI >= 0 ? worldGroundY(pts[aI][0], pts[aI][1]) : BASE;
+          const yB2 = bJ < nP ? worldGroundY(pts[bJ][0], pts[bJ][1]) : BASE;
+          R.bridges.push({
+            ax: pA[0], az: pA[1], bx: pB[0], bz: pB[1],
+            yA: yA2, yB: yB2, w: st.w + SW * 2 + 0.4, rh: st.w / 2
+          });
+          // the bridge's sides: a steel girder under each deck edge and a
+          // concrete parapet on top of it, so a bridge is never a thin
+          // floating sheet and its ends meet the street at the bank
+          const halfB = st.w / 2 + SW, spanB = Math.max(1, bJ - aI);
+          for (let k3 = Math.max(0, aI); k3 < Math.min(nP - 1, bJ); k3++) {
+            const p3 = pts[k3], q3 = pts[k3 + 1];
+            let dx3 = q3[0] - p3[0], dz3 = q3[1] - p3[1];
+            const l3 = Math.hypot(dx3, dz3); if (l3 < 1e-3) continue;
+            dx3 /= l3; dz3 /= l3;
+            const nx3 = dz3, nz3 = -dx3;
+            const t3 = (k3 - aI + 0.5) / spanB;
+            const yc3 = lerp(yA2, yB2, t3) + Math.sin(t3 * Math.PI) * 1.4;
+            const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
+            const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
+            for (let s3 = -1; s3 <= 1; s3 += 2) {
+              const ex3 = mx3 + nx3 * halfB * s3, ez3 = mz3 + nz3 * halfB * s3;
+              sbEdge.box(G.plain, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
+              sbEdge.box(G.plain, ex3, yc3 - 0.06, ez3, l3 + 0.12, 1.0, 0.22, yaw3, parapetC);
+              R.props.push({ x: ex3, z: ez3, hw: l3 / 2, hd: 0.16, yaw: yaw3 });
             }
           }
-          bI = bJ;
+          bI = bJ > bI ? bJ : bI + 1;
         }
       }
       // every real street is drawn: a piece whose centreline lies over the
