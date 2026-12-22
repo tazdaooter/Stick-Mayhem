@@ -1574,6 +1574,10 @@
   SMOKE.frame = function (dt) {
     if (typeof THREE === 'undefined') return;
     syncPassBtn();
+    // online: the lit blunt is told again every few seconds, so a player who
+    // joins the city later still sees it in her hand
+    SMOKE.tellT = (SMOKE.tellT || 0) + (dt || 0.016);
+    if (SMOKE.tellT > 4) { SMOKE.tellT = 0; smokeTell(!!SMOKE.on); }
     const d = (typeof playerCharacter !== 'undefined' && playerCharacter) ? playerCharacter.userData : null;
     const active = SMOKE.on && d;
     // smoke puffs drift from the ember up and away, and fade
