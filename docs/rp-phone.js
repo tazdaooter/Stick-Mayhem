@@ -52,6 +52,7 @@
     threads: {}, thread: '', dmAcc: 0,
     photos: [], camMode: 'back', camLast: null, camOn: false, camAcc: 0,
     liveOn: false, liveAcc: 0, liveFrames: {}, liveComments: [], liveJpg: null,
+    faceStuck: false, camGallery: false, liveLikes: 0, liveLiked: false, liveSub: false,
     call: { state: 'idle' },
     wp: null, mapAcc: 0, mapCanvas: null, mapView: null,
     musicIdx: 0, musicOn: false, audio: null, musicList: [],
@@ -206,7 +207,81 @@
     .ph-empty { font-size: 9px; opacity: 0.6; padding: 10px 0; text-align: center; }
     .ph-songs { flex: 1; overflow-y: auto; }
     .ph-song { display: flex; align-items: center; gap: 7px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.1); cursor: pointer; font-size: 10px; }
-    .ph-song.sel { color: #ffd76a; }`;
+    .ph-song.sel { color: #ffd76a; }
+    /* the full-frame camera and Instagram Live views: the picture fills the
+       whole screen, the controls float over it (like the phone camera in GTA) */
+    .ph-full { position: absolute; left: -12px; right: -12px; top: -22px; bottom: -11px;
+      overflow: hidden; background: #000; }
+    .ph-full canvas, .ph-full video, .ph-full img { position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; display: block; background: #000; }
+    .ph-full-top { position: absolute; left: 10px; right: 10px; top: 28px; display: flex; align-items: center;
+      justify-content: space-between; gap: 5px; z-index: 3; }
+    .ph-round { width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(0,0,0,0.45);
+      color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; flex: none; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .ph-cam-pill { border: none; border-radius: 12px; background: rgba(0,0,0,0.45); color: #fff;
+      font-size: 8px; font-weight: 800; letter-spacing: 0.4px; padding: 6px 8px; cursor: pointer; flex: none;
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .ph-cam-pill.red { background: #e33a3a; }
+    .ph-full-bot { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; align-items: center;
+      justify-content: space-between; padding: 0 14px; z-index: 3; }
+    .ph-shutter2 { position: static; margin: 0; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #fff;
+      background: rgba(255,255,255,0.22); cursor: pointer; flex: none; }
+    .ph-thumb { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.8);
+      background: rgba(0,0,0,0.35) center/cover; color: #fff; font-size: 8px; font-weight: 800; cursor: pointer; flex: none; }
+    .ph-lv-top { position: absolute; left: 10px; top: 28px; display: flex; align-items: center; gap: 4px; z-index: 3; }
+    .ph-lv-badge { display: flex; align-items: center; gap: 3px; background: #e33a3a; color: #fff; font-size: 7.5px;
+      font-weight: 900; letter-spacing: 0.5px; padding: 3px 6px; border-radius: 4px; }
+    .ph-lv-badge i { width: 4px; height: 4px; border-radius: 50%; background: #fff; animation: phPulse 1.2s infinite; }
+    .ph-lv-on { background: #fff; color: #111; font-size: 7px; font-weight: 900; letter-spacing: 0.5px; padding: 3px 5px;
+      border-radius: 4px; }
+    @keyframes phPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+    .ph-lv-acts { position: absolute; right: 10px; top: 28px; display: flex; align-items: center; gap: 4px; z-index: 3; }
+    .ph-lv-side { position: absolute; right: 8px; bottom: 98px; display: flex; flex-direction: column; align-items: center;
+      gap: 9px; z-index: 3; }
+    .ph-lv-act { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none;
+      color: #fff; padding: 0; cursor: pointer; font-family: inherit; }
+    .ph-lv-act svg { width: 19px; height: 19px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round;
+      stroke-linejoin: round; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.65)); }
+    .ph-lv-act span { font-size: 7.5px; font-weight: 800; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
+    .ph-lv-act.liked svg { fill: #ff3b5c; stroke: #ff3b5c; }
+    .ph-lv-foot { position: absolute; left: 10px; right: 70px; bottom: 16px; display: flex; flex-direction: column;
+      gap: 4px; z-index: 3; pointer-events: none; }
+    .ph-lv-foot > * { pointer-events: auto; }
+    .ph-lv-acct { display: flex; align-items: center; gap: 5px; min-width: 0; }
+    .ph-lv-av { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      background: #d8452f; color: #fff; font-size: 9px; font-weight: 900; border: 1.5px solid #fff; flex: none; }
+    .ph-lv-handle { color: #fff; font-size: 9.5px; font-weight: 800; text-shadow: 0 1px 3px rgba(0,0,0,0.85);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ph-lv-sub { border: none; border-radius: 12px; background: #fff; color: #111; font-size: 7.5px; font-weight: 800;
+      padding: 4px 8px; cursor: pointer; flex: none; }
+    .ph-lv-sub.on { background: rgba(255,255,255,0.28); color: #fff; }
+    .ph-lv-cap { color: #fff; font-size: 8px; line-height: 1.35; text-shadow: 0 1px 3px rgba(0,0,0,0.85);
+      max-height: 22px; overflow: hidden; }
+    .ph-lv-comments { display: flex; flex-direction: column; gap: 2px; max-height: 52px; overflow: hidden; }
+    .ph-lv-comment { color: #fff; font-size: 8px; font-weight: 600; line-height: 1.3;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.9); }
+    .ph-lv-input { display: flex; align-items: center; gap: 4px; }
+    .ph-lv-input input { flex: 1; min-width: 0; border: 1px solid rgba(255,255,255,0.55); border-radius: 12px;
+      background: rgba(0,0,0,0.3); color: #fff; font-size: 8px; padding: 5px 8px; outline: none; font-family: inherit; }
+    .ph-lv-input input::placeholder { color: rgba(255,255,255,0.75); }
+    .ph-lv-input button { border: none; border-radius: 12px; background: rgba(255,255,255,0.24); color: #fff;
+      font-size: 8px; font-weight: 800; padding: 5px 7px; cursor: pointer; flex: none; }
+    .ph-lv-pip { position: absolute; right: 8px; bottom: 16px; width: 54px; height: 76px; border-radius: 8px;
+      overflow: hidden; border: 1.5px solid rgba(255,255,255,0.85); background: #111; z-index: 3;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+    .ph-lv-pip canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ph-lv-go { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); display: flex;
+      flex-direction: column; align-items: center; gap: 8px; z-index: 3; text-align: center; }
+    .ph-lv-go button { border: none; border-radius: 15px; background: #e33a3a; color: #fff; font-size: 9px;
+      font-weight: 900; letter-spacing: 0.8px; padding: 8px 15px; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,0.5); }
+    .ph-lv-go .ph-empty { padding: 0 14px; color: rgba(255,255,255,0.9); }
+    .ph-lv-hearts { position: absolute; right: 16px; bottom: 128px; width: 30px; height: 150px; pointer-events: none;
+      z-index: 2; overflow: hidden; }
+    .ph-lv-heart { position: absolute; right: 6px; bottom: 0; color: #ff3b5c; font-size: 16px;
+      animation: phHeartUp 1.6s ease-out forwards; }
+    @keyframes phHeartUp { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 20% { opacity: 1; }
+      100% { transform: translateY(-120px) scale(1.15); opacity: 0; } }`;
     document.head.appendChild(s);
   }
 
@@ -331,6 +406,8 @@
     endCall(true);
     stopBroadcast();
     P.camOn = false;
+    P.faceStuck = false;
+    P.camGallery = false;
     P.open = false;
     if (root) root.classList.remove('open');
   }
@@ -406,6 +483,20 @@
     if (typeof renderer === 'undefined' || !renderer || !renderer.domElement) return null;
     if (typeof scene === 'undefined' || typeof camera === 'undefined' || !camera) return null;
     if (typeof THREE === 'undefined') return null;
+    if (P.faceStuck) {
+      // the GTA-style selfie camera: the game camera is already stuck in front
+      // of her face this frame (stickSelfieCamera) — draw that view and take
+      // the picture, leaving the camera where it is
+      try {
+        renderer.render(scene, camera);
+        const src = renderer.domElement;
+        const cv = document.createElement('canvas');
+        const ww = w || 180;
+        cv.width = ww; cv.height = Math.max(1, Math.round(ww * src.height / Math.max(1, src.width)));
+        cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+        return cv.toDataURL('image/jpeg', q || 0.5);
+      } catch (_) { return null; }
+    }
     const yaw = (typeof state !== 'undefined' && state && typeof state.bodyYaw === 'number') ? state.bodyYaw : 0;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const hx = head.position.x, hy = head.position.y, hz = head.position.z;
@@ -472,6 +563,79 @@
       camera.updateMatrixWorld(true);
     } catch (_) {}
     return out;
+  }
+  // ---- the GTA / FiveM selfie camera --------------------------------------------
+  // Like the phone camera in GTA V / FiveM: on the FRONT (face) lens the game
+  // camera itself is stuck to her face — it sits right in front of her face and
+  // always looks back at it, following her as she moves and turns; the look
+  // stick no longer swings it away. The camera app, the live selfie and a
+  // FaceTime selfie all show that same view.
+  function selfieOn() {
+    if (!P.open || P.screen !== 'app') return false;
+    if (P.app === 'camera') return P.camMode === 'front';
+    if (P.app === 'facetime') {
+      const c = P.call;
+      return !!(c && c.cam !== 'back' &&
+        (c.state === 'calling' || c.state === 'accepting' || c.state === 'active'));
+    }
+    if (P.app === 'instagram' && P.instaLive) return P.liveOn && P.liveCam !== 'back';
+    return false;
+  }
+  function selfieZoom() {
+    return P.app === 'camera' ? Math.max(1, Math.min(4, P.camZoom || 1)) : 1;
+  }
+  const faceKeep = { pos: null, tgt: null, inv: null, dist: 0.95 };
+  function selfieSpot(zoom) {
+    const yaw = (typeof state !== 'undefined' && state && typeof state.bodyYaw === 'number') ? state.bodyYaw : 0;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const hx = head.position.x, hy = head.position.y, hz = head.position.z;
+    let dist = 0.95 / Math.max(1, Math.min(4, zoom || 1));
+    // never put the selfie camera inside a wall behind her: it stops just in
+    // front of anything solid (a wall, a prop, a doorway)
+    const feetY = hy - 1.65;
+    try {
+      if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.blocksAt) {
+        let d = 0.24;
+        while (d <= dist) {
+          if (NYCRolePlay.blocksAt(hx + fx * d, hz + fz * d, feetY, 0.3)) {
+            dist = Math.max(0.26, d - 0.16);
+            break;
+          }
+          d += 0.07;
+        }
+      }
+    } catch (_) {}
+    if (!faceKeep.pos) { faceKeep.pos = new THREE.Vector3(); faceKeep.tgt = new THREE.Vector3(); faceKeep.inv = new THREE.Matrix4(); }
+    faceKeep.pos.set(hx + fx * dist, hy + 0.16, hz + fz * dist);
+    faceKeep.tgt.set(hx, hy + 0.06, hz);
+    faceKeep.dist = dist;
+    return faceKeep;
+  }
+  function faceFovFor(dist) {
+    // closer camera = wider lens, so her whole face still fits in the shot
+    return 40 + Math.min(28, Math.max(0, (0.95 - dist) * 36));
+  }
+  function stickSelfieCamera() {
+    if (typeof THREE === 'undefined' || typeof camera === 'undefined' || !camera) return false;
+    if (typeof head === 'undefined' || !head) return false;
+    const s = selfieSpot(selfieZoom());
+    try {
+      // the camera sits in the game's camera rig (the head group, turned by the
+      // look stick): the phone's spot is worked out in the rig's own space
+      camera.updateWorldMatrix(true, false);
+      if (camera.parent) {
+        faceKeep.inv.copy(camera.parent.matrixWorld).invert();
+        faceKeep.pos.applyMatrix4(faceKeep.inv);
+      }
+      camera.position.copy(faceKeep.pos);
+      camera.fov = faceFovFor(s.dist);
+      camera.near = 0.05;
+      if (camera.updateProjectionMatrix) camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      camera.lookAt(faceKeep.tgt.x, faceKeep.tgt.y, faceKeep.tgt.z);
+      camera.updateMatrixWorld(true);
+      return true;
+    } catch (_) { return false; }
   }
   function cameraFrame() {
     // the viewfinder: the real game camera for the rear lens, her face for
@@ -1031,6 +1195,15 @@
     } else if (d.on !== undefined) {
       delete P.liveFrames[from];
     }
+    if (d.like) {
+      // a heart from somebody watching the live
+      P.liveLikes = (P.liveLikes | 0) + 1;
+      if (P.open && P.screen === 'app' && P.app === 'instagram' && P.instaLive) {
+        floatHeart();
+        const el = document.querySelector('#rp-phone-root [data-live-like] span');
+        if (el) el.textContent = String(P.liveLikes | 0);
+      }
+    }
     if (d.text) {
       P.liveComments.push({ from: from, text: String(d.text).slice(0, 80), at: Date.now() });
       if (P.liveComments.length > 6) P.liveComments.shift();
@@ -1114,8 +1287,35 @@
   function paintLiveComments() {
     const cw = $('ph-live-comments');
     if (cw) {
-      cw.innerHTML = P.liveComments.map((c) => `<div class="ph-comment">${esc(c.text)}</div>`).join('');
+      cw.innerHTML = P.liveComments.map((c) => `<div class="ph-lv-comment">${esc(c.text)}</div>`).join('');
     }
+  }
+  // the little preview box in the bottom right of the live: her own camera
+  // (the face on the front lens, the game on the rear) — like the dual-camera
+  // preview on Instagram Live
+  function paintLivePip() {
+    const cv = $('ph-live-pip');
+    if (!cv) return;
+    const face = !P.liveOn || P.liveCam !== 'back';
+    const img = face ? grabFace(120, 0.5) : grabGame(140, 0.5);
+    if (!img) return;
+    const im = new Image();
+    im.onload = () => {
+      const c = cv.getContext('2d');
+      if (!c) return;
+      try { c.drawImage(im, 0, 0, cv.width, cv.height); } catch (_) {}
+    };
+    im.src = img;
+  }
+  function floatHeart() {
+    const box = $('ph-live-hearts');
+    if (!box) return;
+    const h = document.createElement('span');
+    h.className = 'ph-lv-heart';
+    h.textContent = '♥';
+    h.style.right = (4 + Math.floor(Math.random() * 6)) + 'px';
+    box.appendChild(h);
+    setTimeout(() => { if (h.parentNode) h.parentNode.removeChild(h); }, 1700);
   }
 
   // ---- Map app: the real city streets, you, the players -----------------------
@@ -1310,21 +1510,36 @@
   }
   function cameraHtml() {
     const pics = P.photos;
-    let grid = '';
-    for (let i = 0; i < pics.length; i++) grid += `<img src="${pics[i].url}" data-photo="${i}">`;
-    if (!grid) grid = '<div class="ph-empty">NO PHOTOS YET</div>';
-    return `<div class="ph-appview">${appBar('CAMERA', '')}
-      <div class="ph-cam"><canvas id="ph-cam-canvas" width="600" height="340"></canvas>
-        <div id="ph-cam-flash" style="position:absolute;inset:0;background:#fff;opacity:0;transition:opacity 0.1s;pointer-events:none"></div>
-        <div style="position:absolute;left:8px;top:8px;display:flex;gap:4px">
-          <button class="ph-flip" style="position:static" data-cam-flash="1">${P.camFlash ? '⚡ ON' : '⚡'}</button>
-          <button class="ph-flip" style="position:static" data-cam-zoom="1">${P.camZoom}x</button></div>
-        <button class="ph-flip" data-cam-flip="1">${P.camMode === 'front' ? 'SELFIE' : 'REAR'}</button>
-        <button class="ph-shutter" data-shutter="1"></button></div>
-      <div class="ph-scroll" style="flex:none;max-height:30%;margin-top:6px">
-        <div class="ph-bar" style="padding:2px 0 4px"><span class="ph-sub ph-grow">GALLERY · ${pics.length} PHOTO${pics.length === 1 ? '' : 'S'}</span>
-          ${P.camLast ? '<button class="ph-btn" data-cam-post="1">POST TO INSTA</button>' : ''}</div>
-        <div class="ph-gridpics">${grid}</div></div></div>`;
+    if (P.camGallery) {
+      let grid = '';
+      for (let i = 0; i < pics.length; i++) grid += `<img src="${pics[i].url}" data-photo="${i}">`;
+      if (!grid) grid = '<div class="ph-empty" style="margin:auto">NO PHOTOS YET</div>';
+      return `<div class="ph-full" style="background:#0d0e12">
+        <div class="ph-full-top" style="justify-content:flex-start">
+          <button class="ph-round" data-cam-gallery="1">‹</button>
+          <span style="font-size:9px;font-weight:800;letter-spacing:0.5px">GALLERY · ${pics.length} PHOTO${pics.length === 1 ? '' : 'S'}</span></div>
+        <div class="ph-scroll" style="position:absolute;left:10px;right:10px;top:60px;bottom:14px">
+          <div class="ph-gridpics">${grid}</div></div></div>`;
+    }
+    const last = pics.length ? pics[0] : null;
+    const thumb = last
+      ? `<button class="ph-thumb" data-cam-gallery="1" style="background-image:url('${last.url}')"></button>`
+      : `<button class="ph-thumb" data-cam-gallery="1">${pics.length}</button>`;
+    // full-frame viewfinder, like the phone camera in GTA: the picture fills the
+    // whole screen and the lens controls float over it
+    return `<div class="ph-full">
+      <canvas id="ph-cam-canvas" width="600" height="340"></canvas>
+      <div id="ph-cam-flash" style="position:absolute;inset:0;background:#fff;opacity:0;transition:opacity 0.1s;pointer-events:none;z-index:2"></div>
+      <div class="ph-full-top">
+        <div style="display:flex;gap:4px;align-items:center">
+          <button class="ph-round" data-go="home">‹</button>
+          <button class="ph-round" data-cam-flash="1" style="${P.camFlash ? 'background:#f5c542;color:#111' : ''}">⚡</button>
+          <button class="ph-round" data-cam-zoom="1">${P.camZoom}x</button></div>
+        <button class="ph-cam-pill" data-cam-flip="1">${P.camMode === 'front' ? 'SELFIE' : 'REAR'}</button></div>
+      <div class="ph-full-bot">
+        ${thumb}
+        <button class="ph-shutter2" data-shutter="1"></button>
+        ${P.camLast ? '<button class="ph-cam-pill red" data-cam-post="1">POST TO INSTA</button>' : '<span style="width:28px"></span>'}</div></div>`;
   }
   function postHtml(p, i) {
     const mine = p.by && P.me && p.by === P.me.key;
@@ -1411,29 +1626,68 @@
     return `<div class="ph-appview">${appBar('FACETIME', '')}<div class="ph-scroll">${rows}</div></div>`;
   }
   function liveHtml(insideInsta) {
-    let comments = '';
-    for (let i = 0; i < P.liveComments.length; i++) comments += `<div class="ph-comment">${esc(P.liveComments[i].text)}</div>`;
     const keys = Object.keys(P.liveFrames);
-    const watching = keys.length > 0;
-    const mine = P.liveJpg || '';
-    const img = mine || (watching ? (P.liveFrames[keys[keys.length - 1]].jpg || '') : '');
+    const watching = !P.liveOn && keys.length > 0;
+    const onAir = P.liveOn || watching;
+    let img = '';
+    if (P.liveOn) img = P.liveJpg || '';
+    else if (watching) img = P.liveFrames[keys[keys.length - 1]].jpg || '';
     const hasVideo = !!(P.watchAudio && P.watchAudio.stream);
-    const head = insideInsta
-      ? appBar('INSTAGRAM LIVE', `<button class="ph-btn" data-insta-live-close="1">BACK</button>${P.liveOn ? `<button class="ph-btn" data-live-flip="1">${P.liveCam === 'back' ? 'REAR' : 'SELFIE'}</button>` : ''}<button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'END' : 'GO LIVE'}</button>`)
-      : appBar('LIVE', `<button class="ph-btn ${P.liveOn ? 'red' : 'hot'}" data-live-toggle="1">${P.liveOn ? 'END' : 'GO LIVE'}</button>`);
-    const empty = (!img && !hasVideo && !P.liveOn)
-      ? `<div class="ph-empty" style="margin:auto;padding:20px">NOBODY IS LIVE ON INSTAGRAM</div>` : '';
-    return `<div class="ph-appview">${head}
-      <div class="ph-cam" style="display:flex;flex-direction:column">
-        <video id="ph-live-video" class="ph-feedimg" autoplay playsinline style="display:none"></video>
-        <img id="ph-live-img" class="ph-feedimg" ${img ? `src="${img}"` : 'style="display:none"'}>
-        ${empty}
-        ${P.liveOn ? `<div class="ph-badge-live">● LIVE · ${P.liveCam === 'back' ? 'REAR' : 'SELFIE'}</div>` : ''}
-        ${insideInsta && P.liveOn ? '<div class="ph-av" style="position:absolute;left:8px;bottom:8px;background:#d8452f">ME</div>' : ''}
-        <div class="ph-comments" id="ph-live-comments">${comments}</div>
-      </div>
-      <div class="ph-bar" style="padding:6px 0 2px"><input class="ph-input" id="ph-live-input" placeholder="COMMENT ON THE LIVE…" maxlength="80">
-        <button class="ph-btn" data-live-comment="1">SEND</button></div></div>`;
+    let comments = '';
+    for (let i = 0; i < P.liveComments.length; i++) comments += `<div class="ph-lv-comment">${esc(P.liveComments[i].text)}</div>`;
+    let handle = P.me.handle || '@newyorker';
+    let caption = 'LIVE FROM NEW YORK CITY';
+    if (watching) {
+      const k = keys[keys.length - 1];
+      const f = P.liveFrames[k] || {};
+      const p = P.people.find((x) => x.sid === k);
+      handle = (p && p.handle) ? p.handle : ('@' + (String(f.name || 'newyorker').toLowerCase().replace(/[^a-z0-9]/g, '') || 'newyorker'));
+      caption = String(f.name || 'NEW YORKER') + ' is live on Instagram';
+    }
+    const likes = P.liveLikes | 0;
+    // the top row: the live badge and its ON chip on the left, the lens and
+    // close buttons on the right (like the Instagram Live screen)
+    let top = '';
+    if (onAir) {
+      top = `<div class="ph-lv-top"><span class="ph-lv-badge"><i></i>LIVE</span><span class="ph-lv-on">ON</span></div>
+        <div class="ph-lv-acts">${P.liveOn
+          ? `<button class="ph-cam-pill" data-live-flip="1">${P.liveCam === 'back' ? 'REAR' : 'SELFIE'}</button>
+             <button class="ph-cam-pill red" data-live-toggle="1">END</button>`
+          : '<button class="ph-cam-pill red" data-live-toggle="1">GO LIVE</button>'}
+          <button class="ph-round" data-insta-live-close="1">✕</button></div>`;
+    } else {
+      top = `<div class="ph-lv-acts"><button class="ph-round" data-insta-live-close="1">✕</button></div>`;
+    }
+    const go = onAir ? '' : `<div class="ph-lv-go">
+        ${(!img && !hasVideo) ? '<div class="ph-empty">NOBODY IS LIVE ON INSTAGRAM</div>' : ''}
+        <button data-live-toggle="1">● GO LIVE</button></div>`;
+    // the right column: like count, comment count, Share
+    const side = onAir ? `<div class="ph-lv-side">
+        <button class="ph-lv-act ${P.liveLiked ? 'liked' : ''}" data-live-like="1" title="Like">
+          <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 7.5 3C19.5 15.9 12 20.5 12 20.5z"/></svg>
+          <span>${likes}</span></button>
+        <button class="ph-lv-act" title="Comments">
+          <svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></svg>
+          <span>${P.liveComments.length}</span></button>
+        <button class="ph-lv-act" data-live-share="1" title="Share">
+          <svg viewBox="0 0 24 24"><path d="M20 5l-7 14-2-6-6-2z"/></svg>
+          <span>Share</span></button></div>
+      <div class="ph-lv-hearts" id="ph-live-hearts"></div>
+      <div class="ph-lv-pip"><canvas id="ph-live-pip" width="108" height="152"></canvas></div>` : '';
+    // the bottom row: profile circle + @handle + Subscribe, the caption, the
+    // scrolling comments and the comment field
+    const foot = onAir ? `<div class="ph-lv-foot">
+        <div class="ph-lv-acct"><span class="ph-lv-av">${esc(String(handle).replace('@', '').charAt(0).toUpperCase() || 'N')}</span>
+          <span class="ph-lv-handle">${esc(handle)}</span>
+          <button class="ph-lv-sub ${P.liveSub ? 'on' : ''}" data-live-sub="1">${P.liveSub ? 'SUBSCRIBED' : 'Subscribe'}</button></div>
+        <div class="ph-lv-cap">${esc(caption)}</div>
+        <div class="ph-lv-comments" id="ph-live-comments">${comments}</div>
+        <div class="ph-lv-input"><input id="ph-live-input" placeholder="Add a comment…" maxlength="80" value="${esc(P.liveTemp || '')}">
+          <button data-live-comment="1">➤</button></div></div>` : '';
+    return `<div class="ph-full">
+      <video id="ph-live-video" autoplay playsinline style="display:none"></video>
+      <img id="ph-live-img" ${img ? `src="${img}"` : 'style="display:none"'}>
+      ${top}${go}${side}${foot}</div>`;
   }
   function mapHtml() {
     return `<div class="ph-appview">${appBar('MAP', P.wp ? '<button class="ph-btn" data-wp-clear="1">CLEAR</button>' : '')}
@@ -1657,15 +1911,37 @@
       stopBroadcast();
       liveStopWatchAudio();
       P.instaLive = false;
+      P.liveLikes = 0; P.liveLiked = false; P.liveSub = false; P.liveComments = [];
       render();
     });
+    on('[data-cam-gallery]', 'click', () => { P.camGallery = !P.camGallery; render(); });
+    on('[data-live-like]', 'click', (el) => {
+      // a tap on the heart: a heart floats up, the first one counts as the like
+      floatHeart();
+      if (P.liveLiked) return;
+      P.liveLiked = true;
+      P.liveLikes = (P.liveLikes | 0) + 1;
+      send('live', { like: 1 });
+      el.classList.add('liked');
+      const n = el.querySelector('span');
+      if (n) n.textContent = String(P.liveLikes | 0);
+    });
+    on('[data-live-sub]', 'click', (el) => {
+      P.liveSub = !P.liveSub;
+      el.classList.toggle('on', P.liveSub);
+      el.textContent = P.liveSub ? 'SUBSCRIBED' : 'Subscribe';
+      toast(P.liveSub ? 'SUBSCRIBED' : 'UNSUBSCRIBED');
+    });
+    on('[data-live-share]', 'click', () => { toast('LIVE LINK COPIED'); });
     on('[data-cam-mode]', 'click', () => { P.camMode = P.camMode === 'front' ? 'back' : 'front'; render(); });
     on('[data-photo]', 'click', (el) => {
       const i = +el.getAttribute('data-photo');
       const ph = P.photos[i];
       if (ph) {
         P.camLast = ph.url;
+        P.camGallery = false;
         toast('PHOTO PICKED · POST IT');
+        render();
       }
     });
     on('[data-live-toggle]', 'click', () => {
@@ -1673,6 +1949,7 @@
       const first = grabGame(180, 0.42) || '';
       const sent = send('live', { on: 1, jpg: first });
       P.liveOn = true; P.liveJpg = first || null; P.liveAcc = 0; P.liveDrawAt = 0;
+      P.liveLikes = 0; P.liveLiked = false; P.liveSub = false; P.liveComments = [];
       liveStartMedia();
       if (!sent) toast('LIVE ON THIS PHONE (OFFLINE)');
       render();
@@ -1736,11 +2013,15 @@
     }
     if (!P.open) {
       // the phone still listens for calls and banners while it is in her pocket
+      P.faceStuck = false;
       if (P.call.state === 'incoming' || P.call.state === 'active') { /* keep */ }
       return;
     }
     P.at += dt || 0.016;
     if (timeEl && P.at > 1) { P.at = 0; timeEl.textContent = timeStr(); }
+    // the GTA-style selfie camera: on the front lens the game camera is held
+    // stuck in front of her face every frame (camera app, live, FaceTime)
+    P.faceStuck = selfieOn() && stickSelfieCamera();
     if (P.screen === 'app' && P.app === 'camera') {
       P.camAcc += dt || 0.016;
       if (P.camAcc > 0.35) { P.camAcc = 0; cameraFrame(); }
@@ -1748,6 +2029,9 @@
     if (P.screen === 'app' && P.app === 'instagram' && P.instaLive) {
       P.liveAcc = (P.liveAcc || 0) + (dt || 0.016);
       if (P.liveAcc > 0.5) { P.liveAcc = 0; if (!P.liveOn) livePaint(); }
+      // the little preview box in the live view: her own camera
+      P.pipAcc = (P.pipAcc || 0) + (dt || 0.016);
+      if (P.pipAcc > 0.45) { P.pipAcc = 0; paintLivePip(); }
     }
     if (P.liveOn) {
       liveDraw(dt);
