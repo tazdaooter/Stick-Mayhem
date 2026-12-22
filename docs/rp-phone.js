@@ -27,7 +27,8 @@
     bank: '<svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5z"/><rect x="5" y="11" width="2.6" height="7"/><rect x="10.7" y="11" width="2.6" height="7"/><rect x="16.4" y="11" width="2.6" height="7"/><rect x="3" y="19" width="18" height="2"/></svg>',
     jobs: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.6"/><path d="M9 7V5.4A1.4 1.4 0 0110.4 4h3.2A1.4 1.4 0 0115 5.4V7" fill="none" stroke-width="2.2"/></svg>',
     market: '<svg viewBox="0 0 24 24"><path d="M4 8h16l-1.6 11H5.6z"/><path d="M9 8a3 3 0 016 0" fill="none" stroke-width="2.2"/></svg>',
-    music: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13" fill="none" stroke-width="2.4"/><circle cx="6.4" cy="18" r="3"/><circle cx="17.4" cy="16" r="3"/></svg>'
+    music: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13" fill="none" stroke-width="2.4"/><circle cx="6.4" cy="18" r="3"/><circle cx="17.4" cy="16" r="3"/></svg>',
+    cars: '<svg viewBox="0 0 24 24"><path d="M3 15l1.6-4.2A2 2 0 016.5 9.5h11a2 2 0 011.9 1.3L21 15v3h-3v-1.2H6V18H3z"/><circle cx="7.2" cy="15.6" r="1.8" fill="#14161a"/><circle cx="16.8" cy="15.6" r="1.8" fill="#14161a"/></svg>'
   };
   const APPS = [
     { id: 'contacts', name: 'CONTACTS', col: '#6f7a8a' },
@@ -40,6 +41,7 @@
     { id: 'bank', name: 'BANK', col: '#2f7a56' },
     { id: 'jobs', name: 'JOBS', col: '#c98a2a' },
     { id: 'market', name: 'MARKET', col: '#7a5ad0' },
+    { id: 'cars', name: 'CARS', col: '#3a6a8a' },
     { id: 'music', name: 'MUSIC', col: '#d05061' }
   ];
   const DOCK_APPS = ['messages', 'camera', 'map', 'music'];
@@ -47,6 +49,7 @@
 
   const P = {
     open: false, screen: 'lock', app: 'home', appStack: [],
+    carsPick: '', carColor: 0,
     instaLive: false, camFlash: false, camZoom: 1, liveCam: 'front',
     people: [], feed: [], follows: [], me: { handle: '@newyorker', bio: '', avatar: 0, phone: '' },
     threads: {}, thread: '', dmAcc: 0,
@@ -281,7 +284,16 @@
     .ph-lv-heart { position: absolute; right: 6px; bottom: 0; color: #ff3b5c; font-size: 16px;
       animation: phHeartUp 1.6s ease-out forwards; }
     @keyframes phHeartUp { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 20% { opacity: 1; }
-      100% { transform: translateY(-120px) scale(1.15); opacity: 0; } }`;
+      100% { transform: translateY(-120px) scale(1.15); opacity: 0; } }
+    /* the CARS app: your cars and every model to spawn, in its own colour */
+    .ph-carsw { width: 16px; height: 16px; border-radius: 4px; flex: none; border: 1px solid rgba(255,255,255,0.25); }
+    .ph-carm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .ph-carm { display: flex; align-items: center; gap: 5px; min-width: 0; border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 7px; background: rgba(30, 32, 38, 0.9); color: #fff; padding: 5px 6px; cursor: pointer; font-family: inherit; }
+    .ph-carm-n { font-size: 7.5px; font-weight: 700; letter-spacing: 0.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ph-carcols { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 0 4px; }
+    .ph-carcol { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); cursor: pointer; }
+    .ph-carcol.sel { border-color: #f6c95a; box-shadow: 0 0 8px rgba(246, 201, 90, 0.6); }`;
     document.head.appendChild(s);
   }
 
@@ -1755,6 +1767,53 @@
     if (!cards) cards = '<div class="ph-empty" style="margin:auto">NO APPS OPEN</div>';
     return `<div class="ph-switcher">${cards}</div>`;
   }
+  function carsHtml() {
+    const RC = window.RPCars;
+    const models = (RC && RC.models) ? RC.models : [];
+    const mine = (RC && RC.mine) ? RC.mine() : [];
+    let myRows = '';
+    for (let i = 0; i < mine.length; i++) {
+      const c = mine[i];
+      const d = c.def || { name: c.model, colors: ['#888'] };
+      myRows += `<div class="ph-row">
+        <span class="ph-carsw" style="background:${esc(c.color || d.colors[0])}"></span>
+        <div class="ph-grow"><div class="ph-name">${esc(d.name)}${c.plate ? ' · ' + esc(c.plate) : ''}</div>
+          <div class="ph-sub">${c.locked ? 'LOCKED' : 'UNLOCKED'}${c.host ? ' · IN USE' : ''}</div></div>
+        <button class="ph-btn" data-car-lock="${esc(c.id)}">${c.locked ? 'UNLOCK' : 'LOCK'}</button>
+        <button class="ph-btn hot" data-car-call="${esc(c.id)}">CALL</button>
+      </div>`;
+    }
+    if (!myRows) myRows = '<div class="ph-empty">NO CARS YET · SPAWN ONE BELOW</div>';
+    let selDef = null;
+    for (let i = 0; i < models.length; i++) if (models[i].id === P.carsPick) selDef = models[i];
+    if (!selDef && models.length) selDef = models[0];
+    const colIdx = selDef ? Math.max(0, Math.min(selDef.colors.length - 1, P.carColor | 0)) : 0;
+    let list = '';
+    for (let i = 0; i < models.length; i++) {
+      const m = models[i];
+      list += `<button class="ph-carm" data-car-pick="${esc(m.id)}" style="${selDef && m.id === selDef.id ? 'border-color:#f6c95a' : ''}">
+        <span class="ph-carsw" style="background:${esc(m.colors[0])}"></span>
+        <span class="ph-carm-n">${esc(m.name)}</span></button>`;
+    }
+    let sw = '';
+    if (selDef) {
+      for (let i = 0; i < selDef.colors.length; i++) {
+        sw += `<button class="ph-carcol ${i === colIdx ? 'sel' : ''}" data-car-color="${i}" style="background:${esc(selDef.colors[i])}"></button>`;
+      }
+    }
+    const cls = selDef ? ((RC && RC.classes && RC.classes[selDef.cls]) || selDef.cls || '') : '';
+    return `<div class="ph-appview">${appBar('CARS', '')}
+      <div class="ph-scroll">
+        <div class="ph-sub" style="padding:2px 0 4px">YOUR CARS</div>
+        ${myRows}
+        <div class="ph-sub" style="padding:8px 0 4px">SPAWN A CAR · EVERY MODEL</div>
+        <div class="ph-carm-grid">${list}</div>
+        ${selDef ? `<div class="ph-sub" style="padding:6px 0 3px">COLOUR · ${esc(selDef.name)}</div>
+          <div class="ph-carcols">${sw}</div>
+          <div class="ph-bar" style="padding:6px 0 2px"><span class="ph-sub ph-grow">${esc(selDef.name)} · ${esc(cls)} · ${selDef.top} MPH</span>
+            <button class="ph-btn hot" data-car-spawn="1">SPAWN</button></div>` : '<div class="ph-empty">NO CARS ON THIS PHONE</div>'}
+      </div></div>`;
+  }
   function appBody() {
     switch (P.app) {
       case 'contacts': return contactsHtml();
@@ -1768,6 +1827,7 @@
       case 'bank': return bankHtml();
       case 'jobs': return jobsHtml();
       case 'market': return marketHtml();
+      case 'cars': return carsHtml();
       case 'music': return musicHtml();
       default: return '';
     }
@@ -1989,6 +2049,31 @@
     on('[data-open-bank]', 'click', () => { closePhone(); if (window.RPShops) RPShops.openAtm(); });
     on('[data-open-jobs]', 'click', () => { closePhone(); if (window.RPShops) RPShops.openBoard(); });
     on('[data-open-market]', 'click', () => { closePhone(); if (window.RPShops) RPShops.openMarket(); });
+    on('[data-car-pick]', 'click', (el) => { P.carsPick = el.getAttribute('data-car-pick'); P.carColor = 0; render(); });
+    on('[data-car-color]', 'click', (el) => { P.carColor = +el.getAttribute('data-car-color') || 0; render(); });
+    on('[data-car-spawn]', 'click', () => {
+      const RC = window.RPCars;
+      if (!RC || !RC.models) { toast('NO CARS HERE'); return; }
+      let def = null;
+      for (let i = 0; i < RC.models.length; i++) if (RC.models[i].id === P.carsPick) def = RC.models[i];
+      if (!def) def = RC.models[0];
+      const col = def.colors[Math.max(0, Math.min(def.colors.length - 1, P.carColor | 0))];
+      if (RC.spawn(def.id, col)) toast('SPAWNED · YOUR ' + def.name);
+      else toast('NEEDS THE ONLINE CITY');
+      render();
+    });
+    on('[data-car-lock]', 'click', (el) => {
+      const RC = window.RPCars;
+      const car = RC && RC.state ? RC.state.cars[el.getAttribute('data-car-lock')] : null;
+      if (car && RC.lock) RC.lock(car, !car.locked);
+      render();
+    });
+    on('[data-car-call]', 'click', (el) => {
+      const RC = window.RPCars;
+      const car = RC && RC.state ? RC.state.cars[el.getAttribute('data-car-call')] : null;
+      if (car && RC.call) RC.call(car);
+      render();
+    });
     on('[data-music-toggle]', 'click', () => musicToggle());
     on('[data-song]', 'click', (el) => { musicPlay(+el.getAttribute('data-song')); });
     on('[data-call-accept]', 'click', () => {

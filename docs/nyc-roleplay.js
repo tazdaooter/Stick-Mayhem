@@ -1939,6 +1939,245 @@
         acc += l;
       }
     });
+    // ---- the rest of the street and shore detail -------------------------------
+    // junctions: crosswalk stripes across the roads, a traffic light on the
+    // corner (a dark signal box with three lamps on a pole and an arm, like
+    // the street prop models), a stop sign. Along the sidewalks: trash cans,
+    // mailboxes, bus stops, news boxes, parking meters. On the road: manhole
+    // covers. Around the shore: a low sea wall with a railing. Fills the land
+    // the old build left as bare empty space.
+    {
+      const dk = rgb(PAL.dark), stC = rgb(PAL.steel), trC = rgb(PAL.trim);
+      const whC = rgb(0xd8d4c8), redC = rgb(0xa8342a), ambC = rgb(0xc8822a), grnC = rgb(0x2f8a4a), bluC = rgb(0x2f5a8a);
+      const seaC = rgb(0x8f8676), railC = rgb(0x3f4248);
+      const roadTop = (x, z) => worldGroundY(x, z) + streetTopAt(x, z);
+      function segDirNear(st, x, z, maxD) {
+        let bd = 1e9, bx = 1, bz = 0;
+        for (let k = 1; k < st.pts.length; k++) {
+          const a = st.pts[k - 1], b = st.pts[k];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+          if (l2 < 1e-6) continue;
+          const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1);
+          const px = a[0] + dx * t, pz = a[1] + dz * t;
+          const d = (x - px) * (x - px) + (z - pz) * (z - pz);
+          if (d < bd) { bd = d; const l = Math.sqrt(l2); bx = dx / l; bz = dz / l; }
+        }
+        return bd < maxD * maxD ? { ux: bx, uz: bz, nx: bz, nz: -bx } : null;
+      }
+      function segCross(p1, p2, p3, p4) {
+        const d = (p2[0] - p1[0]) * (p4[1] - p3[1]) - (p2[1] - p1[1]) * (p4[0] - p3[0]);
+        if (Math.abs(d) < 1e-6) return null;
+        const t = ((p3[0] - p1[0]) * (p4[1] - p3[1]) - (p3[1] - p1[1]) * (p4[0] - p3[0])) / d;
+        const u = ((p3[0] - p1[0]) * (p2[1] - p1[1]) - (p3[1] - p1[1]) * (p2[0] - p1[0])) / d;
+        if (t < 0.02 || t > 0.98 || u < 0.02 || u > 0.98) return null;
+        return [p1[0] + (p2[0] - p1[0]) * t, p1[1] + (p2[1] - p1[1]) * t];
+      }
+      const boxOf = rawStreets.map(function (st) {
+        let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+        for (let i = 0; i < st.pts.length; i++) {
+          const p = st.pts[i];
+          if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+          if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1];
+        }
+        return [x0 - 6, x1 + 6, z0 - 6, z1 + 6];
+      });
+      let junctions = 0;
+      for (let i = 0; i < rawStreets.length && junctions < 16; i++) {
+        const A = rawStreets[i];
+        if (A.w < 7) continue;
+        for (let j = i + 1; j < rawStreets.length && junctions < 16; j++) {
+          const B = rawStreets[j];
+          if (B.w < 7) continue;
+          const ba = boxOf[i], bb = boxOf[j];
+          if (ba[1] < bb[0] || bb[1] < ba[0] || ba[3] < bb[2] || bb[3] < ba[2]) continue;
+          let hit = null;
+          for (let ka = 1; ka < A.pts.length && !hit; ka++) {
+            for (let kb = 1; kb < B.pts.length && !hit; kb++) {
+              hit = segCross(A.pts[ka - 1], A.pts[ka], B.pts[kb - 1], B.pts[kb]);
+            }
+          }
+          if (!hit) continue;
+          const cx = hit[0], cz = hit[1];
+          if (!inLand(cx, cz) || insideObstacle(cx, cz, 0.6)) continue;
+          const dA = segDirNear(A, cx, cz, 4.5), dB = segDirNear(B, cx, cz, 4.5);
+          if (!dA || !dB) continue;
+          junctions++;
+          // crosswalks: stripes across the road on both sides of the junction
+          const ry = roadTop(cx, cz);
+          for (let s = 0; s < 2; s++) {
+            const B2 = s ? B : A, d2 = s ? dB : dA, o2 = s ? A : B;
+            const off = (s ? A.w : B.w) / 2 + 1.4;
+            const bx0 = cx + d2.ux * off, bz0 = cz + d2.uz * off;
+            const bx1 = cx - d2.ux * off, bz1 = cz - d2.uz * off;
+            for (let side = -1; side <= 1; side += 2) {
+              const ox = side < 0 ? bx0 : bx1, oz = side < 0 ? bz0 : bz1;
+              const n2 = { x: d2.nx, z: d2.nz };
+              const yawStripe = Math.atan2(d2.ux, d2.uz);
+              for (let o = -B2.w / 2 + 0.8; o <= B2.w / 2 - 0.8; o += 1.05) {
+                const sx2 = ox + n2.x * o, sz2 = oz + n2.z * o;
+                if (!inLand(sx2, sz2) || insideObstacle(sx2, sz2, 0.3)) continue;
+                pb.box(G2.plain, sx2, ry + 0.035, sz2, 0.5, 0.02, 1.25, yawStripe, whC);
+              }
+            }
+          }
+          // a traffic light on the corner (pole, arm, three-lamp head) and a
+          // stop sign on the opposite corner
+          if (junctions % 2 === 1) {
+            const side = ((i + j) % 2) ? 1 : -1;
+            const lx = cx + dA.nx * side * (A.w / 2 + SW * 0.62) + dB.ux * (B.w / 2 + 1.0);
+            const lz = cz + dA.nz * side * (A.w / 2 + SW * 0.62) + dB.uz * (B.w / 2 + 1.0);
+            if (inLand(lx, lz) && !insideObstacle(lx, lz, 0.5)) {
+              const gy = roadTop(lx, lz);
+              const yaw = Math.atan2(dA.nx, dA.nz);
+              pb.box(G2.pill, lx, gy + 2.7, lz, 0.15, 5.4, 0.15, 0, dk);
+              pb.box(G2.pill, lx + dA.nx * side * -1.5, gy + 5.3, lz + dA.nz * side * -1.5, 0.1, 0.1, 3.0, yaw, dk);
+              const hx2 = lx + dA.nx * side * -2.7, hz2 = lz + dA.nz * side * -2.7;
+              pb.box(G2.box, hx2, gy + 4.9, hz2, 0.34, 0.95, 0.3, yaw, dk);
+              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 5.2, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, redC);
+              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 4.9, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, ambC);
+              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 4.6, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, grnC);
+              // the pedestrian signal box on the pole
+              pb.box(G2.box, lx, gy + 2.4, lz, 0.3, 0.32, 0.26, yaw, dk);
+              pb.box(G2.disc, lx + dA.nx * -0.14, gy + 2.4, lz + dA.nz * -0.14, 0.17, 0.17, 0.1, yaw, redC);
+              R.props.push({ x: lx, z: lz, r: 0.2 });
+            }
+          }
+          if (junctions % 2 === 0) {
+            const side = ((i + j) % 2) ? -1 : 1;
+            const sx3 = cx + dA.nx * side * (A.w / 2 + SW * 0.6) - dB.ux * (B.w / 2 + 1.0);
+            const sz3 = cz + dA.nz * side * (A.w / 2 + SW * 0.6) - dB.uz * (B.w / 2 + 1.0);
+            if (inLand(sx3, sz3) && !insideObstacle(sx3, sz3, 0.4)) {
+              const gy = roadTop(sx3, sz3);
+              pb.box(G2.pill, sx3, gy + 1.2, sz3, 0.07, 2.4, 0.07, 0, stC);
+              pb.box(G2.disc, sx3, gy + 2.4, sz3, 0.7, 0.7, 0.06, 0, redC);
+              R.props.push({ x: sx3, z: sz3, r: 0.12 });
+            }
+          }
+        }
+      }
+      // sidewalk furniture on every street: trash cans, mailboxes, bus stops,
+      // news boxes — the soft props that make the blocks lived in
+      let trashN = 0, mailN = 0, busN = 0, newsN = 0, manN = 0;
+      rawStreets.forEach(function (st, si) {
+        const pts = st.pts;
+        let acc = 0, nextTr = 18 + (si % 3) * 6, nextMa = 70, nextBu = 120, nextNe = 95, nextMn = 22;
+        for (let k = 1; k < pts.length; k++) {
+          const x0 = pts[k - 1][0], z0 = pts[k - 1][1], x1 = pts[k][0], z1 = pts[k][1];
+          const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
+          if (l < 1e-4) continue;
+          const ux = dx / l, uz = dz / l, nx = uz, nz = -ux;
+          function sideSpot(along, wantRoad) {
+            const px = x0 + ux * along, pz = z0 + uz * along;
+            for (let pass = 0; pass < 4; pass++) {
+              const side = ((si + Math.floor(along)) % 2 ? 1 : -1) * (pass % 2 ? -1 : 1);
+              const off = st.w / 2 + (wantRoad ? 0.9 : SW * 0.62);
+              const tx = px + nx * off * side, tz = pz + nz * off * side;
+              if (!inLand(tx, tz)) continue;
+              if (insideObstacle(tx, tz, 0.45)) continue;
+              if (!wantRoad && onAnyRoad(tx, tz, 0.35)) continue;
+              if (wantRoad && !onAnyRoad(tx, tz, 0.05)) continue;
+              return [tx, tz, side];
+            }
+            return null;
+          }
+          let t = nextTr - acc;
+          while (t < l && trashN < 70) {
+            const sp = sideSpot(t, false);
+            if (sp) {
+              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
+              pb.box(G2.pill, sp[0], gy + 0.44, sp[1], 0.52, 0.88, 0.52, 0, stC);
+              pb.box(G2.disc, sp[0], gy + 0.9, sp[1], 0.6, 0.12, 0.6, 0, dk);
+              R.props.push({ x: sp[0], z: sp[1], r: 0.3 });
+              trashN++;
+            }
+            nextTr += 34 + ((si + Math.floor(t)) % 4) * 9;
+            t = nextTr - acc;
+          }
+          let tm = nextMa - acc;
+          while (tm < l && mailN < 28) {
+            const sp = sideSpot(tm, false);
+            if (sp) {
+              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]) + 0.5;
+              pb.box(G2.box, sp[0], gy, sp[1], 0.56, 1.0, 0.5, 0, bluC);
+              pb.box(G2.disc, sp[0], gy + 0.52, sp[1], 0.5, 0.2, 0.44, 0, dk);
+              R.props.push({ x: sp[0], z: sp[1], r: 0.3 });
+              mailN++;
+            }
+            nextMa += 120 + (si % 3) * 35;
+            tm = nextMa - acc;
+          }
+          let tb = nextBu - acc;
+          while (tb < l && busN < 18) {
+            const sp = sideSpot(tb, false);
+            if (sp) {
+              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
+              const yawN = Math.atan2(ux, uz);
+              const sgn = sp[2];
+              pb.box(G2.pill, sp[0], gy + 1.6, sp[1], 0.07, 3.2, 0.07, 0, stC);
+              pb.box(G2.box, sp[0], gy + 3.1, sp[1], 0.6, 0.44, 0.06, yawN, bluC);
+              // a small bench beside the stop
+              const bx2 = sp[0] + nx * sgn * 1.5, bz2 = sp[1] + nz * sgn * 1.5;
+              if (inLand(bx2, bz2) && !insideObstacle(bx2, bz2, 0.5) && !onAnyRoad(bx2, bz2, 0.3)) {
+                pb.box(G2.low, bx2, gy + 0.42, bz2, 0.46, 0.08, 1.6, Math.atan2(ux, uz), trC);
+                pb.box(G2.low, bx2, gy + 0.22, bz2, 0.36, 0.4, 0.16, Math.atan2(ux, uz), stC);
+              }
+              R.props.push({ x: sp[0], z: sp[1], r: 0.14 });
+              busN++;
+            }
+            nextBu += 150 + (si % 4) * 40;
+            tb = nextBu - acc;
+          }
+          let tn = nextNe - acc;
+          while (tn < l && newsN < 18) {
+            const sp = sideSpot(tn, false);
+            if (sp) {
+              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]) + 0.45;
+              pb.box(G2.box, sp[0], gy, sp[1], 0.44, 0.9, 0.42, 0, redC);
+              pb.box(G2.box, sp[0], gy, sp[1], 0.46, 0.3, 0.44, 0, whC);
+              R.props.push({ x: sp[0], z: sp[1], r: 0.26 });
+              newsN++;
+            }
+            nextNe += 140 + (si % 5) * 30;
+            tn = nextNe - acc;
+          }
+          let th = nextMn - acc;
+          while (th < l && manN < 60) {
+            const sp = sideSpot(th, true);
+            if (sp) {
+              const gy = roadTop(sp[0], sp[1]);
+              pb.box(G2.disc, sp[0], gy + 0.012, sp[1], 0.72, 0.03, 0.72, 0, dk);
+              pb.box(G2.disc, sp[0], gy + 0.02, sp[1], 0.5, 0.03, 0.5, 0, stC);
+              manN++;
+            }
+            nextMn += 34 + (si % 3) * 8;
+            th = nextMn - acc;
+          }
+          acc += l;
+        }
+      });
+      // the shore: a low sea wall with a railing round every land ring, so the
+      // edge of the city reads as a place instead of an invisible wall
+      let wallN = 0;
+      for (let li = 0; li < R.land.length && wallN < 220; li++) {
+        const ring = R.land[li].ring;
+        for (let k = 0; k < ring.length && wallN < 220; k++) {
+          const a = ring[k], b = ring[(k + 1) % ring.length];
+          const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+          if (l < 1.2) continue;
+          const pieces = Math.min(3, Math.max(1, Math.round(l / 9)));
+          for (let q = 0; q < pieces && wallN < 220; q++) {
+            const t = (q + 0.5) / pieces;
+            const wx = a[0] + dx * t, wz = a[1] + dz * t;
+            const gy = worldGroundY(wx, wz);
+            const yaw = Math.atan2(dx, dz) + Math.PI / 2;
+            pb.box(G2.plain, wx, gy + 0.5, wz, l / pieces + 0.25, 1.15, 0.55, yaw, seaC);
+            pb.box(G2.plain, wx, gy + 1.18, wz, l / pieces + 0.25, 0.08, 0.5, yaw, railC);
+            pb.box(G2.pill, wx, gy + 1.55, wz, 0.07, 0.75, 0.07, 0, railC);
+            wallN++;
+          }
+        }
+      }
+    }
     const propMesh = new THREE.Mesh(pb.geo(), clayMat);
     propMesh.name = 'nyc-street-life';
     root.add(propMesh);
@@ -2197,7 +2436,14 @@
       const dx = b.door.x - x, dz = b.door.z - z, d = dx * dx + dz * dz;
       if (d < bd) { bd = d; best = b; }
     }
-    if (!best) return null;
+    if (!best) {
+      // the city data has no HOSPITAL building: a fixed hospital at the
+      // station corner, so dying always wakes her in the ER interior
+      const sx = (R.station && typeof R.station.x === 'number') ? R.station.x : 0;
+      const sz = (R.station && typeof R.station.z === 'number') ? R.station.z + 6 : 0;
+      const fb = { name: 'NEW YORK HOSPITAL', seed: 'nyc-hospital' };
+      return { x: sx, z: sz, y: worldGroundY(sx, sz), yaw: 0, name: fb.name, bld: fb, fallback: true };
+    }
     const dx = best.door.x + best.door.nx * 1.7, dz = best.door.z + best.door.nz * 1.7;
     return { x: dx, z: dz, y: worldGroundY(dx, dz), yaw: Math.atan2(-best.door.nx, -best.door.nz), name: best.name || 'HOSPITAL', bld: best };
   }
@@ -2849,10 +3095,11 @@
     const rr = r * 0.5;
     if (R.interior) return insideHitObstacle(x, z, rr);
     if (propBlocked(x, z, rr)) return true;
-    // a steep hill or bank rising above the feet is a slope to walk around,
-    // never something to phase through (a gentle rise of the hills passes)
+    // a steep hill or bank rising above the feet is a cliff to walk around,
+    // never something to phase through; the hills themselves can be walked up
+    // (only a real cliff stops her, so the buildings on the hills are reachable)
     const sup = supportY(x, z);
-    if (sup !== null && sup > (feetY || 0) + 0.6) return true;
+    if (sup !== null && sup > (feetY || 0) + 1.05) return true;
     if (bridgeAt(x, z) !== null) return insideObstacle(x, z, r);
     if (!inLand(x, z)) return true;
     return insideObstacle(x, z, r);
