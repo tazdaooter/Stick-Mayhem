@@ -3271,6 +3271,9 @@
   }
   function update(dt) {
     if (!R.active || state.activeMode !== 'role-play') return;
+    // the sky dome stays centred on her, so the sky is the sky anywhere in the
+    // bigger city and never a giant dome sitting off to one side
+    if (R.skyMesh && head) { R.skyMesh.position.x = head.position.x; R.skyMesh.position.z = head.position.z; }
     // GTA V day length: 24 hours in 48 real minutes (2 real seconds a minute)
     R.time = ((R.time === undefined ? 10.5 : R.time) + dt * (24 / 2880)) % 24;
     applyTimeOfDay();
