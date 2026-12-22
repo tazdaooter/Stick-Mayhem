@@ -1354,6 +1354,13 @@
     <div class="skins-column">
       <div class="menu-title">SKINS</div>
       <div class="settings-category">
+        <div class="category-heading">GENDER</div>
+        <div class="category-desc" id="gender-note">Boy: dark lips. Girl: rose lips.</div>
+        <div class="mode-toggle-group">
+          <button id="btn-gender" class="mode-opt-btn" type="button">BOY</button>
+        </div>
+      </div>
+      <div class="settings-category">
         <div class="category-heading">CLOTHES — TAP A SLOT TO CYCLE</div>
         <div class="category-desc" id="clothes-note">Tap to put on or take off.</div>
         <div class="mode-toggle-group" style="flex-wrap: wrap;">
@@ -2025,8 +2032,8 @@
      is not there the game falls back to the CDN bundle in SMNet.loadSdk(). -->
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
-<script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=35"></script>
+<script src="character.js?v=3"></script>
+<script src="nyc-roleplay.js?v=36"></script>
 <script>
 
 let audioCtx = null;
@@ -22526,8 +22533,9 @@ function characterColorInt(hex) {
 // look into { shirt, pants, shoes, hat, back, skin, color } with a variant
 // name, a skin name, a color hex, or null.
 function normalizeLook(look) {
-  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null };
+  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
   if (!look) return out;
+  if (look.gender === 'girl') out.gender = 'girl';
   if (look.skin === 'magma') {
     out.skin = 'magma';
     out.color = characterColorHex(look.color) || null;
@@ -22556,10 +22564,12 @@ function encodeLookCode(look) {
   };
   const skin = L.skin === 'magma' ? '1' : '0';
   const col = L.color ? L.color.slice(1) : '0';
-  return part('shirt') + part('pants') + part('shoes') + part('hat') + part('back') + skin + part('face') + ':' + col;
+  // the last digit before the colour carries the gender: 0 boy, 1 girl
+  return part('shirt') + part('pants') + part('shoes') + part('hat') + part('back') + skin +
+    part('face') + (L.gender === 'girl' ? '1' : '0') + ':' + col;
 }
 function decodeLookCode(code) {
-  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null };
+  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
   const s = String(code || '');
   const bits = s.split(':')[0] || '';
   const col = s.split(':')[1] || '0';
@@ -22574,6 +22584,7 @@ function decodeLookCode(code) {
     const f = parseInt(bits[6], 36);
     if (f > 0 && CLOTHES_SLOTS.face[f - 1]) out.face = CLOTHES_SLOTS.face[f - 1];
   }
+  if (bits.length >= 8 && bits[7] === '1') out.gender = 'girl';
   if (col && col !== '0' && /^[0-9a-f]{6}$/.test(col)) out.color = characterColorHex('#' + col) || null;
   return out;
 }
@@ -22583,7 +22594,7 @@ function clothMat(hex) {
   return clothMatCache[hex];
 }
 const MAGMA = { rock: 0x2a201d, rockDark: 0x17110f, glow: 0xff6a00, hot: 0xffc233 };
-const equippedLook = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null };
+const equippedLook = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
 try {
   Object.assign(equippedLook, normalizeLook(JSON.parse(localStorage.getItem('sketchFpsLook') || '{}')));
 } catch (_) {}
@@ -22598,6 +22609,9 @@ function dressCharacter(character, look) {
   const key = JSON.stringify(L);
   if (d.lookKey === key) return;
   d.lookKey = key;
+  // the GENDER slot: a girl wears rose lips, a boy keeps the plain dark line
+  const lips = d.skinnedRig && d.skinnedRig.char && d.skinnedRig.char.lipsMat;
+  if (lips) lips.color.setHex(L.gender === 'girl' ? 0xe0607a : 0x161616);
   (d.extras || []).forEach((m) => m.parent && m.parent.remove(m));
   d.extras = [];
 
@@ -25464,6 +25478,12 @@ function applyEquippedLook() {
   const skinBtn = document.getElementById('btn-skin-magma');
   skinBtn.classList.toggle('active', magma);
   skinBtn.textContent = magma ? 'UNEQUIP MAGMA BRUTE' : 'EQUIP MAGMA BRUTE';
+  const genderBtn = document.getElementById('btn-gender');
+  if (genderBtn) {
+    const girl = equippedLook.gender === 'girl';
+    genderBtn.textContent = girl ? 'GIRL' : 'BOY';
+    genderBtn.classList.toggle('active', girl);
+  }
   document.getElementById('clothes-note').textContent = magma
     ? 'Unequip the skin to wear clothes.'
     : 'Tap a slot to cycle: TOP (jacket, tee, tactical vest, basketball jersey, hoodie, Solo hoodie, Apex tech jacket, Lumen scuba hoodie, Heatwave flame tee), BOTTOMS (cargo, shorts, tactical, sagging, Apex tech joggers, Lumen leggings, Mirage ripped jeans), SHOES (sneakers, combat boots, Court One high-tops), HEAD (cap, beanie, shades, Heatwave trucker), BACK (school backpack, tactical pack, Court pack), FACE (Blackout mask, balaclava).';
@@ -25533,6 +25553,10 @@ function closeSkinsMenu() {
 });
 bindAction(document.getElementById('btn-skin-magma'), () => {
   equippedLook.skin = equippedLook.skin ? null : 'magma';
+  applyEquippedLook();
+});
+bindAction(document.getElementById('btn-gender'), () => {
+  equippedLook.gender = equippedLook.gender === 'girl' ? 'boy' : 'girl';
   applyEquippedLook();
 });
 bindAction(document.getElementById('btn-title-skins'), openSkinsMenu);

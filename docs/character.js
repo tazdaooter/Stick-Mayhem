@@ -372,6 +372,11 @@
     faceGroup.name = 'face';
     const faceWhite = new THREE.MeshBasicMaterial({ color: 0xf2ede2 });
     const faceDark = new THREE.MeshBasicMaterial({ color: 0x141414 });
+    // the lips: the mouth wears the lip colour when one is given (a boy keeps
+    // the plain dark line, a girl wears rose lips) — same rig, just the colour
+    const lipsMat = new THREE.MeshBasicMaterial({
+      color: opts.lips === undefined ? 0x141414 : opts.lips
+    });
     const eyes = [];
     [-1, 1].forEach((side) => {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.046, 16, 12), faceWhite);
@@ -394,7 +399,7 @@
     const mouthGroup = new THREE.Group();
     mouthGroup.name = 'mouth';
     mouthGroup.position.set(0, -0.062, 0.185);
-    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, 0.02), faceDark);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, 0.02), lipsMat);
     mouthGroup.add(mouth);
     const tongueMat = new THREE.MeshBasicMaterial({ color: 0xc4565a });
     const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.03, 0.016), tongueMat);
@@ -590,6 +595,7 @@
 
     return {
       root, mesh, skeleton, bones, list, material, watch, face: faceGroup, eyes,
+      lipsMat, mouth,
       pose, preset, update, presets: Object.keys(PRESETS), grip, toeRoll, blink, jaw,
       SPEC, BIND
     };

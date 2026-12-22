@@ -698,19 +698,30 @@
     const wood = rgb(PAL.woodMid);
     const floorC = rgb(PAL.floorTile);
     const W = 3.0, L = 13.6, H = 3.05, T = 0.24;
+    // buildings of more than one floor have a stairwell at the end of the
+    // hallway: the ceiling stops short of the flight so the slab never cuts
+    // off the view on the way up to the upper landing
+    const hasStairs = bld.floors > 1 && floorNo === 0;
+    const sz0 = L - 2.6, sw = 1.5, rise = 3.05, ly = rise, LH = H, lx = 2.3;
+    const ceilEnd = hasStairs ? sz0 : L;
     // textured hallway: tile floor, painted plaster walls and a ceiling panel
     // (the walls are textured by wallSeg in the room's own wall colour)
     kit.tex.floor.uvFloor(-W / 2, 0, W / 2, L, 0.004, 1.8, [0.93, 0.92, 0.88]);
-    kit.tex.ceil.uvFloor(-W / 2, 0, W / 2, L, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
+    kit.tex.ceil.uvFloor(-W / 2, 0, W / 2, ceilEnd, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
     kit.b.box(geos().low, 0, -0.1, L / 2, W + T * 2, 0.1, L + T * 2, 0, floorC);
-    kit.b.box(geos().low, 0, H, L / 2, W + T * 2, 0.12, L + T * 2, 0, rgb(PAL.ceil));
+    const roofZ1 = hasStairs ? ceilEnd : L + T;
+    kit.b.box(geos().low, 0, H, (-T + roofZ1) / 2, W + T * 2, 0.12, roofZ1 + T, 0, rgb(PAL.ceil));
     kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, L, T, H, wallC);
     kit.wallSeg(W / 2 - T / 2, 0, W / 2 - T / 2, L, T, H, wallC);
     kit.wallSeg(-W / 2, 0.02, W / 2, 0.02, T, H, wallC);
     kit.wallSeg(-W / 2, L, W / 2, L, T, H, wallC, 0.75, 2.25, H);
     kit.b.box(geos().low, -W / 2 + T + 0.01, 0, L / 2, 0.06, 1.05, L - 0.5, 0, accent);
     kit.b.box(geos().low, W / 2 - T - 0.01, 0, L / 2, 0.06, 1.05, L - 0.5, 0, accent);
-    for (let i = 0; i < 4; i++) kit.light(0, H - 0.07, 2.0 + i * 3.2, 0.34);
+    for (let i = 0; i < 4; i++) {
+      const lz = 2.0 + i * 3.2;
+      if (lz > ceilEnd - 0.5) break;
+      kit.light(0, H - 0.07, lz, 0.34);
+    }
     kit.door(0, 0.12, 0, 'EXIT TO STREET', 'exit', PAL.trim);
     const doorsZ = [2.3, 5.5, 8.7];
     for (let side = 0; side < 2; side++) {
@@ -728,8 +739,8 @@
     kit.b.box(geos().low, W / 2 - T - 0.16, 0.2, 1.1, 0.28, 0.55, 0.75, 0, rgb(PAL.steel));
     kit.b.box(geos().low, -W / 2 + T + 0.35, 0, L - 2.2, 0.52, 0.55, 1.1, 0, wood);
     kit.colliders.push({ x: -W / 2 + T + 0.35, z: L - 2.2, hw: 0.3, hd: 0.6, yaw: 0 });
-    if (bld.floors > 1 && floorNo === 0) {
-      const sz0 = L - 2.6, sz1 = L, sw = 1.5, steps = 9, rise = 3.05;
+    if (hasStairs) {
+      const sz1 = L, steps = 9;
       for (let i = 0; i < steps; i++) {
         const t0 = i / steps, t1 = (i + 1) / steps;
         const z0 = sz0 + (sz1 - sz0) * t0, z1 = sz0 + (sz1 - sz0) * t1;
@@ -741,12 +752,33 @@
       kit.b.box(geos().low, sw / 2 + 0.08, 0, (sz0 + sz1) / 2, 0.1, 1.0, sz1 - sz0, 0, trim);
       kit.colliders.push({ x: -sw / 2 - 0.08, z: (sz0 + sz1) / 2, hw: 0.06, hd: (sz1 - sz0) / 2, yaw: 0 });
       kit.colliders.push({ x: sw / 2 + 0.08, z: (sz0 + sz1) / 2, hw: 0.06, hd: (sz1 - sz0) / 2, yaw: 0 });
-      const ly = rise, LH = H, lx = 2.3, lz1 = L + 3.0, lz0 = L;
+      const lz1 = L + 3.0, lz0 = L;
+      // the stair shaft over the flight: hallway walls carried up to the
+      // landing's ceiling, so the well is a real stairwell and not a hole
+      // into the sky
+      const shY0 = H, shY1 = ly + LH, shZ = (sz0 + sz1) / 2, shD = sz1 - sz0 + T;
+      kit.b.box(geos().low, -W / 2 + T / 2, shY0, shZ, T, LH, shD, 0, wallC);
+      kit.b.box(geos().low, W / 2 - T / 2, shY0, shZ, T, LH, shD, 0, wallC);
+      const twSh = [Math.min(1, wallC[0] * 1.12), Math.min(1, wallC[1] * 1.12), Math.min(1, wallC[2] * 1.12)];
+      for (let sd = 0; sd < 2; sd++) {
+        const sx = sd ? W / 2 - T : -W / 2 + T;
+        const nx = sd ? -1 : 1;
+        kit.tex.wall.uvWall(sx, sz0, sx, sz1, shY0, shY1, 2.6, nx, 0, twSh);
+      }
+      kit.b.box(geos().low, 0, shY1, shZ, W + T * 2, 0.12, shD, 0, rgb(PAL.ceil));
+      kit.tex.ceil.uvFloor(-W / 2, sz0, W / 2, sz1, shY1 - 0.004, 2.0, [0.95, 0.95, 0.93], true);
       kit.b.box(geos().low, 0, ly - 0.12, (lz0 + lz1) / 2, 2 * lx + T * 2, 0.12, lz1 - lz0, 0, floorC);
       kit.b.box(geos().low, 0, ly + LH, (lz0 + lz1) / 2, 2 * lx + T * 2, 0.12, lz1 - lz0, 0, rgb(PAL.ceil));
       kit.b.box(geos().low, -lx - T / 2, ly, (lz0 + lz1) / 2, T, LH, lz1 - lz0, 0, wallC);
       kit.b.box(geos().low, lx + T / 2, ly, (lz0 + lz1) / 2, T, LH, lz1 - lz0, 0, wallC);
       kit.b.box(geos().low, 0, ly, lz1 + T / 2, 2 * lx + T * 2, LH, T, 0, wallC);
+      // landing front beside the stair mouth: a rail keeps her on the floor
+      // instead of stepping off into the well
+      const rx0 = sw / 2 + 0.08, rx1 = lx + T / 2, rw = rx1 - rx0, rxm = (rx0 + rx1) / 2;
+      kit.b.box(geos().low, -rxm, ly, lz0, rw, 1.0, 0.1, 0, trim);
+      kit.b.box(geos().low, rxm, ly, lz0, rw, 1.0, 0.1, 0, trim);
+      kit.colliders.push({ x: -rxm, z: lz0, hw: rw / 2, hd: 0.06, yaw: 0 });
+      kit.colliders.push({ x: rxm, z: lz0, hw: rw / 2, hd: 0.06, yaw: 0 });
       kit.colliders.push({ x: -lx - T / 2, z: (lz0 + lz1) / 2, hw: T / 2, hd: (lz1 - lz0) / 2, yaw: 0 });
       kit.colliders.push({ x: lx + T / 2, z: (lz0 + lz1) / 2, hw: T / 2, hd: (lz1 - lz0) / 2, yaw: 0 });
       kit.colliders.push({ x: 0, z: lz1 + T / 2, hw: lx + T, hd: T / 2, yaw: 0 });
