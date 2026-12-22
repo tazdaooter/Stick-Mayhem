@@ -88,6 +88,8 @@
       display: none; }
     body.rp-map.in-match #btn-voice { display: flex; }
     body.no-touch #btn-voice { display: none !important; }
+    /* Role Play uses its own health / food / water meters, not the bottom bar */
+    body.rp-map.in-match #bottom-stats { display: none !important; }
     #btn-voice.on { border-color: #9fe08a; color: #9fe08a; }
     #btn-voice.talking { background: #2f9a5a; border-color: #2f9a5a; color: #fff; }
     #rp-emote-wheel { position: fixed; inset: 0; z-index: 272; display: none; align-items: center; justify-content: center;
