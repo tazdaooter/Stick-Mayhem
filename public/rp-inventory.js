@@ -940,13 +940,13 @@
     const up = puff > 0 ? Math.min(1, puff / 0.25) * (1 - Math.max(0, Math.min(1, (puff - 1.15) / 0.35))) : 0;
     const b = (typeof gtaSmooth01 === 'function') ? gtaSmooth01(up) : up;
     const ra = d.rightArm;
-    // shoulder slightly forward, elbow folded so the fist sits at her chest;
-    // the puff lifts the fist to her mouth and turns the wrist in
-    const sx = -0.55 - 0.42 * b;
-    const sy = 0.06 + 0.30 * b;
-    const sz = -0.26 - 0.22 * b;
-    const ex = -1.95 - 0.30 * b;
-    const ez = -0.18 - 0.35 * b;
+    // shoulder slightly forward and out, elbow folded so the fist sits at her
+    // chest; the puff lifts the fist up to her mouth and turns it in
+    const sx = THREE.MathUtils.lerp(-0.70, -1.60, b);
+    const sy = THREE.MathUtils.lerp(-0.15, -0.50, b);
+    const sz = THREE.MathUtils.lerp(0.45, 0.0, b);
+    const ex = THREE.MathUtils.lerp(-1.40, -1.00, b);
+    const ez = THREE.MathUtils.lerp(0, 0, b);
     ra.rootPivot.rotation.x = THREE.MathUtils.lerp(ra.rootPivot.rotation.x, sx, w);
     ra.rootPivot.rotation.y = THREE.MathUtils.lerp(ra.rootPivot.rotation.y, sy, w);
     ra.rootPivot.rotation.z = THREE.MathUtils.lerp(ra.rootPivot.rotation.z, sz, w);
@@ -1142,6 +1142,8 @@
           }
         }
         RP.hot = -1; RP.lastGun = -1;
+        // she starts with her hands empty (no gun in them yet)
+        try { holsterAll(); } catch (_) {}
         // back into the room she left: the server kept which one it was
         if (window.NYCRolePlay && saved.room) {
           try { window.NYCRolePlay.restore(saved); } catch (_) {}

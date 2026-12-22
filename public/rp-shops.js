@@ -50,7 +50,7 @@
   let root = null, cssDone = false, dragEl = null;
 
   function toast(t) { if (typeof window.showRpToast === 'function') window.showRpToast(String(t || '').slice(0, 40)); }
-  function money() { return (window.RP_INV ? RP_INV.money : 0) | 0; }
+  function money() { return (window.RPInv ? RPInv.money() : 0) | 0; }
 
   // ---- CSS -----------------------------------------------------------------
   function injectCss() {
@@ -98,11 +98,11 @@
   }
 
   // ---- shared helpers --------------------------------------------------------
-  function gunName(id) { return (RP_INV.WEAPONS[id] || { name: String(id).toUpperCase() }).name; }
+  function gunName(id) { return (RPInv.WEAPONS[id] || { name: String(id).toUpperCase() }).name; }
   function gunPrice(id) { return GUN_PRICE[id] || 800; }
   function stockRow(sell) {
     // one shop line
-    const R = window.RP_INV, def = R.itemDef(sell.item);
+    const R = window.RPInv, def = R.itemDef(sell.item);
     let row = sell;
     if (!row) return '';
     if (row.kind === 'gun') {
@@ -166,7 +166,7 @@
         const slot = key.slice(8);
         out.push({ key: key, id: 'wear_' + slot, slot: slot, count: count, price: CLOTHES_PRICE, kind: 'wear' });
       } else {
-        const def = window.RP_INV.ITEMS[key] || { price: 10, name: key.toUpperCase() };
+        const def = window.RPInv.ITEMS[key] || { price: 10, name: key.toUpperCase() };
         const isAmmo = key === 'ammo_pistol' || key === 'ammo_rifle';
         out.push({ key: key, id: key, count: count, price: def.price, kind: isAmmo ? 'ammo' : 'item' });
       }
@@ -191,7 +191,7 @@
     return null;
   }
   function buyLocal(key) {
-    const R = window.RP_INV;
+    const R = window.RPInv;
     const row = findStock(key);
     if (!row) return;
     if (row.count <= 0) { toast('OUT OF STOCK'); return; }
@@ -219,14 +219,14 @@
     buyLocal(key);
   }
   function sellableHere(kind, it) {
-    const R = window.RP_INV, def = R.itemDef(it);
+    const R = window.RPInv, def = R.itemDef(it);
     if (it.id === 'greenleaf') return Math.round(def.price * 0.75);
     if (kind === 'pawn' && R.ITEMS[it.id]) return Math.round((R.ITEMS[it.id].price || 0) * 0.45);
     return 0;
   }
   function sell(uid, count) {
     if (window.RPWorld && RPWorld.online) { RPWorld.send('shop-sell', { shop: S.shop, uid: uid, count: count || 1 }); return; }
-    const R = window.RP_INV, st = R.state;
+    const R = window.RPInv, st = R.state;
     const at = R.findSlot(st.inv, uid);
     if (at < 0) return;
     const it = st.inv[at];
@@ -240,7 +240,7 @@
   }
   function fitAttachment(uid, slot) {
     if (window.RPWorld && RPWorld.online) {
-      const R = window.RP_INV, st = R.state;
+      const R = window.RPInv, st = R.state;
       const at = R.findSlot(st.inv, uid);
       const it = at >= 0 ? st.inv[at] : null;
       if (!it) return;
@@ -250,7 +250,7 @@
       RPWorld.send('gun-att', { uid: uid, slot: slot, att: next });
       return;
     }
-    const R = window.RP_INV, st = R.state;
+    const R = window.RPInv, st = R.state;
     const at = R.findSlot(st.inv, uid);
     if (at < 0) return;
     const it = st.inv[at];
@@ -271,13 +271,13 @@
 
   // ---- bank / ATM -------------------------------------------------------------
   function openAtm() {
-    S.kind = 'atm'; S.atm = { money: money(), bank: (window.RP_INV ? RP_INV.state.bank : 0) | 0 };
+    S.kind = 'atm'; S.atm = { money: money(), bank: (window.RPInv ? RPInv.state.bank : 0) | 0 };
     if (window.RPWorld && RPWorld.online) RPWorld.send('bank', { op: 'show' });
     show();
   }
   function bankOp(op, amount) {
     if (window.RPWorld && RPWorld.online) { RPWorld.send('bank', { op: op, amount: amount | 0 }); return; }
-    const R = window.RP_INV, st = R.state;
+    const R = window.RPInv, st = R.state;
     if (op === 'deposit') { if (st.money < amount) { toast('NOT ENOUGH CASH'); return; } st.money -= amount; st.bank = (st.bank | 0) + amount; }
     else if (op === 'withdraw') { if ((st.bank | 0) < amount) { toast('NOT ENOUGH IN BANK'); return; } st.bank -= amount; st.money += amount; }
     R.money(st.money);
@@ -363,7 +363,7 @@
       <div>${extra || ''}${closeBtn()}</div></div>`;
   }
   function shopHtml() {
-    const R = window.RP_INV, st = R.state;
+    const R = window.RPInv, st = R.state;
     if (S.kind === '') return '';
     let html = `<div class="rps-box">${header(S.kindName, 'REAL STOCK · RESTOCKS OVER TIME · $' + money(),
       '')}`;
@@ -440,7 +440,7 @@
     return html;
   }
   function atmHtml() {
-    const R = window.RP_INV, st = R.state;
+    const R = window.RPInv, st = R.state;
     const cash = money(), bank = (st.bank | 0);
     let html = `<div class="rps-box" style="width:280px">${header('ATM · BANK', 'CASH ON HAND · BANK ACCOUNT', '')}`;
     html += `<div class="rps-row"><div class="rps-name">CASH ON HAND</div><div class="rps-cash">$${cash}</div></div>`;
@@ -475,7 +475,7 @@
     return html;
   }
   function marketHtml() {
-    const R = window.RP_INV, st = R.state;
+    const R = window.RPInv, st = R.state;
     let html = `<div class="rps-box" style="max-width:340px">${header('MARKETPLACE', 'BUY FROM OTHER NEW YORKERS · YOUR CASH $' + money(), '')}`;
     const list = S.market || [];
     if (!list.length) html += '<div class="rps-sub">NOTHING LISTED YET</div>';
@@ -509,7 +509,7 @@
     return html;
   }
   function tradeHtml() {
-    const R = window.RP_INV, st = R.state;
+    const R = window.RPInv, st = R.state;
     const tr = S.trade;
     if (!tr) {
       const asked = !!S.tradeReq && !S.tradeId;
@@ -714,9 +714,9 @@
       render();
     });
     RPWorld.on('bank', (d) => {
-      if (d && typeof d.bank === 'number' && window.RP_INV) {
-        RP_INV.state.bank = d.bank | 0;
-        if (typeof d.money === 'number') RP_INV.money(d.money | 0);
+      if (d && typeof d.bank === 'number' && window.RPInv) {
+        RPInv.state.bank = d.bank | 0;
+        if (typeof d.money === 'number') RPInv.money(d.money | 0);
       }
       if (S.kind === 'atm') render();
     });
@@ -780,15 +780,15 @@
   // ---- the world: job board + ATM targets at the station ----------------------
   let stationMade = false;
   function addStationTargets(st) {
-    if (stationMade || !st || typeof window.RP_INV === 'undefined') return;
+    if (stationMade || !st || typeof window.RPInv === 'undefined') return;
     stationMade = true;
     const yaw = st.yaw || 0;
     const ux = Math.sin(yaw), uz = Math.cos(yaw);
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
     const at = (acr, alo) => [st.x + rx * acr + ux * alo, st.z + rz * acr + uz * alo];
     const jb = at(2.5, -1.0), am = at(-2.5, -1.0);
-    RP_INV.addTarget(jb[0], jb[1], 'JOB BOARD', function () { openBoard(); });
-    RP_INV.addTarget(am[0], am[1], 'ATM', function () { openAtm(); });
+    RPInv.addTarget(jb[0], jb[1], 'JOB BOARD', function () { openBoard(); });
+    RPInv.addTarget(am[0], am[1], 'ATM', function () { openAtm(); });
     if (typeof THREE !== 'undefined' && typeof mapWorldGroup !== 'undefined' && mapWorldGroup) {
       try {
         const g = new THREE.Group();
@@ -840,7 +840,7 @@
       const j = S.activeJob;
       if (Math.hypot(head.position.x - j.to.x, head.position.z - j.to.z) < 2.4) {
         if (window.RPWorld && RPWorld.online) RPWorld.send('job-done', { id: j.id });
-        else { RP_INV.earn(j.pay | 0); S.activeJob = null; toast('JOB PAID $' + j.pay); }
+        else { RPInv.earn(j.pay | 0); S.activeJob = null; toast('JOB PAID $' + j.pay); }
       }
     } else if (S.marker) S.marker.visible = false;
     if (S.kind === 'board' && RPWorld.online) {
