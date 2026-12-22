@@ -410,7 +410,24 @@
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const hx = head.position.x, hy = head.position.y, hz = head.position.z;
     if (!camKeep.p) { camKeep.p = new THREE.Vector3(); camKeep.q = new THREE.Quaternion(); }
-    const dist = 0.95 / Math.max(1, Math.min(4, zoom || 1));
+    let dist = 0.95 / Math.max(1, Math.min(4, zoom || 1));
+    // never put the phone camera inside a wall behind her: it stops just in
+    // front of anything solid (a wall, a prop, a doorway)
+    const feetY = hy - 1.65;
+    try {
+      if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.blocksAt) {
+        let d = 0.24;
+        while (d <= dist) {
+          if (NYCRolePlay.blocksAt(hx + fx * d, hz + fz * d, feetY, 0.3)) {
+            dist = Math.max(0.26, d - 0.16);
+            break;
+          }
+          d += 0.07;
+        }
+      }
+    } catch (_) {}
+    // closer camera = wider lens, so her whole face still fits in the shot
+    const faceFov = 40 + Math.min(28, Math.max(0, (0.95 - dist) * 36));
     // remember the game's own camera exactly, and put it back untouched
     camera.updateMatrixWorld(true);
     camKeep.p.copy(camera.position);
@@ -421,7 +438,7 @@
     let out = null;
     try {
       camera.position.set(hx + fx * dist, hy + 0.16, hz + fz * dist);
-      camera.fov = 40;
+      camera.fov = faceFov;
       camera.near = 0.05;
       if (camera.updateProjectionMatrix) camera.updateProjectionMatrix();
       camera.lookAt(hx, hy + 0.06, hz);
