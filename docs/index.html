@@ -8792,7 +8792,10 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   const spec = WEAPON_CATALOG[weaponId] && WEAPON_CATALOG[weaponId].build ? WEAPON_CATALOG[weaponId] : WEAPON_CATALOG.m4;
   const resolvedSkin = skinId || getWeaponSkin(weaponId);
   const gtaModeOn = gtaStateReady && isGtaMoveMode(state.activeMode) && !!d.bodyRig;
-  const isLocal = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
+  // (playerCharacter is declared after the first rig build: only look at it
+  // once gtaStateReady says the game state exists)
+  const isLocal = gtaModeOn && typeof playerCharacter !== 'undefined' && playerCharacter &&
+    d === playerCharacter.userData;
   // a switch is a draw: the old gun stays in her hand and is put away in the
   // waistband while the new one is pulled out (on a spawn or a respawn the gun
   // is already in her hand, so the old mesh simply goes)
@@ -19634,7 +19637,7 @@ function applyCharacterSnapshot(character, snap, dt) {
       // Role Play: she puts the gun away in the waistband first (the stow
       // switch), then her hands are empty; the gun never vanishes from her
       // hand on the press
-      if (state.activeMode === 'role-play' && gtaStateReady && isGtaMoveMode(state.activeMode) &&
+      if (gtaStateReady && state.activeMode === 'role-play' && isGtaMoveMode(state.activeMode) &&
           d.gunMesh && !d.gtaStow) {
         d.gtaStow = true;
         d.gtaOldHolder = null;
