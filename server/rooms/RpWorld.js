@@ -1103,7 +1103,7 @@ class RpWorld {
       name: this.nameOf(this.keyOf(client)),
       on: d.on ? 1 : 0, jpg: typeof d.jpg === "string" ? cleanStr(d.jpg, 90000) : "",
       to: cleanStr(d.to, 40), call: cleanStr(d.call, 8),
-      text: cleanStr(d.text, 100), kind: cleanStr(d.kind, 8)
+      text: cleanStr(d.text, 100), kind: cleanStr(d.kind, 8), like: d.like ? 1 : 0
     };
     this.broadcast("live", out, { except: client });
   }
