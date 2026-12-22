@@ -437,12 +437,20 @@
     camKeep.aspect = camera.aspect;
     let out = null;
     try {
-      camera.position.set(hx + fx * dist, hy + 0.16, hz + fz * dist);
+      // the camera lives inside the game's camera rig (its parent sits at her
+      // head): the phone's spot is worked out in the rig's own local space
+      const wp = camKeep.wp || (camKeep.wp = new THREE.Vector3());
+      wp.set(hx + fx * dist, hy + 0.16, hz + fz * dist);
+      camera.updateWorldMatrix(true, false);
+      if (camera.parent) {
+        const inv = camKeep.inv || (camKeep.inv = new THREE.Matrix4());
+        inv.copy(camera.parent.matrixWorld).invert();
+        wp.applyMatrix4(inv);
+      }
+      camera.position.copy(wp);
       camera.fov = faceFov;
       camera.near = 0.05;
       if (camera.updateProjectionMatrix) camera.updateProjectionMatrix();
-      // lookAt aims from the camera's world matrix: bring it up to date
-      // first, or it aims from where the game camera was (the wall behind)
       camera.updateMatrixWorld(true);
       camera.lookAt(hx, hy + 0.06, hz);
       camera.updateMatrixWorld(true);
