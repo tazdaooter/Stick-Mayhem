@@ -2644,6 +2644,9 @@
     supportY: supportY, blocksAt: blocksAt,
     state: R,
     nearestStreetName: function (x, z) { const ns = R.nearestStreet ? R.nearestStreet(x, z) : null; return ns ? ns.name : ''; },
-    landName: function (x, z) { return landNameAt(x, z); }
+    landName: function (x, z) { return landNameAt(x, z); },
+    mapState: function () {
+      return { open: MM.open, zoom: MM.zoom, cx: MM.cx, cz: MM.cz, waypoint: MM.wp };
+    }
   };
 })(window);
