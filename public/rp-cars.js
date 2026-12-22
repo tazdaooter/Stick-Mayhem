@@ -164,6 +164,28 @@
       box(paint, 0.12, 0.07, 0.16, s * (W * 0.5 + 0.05), floor + bodyLow * 0.6 + bodyMid * 1.02, cowlZ + 0.35);
     }
     box(chrome, W * 0.94, 0.05, 0.10, 0, floor + bodyLow * 0.7, rearZ - 0.01); // rear bumper bar
+    // the reference details of each model, from the real side profiles:
+    // wide quad exhausts on the Hellcat, a push bar on the Crown Vic, hood
+    // vents on the coupes, a lip spoiler on the Charger, a roof spoiler on the
+    // SUVs — so a car reads as the car it is named after
+    if (def.id === 'hellcat') {
+      for (let s = -1; s <= 1; s += 2) for (let q = -1; q <= 1; q += 2) {
+        box(chrome, 0.09, 0.09, 0.2, s * W * 0.2 + q * 0.1, floor - 0.02, rearZ - 0.05);
+      }
+    } else if (def.id === 'crownvic') {
+      box(dark, W * 0.56, 0.12, 0.1, 0, floor + bodyLow * 0.6 + bodyMid * 0.3, frontZ + 0.14);
+      for (let s = -1; s <= 1; s += 2) {
+        box(dark, 0.08, bodyMid * 0.9, 0.08, s * W * 0.24, floor + bodyLow * 0.6 + bodyMid * 0.48, frontZ + 0.1);
+      }
+    } else if (def.id === 'camaro' || def.id === 'mustang' || def.id === 'corvette') {
+      for (let s = -1; s <= 1; s += 2) {
+        box(dark, W * 0.12, 0.04, hoodL * 0.35, s * W * 0.22, floor + bodyLow * 0.6 + bodyMid * 1.22, frontZ - hoodL * 0.5);
+      }
+    } else if (def.id === 'charger') {
+      box(dark, W * 0.7, 0.05, 0.18, 0, floor + bodyLow * 0.6 + bodyMid * 1.16, rearZ + 0.16);
+    } else if (st === 'suv') {
+      box(dark, W * 0.7, 0.06, 0.2, 0, floor + bodyLow * 0.6 + bodyMid + cabinH + 0.1, rearZ + 0.42);
+    }
     // the cabin: glasshouse, roof and pillars
     if (st === 'truck') {
       // cab up front, cargo box behind it
