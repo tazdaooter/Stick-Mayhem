@@ -9,6 +9,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Stick Mayhem" />
 <meta name="theme-color" content="#0a0908" />
+<!-- build stamp: this page checks the live copy for a newer build and
+     refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
+<meta name="sm-build" content="9f7235a" />
+<meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
 <!-- build: reticle colour settings (crosshair & hit marker colours in Settings) -->
@@ -34440,6 +34444,27 @@ if (window.screen && screen.orientation && screen.orientation.addEventListener) 
 if (window.visualViewport) {
   try { window.visualViewport.addEventListener('resize', () => { applyHudRelativePositions(); }); } catch (_) {}
 }
+</script>
+<!-- a cached game page (Safari keeps the old HTML for minutes after a push)
+     checks the live copy for a newer build stamp and refreshes itself once -->
+<script>
+(function () {
+  try {
+    var m = document.querySelector('meta[name="sm-build"]');
+    var cur = m ? (m.getAttribute('content') || '') : '';
+    if (!cur || !window.fetch) return;
+    fetch(location.pathname + '?_sm=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (t) {
+        var mm = t && t.match(/<meta name="sm-build" content="([^"]+)"/);
+        if (!mm || mm[1] === cur) return;
+        if (location.search.indexOf('_smb=' + mm[1]) >= 0) return;
+        try { if (sessionStorage.getItem('sm_build_reload') === mm[1]) return; sessionStorage.setItem('sm_build_reload', mm[1]); } catch (_) {}
+        location.replace(location.pathname + '?_smb=' + encodeURIComponent(mm[1]) + location.hash);
+      })
+      .catch(function () {});
+  } catch (_) {}
+})();
 </script>
 </body>
 </html>
