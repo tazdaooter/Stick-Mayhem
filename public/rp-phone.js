@@ -565,9 +565,13 @@
       // a viewer that already asked gets the sound now too
       Object.keys(P.liveViewers || {}).forEach((sid) => {
         const v = P.liveViewers[sid];
-        if (v && v.pc && !v.mic) {
-          try { v.mic = v.pc.addTrack(st.getTracks()[0], st); } catch (_) {}
-        }
+        if (!v || !v.pc) return;
+        const t = st.getTracks()[0];
+        if (!t) return;
+        try {
+          if (v.audioTx) v.audioTx.sender.replaceTrack(t);
+          else if (!v.mic) v.mic = v.pc.addTrack(t, st);
+        } catch (_) {}
       });
       render();
     }).catch(() => { toast('NO MIC FOR THE LIVE'); P.liveAudio = true; render(); });
@@ -586,7 +590,7 @@
     if (P.watchAudio && P.watchAudio.peer === sid) return;
     liveStopWatchAudio();
     const pc = new RTCPeerConnection({ iceServers: STUN });
-    const w = P.watchAudio = { peer: sid, pc: pc, audio: null, stream: null };
+    const w = P.watchAudio = { peer: sid, pc: pc, audio: null, stream: null, candQ: [] };
     pc.onicecandidate = (e) => {
       if (e && e.candidate) send('sig', { to: sid, kind: 'live', call: 'cand', cand: e.candidate });
     };
@@ -706,7 +710,7 @@
   function callNew(peer, sdp, incoming) {
     const pc = new RTCPeerConnection({ iceServers: STUN });
     const call = { state: incoming ? 'accepting' : 'calling', peerSid: peer.sid || '', peerName: peer.name || 'NEW YORKER',
-      pc: pc, stream: null, remote: null, sdp: sdp || null, candQ: [], using: false, frames: 0, frameT: 0 };
+      pc: pc, stream: null, remote: null, sdp: sdp || null, candQ: [], using: false, frames: 0, frameT: 0, audioTx: null };
     P.call = call;
     pc.onicecandidate = (e) => {
       if (e && e.candidate && P.call === call) {
@@ -718,20 +722,25 @@
       call.remote = (e.streams && e.streams[0]) ? e.streams[0] : null;
       attachRemote();
     };
-    // the phone camera's own video (the game view): a canvas track
+    // the phone camera's own video (her face / the game view): a canvas track
     callAddVideo(pc, call);
-    // the microphone as well
+    // the audio line is opened now; her mic joins it the moment it is allowed
+    // (never wait for the permission before the call can connect)
+    try { call.audioTx = pc.addTransceiver('audio', { direction: 'sendrecv' }); } catch (_) {}
+    const attachMic = (st) => {
+      if (P.call !== call) { st.getTracks().forEach((t) => t.stop()); return; }
+      call.stream = st;
+      const t = st.getTracks()[0];
+      if (!t) return;
+      try {
+        if (call.audioTx) call.audioTx.sender.replaceTrack(t);
+        else pc.addTrack(t, st);
+      } catch (_) {}
+    };
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
-        if (P.call !== call) { st.getTracks().forEach((t) => t.stop()); return; }
-        call.stream = st;
-        st.getTracks().forEach((t) => { try { pc.addTrack(t, st); } catch (_) {} });
-        offerCall(call, incoming);
-      }).catch(() => { call.using = false; offerCall(call, incoming); });
-    } else {
-      call.using = false;
-      offerCall(call, incoming);
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(attachMic).catch(() => {});
     }
+    offerCall(call, incoming);
     return call;
   }
   function offerCall(call, incoming) {
@@ -910,42 +919,59 @@
       if (!P.liveViewers) P.liveViewers = {};
       if (P.liveViewers[from]) return;
       const pc = new RTCPeerConnection({ iceServers: STUN });
-      const v = P.liveViewers[from] = { pc: pc, mic: null };
+      const v = P.liveViewers[from] = { pc: pc, mic: null, audioTx: null };
       pc.onicecandidate = (e) => {
         if (e && e.candidate) send('sig', { to: from, kind: 'live', call: 'cand', cand: e.candidate });
       };
       const vs = makeLiveVideo();
       if (vs) vs.getTracks().forEach((t) => { try { pc.addTrack(t, vs); } catch (_) {} });
-      const answer = () => {
-        pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }).then(() => pc.createAnswer()).then((a) => {
-          return pc.setLocalDescription(a).then(() => {
-            send('sig', { to: from, kind: 'live', call: 'answer', sdp: pc.localDescription.sdp });
-          });
-        }).catch(() => {});
-      };
+      // the audio line is opened straight away and her mic joins it when it is
+      // allowed — the answer never waits for a microphone permission
+      try { v.audioTx = pc.addTransceiver('audio', { direction: 'sendrecv' }); } catch (_) {}
+      pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }).then(() => pc.createAnswer()).then((a) => {
+        return pc.setLocalDescription(a).then(() => {
+          send('sig', { to: from, kind: 'live', call: 'answer', sdp: pc.localDescription.sdp });
+        });
+      }).catch(() => {});
       const addMic = (st) => {
-        st.getTracks().forEach((t) => { try { v.mic = pc.addTrack(t, st); } catch (_) {} });
-        answer();
+        P.liveStream = st;
+        P.liveAudio = true;
+        const t = st.getTracks()[0];
+        if (!t) return;
+        try {
+          if (v.audioTx) v.audioTx.sender.replaceTrack(t);
+          else v.mic = pc.addTrack(t, st);
+        } catch (_) {}
       };
-      if (P.liveStream) addMic(P.liveStream);
-      else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      if (P.liveStream) {
+        const t = P.liveStream.getTracks()[0];
+        if (t && v.audioTx) { try { v.audioTx.sender.replaceTrack(t); } catch (_) {} }
+      } else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then((st) => {
-          if (!P.liveOn) { st.getTracks().forEach((t) => t.stop()); addMic(new MediaStream()); return; }
-          P.liveStream = st;
-          P.liveAudio = true;
+          if (!P.liveOn) { st.getTracks().forEach((t) => t.stop()); return; }
           addMic(st);
-        }).catch(() => { P.liveAudio = true; answer(); });
-      } else { P.liveAudio = true; answer(); }
+        }).catch(() => { P.liveAudio = true; });
+      } else { P.liveAudio = true; }
       return;
     }
     if (op === 'answer' && P.watchAudio && P.watchAudio.peer === from) {
-      try { P.watchAudio.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }).catch(() => {}); } catch (_) {}
+      const w = P.watchAudio;
+      try {
+        w.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }).then(() => {
+          // candidates that came in before the answer are added now
+          while (w.candQ && w.candQ.length) {
+            const c = w.candQ.shift();
+            try { w.pc.addIceCandidate(c).catch(() => {}); } catch (_) {}
+          }
+        }).catch(() => {});
+      } catch (_) {}
       return;
     }
     if (op === 'cand') {
       const v = P.liveViewers && P.liveViewers[from];
       const pc = v ? v.pc : ((P.watchAudio && P.watchAudio.peer === from) ? P.watchAudio.pc : null);
       if (pc && pc.remoteDescription) { try { pc.addIceCandidate(d.cand).catch(() => {}); } catch (_) {} }
+      else if (P.watchAudio && P.watchAudio.peer === from) { (P.watchAudio.candQ = P.watchAudio.candQ || []).push(d.cand); }
     }
   }
   function onLive(d) {
