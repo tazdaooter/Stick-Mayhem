@@ -327,8 +327,9 @@
     .rp-cell .n { position: absolute; right: 3px; bottom: 2px; font-size: 9px; font-weight: 800; color: #fff;
       text-shadow: 0 1px 2px #000; }
     .rp-cell .k { position: absolute; left: 3px; top: 2px; font-size: 8px; color: #8d8574; }
-    .rp-cell .ico { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    .rp-cell .ico { width: 36px; height: 36px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
       font-size: 10px; font-weight: 900; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+    .rp-cell img.ico { display: block; width: 36px; height: 36px; border-radius: 6px; pointer-events: none; object-fit: contain; }
     .rp-weight { height: 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin: 8px 0 2px; }
     .rp-weight i { display: block; height: 100%; background: linear-gradient(90deg, #f6c95a, #e09a2a); width: 0%; }
     .rp-close { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(30, 32, 38, 0.9); color: #d9d3c4;
@@ -355,6 +356,316 @@
     document.head.appendChild(s);
   }
 
+  // ---- item pictures: drawn in code, the FiveM item tile look ---------------
+  // Every slot shows a real little picture of the thing (a sculpted gun, a
+  // bottle, a medical kit, the clothes piece) instead of a lettered box.
+  const ICON_CACHE = {};
+  function iconUrl(it) {
+    if (!it || !it.id) return '';
+    const key = it.id === 'weapon' ? ('w:' + it.gun) : String(it.id);
+    if (ICON_CACHE[key] !== undefined) return ICON_CACHE[key];
+    let url = '';
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = 48; cv.height = 48;
+      const c = cv.getContext('2d');
+      if (c) { drawItemIcon(c, it); url = cv.toDataURL('image/png'); }
+    } catch (_) { url = ''; }
+    ICON_CACHE[key] = url;
+    return url;
+  }
+  const ICON_METAL = '#c4cbd4', ICON_METAL2 = '#8d96a2', ICON_DARK = '#23262d', ICON_DARK2 = '#3e434d';
+  const ICON_WOOD = '#a06a34', ICON_WOOD2 = '#6f4522', ICON_BRASS = '#e2b94a', ICON_WHITE = '#eceff3';
+  function iPoly(c, pts, col) {
+    c.fillStyle = col; c.beginPath();
+    c.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+    c.closePath(); c.fill();
+  }
+  function iRect(c, x, y, w, h, col) { c.fillStyle = col; c.fillRect(x, y, w, h); }
+  function iRound(c, x, y, w, h, r, col) {
+    c.fillStyle = col; c.beginPath();
+    c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+    c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+    c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath(); c.fill();
+  }
+  function iCircle(c, x, y, r, col) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
+  function iLine(c, x0, y0, x1, y1, col, w) {
+    c.strokeStyle = col; c.lineWidth = w || 2; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+  }
+  // a gun stock, barrel and grip drawn around one anchor, then details
+  function drawGunIcon(c, gun) {
+    if (gun === 'deagle') {
+      // big hand cannon: heavy slide, wide grip, brushed steel
+      iRound(c, 8, 15, 27, 8, 2, ICON_METAL);
+      iRect(c, 33, 17, 6, 4, ICON_METAL2);
+      iRound(c, 11, 22, 13, 4, 1.5, ICON_DARK2);
+      iPoly(c, [[20, 22], [28, 22], [25, 40], [15, 40]], ICON_DARK);
+      iPoly(c, [[21, 24], [26, 24], [24, 37], [18, 37]], ICON_DARK2);
+      iLine(c, 10, 20, 20, 20, ICON_METAL2, 1.4);
+      iRect(c, 16, 13, 4, 2, ICON_METAL);
+      iRect(c, 29, 13, 4, 2, ICON_METAL);
+      return;
+    }
+    if (gun === 'magnum') {
+      // revolver: cylinder, long barrel, wood grip
+      iRound(c, 10, 17, 12, 9, 2, ICON_METAL2);
+      iCircle(c, 21, 21, 5.4, ICON_DARK2);
+      iCircle(c, 21, 21, 3.2, ICON_METAL2);
+      iRect(c, 26, 18, 17, 4, ICON_METAL);
+      iPoly(c, [[14, 25], [22, 25], [19, 40], [9, 40]], ICON_WOOD);
+      iRect(c, 36, 17, 2, 3, ICON_METAL2);
+      iLine(c, 12, 26, 17, 26, ICON_DARK, 1.4);
+      return;
+    }
+    if (gun === 'g17' || gun === 'deagle') {
+      iRound(c, 10, 16, 22, 7, 2, ICON_DARK2);
+      iRect(c, 31, 18, 5, 3.4, ICON_METAL);
+      iRound(c, 12, 22, 12, 4, 1.4, ICON_DARK);
+      iPoly(c, [[21, 22], [28, 22], [25, 39], [17, 39]], ICON_DARK2);
+      iRect(c, 14, 14.5, 3, 1.8, ICON_METAL);
+      iRect(c, 28, 14.5, 3, 1.8, ICON_METAL);
+      iRect(c, 12, 18, 18, 1, ICON_METAL2);
+      return;
+    }
+    if (gun === 'mp5') {
+      // submachine gun: slim body, stock, curved mag, foregrip
+      iPoly(c, [[3, 18], [11, 17], [12, 22], [3, 25]], ICON_DARK);
+      iRound(c, 11, 15, 19, 8, 2, ICON_DARK2);
+      iRect(c, 29, 17, 10, 3.4, ICON_METAL);
+      iRect(c, 37, 15.5, 2, 2, ICON_METAL2);
+      iPoly(c, [[18, 23], [24, 23], [22, 35], [15, 35]], ICON_DARK);
+      iPoly(c, [[28, 23], [33, 23], [32, 32], [27, 32]], ICON_DARK2);
+      iRect(c, 26, 13.5, 4, 2, ICON_METAL);
+      return;
+    }
+    if (gun === 'm4') {
+      // carbine: stock, receiver, handguard, magazine, front sight
+      iPoly(c, [[2, 17], [10, 15], [11, 23], [3, 23]], ICON_METAL2);
+      iRound(c, 10, 15, 15, 8, 1.6, ICON_DARK2);
+      iRound(c, 25, 15.5, 14, 6, 1.4, ICON_DARK);
+      iRect(c, 39, 17, 7, 2.6, ICON_METAL);
+      iPoly(c, [[17, 23], [23, 23], [25, 34], [19, 34]], ICON_METAL);
+      iPoly(c, [[18, 25], [22, 25], [23.4, 32], [20, 32]], ICON_METAL2);
+      iRect(c, 24, 12.5, 3, 3.4, ICON_METAL);
+      iLine(c, 12, 19, 38, 19, ICON_METAL2, 1);
+      return;
+    }
+    if (gun === 'ak47') {
+      // the classic: wood stock and handguard, curved magazine
+      iPoly(c, [[2, 20], [11, 17], [12, 24], [3, 27]], ICON_WOOD);
+      iPoly(c, [[3, 21], [10, 19], [11, 23], [4, 25]], ICON_WOOD2);
+      iRound(c, 11, 15, 19, 8, 1.6, ICON_DARK);
+      iRound(c, 29, 16, 10, 6, 1.4, ICON_WOOD);
+      iRect(c, 38, 17.5, 8, 2.6, ICON_DARK2);
+      iPoly(c, [[18, 23], [24, 23], [27, 30], [28, 36], [23, 36], [21, 29]], ICON_DARK2);
+      iRect(c, 24, 12.5, 4, 3, ICON_DARK2);
+      iLine(c, 12, 19, 37, 19, ICON_METAL2, 1);
+      return;
+    }
+    if (gun === 'p90') {
+      // bullpup: one thick body, top magazine, short barrel
+      iPoly(c, [[6, 15], [36, 15], [43, 21], [43, 27], [10, 28], [5, 22]], ICON_DARK2);
+      iRound(c, 7, 17, 30, 6, 2, ICON_DARK);
+      iRound(c, 15, 10, 22, 6, 1.6, ICON_METAL2);
+      iRect(c, 41, 19, 6, 3, ICON_METAL);
+      iRound(c, 25, 20, 8, 5, 1.4, ICON_METAL);
+      iCircle(c, 12, 21, 2.4, ICON_METAL2);
+      return;
+    }
+    if (gun === 'shotgun') {
+      // pump shotgun: long barrel, wood pump and stock
+      iPoly(c, [[2, 21], [11, 17], [20, 17], [20, 24], [10, 26], [2, 27]], ICON_WOOD2);
+      iRound(c, 18, 14.5, 12, 8, 1.6, ICON_DARK);
+      iRect(c, 29, 15, 18, 4.4, ICON_METAL);
+      iRect(c, 30, 18.6, 16, 1.2, ICON_METAL2);
+      iRound(c, 31, 20, 11, 6, 2, ICON_WOOD);
+      iRect(c, 43, 14.4, 2, 2, ICON_METAL2);
+      iLine(c, 20, 18.5, 45, 18.5, ICON_METAL2, 1);
+      return;
+    }
+    // sniper: long rifle with a big scope and a bipod
+    iPoly(c, [[2, 21], [12, 17], [22, 17], [22, 24], [12, 26], [2, 27]], ICON_WOOD2);
+    iRound(c, 21, 15, 15, 8, 1.6, ICON_DARK);
+    iRect(c, 35, 17.6, 13, 3, ICON_METAL);
+    iRound(c, 22, 9.5, 17, 6.4, 2, ICON_DARK2);
+    iCircle(c, 39, 12.7, 2.6, ICON_METAL);
+    iCircle(c, 22, 12.7, 2.2, ICON_METAL);
+    iLine(c, 41, 20.6, 44, 27, ICON_METAL2, 1.4);
+    iLine(c, 43, 20.6, 47, 27, ICON_METAL2, 1.4);
+    iLine(c, 24, 18.6, 46, 18.6, ICON_METAL2, 1);
+  }
+  function drawWearIcon(c, slot, style) {
+    // the colour follows the piece: designer hues from its style name
+    let h = 0;
+    const s = String(style || '');
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+    const col = 'hsl(' + h + ', 52%, 54%)';
+    const col2 = 'hsl(' + h + ', 52%, 36%)';
+    if (slot === 'shirt') {
+      iPoly(c, [[17, 13], [31, 13], [36, 17], [40, 26], [35, 29], [33, 22], [33, 40], [15, 40], [15, 22], [13, 29], [8, 26], [12, 17]], col);
+      iRound(c, 21, 11, 6, 4, 2, '#20242b');
+      iLine(c, 24, 16, 24, 39, col2, 1.6);
+      return;
+    }
+    if (slot === 'pants') {
+      iPoly(c, [[15, 11], [33, 11], [35, 21], [32, 41], [25, 41], [24, 26], [23, 41], [16, 41], [13, 21]], col);
+      iLine(c, 16, 16, 32, 16, col2, 1.6);
+      iLine(c, 24, 17, 24, 25, col2, 1.4);
+      return;
+    }
+    if (slot === 'shoes') {
+      iPoly(c, [[8, 30], [18, 24], [30, 22], [40, 26], [42, 32], [40, 37], [10, 37], [7, 34]], col);
+      iRect(c, 6, 36, 37, 4, ICON_WHITE);
+      iLine(c, 15, 29, 24, 27, col2, 1.6);
+      iLine(c, 21, 30, 30, 27, col2, 1.6);
+      iLine(c, 26, 26, 34, 25, ICON_WHITE, 1.4);
+      return;
+    }
+    if (slot === 'hat') {
+      c.fillStyle = col; c.beginPath(); c.arc(24, 25, 12, Math.PI, 0); c.fill();
+      iRound(c, 9, 24, 30, 5, 3, col2);
+      iRound(c, 8, 28, 34, 4, 2, col);
+      iCircle(c, 24, 15, 2, col2);
+      return;
+    }
+    if (slot === 'back') {
+      iRound(c, 13, 11, 22, 30, 5, col);
+      iRound(c, 17, 24, 14, 12, 3, col2);
+      iRound(c, 16, 12, 16, 8, 3, 'rgba(0,0,0,0.25)');
+      iLine(c, 16, 15, 12, 24, col2, 2.4);
+      iLine(c, 32, 15, 36, 24, col2, 2.4);
+      iRect(c, 22, 14, 4, 3, ICON_BRASS);
+      return;
+    }
+    // face: a mask / balaclava
+    iRound(c, 13, 10, 22, 28, 9, col);
+    iRound(c, 15, 19, 6, 4, 2, '#16181d');
+    iRound(c, 27, 19, 6, 4, 2, '#16181d');
+    iLine(c, 18, 29, 30, 29, col2, 2);
+  }
+  function drawThingIcon(c, id) {
+    if (id === 'water') {
+      iRound(c, 17, 14, 14, 27, 4, '#2f7ad0');
+      iRound(c, 17, 14, 6, 27, 3, '#5aa0ea');
+      iRound(c, 20, 8, 8, 7, 2, '#e8ecf2');
+      iRect(c, 17, 21, 14, 9, '#e8f0fa');
+      iLine(c, 19, 25, 29, 25, '#2f6aa8', 1.6);
+      return;
+    }
+    if (id === 'snack') {
+      iPoly(c, [[12, 15], [15, 11], [18, 15], [21, 11], [24, 15], [27, 11], [30, 15], [33, 11], [36, 15], [37, 41], [11, 41]], '#d8862a');
+      iCircle(c, 24, 27, 8, '#e0b04a');
+      iCircle(c, 24, 27, 4.4, '#b23a2a');
+      iLine(c, 14, 18, 34, 18, 'rgba(255,255,255,0.25)', 1.4);
+      return;
+    }
+    if (id === 'bandage') {
+      iCircle(c, 20, 24, 12, '#e8dfc8');
+      iCircle(c, 20, 24, 6, '#d4c8ac');
+      iCircle(c, 20, 24, 2, '#a89878');
+      iPoly(c, [[28, 20], [44, 25], [43, 32], [27, 27]], '#e8dfc8');
+      iLine(c, 31, 24, 31, 29, '#c8bda6', 1.2);
+      iLine(c, 36, 25, 36, 30, '#c8bda6', 1.2);
+      return;
+    }
+    if (id === 'medkit') {
+      iRound(c, 8, 14, 32, 26, 4, '#e8ecf2');
+      iRect(c, 8, 20, 32, 4, '#c8ccd4');
+      iRound(c, 19, 13, 10, 5, 2, '#8d96a2');
+      iRect(c, 21, 24, 6, 15, '#d33a3a');
+      iRect(c, 16, 28.5, 16, 6, '#d33a3a');
+      return;
+    }
+    if (id === 'greenleaf') {
+      iRound(c, 13, 17, 22, 25, 6, '#3a8a3a');
+      iPoly(c, [[20, 12], [28, 12], [30, 18], [18, 18]], '#2f6a2f');
+      c.fillStyle = '#9fe08a'; c.beginPath(); c.ellipse(24, 29, 7, 4.4, -0.6, 0, Math.PI * 2); c.fill();
+      iLine(c, 19, 31, 29, 27, '#2f6a2f', 1.2);
+      return;
+    }
+    if (id === 'blunt') {
+      c.save(); c.translate(24, 26); c.rotate(-0.55);
+      iRound(c, -17, -3.4, 30, 7, 3, '#a07a44');
+      iRound(c, -17, -3.4, 30, 3, 2, '#b8904f');
+      iCircle(c, 14, 0, 3.4, '#ff8a2a');
+      iCircle(c, 14, 0, 1.8, '#ffe08a');
+      c.restore();
+      return;
+    }
+    if (id === 'lighter') {
+      iRound(c, 17, 20, 14, 20, 2, '#c0392b');
+      iRound(c, 17, 15, 14, 6, 2, '#b0b6c0');
+      iPoly(c, [[24, 7], [28, 11], [26, 14], [22, 14], [20, 11]], '#ffb02a');
+      iPoly(c, [[24, 9.4], [26, 12], [24, 13.4], [22, 12]], '#fff0a0');
+      iRect(c, 19, 24, 10, 5, '#8a2a20');
+      return;
+    }
+    if (id === 'wrap') {
+      iRound(c, 9, 15, 30, 22, 3, '#e8ecf2');
+      iRound(c, 13, 19, 22, 11, 2, '#4f8a3a');
+      iLine(c, 10, 23, 38, 23, 'rgba(0,0,0,0.15)', 1.2);
+      iLine(c, 10, 30, 38, 30, 'rgba(0,0,0,0.15)', 1.2);
+      iRound(c, 19, 22, 10, 5, 1.4, '#e8ecf2');
+      return;
+    }
+    if (id === 'fuel') {
+      iRound(c, 11, 13, 25, 27, 3, '#d04a2a');
+      iRound(c, 11, 25, 25, 15, 3, '#b23a20');
+      iRound(c, 18, 9, 10, 3.4, 1.6, '#b23a20');
+      iRound(c, 31, 16, 6, 12, 2, '#b23a20');
+      iLine(c, 16, 18, 30, 33, '#f0d8cc', 2);
+      iLine(c, 30, 18, 16, 33, '#f0d8cc', 2);
+      return;
+    }
+    if (id === 'repairkit') {
+      c.save(); c.translate(24, 24); c.rotate(-0.75);
+      iRound(c, -17, -2.6, 28, 5.2, 2.4, ICON_METAL);
+      iCircle(c, -17, 0, 5.6, ICON_METAL);
+      iCircle(c, -17, 0, 2.2, '#20242b');
+      iRound(c, 9, -6.6, 6.4, 13.2, 2, ICON_METAL2);
+      iRect(c, 10.4, -3, 3.4, 6, '#20242b');
+      c.restore();
+      return;
+    }
+    if (id === 'money') {
+      iRound(c, 5, 15, 38, 19, 3, '#3a9a5a');
+      iRound(c, 8, 18, 32, 13, 2, '#2f7a48');
+      iCircle(c, 24, 24.5, 5, '#9fe08a');
+      iRect(c, 22.4, 21, 3.2, 7, '#2f7a48');
+      iCircle(c, 11, 24.5, 1.6, '#9fe08a');
+      iCircle(c, 37, 24.5, 1.6, '#9fe08a');
+      return;
+    }
+    if (id === 'ammo_pistol' || id === 'ammo_rifle') {
+      const w = id === 'ammo_rifle' ? 8 : 6.4;
+      iRound(c, 6, 22, 36, 16, 2.4, '#4a3a20');
+      for (let i = 0; i < 3; i++) {
+        const x = 10 + i * 10.4;
+        iRound(c, x, 15, w * 0.72, 15, 1.4, ICON_BRASS);
+        iPoly(c, [[x, 15], [x + w * 0.36, 7.4], [x + w * 0.72, 15]], '#f0d87a');
+      }
+      iLine(c, 8, 30, 40, 30, '#2f2414', 1.4);
+      return;
+    }
+    // anything else: a small parcel box
+    iRound(c, 12, 14, 24, 22, 3, '#8d7a5a');
+    iLine(c, 12, 22, 36, 22, '#6a5a3a', 2);
+    iLine(c, 24, 14, 24, 36, '#6a5a3a', 2);
+  }
+  function drawItemIcon(c, it) {
+    const bg = c.createLinearGradient(0, 0, 0, 48);
+    bg.addColorStop(0, '#2a2e36'); bg.addColorStop(1, '#15171c');
+    c.fillStyle = bg; c.fillRect(0, 0, 48, 48);
+    iLine(c, 0.5, 0.5, 47.5, 0.5, 'rgba(255,255,255,0.08)', 1);
+    iLine(c, 0.5, 47.5, 47.5, 47.5, 'rgba(0,0,0,0.45)', 1);
+    if (it.id === 'weapon') { drawGunIcon(c, it.gun); return; }
+    if (String(it.id).indexOf('wear_') === 0) { drawWearIcon(c, String(it.id).slice(5), clothesStyle(it)); return; }
+    drawThingIcon(c, it.id);
+  }
+
   // ---- DOM -----------------------------------------------------------------
   function slotHtml(it, i, opts) {
     const def = itemDef(it);
@@ -362,7 +673,9 @@
     const on = opts && opts.hot && opts.list === 'inv' && i === RP.hot ? ' on' : '';
     const hotrow = opts && opts.hot && i < ROW ? ' hotrow' : '';
     const draggable = it ? ` data-uid="${it.uid}"` : '';
-    const ico = it ? `<div class="ico" style="background:${def.col}">${def.code}</div>` : '';
+    const pic = it ? iconUrl(it) : '';
+    const ico = it ? (pic ? `<img class="ico" src="${pic}" alt="" draggable="false">`
+      : `<div class="ico" style="background:${def.col}">${def.code}</div>`) : '';
     const cnt = it && (it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : '';
     const ammo = it && it.id === 'weapon' ? `<div class="k">${(it.ammo | 0)}</div>` : '';
     return `<div class="rp-cell${on}${hotrow}" data-slot="${i}" data-list="${opts && opts.list}"${draggable}>${key}${ico}${cnt}${ammo}</div>`;
@@ -821,22 +1134,28 @@
   function makeBluntModel() {
     const g = new THREE.Group();
     // a rolled blunt: brown paper cylinder, twisted end, lit ember at the tip
-    const paper = new THREE.MeshLambertMaterial({ color: 0x8a6a3c });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.0145, 0.11, 10), paper);
+    const paper = new THREE.MeshLambertMaterial({ color: 0x9a7442 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.021, 0.17, 10), paper);
     body.rotation.x = Math.PI / 2;     // lie it along the hand's forward axis
     g.add(body);
-    const twist = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.018, 8), paper);
+    const twist = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.026, 8), paper);
     twist.rotation.x = -Math.PI / 2;
-    twist.position.z = -0.064;
+    twist.position.z = -0.098;
     g.add(twist);
     const emberMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a });
-    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 8, 6), emberMat);
-    ember.position.z = 0.056;
+    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.019, 8, 6), emberMat);
+    ember.position.z = 0.086;
     g.add(ember);
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.35, depthWrite: false });
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), glowMat);
-    glow.position.z = 0.056;
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.5, depthWrite: false });
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), glowMat);
+    glow.position.z = 0.09;
     g.add(glow);
+    // a little smoke wisp rising off the lit end so it reads from behind
+    const wispMat = new THREE.MeshBasicMaterial({ color: 0xd8d8d8, transparent: true, opacity: 0.4, depthWrite: false });
+    const wisp = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), wispMat);
+    wisp.position.set(0, 0.05, 0.1);
+    wisp.scale.set(1, 1.6, 1);
+    g.add(wisp);
     g.visible = false;
     g.userData.ember = ember;
     g.userData.glow = glow;
@@ -930,6 +1249,8 @@
     const rate = 1 - Math.exp(-13 * (dt || 0.016));
     d.gtaBluntW = THREE.MathUtils.clamp((d.gtaBluntW || 0) + (active ? 1 : -1) * rate, 0, 1);
     const w = d.gtaBluntW;
+    // the blunt belongs to her: a bot's body driver never touches its model
+    if (!isMe) return;
     if (!d.rightArm || !d.rightArm.rootPivot) return;
     if (w <= 0.002) {
       if (SMOKE.model) SMOKE.model.visible = false;
@@ -1111,6 +1432,7 @@
     removeById: removeById,
     countId: countId,
     itemDef: itemDef,
+    icon: iconUrl,
     sameStack: sameStack,
     ITEMS: ITEMS,
     WEAPONS: WEAPONS,

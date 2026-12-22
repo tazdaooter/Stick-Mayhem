@@ -80,6 +80,9 @@
     .rps-btn.off { border-color: rgba(255,255,255,0.12); color: #6d675c; }
     .rps-btn.sel { border-color: #9fe08a; color: #9fe08a; }
     .rps-tabs { display: flex; gap: 5px; margin-bottom: 6px; flex-wrap: wrap; }
+    .rps-pic { width: 30px; height: 30px; border-radius: 6px; display: block; flex: none; object-fit: contain; }
+    .rps-pic.ico { width: 28px; height: 28px; border-radius: 5px; pointer-events: none; }
+    .rps-box .rps-pic.ico { flex: none; }
     .rps-cell { width: 34px; height: 34px; border-radius: 6px; background: rgba(30, 32, 38, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.06); position: relative; display: flex; align-items: center; justify-content: center;
       cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; flex: none; }
@@ -100,6 +103,19 @@
   // ---- shared helpers --------------------------------------------------------
   function gunName(id) { return (RPInv.WEAPONS[id] || { name: String(id).toUpperCase() }).name; }
   function gunPrice(id) { return GUN_PRICE[id] || 800; }
+  // the same little pictures the inventory draws for every item
+  function picOf(it) { return (window.RPInv && RPInv.icon) ? RPInv.icon(it) : ''; }
+  function picRow(row) {
+    let it = null;
+    if (row.kind === 'gun') it = { id: 'weapon', gun: row.gun };
+    else if (row.kind === 'wear') it = { id: row.id, style: '0' };
+    else it = { id: row.id, gun: row.gun };
+    return picOf(it);
+  }
+  function picImg(url, col, code, kind) {
+    if (url) return `<img class="${kind ? 'rps-pic ' + kind : 'rps-pic'}" src="${url}" alt="" draggable="false">`;
+    return `<div class="${kind ? 'ico ' + kind : 'rps-ico'}" style="background:${col}">${code}</div>`;
+  }
   function stockRow(sell) {
     // one shop line
     const R = window.RPInv, def = R.itemDef(sell.item);
@@ -108,7 +124,7 @@
     if (row.kind === 'gun') {
       const g = row.gun;
       const price = row.price || gunPrice(g);
-      return `<div class="rps-row"><div class="rps-ico" style="background:#3a3d45">${gunName(g).slice(0, 2)}</div>
+      return `<div class="rps-row">${picImg(picRow(row), '#3a3d45', gunName(g).slice(0, 2))}
         <div class="rps-name">${gunName(g)}<div class="rps-meta">IN STOCK ${row.count} · RANDOM ATTACHMENTS</div></div>
         <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}" data-n="${row.kind === 'ammo' ? 1 : 1}">$${price}</button></div>`;
     }
@@ -119,7 +135,7 @@
     const code = row.id.indexOf('wear_') === 0 ? String(row.slot || 'cl').slice(0, 2).toUpperCase() : def.code;
     const meta = row.kind === 'ammo' ? ('BOX OF 30 · STOCK ' + row.count)
       : ('STOCK ' + row.count);
-    return `<div class="rps-row"><div class="rps-ico" style="background:${col}">${code}</div>
+    return `<div class="rps-row">${picImg(picRow(row), col, code)}
       <div class="rps-name">${name}<div class="rps-meta">${meta}</div></div>
       <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${row.price}</button></div>`;
   }
@@ -377,24 +393,24 @@
         const row = list[i];
         if (row.kind === 'gun') {
           const price = row.price || gunPrice(row.gun);
-          html += `<div class="rps-row"><div class="rps-ico" style="background:#3a3d45">${gunName(row.gun).slice(0, 2)}</div>
+          html += `<div class="rps-row">${picImg(picRow(row), '#3a3d45', gunName(row.gun).slice(0, 2))}
             <div class="rps-name">${gunName(row.gun)}<div class="rps-meta">STOCK ${row.count} · ITS OWN RANDOM ATTACHMENTS</div></div>
             <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${price}</button></div>`;
         } else if (row.kind === 'wear') {
-          html += `<div class="rps-row"><div class="rps-ico" style="background:#6a5aa0">${String(row.slot || 'cl').slice(0, 2).toUpperCase()}</div>
+          html += `<div class="rps-row">${picImg(picRow(row), '#6a5aa0', String(row.slot || 'cl').slice(0, 2).toUpperCase())}
             <div class="rps-name">CLOTHING · ${String(row.slot || '').toUpperCase()}<div class="rps-meta">STOCK ${row.count} · TAP TO WEAR IT</div></div>
             <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${row.price}</button></div>`;
         } else {
           const def = R.itemDef({ id: row.id });
           const meta = row.kind === 'ammo' ? ('BOX OF 30 · STOCK ' + row.count) : ('STOCK ' + row.count);
-          html += `<div class="rps-row"><div class="rps-ico" style="background:${def.col}">${def.code}</div>
+          html += `<div class="rps-row">${picImg(picRow(row), def.col, def.code)}
             <div class="rps-name">${def.name}<div class="rps-meta">${meta}</div></div>
             <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${row.price}</button></div>`;
         }
       }
       if (S.kindName === 'CORNER STORE' || S.kindName === 'LIQUOR STORE' || S.kindName === 'PAWN SHOP' || S.kindName === 'GAS STATION') {
         const gl = R.ITEMS.greenleaf.price;
-        html += `<div class="rps-row"><div class="rps-ico" style="background:#3f7d33">GL</div>
+        html += `<div class="rps-row">${picImg(picOf({ id: 'greenleaf' }), '#3f7d33', 'GL')}
           <div class="rps-name">GREEN LEAF BUYER<div class="rps-meta">SELLS AT $${Math.round(gl * 0.75)} EACH (50 G BAG)</div></div>
           <button class="rps-btn" data-tab="sell">SELL</button></div>`;
       }
@@ -430,7 +446,7 @@
         if (!(unit > 0)) continue;
         any = true;
         const def = R.itemDef(it);
-        html += `<div class="rps-row"><div class="rps-ico" style="background:${def.col}">${def.code}</div>
+        html += `<div class="rps-row">${picImg(picOf(it), def.col, def.code)}
           <div class="rps-name">${def.name}<div class="rps-meta">X${it.count || 1} · $${unit} EACH</div></div>
           <button class="rps-btn" data-sell="${it.uid}">SELL $${unit * (it.count || 1)}</button></div>`;
       }
@@ -483,7 +499,7 @@
       const l = list[i];
       const def = R.itemDef(l.item);
       const mine = window.RPWorld && RPWorld.online && l.mine;
-      html += `<div class="rps-row"><div class="rps-ico" style="background:${def.col}">${def.code}</div>
+      html += `<div class="rps-row">${picImg(picOf(l.item), def.col, def.code)}
         <div class="rps-name">${def.name}${l.item.count > 1 ? ' X' + l.item.count : ''}<div class="rps-meta">${String(l.sellerName || 'NEW YORKER').slice(0, 14)}</div></div>
         <button class="rps-btn" data-mbuy="${l.id}">$${l.price}</button>
         ${mine ? `<button class="rps-btn" data-mcancel="${l.id}">X</button>` : ''}</div>`;
@@ -496,7 +512,7 @@
       any = true;
       const def = R.itemDef(it);
       const sel = S.sel === it.uid;
-      html += `<div class="rps-row"><div class="rps-ico" style="background:${def.col}">${def.code}</div>
+      html += `<div class="rps-row">${picImg(picOf(it), def.col, def.code)}
         <div class="rps-name">${def.name}${(it.count || 1) > 1 ? ' X' + it.count : ''}</div>
         <button class="rps-btn ${sel ? 'sel' : ''}" data-msel="${it.uid}">${sel ? 'PICK PRICE' : 'SELL'}</button></div>`;
       if (sel) {
@@ -537,13 +553,13 @@
     for (let i = 0; i < st.inv.length && i < 30; i++) {
       const it = st.inv[i];
       const def = it ? R.itemDef(it) : null;
-      html += `<div class="rps-cell" data-offer-src="${it ? it.uid : ''}">${it ? `<div class="ico" style="background:${def.col}">${def.code}</div>` : ''}${it && (it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : ''}</div>`;
+      html += `<div class="rps-cell" data-offer-src="${it ? it.uid : ''}">${it ? picImg(picOf(it), def.col, def.code, 'ico') : ''}${it && (it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : ''}</div>`;
     }
     html += '</div>';
     html += '<div class="rps-sub" style="margin-top:6px">IN THE OFFER (ESCROW)</div><div class="rps-drop" id="rps-offer-drop">';
     for (let i = 0; i < mine.length; i++) {
       const it = mine[i], def = R.itemDef(it);
-      html += `<div class="rps-cell" data-unoffer="${it.uid}"><div class="ico" style="background:${def.col}">${def.code}</div>${(it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : ''}</div>`;
+      html += `<div class="rps-cell" data-unoffer="${it.uid}">${picImg(picOf(it), def.col, def.code, 'ico')}${(it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : ''}</div>`;
     }
     html += '</div>';
     html += `<div class="rps-row" style="border:none"><div class="rps-name">YOUR CASH</div><div class="rps-cash">$${myCash | 0}</div></div>`;
@@ -557,7 +573,7 @@
     if (!theirs.length) html += '<div class="rps-sub">NOTHING OFFERED YET</div>';
     for (let i = 0; i < theirs.length; i++) {
       const it = theirs[i], def = R.itemDef(it);
-      html += `<div class="rps-cell"><div class="ico" style="background:${def.col}">${def.code}</div>${(it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : ''}</div>`;
+      html += `<div class="rps-cell">${picImg(picOf(it), def.col, def.code, 'ico')}${(it.count || 1) > 1 ? `<div class="n">${it.count}</div>` : ''}</div>`;
     }
     html += '</div>';
     html += `<div class="rps-row" style="border:none"><div class="rps-name">THEIR CASH</div><div class="rps-cash">$${theirCash | 0}</div></div>`;

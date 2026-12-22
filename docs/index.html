@@ -2049,8 +2049,8 @@
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=41"></script>
 <script src="rp-world.js?v=2"></script>
-<script src="rp-inventory.js?v=9"></script>
-<script src="rp-shops.js?v=1"></script>
+<script src="rp-inventory.js?v=10"></script>
+<script src="rp-shops.js?v=2"></script>
 <script src="rp-phone.js?v=3"></script>
 <script src="rp-cars.js?v=2"></script>
 <script src="rp-life.js?v=1"></script>
@@ -11450,6 +11450,8 @@ function countAliveBots() {
 }
 
 function showBREndScreen(won, subOverride, titleOverride) {
+  // Role Play never ends: no "YOU WON", no result screen, no end of match at all
+  if (state.activeMode === 'role-play') return;
   state.brEnded = true;
   state.playerDead = true;
   // calling cards: winning one of the newer modes unlocks its card
