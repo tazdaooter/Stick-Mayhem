@@ -7167,6 +7167,12 @@ const gtaInvTorsoQ = new THREE.Quaternion();
 const gtaHandQ = new THREE.Quaternion();
 const gtaArmIk = { rootPivot: new THREE.Object3D(), jointPivot: new THREE.Object3D() };
 const gtaIkTarget = new THREE.Vector3();
+const gtaSwitchOut = new THREE.Vector3();
+const gtaSwitchTgt = new THREE.Vector3();
+const gtaArcH = new THREE.Vector3();
+const gtaRestE = new THREE.Euler();
+const gtaRestQ1 = new THREE.Quaternion();
+const gtaRestQ2 = new THREE.Quaternion();
 
 // Put the current gun tucked in the back of her pants (bodyRig -> torso space).
 // Grip sits at the waistband; barrel points down/back and the top faces out.
@@ -7189,6 +7195,29 @@ function gtaTuckInPants(d, torso) {
 function gtaSmooth01(x) {
   const t = THREE.MathUtils.clamp(x, 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+// The hand (palm) position in torso space for a given arm pose.
+function gtaPalmRest(out, lsj, gX, gY, gZ, gE, gEY, gEZ) {
+  gtaRestQ1.setFromEuler(gtaRestE.set(gX, gY, gZ, 'XYZ'));
+  gtaRestQ2.setFromEuler(gtaRestE.set(gE, gEY || 0, gEZ || 0, 'XYZ'));
+  out.set(0, -S.armLower, 0)
+    .applyQuaternion(gtaRestQ2)
+    .applyQuaternion(gtaRestQ1);
+  out.add(gtaArcH.set(0, -S.armUpper, 0).applyQuaternion(gtaRestQ1));
+  out.add(lsj.position);
+  return out;
+}
+
+// A smooth point along the switch path: the middle of the path bulges out
+// to her right (-X) and a little down so the hand and the gun go around
+// her hip, never through it.
+function gtaSwitchArc(out, from, to, s, bulge) {
+  out.copy(from).lerp(to, s);
+  const b = Math.sin(Math.PI * THREE.MathUtils.clamp(s, 0, 1));
+  out.x -= bulge * b;
+  out.y -= 0.04 * b;
+  return out;
 }
 
 function gtaLerpRot(obj, x, y, z, k) {
@@ -7540,12 +7569,13 @@ function applyGtaModeBody(d, dt) {
       swRest = Math.max(0, 1 - swBehind - swOut);
     }
   }
-  // the gun fades in from 0 to 1 opacity the moment the hand starts pulling
-  // it out of the waistband (switch 0.44..0.68), so it never just appears
+  // the gun fades in from 0 to 1 opacity while her hand grips it in the
+  // waistband (switch 0.34..0.50); it is already solid when the hand pulls
+  // it out around her side, so it never pops out of thin air at her hip
   if (d.gunFadeMats) {
     let op = 1;
     if (switchFrac >= 0 && switchFrac < 1) {
-      op = gtaSmooth01((switchFrac - 0.44) / 0.24);
+      op = gtaSmooth01((switchFrac - 0.34) / 0.16);
     }
     if (op !== d.gunFadeOp) {
       d.gunFadeOp = op;
@@ -7898,40 +7928,43 @@ function applyGtaModeBody(d, dt) {
   }
 
   // ---- behind-the-back weapon pull-out / switch ----
-  // the gun stows in the back of her pants while the gun hand reaches for it
+  // the gun stays stowed in the back of her pants while the gun hand reaches
+  // and grips it, then comes out with the hand (it never jumps to the hand
+  // early, and never appears at the hip on its own)
   let tuckW = 0;
   if (switchFrac >= 0 && switchFrac < 1) {
     gtaTuckInPants(d, torso);
-    if (switchFrac < 0.18) tuckW = 0;
-    else if (switchFrac < 0.28) tuckW = gtaSmooth01((switchFrac - 0.18) / 0.10);
-    else if (switchFrac < 0.44) tuckW = 1;
-    else if (switchFrac < 0.50) tuckW = 1 - gtaSmooth01((switchFrac - 0.44) / 0.06);
+    if (switchFrac < 0.46) tuckW = 1;
+    else if (switchFrac < 0.53) tuckW = 1 - gtaSmooth01((switchFrac - 0.46) / 0.07);
     else tuckW = 0;
   }
+  let swIkW = 0;
   if (switchFrac >= 0 && switchFrac < 1) {
-    // the gun hand reaches down to the gun tucked in the back of her pants
-    gtaIkTarget.copy(gtaTuckGripT).sub(lsj.position);
+    // the rest hold's hand point in torso space: the reach starts there and
+    // the pull ends there, so the switch never snaps the arm into a pose
+    gtaPalmRest(gtaSwitchOut, lsj, gX, gY, gZ, gE, gEY, gEZ);
+    if (switchFrac < 0.34) {
+      // reach behind her back to the waistband, around her right side
+      const s = gtaSmooth01(switchFrac / 0.34);
+      gtaSwitchArc(gtaSwitchTgt, gtaSwitchOut, gtaTuckGripT, s, 0.12);
+      swIkW = gtaSmooth01(switchFrac / 0.18);
+    } else if (switchFrac < 0.46) {
+      // grip the gun in the waistband
+      gtaSwitchTgt.copy(gtaTuckGripT);
+      swIkW = 1;
+    } else {
+      // pull the gun out around her right side and bring it to the hold
+      const s = gtaSmooth01((switchFrac - 0.46) / 0.38);
+      gtaSwitchArc(gtaSwitchTgt, gtaTuckGripT, gtaSwitchOut, s, 0.16);
+      swIkW = 1 - gtaSmooth01((switchFrac - 0.84) / 0.16);
+    }
+    gtaIkTarget.copy(gtaSwitchTgt).sub(lsj.position);
     solveArm(gtaArmIk, gtaIkTarget, -1);
-    const bGX = gtaArmIk.rootPivot.rotation.x;
-    const bGY = gtaArmIk.rootPivot.rotation.y;
-    const bGZ = gtaArmIk.rootPivot.rotation.z;
-    const bGE = gtaArmIk.jointPivot.rotation.x;
-    const bGEY = gtaArmIk.jointPivot.rotation.y;
-    const bGEZ = gtaArmIk.jointPivot.rotation.z;
     // the off hand stays ready at her side (no both-hands-behind-back look)
-    const bOX = -0.06, bOY = -0.22, bOZ = 0.34, bOE = -0.72;
-    // the new gun is pulled out of the waistband and swept out to her right (-X)
-    const oGX = 0.04, oGY = 0.30, oGZ = -1.05, oGE = 0.25;
-    gX = gX * swRest + bGX * swBehind + oGX * swOut;
-    gY = gY * swRest + bGY * swBehind + oGY * swOut;
-    gZ = gZ * swRest + bGZ * swBehind + oGZ * swOut;
-    gE = gE * swRest + bGE * swBehind + oGE * swOut;
-    gEY = gEY * swRest + bGEY * swBehind;
-    gEZ = gEZ * swRest + bGEZ * swBehind;
-    oX = oX * (1 - swBehind) + bOX * swBehind + 0.10 * swOut;
-    oY = oY * (1 - swBehind) + bOY * swBehind;
-    oZ = oZ * (1 - swBehind) + bOZ * swBehind + 0.26 * swOut;
-    oE = oE * (1 - swBehind) + bOE * swBehind;
+    oX = THREE.MathUtils.lerp(oX, -0.06, swBehind) + 0.10 * swOut;
+    oY = THREE.MathUtils.lerp(oY, -0.22, swBehind);
+    oZ = THREE.MathUtils.lerp(oZ, 0.34, swBehind) + 0.26 * swOut;
+    oE = THREE.MathUtils.lerp(oE, -0.72, swBehind);
   }
 
   // reload: the gun hand brings the gun in front of her chest/belly, barrel
@@ -7949,6 +7982,14 @@ function applyGtaModeBody(d, dt) {
   gtaLerpRot(la.jointPivot, gE, gEY, gEZ, k);
   gtaLerpRot(ra.rootPivot, oX, oY, oZ, k);
   gtaLerpRot(ra.jointPivot, oE, 0, 0, k);
+  // the switch blends the arm from the hold onto the IK path with a slerp
+  // (one continuous reach -> grip -> pull, never a three-way angle sum)
+  if (swIkW > 0) {
+    gtaRestQ1.setFromEuler(la.rootPivot.rotation);
+    gtaRestQ2.setFromEuler(la.jointPivot.rotation);
+    la.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, swIkW);
+    la.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, swIkW);
+  }
   // ---- hands and wrists (the finger and wrist bones follow the hold) ----
   // the gun hand closes on the grip, the off hand closes on the foregrip of a
   // primary while aiming/firing and on the magazine while reloading; empty
