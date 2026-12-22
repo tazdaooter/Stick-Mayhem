@@ -323,7 +323,7 @@
     if (!st || !st.streets || !st.streets.length || typeof mapWorldGroup === 'undefined' || !mapWorldGroup) return;
     if (C.parkCars.length) return;
     let placed = 0;
-    const skip = ['tahoe', 'escalade', 'jeep', 'boxtruck', 'corvette', 'camaro', 'mustang', 'hellcat', 'durango'];
+    const skip = CARS.filter((c) => ['tahoe', 'escalade', 'jeep', 'boxtruck', 'corvette', 'camaro', 'mustang', 'hellcat', 'durango'].indexOf(c.id) >= 0);
     for (let i = 0; i < st.streets.length && placed < PARKED_MAX; i++) {
       const s = st.streets[i];
       const pts = s.pts || [];
