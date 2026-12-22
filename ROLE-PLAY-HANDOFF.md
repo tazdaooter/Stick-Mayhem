@@ -20,6 +20,16 @@ Each system is its own file; index.html only has the script tags (`?v=`), a few 
 
 Known next gaps: tests on two live tabs for trade / FaceTime / voice / shared dumpsters; cars' colliders with the player walking (cars are ENTER targets only); interior-restore keeps the room but the exact spot is the kit spawn if `lx/lz` came from an older save.
 
+## Phone camera like GTA V / FiveM (commit 200d726, `rp-phone.js` v16)
+
+Studied FiveM phone mods for their camera logic (`Vanta-Core-FiveM/vanta-phone`: `server/camera.lua` takes the shot with `screenshot-basic`'s `requestClientScreenshot` after the page hides the phone, so the phone's camera IS the game camera; `np-phone`/`LB Phone` move the GTA camera itself for the selfie). Applied the same here, in the page's own camera:
+
+- `selfieOn()` — true when the phone's FRONT (face) lens is the screen: camera app `SELFIE` mode, a FaceTime call on the front lens (`calling/accepting/active`), or an Instagram Live on `liveCam !== 'back'`.
+- `stickSelfieCamera()` runs every frame in `RP_PHONE.frame` BEFORE the game enters the view and before `renderer.render`: it puts the real game camera right in front of her face (`head.position` + `bodyYaw` forward × 0.95, +0.16 up, stopped before walls by `NYCRolePlay.blocksAt`), converted into the camera rig's (`head` group) own space via `camera.parent.matrixWorld` inverse, sets the wide face lens (`40 + (0.95-dist)*36`) and `camera.lookAt` her face. The look stick no longer swings it away — the camera is stuck to her face as she moves and turns, exactly like the GTA selfie camera. `P.faceStuck` is cleared when the phone closes.
+- `grabFace()` — when `P.faceStuck` it just renders and grabs the current view (no temporary move); the old temporary-move path stays as the fallback for a rear-lens/offline case.
+- Camera app (`cameraHtml`) — full-frame viewfinder (`.ph-full`, fills the phone screen): `‹` home, ⚡ flash, `1x` zoom, `SELFIE`/`REAR` flip on top, gallery thumb + shutter + `POST TO INSTA` at the bottom; the gallery opens as a full-screen grid (`P.camGallery`).
+- Instagram Live (`liveHtml`, inside Instagram) — restyled to the reference screen: full-bleed live video, top-left `● LIVE` + `ON` badge, `SELFIE`/`END` + `✕` top-right, right column with ♥ like count (tap sends `like` over `live`, server relay now passes `like: 1`) / comment count / `Share`, bottom profile circle + `@handle` + `Subscribe` pill + caption + scrolling comments + `Add a comment…` input, small rounded PiP canvas bottom-right showing her own camera (`paintLivePip`), and a `● GO LIVE` button when nobody is live.
+
 ## What Role Play is today (already shipped, live)
 
 
