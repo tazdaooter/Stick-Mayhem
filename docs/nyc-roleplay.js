@@ -1628,9 +1628,9 @@
     rawStreets.forEach(function (st) {
       const pts = st.pts;
       if (pts.length < 2) return;
-      let anyLand = false;
-      for (let i = 0; i < pts.length; i++) if (inLand(pts[i][0], pts[i][1])) { anyLand = true; break; }
-      if (!anyLand) return;
+      // every real street is drawn: a piece whose centreline lies over the
+      // water is a real bridge span (3rd Ave, Willis Ave, RFK, the Harlem
+      // River Drive ramp), and the ribbon lifts it into a walkable deck
       ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 1.4, 7.0);
       // sidewalks: two raised kerb strips either side of the carriageway, with
       // the middle dropped below the road so the asphalt and its paint show
