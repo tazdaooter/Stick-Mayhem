@@ -3244,10 +3244,15 @@
   // the street / sidewalk surface height above the hill ground (so her feet
   // stand ON the pavement, never sunk in it)
   function streetTopAt(x, z) {
+    // the highest real street surface at this point: where one street's
+    // sidewalk crosses another street's road, or two roads meet at a junction,
+    // the surface she actually stands on is the highest of them (never the
+    // nearest one), so her feet never sink into the top ribbon
     const list = R.streets;
-    let bd = 1e9, best = null;
+    let top = 0;
     for (let i = 0; i < list.length; i++) {
       const st = list[i], pts = st.pts;
+      let bd = 1e9;
       for (let k = 1; k < pts.length; k++) {
         const ax = pts[k - 1][0], az = pts[k - 1][1], bx = pts[k][0], bz = pts[k][1];
         const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
@@ -3255,12 +3260,13 @@
         const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
         const px = ax + dx * t, pz = az + dz * t;
         const d = Math.hypot(x - px, z - pz);
-        if (d < st.w / 2 + SW && d < bd) { bd = d; best = st; }
+        if (d < bd) bd = d;
       }
+      if (bd >= st.w / 2 + SW) continue;
+      const h = bd <= st.w / 2 ? 0.04 + roadProfileH(bd / (st.w / 2)) : 0.18;
+      if (h > top) top = h;
     }
-    if (!best) return 0;
-    if (bd <= best.w / 2) return 0.04 + roadProfileH(bd / (best.w / 2));
-    return 0.18;
+    return top;
   }
   // the road crown the asphalt ribbon actually draws: 8 cm at the centre,
   // 6 cm at 84% of the half width, 2 cm at the kerb (relative to its base)
