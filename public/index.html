@@ -24809,17 +24809,16 @@ function dressCharacter(character, look) {
     }
 
     if (L.hat === 'bucketblack') {
-      // BLACK BUCKET HAT: black cotton bucket hat with a stitched drooping
-      // brim, a band round the crown and a small pale tab.
-      const hatR = S.headRadius + 0.016;
-      const crown = add(d.headMesh, new THREE.CylinderGeometry(hatR * 0.86, hatR * 1.0, hatR * 1.2, 22, 1, false), clothMat(BL.black), 0, 0.03, 0);
-      crown.scale.set(1.04, 1, 1.06);
-      add(d.headMesh, new THREE.SphereGeometry(hatR * 0.86, 22, 8, 0, Math.PI * 2, 0, 1.2), clothMat(BL.black), 0, 0.03 + hatR * 0.6 * 0.85, 0).scale.set(1.04, 1, 1.06);
-      const brim = add(d.headMesh, new THREE.CylinderGeometry(hatR * 1.55, hatR * 1.62, 0.018, 24, 1, false), clothMat(BL.black), 0, 0.03 - hatR * 0.62, 0);
-      brim.scale.set(1.0, 1, 1.04);
-      add(d.headMesh, new THREE.TorusGeometry(hatR * 1.0, 0.016, 8, 24), clothMat(BL.black2), 0, 0.03 + hatR * 0.05, 0, Math.PI * 0.5).scale.set(1.04, 1.06, 1);
-      add(d.headMesh, new THREE.BoxGeometry(0.03, 0.024, 0.012), clothMat(BL.white), 0, 0.03 + hatR * 0.05, hatR * 1.03);
-      add(d.headMesh, new THREE.TorusGeometry(hatR * 1.48, 0.008, 6, 24), clothMat(BL.black2), 0, 0.03 - hatR * 0.6, 0, Math.PI * 0.5).scale.set(1.0, 1.04, 1);
+      // BLACK BUCKET HAT: black cotton bucket hat with a soft dome, a wide
+      // drooping brim, a stitched brim edge and a small pale tab on the band.
+      const capR = S.headRadius + 0.018;
+      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.1), clothMat(BL.black), 0, 0.008, 0);
+      dome.scale.set(1.02, 0.9, 1.04);
+      add(d.headMesh, new THREE.CylinderGeometry(capR + 0.006, capR + 0.11, 0.05, 26, 1, true), clothMat(BL.black), 0, -0.02, 0).scale.set(1.0, 1, 1.02);
+      add(d.headMesh, new THREE.TorusGeometry(capR + 0.004, 0.014, 8, 24), clothMat(BL.black2), 0, 0.045, 0, Math.PI * 0.5);
+      add(d.headMesh, new THREE.TorusGeometry(capR + 0.108, 0.010, 6, 26), clothMat(BL.black2), 0, -0.048, 0, Math.PI * 0.5).scale.set(1.0, 1.02, 1);
+      add(d.headMesh, new THREE.BoxGeometry(0.04, 0.026, 0.012), clothMat(BL.white), 0, 0.05, capR + 0.014);
+      add(d.headMesh, new THREE.BoxGeometry(0.026, 0.012, 0.014), clothMat(BL.black), 0, 0.05, capR + 0.016);
     }
 
     if (L.hat === 'truckerblack') {
