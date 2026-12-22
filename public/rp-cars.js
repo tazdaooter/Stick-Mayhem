@@ -635,7 +635,9 @@
     if (!online()) car.hotwire = 0;
     C.hotwireT = car.hotwire || 0;
     C.hotwireCar = car.hotwire > 0 ? car : null;
-    state.bodyYaw = car.yaw; state.yaw = car.yaw;
+    // her eyes look along the car's nose (the player's forward is -sin/-cos
+    // of her yaw), so the third-person camera sits BEHIND the car
+    state.bodyYaw = car.yaw + Math.PI; state.yaw = car.yaw + Math.PI;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
     state.isADS = false;
     if (car.hotwire <= 0) { car.engineOn = true; engineStart(car); } else engineStart(car);
@@ -661,7 +663,7 @@
       head.position.set(lx, y + 1.65, lz);
     }
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
-    state.yaw = car.yaw; state.bodyYaw = car.yaw;
+    state.yaw = car.yaw + Math.PI; state.bodyYaw = car.yaw + Math.PI;
     if (C.radioOn) { try { C.radioAudio.pause(); } catch (_) {} C.radioOn = false; }
     toast('OUT OF THE ' + car.def.name);
     renderHud();
@@ -991,8 +993,8 @@
         const seatX = car.x - Math.sin(car.yaw) * 0.25, seatZ = car.z - Math.cos(car.yaw) * 0.25;
         head.position.set(seatX, car.y + (car.def && car.def.style === 'truck' ? 2.1 : 1.35), seatZ);
       }
-      state.yaw = car.yaw;
-      state.bodyYaw = car.yaw;
+      state.yaw = car.yaw + Math.PI;
+      state.bodyYaw = car.yaw + Math.PI;
       state.velX = 0; state.velY = 0; state.velZ = 0;
       state.grounded = true;
       state.isSliding = false;
