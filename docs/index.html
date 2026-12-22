@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261222-2" />
+<meta name="sm-build" content="20261222-3" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -31272,6 +31272,8 @@ const SMNet = {
     if (msg && typeof msg.teamSize === 'number' && msg.teamSize > 0) this.teamSize = msg.teamSize | 0;
     this.phase = 'loading';
     this.gameStarted = false;
+    this.loadDone = false;
+    this.beginPending = false;
     const mm = smEl('mm-overlay');
     if (mm) mm.classList.remove('open');
     const po = smEl('private-overlay');
@@ -31346,6 +31348,10 @@ const SMNet = {
       this.setLoadingStep(7, 'SYNCHRONIZING MATCH STATE');
       await smNextFrame();
       if (this.room) this.room.send('ready');
+      // the map is ready: a begin that arrived while it was loading (an
+      // already-running Role Play city) is applied now, unpausing her
+      this.loadDone = true;
+      if (this.beginPending) this.beginMatchNow();
     } catch (err) {
       this.loadingError(smErrorText(err));
     }
@@ -31353,6 +31359,17 @@ const SMNet = {
 
   onMatchBegin() {
     if (this.phase === 'playing') return;
+    // a persistent Role Play city is already in play when you join, so the
+    // server's match-begin can arrive while the map is still loading: hold
+    // it and apply it once the loading sequence is done (otherwise the
+    // loading sequence sets isPaused right after the begin and leaves her
+    // frozen where she stands)
+    if (!this.loadDone) { this.beginPending = true; return; }
+    this.beginMatchNow();
+  },
+  beginMatchNow() {
+    if (this.phase === 'playing') return;
+    this.beginPending = false;
     this.phase = 'playing';
     this.gameStarted = true;
     this.setLoadingStep(SM_TOTAL_LOAD_STEPS, 'MATCH READY');
@@ -32061,6 +32078,8 @@ const SMNet = {
     this.connecting = false;
     this.roomState = null;
     this.gameStarted = false;
+    this.loadDone = false;
+    this.beginPending = false;
     this.phase = 'idle';
     const mm = smEl('mm-overlay');
     if (mm) mm.classList.remove('open');
@@ -32112,6 +32131,8 @@ const SMNet = {
     this.connecting = false;
     this.roomState = null;
     this.gameStarted = false;
+    this.loadDone = false;
+    this.beginPending = false;
     this.phase = 'idle';
     this.errorText = '';
     this.friendRoom = false;
