@@ -316,6 +316,9 @@
     .rp-title { font-size: 11px; font-weight: 800; letter-spacing: 1.4px; color: #f6c95a; }
     .rp-sub { font-size: 10px; color: #9d9686; letter-spacing: 0.6px; }
     .rp-grid { display: grid; grid-template-columns: repeat(10, 40px); gap: 5px; }
+    .rp-box .rp-grid { max-height: 62vh; overflow-y: auto; padding-right: 2px; }
+    .rp-box .rp-grid::-webkit-scrollbar { width: 4px; }
+    .rp-box .rp-grid::-webkit-scrollbar-thumb { background: rgba(245, 190, 80, 0.4); border-radius: 2px; }
     .rp-cell { width: 40px; height: 40px; border-radius: 7px; background: rgba(30, 32, 38, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.06); position: relative; display: flex; align-items: center; justify-content: center;
       font-size: 10px; font-weight: 800; letter-spacing: 0.4px; color: #f1ece1; cursor: pointer; touch-action: none;
@@ -879,8 +882,11 @@
     html += panelHtml('INVENTORY', 'FIRST ROW = HOTBAR · $' + (RP.money | 0), RP.inv,
       { hot: true, list: 'inv', closable: true, buttons: acts });
     if (RP.box) {
+      // the wardrobe holds every piece in the catalogs: six across and
+      // scrolling, so the whole wardrobe fits the screen
+      const bcols = RP.box.kind === 'wardrobe' ? 6 : (RP.box.slots.length === 8 ? 8 : 10);
       html += panelHtml(RP.box.title, RP.box.sub || 'CONTAINER', RP.box.slots,
-        { list: 'box', cols: RP.box.slots.length === 8 ? 8 : 10, maxW: RP.box.maxW || 80 });
+        { list: 'box', cols: bcols, maxW: RP.box.maxW || 80 });
     } else if (RP.packOpen) {
       html += panelHtml('BACKPACK', 'STORAGE (NESTED)', RP.pack, { list: 'pack', cols: 8, maxW: 25 });
     }
