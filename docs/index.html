@@ -7201,10 +7201,10 @@ function gtaSmooth01(x) {
 function gtaPalmRest(out, lsj, gX, gY, gZ, gE, gEY, gEZ) {
   gtaRestQ1.setFromEuler(gtaRestE.set(gX, gY, gZ, 'XYZ'));
   gtaRestQ2.setFromEuler(gtaRestE.set(gE, gEY || 0, gEZ || 0, 'XYZ'));
-  out.set(0, -S.armLower, 0)
+  out.set(0, -CHARACTER_SPEC.armLower, 0)
     .applyQuaternion(gtaRestQ2)
     .applyQuaternion(gtaRestQ1);
-  out.add(gtaArcH.set(0, -S.armUpper, 0).applyQuaternion(gtaRestQ1));
+  out.add(gtaArcH.set(0, -CHARACTER_SPEC.armUpper, 0).applyQuaternion(gtaRestQ1));
   out.add(lsj.position);
   return out;
 }
