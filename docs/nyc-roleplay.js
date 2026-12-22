@@ -631,8 +631,12 @@
     this.b = new Build();
     this.lights = new Build();
     // textured surfaces (floors, painted walls, ceilings): each room adds its
-    // own quads here and openKit draws them with the interior textures
-    this.tex = { floor: new Build(), wall: new Build(), ceil: new Build() };
+    // own quads here and openKit draws them with the interior textures; door
+    // faces (paneled wood) and the apartment wood floor have their own
+    this.tex = {
+      floor: new Build(), wall: new Build(), ceil: new Build(),
+      wood: new Build(), door: new Build()
+    };
     this.colliders = [];
     this.doors = [];
     this.ramps = [];
@@ -662,6 +666,15 @@
       const cx = x0 + ux * mid, cz = z0 + uz * mid;
       this.b.box(geos().low, cx, 0, cz, w, h, t, yaw, col);
       this.colliders.push({ x: cx, z: cz, hw: w / 2, hd: t / 2, yaw: yaw });
+      // textured painted plaster on both faces of the wall (the same photo
+      // texture as the buildings), in the room's own wall colour: every room
+      // (hallway, apartment, bodega) is textured from the same wallSeg call
+      const pnx = -uz, pnz = ux;
+      const tw = [Math.min(1, col[0] * 1.12), Math.min(1, col[1] * 1.12), Math.min(1, col[2] * 1.12)];
+      const ax = x0 + ux * a, az = z0 + uz * a, bx = x0 + ux * bnd, bz = z0 + uz * bnd;
+      const off = t / 2 + 0.006;
+      this.tex.wall.uvWall(ax + pnx * off, az + pnz * off, bx + pnx * off, bz + pnz * off, 0.02, h, 2.6, pnx, pnz, tw);
+      this.tex.wall.uvWall(ax - pnx * off, az - pnz * off, bx - pnx * off, bz - pnz * off, 0.02, h, 2.6, -pnx, -pnz, tw);
     }
   };
   InteriorKit.prototype.light = function (x, y, z, r) {
@@ -671,6 +684,9 @@
     const yb = yBase || 0;
     this.b.box(geos().low, x, yb + 0.02, z, 1.02, 2.12, 0.14, yaw, rgb(col || PAL.door));
     this.b.box(geos().low, x, yb + 2.16, z, 1.32, 0.16, 0.2, yaw, rgb(PAL.woodMid));
+    // textured paneled wood on the face of the door that opens into the room
+    const sn = Math.sin(yaw || 0), cs = Math.cos(yaw || 0);
+    this.tex.door.uvQuad(x + sn * 0.075, yb + 0.03, z + cs * 0.075, 0.98, 2.08, yaw, [1.0, 1.0, 1.0], 0.1, 0.08, 0.43, 0.75);
     this.doors.push({ x: x, z: z, y: yb, yaw: yaw, label: label, kind: kind });
   };
 
@@ -683,14 +699,9 @@
     const floorC = rgb(PAL.floorTile);
     const W = 3.0, L = 13.6, H = 3.05, T = 0.24;
     // textured hallway: tile floor, painted plaster walls and a ceiling panel
-    // (apartment interiors are left as they are for now)
+    // (the walls are textured by wallSeg in the room's own wall colour)
     kit.tex.floor.uvFloor(-W / 2, 0, W / 2, L, 0.004, 1.8, [0.93, 0.92, 0.88]);
     kit.tex.ceil.uvFloor(-W / 2, 0, W / 2, L, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
-    const hallWallTint = [0.93, 0.91, 0.86];
-    kit.tex.wall.uvWall(-W / 2 + T + 0.006, 0, -W / 2 + T + 0.006, L, 0.02, H, 2.6, 1, 0, hallWallTint);
-    kit.tex.wall.uvWall(W / 2 - T - 0.006, 0, W / 2 - T - 0.006, L, 0.02, H, 2.6, -1, 0, hallWallTint);
-    kit.tex.wall.uvWall(-W / 2, T / 2 + 0.026, W / 2, T / 2 + 0.026, 0.02, H, 2.6, 0, 1, hallWallTint);
-    kit.tex.wall.uvWall(-W / 2, L - T / 2 - 0.006, W / 2, L - T / 2 - 0.006, 0.02, H, 2.6, 0, -1, hallWallTint);
     kit.b.box(geos().low, 0, -0.1, L / 2, W + T * 2, 0.1, L + T * 2, 0, floorC);
     kit.b.box(geos().low, 0, H, L / 2, W + T * 2, 0.12, L + T * 2, 0, rgb(PAL.ceil));
     kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, L, T, H, wallC);
@@ -768,8 +779,13 @@
     const b = kit.b;
     const W = 15, D = 10.4;
     b.box(G.low, W / 2, -0.1, D / 2, W, 0.1, D, 0, floorC);
+    // real oak planks (CC0 photo) on the apartment floor, in the same warm
+    // brown the flat floor had; the ceilings get the ceiling panel texture and
+    // every wall is painted plaster from wallSeg
+    kit.tex.wood.uvFloor(0, 0, W, D, 0.004, 1.6, [0.86, 0.78, 0.68]);
     function ceil(x0, z0, x1, z1) {
       b.box(G.low, (x0 + x1) / 2, H, (z0 + z1) / 2, x1 - x0, 0.12, z1 - z0, 0, rgb(PAL.ceil));
+      kit.tex.ceil.uvFloor(x0, z0, x1, z1, H - 0.004, 2.0, [0.96, 0.95, 0.93], true);
     }
     ceil(0, 0, 3.2, 3.0); ceil(0, 3.0, 3.2, 5.6); ceil(3.2, 0, 9.6, 5.6);
     ceil(9.6, 0, 15, 4.4); ceil(9.6, 4.4, 11.8, 5.6);
@@ -966,14 +982,10 @@
     const tile1 = rgb(0xe6e2d4), tile2 = rgb(0xc7c2ae);
     const green = rgb(0x2f7a4a), red = rgb(0xb23a34), yellow = rgb(0xd9b23a), blue = rgb(0x2f5f9a);
     const steel = rgb(PAL.steel), glassC = rgb(PAL.glass), dark = rgb(PAL.dark);
-    // textured tile floor (real tile size), painted plaster walls and ceiling
+    // textured tile floor (real tile size), painted plaster walls (textured by
+    // wallSeg) and ceiling
     kit.tex.floor.uvFloor(0, 0, W, D, 0.004, 1.6, [0.97, 0.95, 0.9]);
     kit.tex.ceil.uvFloor(0, 0, W, D, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
-    const wallTint = [0.94, 0.92, 0.86];
-    kit.tex.wall.uvWall(T / 2 + 0.006, 0, T / 2 + 0.006, D, 0.02, H, 2.6, 1, 0, wallTint);
-    kit.tex.wall.uvWall(W - T / 2 - 0.006, 0, W - T / 2 - 0.006, D, 0.02, H, 2.6, -1, 0, wallTint);
-    kit.tex.wall.uvWall(0, T / 2 + 0.006, W, T / 2 + 0.006, 0.02, H, 2.6, 0, 1, wallTint);
-    kit.tex.wall.uvWall(0, D - T / 2 - 0.006, W, D - T / 2 - 0.006, 0.02, H, 2.6, 0, -1, wallTint);
     // updated checker linoleum floor (0.8 m tiles) under the tile texture seam
     const TS = 0.8;
     for (let i = 0; i < Math.ceil(W / TS); i++) {
@@ -1183,7 +1195,9 @@
       skinTexture('textures/roof.jpg'),
       skinTexture('textures/floor_tiles.jpg'),
       skinTexture('textures/plaster.jpg'),
-      skinTexture('textures/ceiling.jpg')
+      skinTexture('textures/ceiling.jpg'),
+      skinTexture('textures/wood_door.jpg'),
+      skinTexture('textures/wood_floor.jpg')
     ]).then(function (t) { t.push(glassCurtainTexture(), groundDetailTexture()); return t; });
     const [land, rawBuildings, rawStreets, texes] = await Promise.all([loadLand(), loadBuildings(), loadStreets(), texP]);
     let terrain = null;
@@ -1208,6 +1222,11 @@
     R.floorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[7] || null });
     R.wallMatI = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[8] || null });
     R.ceilMatI = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[9] || null });
+    // CC0 doors (dark paneled wood) and apartment wood floors: the door faces
+    // and the apartment interiors get the same real photo textures as the
+    // buildings, in the same tones they already wear
+    R.doorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[12] || null });
+    R.woodFloorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[13] || null });
     const signMat = new THREE.MeshBasicMaterial({ map: signAtlasTexture() });
     R.signMat = signMat;
     const glowB = new Build();
@@ -1457,7 +1476,7 @@
     // buildings: real textured prisms (one mesh per facade family), colliders
     // for the game
     const gbList = [new Build(), new Build(), new Build(), new Build(), new Build()];
-    const gbRoof = new Build(), db = new Build(), signB = new Build();
+    const gbRoof = new Build(), db = new Build(), signB = new Build(), doorFaceB = new Build();
     const stPts = [];
     rawStreets.forEach(function (st) {
       for (let i = 0; i < st.pts.length; i++) stPts.push({ x: st.pts[i][0], z: st.pts[i][1], name: st.name, w: st.w });
@@ -1630,6 +1649,9 @@
       // door slab, stoop, awning
       const dcol = rgb(PAL.door), trim = rgb(PAL.trim);
       db.box(G2.low, doorX + nx * 0.06, gy + 0.02, doorZ + nz * 0.06, 1.25, 2.25, 0.24, doorYaw, dcol);
+      // textured paneled wood on the street face of the door (CC0 photo, same
+      // dark wood as the interior doors)
+      doorFaceB.uvQuad(doorX + nx * 0.19, gy + 0.05, doorZ + nz * 0.19, 1.16, 2.2, doorYaw, [1.0, 0.98, 0.94], 0.1, 0.08, 0.43, 0.75);
       db.box(G2.low, doorX + nx * 0.34, gy - 0.05, doorZ + nz * 0.34, 1.5, 0.22, 0.85, doorYaw, rgb(PAL.sidewalk));
       if (h < 10 && brng() < 0.42) {
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
@@ -1731,6 +1753,9 @@
     const doorMesh = new THREE.Mesh(db.geo(), clayMat);
     doorMesh.name = 'nyc-doors';
     root.add(doorMesh);
+    const doorFaceMesh = new THREE.Mesh(doorFaceB.geo(), R.doorMat || clayMat);
+    doorFaceMesh.name = 'nyc-door-faces';
+    root.add(doorFaceMesh);
 
     // street life: trees, hydrants, lamps, yellow cabs
     const pb = new Build();
@@ -1990,8 +2015,10 @@
     g.add(new THREE.Mesh(kit.b.geo(), mat));
     if (kit.tex) {
       if (kit.tex.floor && kit.tex.floor.v > 0) g.add(new THREE.Mesh(kit.tex.floor.geo(), R.floorMat || mat));
+      if (kit.tex.wood && kit.tex.wood.v > 0) g.add(new THREE.Mesh(kit.tex.wood.geo(), R.woodFloorMat || mat));
       if (kit.tex.wall && kit.tex.wall.v > 0) g.add(new THREE.Mesh(kit.tex.wall.geo(), R.wallMatI || mat));
       if (kit.tex.ceil && kit.tex.ceil.v > 0) g.add(new THREE.Mesh(kit.tex.ceil.geo(), R.ceilMatI || mat));
+      if (kit.tex.door && kit.tex.door.v > 0) g.add(new THREE.Mesh(kit.tex.door.geo(), R.doorMat || mat));
     }
     if (kit.lights.p.length) g.add(new THREE.Mesh(kit.lights.geo(), new THREE.MeshBasicMaterial({ vertexColors: true })));
     mapWorldGroup.add(g);
@@ -2153,13 +2180,348 @@
     R.day = day;
   }
 
+  // ---- GTA-style minimap + full map (Role Play only) ---------------------
+  // The base map is drawn once from the real street and building data, so it
+  // always matches the map on the ground. The minimap draws that canvas turned
+  // to her heading; tapping it opens the whole map where you drag to pan,
+  // pinch (or + / -) to zoom, tap to set a checkpoint and clear it again.
+  const MM = {
+    base: null, S: 1024, open: false, zoom: 0.5, cx: 0, cz: 0, wp: null,
+    canvas: null, ctx: null, mini: null, mctx: null,
+    lastDraw: 0, lastBig: 0, moved: false, downX: 0, downY: 0, lastX: 0, lastY: 0
+  };
+  function mapBase() {
+    if (MM.base) return MM.base;
+    const S = MM.S;
+    const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+    const ctx = cv.getContext('2d');
+    const k = S / GAME;
+    function X(x) { return (x + HALF) * k; }
+    function Z(z) { return (z + HALF) * k; }
+    function path(ring) {
+      ctx.beginPath();
+      for (let i = 0; i < ring.length; i++) {
+        const p = ring[i];
+        if (i) ctx.lineTo(X(p[0]), Z(p[1])); else ctx.moveTo(X(p[0]), Z(p[1]));
+      }
+      ctx.closePath();
+    }
+    // water, land, building footprints, then the street grid on top
+    ctx.fillStyle = '#18232e'; ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#343b44';
+    (R.land || []).forEach(function (L) {
+      const ring = L.ring; if (!ring || ring.length < 3) return;
+      path(ring); ctx.fill();
+    });
+    ctx.fillStyle = '#454d58';
+    (R.buildings || []).forEach(function (b) {
+      const ring = b.ring; if (!ring || ring.length < 3) return;
+      path(ring); ctx.fill();
+    });
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const streets = R.streets || [];
+    function strokeStreet(st, w) {
+      const pts = st.pts; if (!pts || pts.length < 2) return;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (i) ctx.lineTo(X(p[0]), Z(p[1])); else ctx.moveTo(X(p[0]), Z(p[1]));
+      }
+      ctx.stroke();
+    }
+    // dark casing, then the lighter grey road surface
+    ctx.strokeStyle = '#20262e';
+    for (let i = 0; i < streets.length; i++) strokeStreet(streets[i], Math.max(1.6, streets[i].w * k + 1.4));
+    ctx.strokeStyle = '#7d8794';
+    for (let i = 0; i < streets.length; i++) strokeStreet(streets[i], Math.max(1.0, streets[i].w * k * 0.62));
+    MM.base = cv;
+    return cv;
+  }
+  function roundPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+  function headingNow() {
+    let y = state.bodyYaw;
+    if (typeof y !== 'number' || !isFinite(y)) y = state.yaw || 0;
+    return y;
+  }
+  function wpMarker(ctx, sx, sy) {
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(18, 16, 12, 0.8)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#f2b13a'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(4, 0); ctx.moveTo(0, -4); ctx.lineTo(0, 4);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#f9d36c'; ctx.stroke();
+    ctx.restore();
+  }
+  function drawMinimap(now) {
+    const cv = MM.mini; if (!cv) return;
+    if (now - MM.lastDraw < 30) return;
+    MM.lastDraw = now;
+    const ctx = MM.mctx, W = cv.width, H = cv.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    roundPath(ctx, 0, 0, W, H, 24); ctx.clip();
+    ctx.fillStyle = '#10151b'; ctx.fillRect(0, 0, W, H);
+    const yaw = headingNow();
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const px = head.position.x, pz = head.position.z;
+    const I = R.interior;
+    const s = H / 92;  // GTA minimap zoom: about 92 m top to bottom
+    if (!I) {
+      const base = mapBase();
+      const kb = base.width / GAME;
+      const a = (rx * s) / kb, c = (rz * s) / kb;
+      const b = (-fx * s) / kb, d = (-fz * s) / kb;
+      const e = ((-HALF - px) * rx + (-HALF - pz) * rz) * s + W / 2;
+      const f = -((-HALF - px) * fx + (-HALF - pz) * fz) * s + H / 2;
+      ctx.setTransform(a, b, c, d, e, f);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(base, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    } else {
+      ctx.fillStyle = '#171c24'; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(242,234,217,0.5)';
+      ctx.font = 'bold 20px Arial, Helvetica, sans-serif';
+      ctx.fillText('INTERIOR', W / 2, H / 2 + 8);
+    }
+    // checkpoint marker, kept at the edge with an arrow when it is far away
+    if (MM.wp) {
+      const dx = MM.wp.x - px, dz = MM.wp.z - pz;
+      let sx = (dx * rx + dz * rz) * s + W / 2;
+      let sy = -(dx * fx + dz * fz) * s + H / 2;
+      const ox = sx - W / 2, oy = sy - H / 2;
+      const lim = Math.min((W / 2 - 24) / Math.max(1e-6, Math.abs(ox)), (H / 2 - 24) / Math.max(1e-6, Math.abs(oy)));
+      if (lim < 1) { sx = W / 2 + ox * lim; sy = H / 2 + oy * lim; }
+      wpMarker(ctx, sx, sy);
+    }
+    // her own arrow in the middle, pointing up (the map turns with her)
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.beginPath();
+    ctx.moveTo(0, -15); ctx.lineTo(11, 11); ctx.lineTo(0, 5); ctx.lineTo(-11, 11);
+    ctx.closePath();
+    ctx.fillStyle = '#f7f4ee'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#14161a'; ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+  }
+  function mapFitZoom() {
+    const cv = MM.canvas; if (!cv) return 0.5;
+    return Math.max(0.2, Math.min(cv.width, cv.height) / GAME * 0.98);
+  }
+  function mapResize() {
+    const cv = MM.canvas; if (!cv) return;
+    const r = cv.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(200, Math.round(r.width * dpr)), h = Math.max(140, Math.round(r.height * dpr));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  }
+  function drawBigMap() {
+    const cv = MM.canvas; if (!cv || !MM.open) return;
+    mapResize();
+    const ctx = MM.ctx, W = cv.width, H = cv.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#10151b'; ctx.fillRect(0, 0, W, H);
+    const base = mapBase();
+    const kb = base.width / GAME;
+    const z = MM.zoom;
+    const a = z / kb;
+    ctx.setTransform(a, 0, 0, a, (-HALF - MM.cx) * z + W / 2, (-HALF - MM.cz) * z + H / 2);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(base, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // her arrow on the map (north up)
+    const px = head.position.x, pz = head.position.z;
+    if (!R.interior) {
+      const sx = (px - MM.cx) * z + W / 2, sy = (pz - MM.cz) * z + H / 2;
+      if (sx > -40 && sx < W + 40 && sy > -40 && sy < H + 40) {
+        const yaw = headingNow();
+        const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(Math.atan2(fx, -fz));
+        ctx.beginPath();
+        ctx.moveTo(0, -15); ctx.lineTo(11, 11); ctx.lineTo(0, 5); ctx.lineTo(-11, 11);
+        ctx.closePath();
+        ctx.fillStyle = '#f7f4ee'; ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = '#14161a'; ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if (MM.wp) wpMarker(ctx, (MM.wp.x - MM.cx) * z + W / 2, (MM.wp.z - MM.cz) * z + H / 2);
+    const info = document.getElementById('nyc-map-info');
+    if (info) {
+      let txt = 'TAP THE MAP TO SET A CHECKPOINT · DRAG TO PAN · PINCH TO ZOOM';
+      if (MM.wp) {
+        txt = R.interior ? 'CHECKPOINT SET · EXIT TO THE STREET TO FOLLOW IT'
+          : 'CHECKPOINT · ' + Math.round(Math.hypot(MM.wp.x - px, MM.wp.z - pz)) + ' M AWAY';
+      }
+      if (info.textContent !== txt) info.textContent = txt;
+    }
+  }
+  function openBigMap() {
+    if (!R.active || state.activeMode !== 'role-play') return;
+    const ov = document.getElementById('nyc-map-overlay');
+    const cv = document.getElementById('nyc-map-canvas');
+    if (!ov || !cv) return;
+    MM.open = true;
+    MM.canvas = cv; MM.ctx = cv.getContext('2d');
+    ov.classList.add('open');
+    mapResize();
+    // open on the whole map, like GTA's pause map
+    MM.zoom = mapFitZoom();
+    MM.cx = 0; MM.cz = 0;
+    drawBigMap();
+  }
+  function closeBigMap() {
+    const ov = document.getElementById('nyc-map-overlay');
+    if (ov) ov.classList.remove('open');
+    MM.open = false;
+    if (MM.canvas) MM.canvas.style.cursor = '';
+  }
+  function zoomAbout(factor, sx, sy) {
+    const cv = MM.canvas; if (!cv) return;
+    const W = cv.width, H = cv.height;
+    if (sx === undefined) { sx = W / 2; sy = H / 2; }
+    const z0 = MM.zoom, z1 = clamp(z0 * factor, mapFitZoom(), 8.0);
+    const wx = (sx - W / 2) / z0 + MM.cx, wz = (sy - H / 2) / z0 + MM.cz;
+    MM.cx = wx - (sx - W / 2) / z1;
+    MM.cz = wz - (sy - H / 2) / z1;
+    MM.zoom = z1;
+    drawBigMap();
+  }
+  function mapScreen(wx, wz) {
+    const cv = MM.canvas;
+    return { x: (wx - MM.cx) * MM.zoom + cv.width / 2, y: (wz - MM.cz) * MM.zoom + cv.height / 2 };
+  }
+  function mapWorld(sx, sy) {
+    const cv = MM.canvas;
+    return { x: (sx - cv.width / 2) / MM.zoom + MM.cx, z: (sy - cv.height / 2) / MM.zoom + MM.cz };
+  }
+  let mapWired = false;
+  function ensureMap() {
+    if (mapWired) return;
+    mapWired = true;
+    MM.mini = document.getElementById('nyc-minimap');
+    if (MM.mini) MM.mctx = MM.mini.getContext('2d');
+    if (MM.mini) {
+      const openMini = function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } openBigMap(); };
+      MM.mini.addEventListener('touchstart', openMini, { passive: false });
+      MM.mini.addEventListener('mousedown', openMini);
+    }
+    const cv = document.getElementById('nyc-map-canvas');
+    if (!cv) return;
+    const btn = function (id, fn) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', function (e) { if (e) e.preventDefault(); fn(); });
+    };
+    btn('nyc-map-close', closeBigMap);
+    btn('nyc-map-zoom-in', function () { zoomAbout(1.5); });
+    btn('nyc-map-zoom-out', function () { zoomAbout(1 / 1.5); });
+    btn('nyc-map-center', function () {
+      MM.cx = R.interior ? 0 : head.position.x;
+      MM.cz = R.interior ? 0 : head.position.z;
+      MM.zoom = Math.max(MM.zoom, mapFitZoom() * 2.6);
+      drawBigMap();
+    });
+    btn('nyc-map-clear', function () { MM.wp = null; drawBigMap(); });
+    // pan, pinch zoom and tap to set the checkpoint (pointer events cover
+    // touch and mouse alike)
+    const ptrs = new Map();
+    let pinch0 = 0, pinchZoom = 1, pinchMid = null;
+    function local(e) {
+      const r = cv.getBoundingClientRect();
+      return {
+        x: (e.clientX - r.left) * (cv.width / Math.max(1, r.width)),
+        y: (e.clientY - r.top) * (cv.height / Math.max(1, r.height))
+      };
+    }
+    cv.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      const p = local(e);
+      ptrs.set(e.pointerId, p);
+      if (ptrs.size === 1) {
+        MM.moved = false;
+        MM.downX = p.x; MM.downY = p.y; MM.lastX = p.x; MM.lastY = p.y;
+      } else if (ptrs.size === 2) {
+        const a = Array.from(ptrs.values());
+        pinch0 = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1;
+        pinchZoom = MM.zoom;
+        pinchMid = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+        MM.moved = true;
+      }
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!ptrs.has(e.pointerId)) return;
+      e.preventDefault();
+      const p = local(e);
+      ptrs.set(e.pointerId, p);
+      if (ptrs.size >= 2) {
+        const a = Array.from(ptrs.values());
+        const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1;
+        const z1 = clamp(pinchZoom * (d / pinch0), mapFitZoom(), 8.0);
+        const mid = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+        const w = mapWorld(pinchMid.x, pinchMid.y);
+        MM.zoom = z1;
+        MM.cx = w.x - (mid.x - cv.width / 2) / z1;
+        MM.cz = w.z - (mid.y - cv.height / 2) / z1;
+        drawBigMap();
+        return;
+      }
+      const dx = p.x - MM.lastX, dy = p.y - MM.lastY;
+      MM.lastX = p.x; MM.lastY = p.y;
+      if (!MM.moved && Math.hypot(p.x - MM.downX, p.y - MM.downY) > 7) MM.moved = true;
+      if (MM.moved) {
+        MM.cx -= dx / MM.zoom;
+        MM.cz -= dy / MM.zoom;
+        drawBigMap();
+      }
+    });
+    function up(e) {
+      if (!ptrs.has(e.pointerId)) return;
+      const p = ptrs.get(e.pointerId);
+      ptrs.delete(e.pointerId);
+      if (ptrs.size === 0 && !MM.moved && MM.open) {
+        // a tap on the map drops the checkpoint there
+        const w = mapWorld(p.x, p.y);
+        if (Math.abs(w.x) <= HALF && Math.abs(w.z) <= HALF) {
+          MM.wp = { x: w.x, z: w.z };
+          drawBigMap();
+        }
+      }
+    }
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', function (e) { ptrs.delete(e.pointerId); });
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      const p = local(e);
+      zoomAbout(e.deltaY < 0 ? 1.2 : 1 / 1.2, p.x, p.y);
+    }, { passive: false });
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    window.addEventListener('resize', function () { if (MM.open) drawBigMap(); });
+  }
   function update(dt) {
     if (!R.active || state.activeMode !== 'role-play') return;
     // GTA V day length: 24 hours in 48 real minutes (2 real seconds a minute)
     R.time = ((R.time === undefined ? 10.5 : R.time) + dt * (24 / 2880)) % 24;
     applyTimeOfDay();
     ensurePrompt();
+    ensureMap();
+    if (document.body && !document.body.classList.contains('rp-map')) document.body.classList.add('rp-map');
     promptAction = nearestPrompt();
+    // the single ENTER button: the door prompt at the bottom centre
     if (promptEl) {
       if (promptAction) {
         promptEl.style.display = 'block';
@@ -2168,37 +2530,10 @@
         promptEl.style.display = 'none';
       }
     }
-    // the always-on door button in the HUD: says what the door does right now
-    const be = document.getElementById('btn-enter');
-    if (be) {
-      if (promptAction) {
-        const lb = promptAction.label;
-        be.textContent = lb.indexOf('BACK') === 0 ? 'BACK' : (lb.indexOf('EXIT') === 0 ? 'EXIT' : 'ENTER');
-        be.style.opacity = '1';
-      } else {
-        be.textContent = 'ENTER';
-        be.style.opacity = '0.45';
-      }
-    }
-    // the top label: street name + borough, or the room we are in
-    ctaLabel: {
-      const I = R.interior;
-      let txt = '';
-      if (I) {
-        txt = I.label + (I.bld && I.bld.name ? ' · ' + I.bld.name : '');
-      } else {
-        const ns = R.nearestStreet ? R.nearestStreet(head.position.x, head.position.z) : null;
-        const nm = landNameAt(head.position.x, head.position.z) || 'NEW YORK';
-        txt = (ns && ns.name ? ns.name + ' · ' : '') + nm + ' · ' + timeClock();
-      }
-      const el = document.getElementById('weapon-label');
-      void el;
-      const top = document.getElementById('nyc-place');
-      if (top) {
-        if (top.textContent !== txt) top.textContent = txt;
-        top.style.display = 'block';
-      }
-    }
+    // the GTA-style minimap and, while it is open, the full map
+    const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    drawMinimap(now);
+    if (MM.open && now - MM.lastBig > 200) { MM.lastBig = now; drawBigMap(); }
   }
   function interact() {
     if (!R.active || state.activeMode !== 'role-play' || state.isPaused) return;
@@ -2216,8 +2551,11 @@
     R.signMat = null; R.waterMat = null;
     R.bldName = '';
     ensurePrompt();
-    const top = document.getElementById('nyc-place');
-    if (top) top.style.display = 'none';
+    // the minimap and the full map start again from the new map
+    closeBigMap();
+    MM.base = null;
+    MM.wp = null;
+    if (document.body) document.body.classList.remove('rp-map');
     if (promptEl) promptEl.style.display = 'none';
     promptAction = null;
   }

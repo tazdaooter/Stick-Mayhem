@@ -274,13 +274,52 @@
   #btn-crouch { right: calc(112px + env(safe-area-inset-right, 0px)); bottom: calc(44px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   #btn-swap { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(164px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; }
   body.in-match .rp-hide { display: none !important; }
-  #btn-enter { right: calc(94px + env(safe-area-inset-right, 0px)); bottom: calc(222px + env(safe-area-inset-bottom, 0px)); width: 58px; height: 52px; font-size: 8px; background: #1a1a1a; color: #f7f4ee; }
   #nyc-prompt { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 12; display: none; }
   #nyc-prompt button { font-family: inherit; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;
     padding: 11px 18px; border: 2px solid #f7f4ee; background: #1a1a1a; color: #f7f4ee; }
-  #nyc-place { position: fixed; left: 50%; top: 86px; transform: translateX(-50%); z-index: 8; display: none;
-    background: rgba(26,26,26,0.86); color: #f7f4ee; font-size: 11px; font-weight: bold;
-    letter-spacing: 0.6px; padding: 5px 11px; white-space: nowrap; }
+  /* Role Play: the GTA-style minimap (tap it to open the full map) and the
+     full map overlay (drag to pan, pinch or + / - to zoom, tap for a
+     checkpoint) */
+  #nyc-minimap {
+    display: none; position: fixed; z-index: 14; pointer-events: auto; touch-action: none;
+    left: calc(16px + env(safe-area-inset-left, 0px));
+    bottom: calc(164px + env(safe-area-inset-bottom, 0px));
+    width: 140px; height: 118px;
+    border: 2.5px solid rgba(247, 244, 238, 0.92); border-radius: 12px;
+    background: #10151b; box-shadow: 4px 4px 0 rgba(10, 10, 10, 0.7);
+  }
+  body.in-match.rp-map #nyc-minimap { display: block; }
+  #nyc-map-overlay {
+    display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 248;
+    pointer-events: auto; touch-action: none;
+    flex-direction: column; align-items: stretch; gap: 7px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px))
+      calc(8px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+    background: radial-gradient(ellipse at 50% 0%, rgba(40, 34, 24, 0.96) 0%, rgba(9, 10, 12, 0.97) 70%);
+    color: #f2ead9; font-family: inherit;
+  }
+  #nyc-map-overlay.open { display: flex; }
+  #nyc-map-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; }
+  #nyc-map-title { font-size: 14px; font-weight: 900; font-style: italic; letter-spacing: 1.4px; color: #f8f3e8; }
+  #nyc-map-info { font-size: 10px; letter-spacing: 0.6px; color: #b8b09f; margin-top: 2px; }
+  #nyc-map-btns { display: flex; gap: 6px; align-items: center; }
+  #nyc-map-btns button {
+    pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    font-family: inherit; font-weight: 800; font-size: 11px; letter-spacing: 0.6px;
+    padding: 7px 11px; min-width: 38px;
+    background: linear-gradient(180deg, #332c21 0%, #1b1711 100%);
+    border: 1px solid rgba(245, 190, 80, 0.42); border-radius: 6px; color: #f2ead9;
+    cursor: pointer;
+  }
+  #nyc-map-btns button:active { background: linear-gradient(180deg, #f9d36c, #d58f1c); color: #17130c; }
+  #nyc-map-close { border-color: rgba(248, 243, 232, 0.5); }
+  #nyc-map-canvas {
+    flex: 1; width: 100%; min-height: 0; display: block; touch-action: none;
+    border: 1px solid rgba(245, 190, 80, 0.32); border-radius: 10px;
+    background: #10151b; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+    cursor: grab;
+  }
+  #nyc-map-canvas:active { cursor: grabbing; }
   #btn-inspect { right: calc(34px + env(safe-area-inset-right, 0px)); bottom: calc(222px + env(safe-area-inset-bottom, 0px)); width: 52px; height: 52px; font-size: 8px; }
   #btn-reload {
     right: calc(102px + env(safe-area-inset-right, 0px)); bottom: calc(168px + env(safe-area-inset-bottom, 0px)); width: 50px; height: 50px;
@@ -1573,6 +1612,23 @@
 </div>
 
 <div id="nyc-prompt"><button id="nyc-prompt-btn" type="button">ENTER BUILDING</button></div>
+<canvas id="nyc-minimap" width="300" height="256" aria-label="Minimap"></canvas>
+<div id="nyc-map-overlay">
+  <div id="nyc-map-head">
+    <div>
+      <div id="nyc-map-title">NEW YORK · MAP</div>
+      <div id="nyc-map-info">TAP THE MAP TO SET A CHECKPOINT</div>
+    </div>
+    <div id="nyc-map-btns">
+      <button id="nyc-map-zoom-in" type="button">+</button>
+      <button id="nyc-map-zoom-out" type="button">−</button>
+      <button id="nyc-map-center" type="button">CENTER</button>
+      <button id="nyc-map-clear" type="button">CLEAR</button>
+      <button id="nyc-map-close" type="button">CLOSE</button>
+    </div>
+  </div>
+  <canvas id="nyc-map-canvas"></canvas>
+</div>
 <div id="hud-custom-bar">
   <span id="hud-custom-label" style="font-size: 12px; font-weight: bold; letter-spacing: 0.5px; white-space: nowrap;">HUD LAYOUT EDITOR</span>
   <button id="btn-reset-hud" class="menu-btn" type="button" style="padding: 6px 10px; font-size: 11px;">RESET</button>
@@ -1970,7 +2026,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=2"></script>
-<script src="nyc-roleplay.js?v=33"></script>
+<script src="nyc-roleplay.js?v=34"></script>
 <script>
 
 let audioCtx = null;
@@ -21590,14 +21646,11 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   killCardEl.classList.remove('show');
   killFlashEl.style.opacity = '0';
   btnCrouch.classList.remove('active');
-  // Role Play HUD: no inspect, no melee / tomahawk, no grapple hook, no throw;
-  // a door button sits in their place while the door prompt stays on screen
+  // Role Play HUD: no inspect, no melee / tomahawk, no grapple hook, no throw
   ['btn-inspect', 'btn-grapple', 'btn-throw', 'btn-antibiotic'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('rp-hide', isRolePlay);
   });
-  const enterDoorBtn = document.getElementById('btn-enter');
-  if (enterDoorBtn) enterDoorBtn.classList.toggle('rp-hide', !isRolePlay);
   if (isRolePlay) {
     state.perspective = 'third';
     loadoutState.activeSlot = 'primary';
@@ -26485,16 +26538,6 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
   e.stopPropagation();
   swapWeapon();
 }, { passive: false });
-const btnEnterDoor = document.getElementById('btn-enter');
-if (btnEnterDoor) {
-  btnEnterDoor.addEventListener('touchstart', (e) => {
-    if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
-    if (state.activeMode !== 'role-play' || typeof NYCRolePlay === 'undefined') return;
-    e.preventDefault();
-    e.stopPropagation();
-    NYCRolePlay.interact();
-  }, { passive: false });
-}
 document.getElementById('btn-inspect').addEventListener('touchstart', (e) => {
   e.preventDefault();
   e.stopPropagation();
