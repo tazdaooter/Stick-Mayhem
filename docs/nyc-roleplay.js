@@ -1635,8 +1635,8 @@
       // sidewalks: two raised kerb strips either side of the carriageway, with
       // the middle dropped below the road so the asphalt and its paint show
       const Wtot = st.w + SW * 2, rr = st.w / (2 * Wtot);
-      const walkProfSt = [[-0.5, 0.0], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.16], [-rr, 0.02],
-        [rr, 0.02], [rr, 0.16], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, 0.0]];
+      const walkProfSt = [[-0.5, -0.06], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.16], [-rr, 0.02],
+        [rr, 0.02], [rr, 0.16], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, -0.06]];
       ribbon(sbWalk, pts, Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0);
       // painted road markings: yellow centre line on every street, white
       // parking-lane lines on the avenues. Each line sits on the crown of the
@@ -2198,7 +2198,7 @@
             if (inLand(lx, lz) && !insideObstacle(lx, lz, 0.5)) {
               const gy = roadTop(lx, lz);
               const yaw = Math.atan2(dA.nx, dA.nz);
-              pb.box(G2.pill, lx, gy + 2.7, lz, 0.15, 5.4, 0.15, 0, dk);
+              pb.box(G2.pill, lx, gy, lz, 0.15, 5.4, 0.15, 0, dk);
               pb.box(G2.pill, lx + dA.nx * side * -1.5, gy + 5.3, lz + dA.nz * side * -1.5, 0.1, 0.1, 3.0, yaw, dk);
               const hx2 = lx + dA.nx * side * -2.7, hz2 = lz + dA.nz * side * -2.7;
               pb.box(G2.box, hx2, gy + 4.9, hz2, 0.34, 0.95, 0.3, yaw, dk);
@@ -2217,8 +2217,8 @@
             const sz3 = cz + dA.nz * side * (A.w / 2 + SW * 0.6) - dB.uz * (B.w / 2 + 1.0);
             if (inLand(sx3, sz3) && !insideObstacle(sx3, sz3, 0.4)) {
               const gy = roadTop(sx3, sz3);
-              pb.box(G2.pill, sx3, gy + 1.2, sz3, 0.07, 2.4, 0.07, 0, stC);
-              pb.box(G2.disc, sx3, gy + 2.4, sz3, 0.7, 0.7, 0.06, 0, redC);
+              pb.box(G2.pill, sx3, gy, sz3, 0.07, 2.6, 0.07, 0, stC);
+              pb.box(G2.disc, sx3, gy + 2.0, sz3, 0.7, 0.7, 0.06, 0, redC);
               R.props.push({ x: sx3, z: sz3, r: 0.12 });
             }
           }
@@ -2254,8 +2254,8 @@
             const sp = sideSpot(t, false);
             if (sp) {
               const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
-              pb.box(G2.pill, sp[0], gy + 0.44, sp[1], 0.52, 0.88, 0.52, 0, stC);
-              pb.box(G2.disc, sp[0], gy + 0.9, sp[1], 0.6, 0.12, 0.6, 0, dk);
+              pb.box(G2.pill, sp[0], gy, sp[1], 0.52, 0.88, 0.52, 0, stC);
+              pb.box(G2.disc, sp[0], gy + 0.88, sp[1], 0.6, 0.12, 0.6, 0, dk);
               R.props.push({ x: sp[0], z: sp[1], r: 0.3 });
               trashN++;
             }
@@ -2266,7 +2266,7 @@
           while (tm < l && mailN < 28) {
             const sp = sideSpot(tm, false);
             if (sp) {
-              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]) + 0.5;
+              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
               pb.box(G2.box, sp[0], gy, sp[1], 0.56, 1.0, 0.5, 0, bluC);
               pb.box(G2.disc, sp[0], gy + 0.52, sp[1], 0.5, 0.2, 0.44, 0, dk);
               R.props.push({ x: sp[0], z: sp[1], r: 0.3 });
@@ -2282,13 +2282,15 @@
               const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
               const yawN = Math.atan2(ux, uz);
               const sgn = sp[2];
-              pb.box(G2.pill, sp[0], gy + 1.6, sp[1], 0.07, 3.2, 0.07, 0, stC);
+              pb.box(G2.pill, sp[0], gy, sp[1], 0.07, 3.2, 0.07, 0, stC);
               pb.box(G2.box, sp[0], gy + 3.1, sp[1], 0.6, 0.44, 0.06, yawN, bluC);
               // a small bench beside the stop
               const bx2 = sp[0] + nx * sgn * 1.5, bz2 = sp[1] + nz * sgn * 1.5;
               if (inLand(bx2, bz2) && !insideObstacle(bx2, bz2, 0.5) && !onAnyRoad(bx2, bz2, 0.3)) {
-                pb.box(G2.low, bx2, gy + 0.42, bz2, 0.46, 0.08, 1.6, Math.atan2(ux, uz), trC);
-                pb.box(G2.low, bx2, gy + 0.22, bz2, 0.36, 0.4, 0.16, Math.atan2(ux, uz), stC);
+                const bgy = worldGroundY(bx2, bz2) + streetTopAt(bx2, bz2);
+                pb.box(G2.low, bx2, bgy + 0.4, bz2, 0.46, 0.08, 1.6, Math.atan2(ux, uz), trC);
+                pb.box(G2.low, bx2, bgy, bz2, 0.36, 0.42, 0.16, Math.atan2(ux, uz), stC);
+                R.props.push({ x: bx2, z: bz2, hw: 0.33, hd: 0.9, yaw: Math.atan2(ux, uz) });
               }
               R.props.push({ x: sp[0], z: sp[1], r: 0.14 });
               busN++;
@@ -2300,7 +2302,7 @@
           while (tn < l && newsN < 18) {
             const sp = sideSpot(tn, false);
             if (sp) {
-              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]) + 0.45;
+              const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
               pb.box(G2.box, sp[0], gy, sp[1], 0.44, 0.9, 0.42, 0, redC);
               pb.box(G2.box, sp[0], gy, sp[1], 0.46, 0.3, 0.44, 0, whC);
               R.props.push({ x: sp[0], z: sp[1], r: 0.26 });
