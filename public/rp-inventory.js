@@ -71,6 +71,11 @@
       const w = WEAPONS[it.gun] || WEAPONS.deagle;
       return { name: w.name, col: '#3a3d45', code: w.name.slice(0, 2), kind: 'weapon', w: w.w, stack: 1 };
     }
+    if (String(it.id).indexOf('wear_') === 0) {
+      const slot = String(it.id).slice(5);
+      const lab = (typeof CLOTHES_LABELS === 'object' && CLOTHES_LABELS[equippedLook[slot]]) || slot.toUpperCase();
+      return { name: lab, col: '#6a5aa0', code: slot.slice(0, 2).toUpperCase(), kind: 'wear', w: 0, stack: 1 };
+    }
     return ITEMS[it.id] || { name: String(it.id).toUpperCase(), col: '#444', code: '??', kind: 'misc', w: 0.1, stack: 1 };
   }
 
@@ -353,6 +358,24 @@
       showRpToast('ROLLED A BLUNT · USE IT AGAIN TO LIGHT IT');
       return;
     }
+    if (def.kind === 'wear') {
+      // the wardrobe: tapping a slot puts the next piece on her right there in
+      // the room (no extra screen) — her look travels to everyone online
+      const slot = String(it.id).slice(5);
+      const list = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS[slot]) || [];
+      const next = list.indexOf(equippedLook[slot]) + 1;
+      equippedLook[slot] = next >= list.length ? null : list[next];
+      try { applyEquippedLook(); } catch (_) {}
+      showRpToast(equippedLook[slot] ? (CLOTHES_LABELS[equippedLook[slot]] || equippedLook[slot]) : 'REMOVED');
+      if (RP.box) {
+        for (let i = 0; i < RP.box.slots.length; i++) {
+          const s = RP.box.slots[i];
+          if (s && s.id === it.id) { RP.box.title = 'WARDROBE'; break; }
+        }
+      }
+      render();
+      return;
+    }
     if (def.kind === 'blunt' && window.RP_SMOKE) {
       RP_SMOKE.toggle(true);
       render();
@@ -461,6 +484,86 @@
   }
 
   // ---- public API ------------------------------------------------------------
+  // ---- world: dumpsters along the streets + an apartment wardrobe -----------
+  let worldMade = false, lastWardrobe = '';
+  let cboxSeq = 0;
+  function makeDumpsterContent() {
+    const slots = new Array(8).fill(null);
+    if (Math.random() < 0.45) {
+      const g = GUN_IDS[Math.floor(Math.random() * GUN_IDS.length)];
+      slots[Math.floor(Math.random() * slots.length)] = makeGunItem(g);
+    }
+    if (Math.random() < 0.3) slots[2 + Math.floor(Math.random() * 5)] = { uid: 'tr' + (++cboxSeq), id: 'bandage', count: 1 };
+    return slots;
+  }
+  function buildDumpsters() {
+    if (worldMade) return;
+    if (typeof NYCRolePlay === 'undefined' || !NYCRolePlay.active() || typeof THREE === 'undefined') return;
+    const st = NYCRolePlay.state;
+    if (!st || !st.streets || !st.streets.length || typeof mapWorldGroup === 'undefined' || !mapWorldGroup) return;
+    worldMade = true;
+    const group = new THREE.Group();
+    group.name = 'rp-dumpsters';
+    const mat = new THREE.MeshLambertMaterial({ color: 0x2f4a3a });
+    const lidMat = new THREE.MeshLambertMaterial({ color: 0x22362a });
+    const geo = new THREE.BoxGeometry(1.9, 1.25, 1.05);
+    const lidGeo = new THREE.BoxGeometry(2.0, 0.12, 1.15);
+    let placed = 0;
+    for (let i = 0; i < st.streets.length && placed < 70; i++) {
+      const s = st.streets[i];
+      const pts = s.pts || [];
+      if (pts.length < 2) continue;
+      const k = Math.max(1, Math.floor(pts.length * 0.5));
+      const a = pts[k - 1], b = pts[k];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      const side = (i % 2) ? 1 : -1;
+      const off = ((s.w || 8) / 2) + 1.7;
+      const x = a[0] + nx * off * side, z = a[1] + nz * off * side;
+      try {
+        if (typeof NYCRolePlay.blocksAt === 'function' && NYCRolePlay.blocksAt(x, z, 0, 0.25)) continue;
+      } catch (_) { continue; }
+      const y = (typeof NYCRolePlay.supportY === 'function' && NYCRolePlay.supportY(x, z)) || 0;
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y + 0.63, z);
+      m.rotation.y = Math.atan2(dx, dz);
+      const lid = new THREE.Mesh(lidGeo, lidMat);
+      lid.position.set(0, 0.68, 0);
+      m.add(lid);
+      group.add(m);
+      const slots = makeDumpsterContent();
+      addBoxTarget(x, z, 'DUMPSTER', function () {
+        API.openBox('DUMPSTER', 'SEARCH · DRAG WHAT YOU WANT INTO YOUR POCKETS', slots, 'dumpster');
+      });
+      placed++;
+    }
+    mapWorldGroup.add(group);
+    RP.dumpstersPlaced = placed;
+  }
+  function ensureWardrobe() {
+    if (typeof NYCRolePlay === 'undefined' || typeof THREE === 'undefined') return;
+    const I = NYCRolePlay.state && NYCRolePlay.state.interior;
+    if (!I || I.kind !== 'apt') { lastWardrobe = ''; return; }
+    const key = I.ox + ':' + I.oz;
+    if (key === lastWardrobe) return;
+    lastWardrobe = key;
+    // the wardrobe stands against the bedroom wall; it opens with the ENTER button
+    const lx = 2.0, lz = 6.6;
+    const x = I.ox + lx, z = I.oz + lz;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.1, 0.6), new THREE.MeshLambertMaterial({ color: 0x5a3f28 }));
+    m.position.set(x, 1.05, z);
+    I.group.add(m);
+    addBoxTarget(x, z, 'WARDROBE', function () {
+      const slots = ['shirt', 'pants', 'shoes', 'hat', 'back', 'face'].map((sl) => ({ uid: 'wear_' + sl, id: 'wear_' + sl, count: 1 }));
+      API.openBox('WARDROBE', 'TAP A SLOT TO CYCLE · LIVE ON YOUR CHARACTER', slots, 'wardrobe');
+    });
+  }
+  function worldFrame() {
+    buildDumpsters();
+    ensureWardrobe();
+  }
+
   const API = {
     boot: boot,
     state: RP,
@@ -513,6 +616,7 @@
     /* game frame hook: the ENTER HUD button, the bag button and saving */
     frame(dt, net) {
       if (!RP.ready || typeof state === 'undefined' || !state) return;
+      if (state.activeMode === 'role-play') worldFrame();
       const inRp = state.activeMode === 'role-play' && !state.isPaused;
       // the regular HUD ENTER button: a dumpster / wardrobe / door prompt
       const btn = $('rp-enter-btn');
