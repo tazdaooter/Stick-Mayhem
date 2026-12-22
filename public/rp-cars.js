@@ -105,7 +105,10 @@
       const ctx = cv.getContext('2d');
       ctx.drawImage(img, 0, 0, S, S);
       const d = ctx.getImageData(0, 0, S, S).data;
-      let r = 0, g = 0, b = 0, n = 0;
+      // the dominant bright palette colour the model paints its body with
+      // (the Kenney colormap is a palette of flat colours; windows, grilles
+      // and tyres are the dark ones)
+      const buckets = {};
       const step = Math.max(1, Math.floor(uv.count / 512));
       for (let i = 0; i < uv.count; i += step) {
         const u = uv.getX(i), v = uv.getY(i);
@@ -113,12 +116,15 @@
         const py = Math.min(S - 1, Math.max(0, Math.floor((1 - v) * S)));
         const o = (py * S + px) * 4;
         const rr = d[o] / 255, gg = d[o + 1] / 255, bb = d[o + 2] / 255;
-        if ((rr + gg + bb) / 3 < 0.16) continue;         // glass, tyres, grilles
-        r += Math.pow(rr, 2.2); g += Math.pow(gg, 2.2); b += Math.pow(bb, 2.2);
-        n++;
+        if ((rr + gg + bb) / 3 < 0.16) continue;
+        const key = (Math.floor(rr * 8) << 6) | (Math.floor(gg * 8) << 3) | Math.floor(bb * 8);
+        const bk = buckets[key] || (buckets[key] = { n: 0, r: 0, g: 0, b: 0 });
+        bk.n++; bk.r += Math.pow(rr, 2.2); bk.g += Math.pow(gg, 2.2); bk.b += Math.pow(bb, 2.2);
       }
-      if (!n) return null;
-      r /= n; g /= n; b /= n;
+      let best = null;
+      for (const k in buckets) if (!best || buckets[k].n > best.n) best = buckets[k];
+      if (!best) return null;
+      const r = best.r / best.n, g = best.g / best.n, b = best.b / best.n;
       const tc = new THREE.Color(colorHex);
       return new THREE.Color(
         Math.min(12, tc.r / Math.max(0.015, r)),
