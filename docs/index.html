@@ -2762,11 +2762,18 @@ function menuMusicToggle() {
   menuMusicLoad();
   const btn = document.getElementById('btn-menu-music');
   if (btn) btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); menuMusicToggle(); });
-  // the first touch or key press on the menu starts the music
+  // a tap, touch or key on the menu starts the music (phones need one gesture)
   const kick = () => { if (menuMusicShouldPlay()) menuMusicResume(); };
   window.addEventListener('pointerdown', kick, { passive: true });
   window.addEventListener('touchstart', kick, { passive: true });
+  window.addEventListener('touchend', kick, { passive: true });
   window.addEventListener('keydown', kick);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
+  // it starts as soon as the game opens: where the browser allows sound
+  // without a tap it plays at once, and where it blocks it the retries catch
+  // the page the moment it becomes audible (never before a tap on a phone)
+  kick();
+  [120, 400, 900, 1800, 3000, 5000].forEach((ms) => setTimeout(kick, ms));
 })();
 
 // A bot's grapple: the same realistic whoosh as the player's, from the bot's
