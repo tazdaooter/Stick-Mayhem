@@ -22432,22 +22432,27 @@ const CLOTHES_SLOTS = {
     'jordanjersey', 'heartshirt', 'ggjacket', 'starjacket', 'obliquehood',
     'blackhood', 'varsity', 'puffer', 'techhood', 'graphictee', 'longsleeve',
     'flannel', 'chore', 'bomber', 'tracksuit', 'sweater', 'windbreaker',
-    'jerseyblack', 'puffervest', 'boxtee'],
+    'jerseyblack', 'puffervest', 'boxtee',
+    'limehood', 'creamhood', 'purpledye', 'redtee', 'orangevarsity', 'bluepuffer', 'yellowjersey'],
   pants: ['cargo', 'shorts', 'tactical', 'sagging', 'techpants', 'leggings', 'ripped',
     'rulzpants', 'wreathjeans',
     'purplejeans', 'trackpants', 'jordanshorts',
     'blackjeans', 'baggyjeans', 'sweatpants', 'cargoblack', 'denimshorts', 'shadowtrack',
-    'joggers', 'workpants', 'skatejeans', 'sweatshorts', 'rippedblack', 'cargoshorts', 'parachute'],
+    'joggers', 'workpants', 'skatejeans', 'sweatshorts', 'rippedblack', 'cargoshorts', 'parachute',
+    'wheatcargo', 'redtrack', 'bluebaggy', 'greencargo', 'pinkjeans'],
   shoes: ['sneakers', 'boots', 'hightops', 'chunky', 'slides',
     'courtshoes', 'loafers', 'oblique',
     'jumpred', 'jumpwhite', 'jumpgrey', 'jump11', 'jump4',
-    'dunkblack', 'dunkpanda', 'airrun', 'chunkygrey', 'speedknit'],
+    'dunkblack', 'dunkpanda', 'airrun', 'chunkygrey', 'speedknit',
+    'wheatboot', 'orangefoam', 'bluecourt', 'redslides', 'purplegum'],
   hat: ['cap', 'beanie', 'shades', 'trucker', 'bucket',
     'bullcap', 'starbeanie', 'monogramcap',
-    'blackcap', 'blackbeanie', 'bucketblack', 'truckerblack', 'headband'],
+    'blackcap', 'blackbeanie', 'bucketblack', 'truckerblack', 'headband',
+    'greencap', 'creambeanie'],
   back: ['schoolpack', 'tacticalpack', 'courtpack', 'monoback', 'sling',
     'courtsidebag', 'starbag', 'monobag',
-    'blackpack', 'techsling', 'blackduffel', 'waistbag', 'shoulderbag'],
+    'blackpack', 'techsling', 'blackduffel', 'waistbag', 'shoulderbag',
+    'purplepack'],
   face: ['mask', 'sneakmask', 'bandana', 'blackgaiter']
 };
 const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap', back: 'schoolpack', face: 'mask' };
@@ -22494,7 +22499,15 @@ const CLOTHES_LABELS = {
   bucketblack: 'BLACK BUCKET HAT', truckerblack: 'BLACK TRUCKER', headband: 'HEADBAND',
   bandana: 'BLACK BANDANA', blackgaiter: 'NECK GAITER',
   blackpack: 'BLACK BACKPACK', techsling: 'TECH SLING',
-  blackduffel: 'BLACK DUFFEL', waistbag: 'WAIST BAG', shoulderbag: 'SHOULDER BAG'
+  blackduffel: 'BLACK DUFFEL', waistbag: 'WAIST BAG', shoulderbag: 'SHOULDER BAG',
+  limehood: 'LIME WEB HOODIE', creamhood: 'CREAM HEAVYWEIGHT HOODIE', purpledye: 'PURPLE TIE-DYE HOODIE',
+  redtee: 'TOMATO GRAPHIC TEE', orangevarsity: 'ORANGE VARSITY JACKET', bluepuffer: 'ROYAL BLUE PUFFER',
+  yellowjersey: 'YELLOW STREETBALL JERSEY',
+  wheatcargo: 'WHEAT CARGO PANTS', redtrack: 'RED TRACK PANTS', bluebaggy: 'ROYAL BAGGY JEANS',
+  greencargo: 'OLIVE CARGO JOGGERS', pinkjeans: 'WASHED PINK JEANS',
+  wheatboot: 'WHEAT WORK BOOTS', orangefoam: 'ORANGE FOAM RUNNERS', bluecourt: 'ROYAL BLUE HIGH-TOPS',
+  redslides: 'RED SLIDES', purplegum: 'PURPLE GUM-SOLE LOWS',
+  greencap: 'GREEN SNAPBACK', creambeanie: 'CREAM BEANIE', purplepack: 'PURPLE BACKPACK'
 };
 // The character colors: the COLOR slot paints the character itself (the rig),
 // never its clothes. Black (and anything nearly as dark) is refused so nobody
@@ -22556,23 +22569,38 @@ function normalizeLook(look) {
 // hex ("0" = none). Older codes without the face digit still read fine.
 function encodeLookCode(look) {
   const L = normalizeLook(look);
-  // one base-36 digit per slot (1..9 then a..z), so a big slot list still fits
-  // in one character; older decimal codes read back the same
-  const part = (slot) => {
+  // two base-36 digits per slot (up to 1295 pieces in one slot), marked with a
+  // leading w: every piece in every catalog travels in the room code, so every
+  // player online sees exactly the clothes, skin, color and gender you wear
+  const two = (slot) => {
     const i = L[slot] ? CLOTHES_SLOTS[slot].indexOf(L[slot]) : -1;
-    return i >= 0 ? (i + 1).toString(36) : '0';
+    return (i >= 0 ? i + 1 : 0).toString(36).padStart(2, '0');
   };
   const skin = L.skin === 'magma' ? '1' : '0';
   const col = L.color ? L.color.slice(1) : '0';
-  // the last digit before the colour carries the gender: 0 boy, 1 girl
-  return part('shirt') + part('pants') + part('shoes') + part('hat') + part('back') + skin +
-    part('face') + (L.gender === 'girl' ? '1' : '0') + ':' + col;
+  return 'w' + two('shirt') + two('pants') + two('shoes') + two('hat') + two('back') +
+    skin + two('face') + (L.gender === 'girl' ? '1' : '0') + ':' + col;
 }
 function decodeLookCode(code) {
   const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
   const s = String(code || '');
   const bits = s.split(':')[0] || '';
   const col = s.split(':')[1] || '0';
+  // the current room code: two base-36 digits per slot, after a leading w
+  if (bits.charAt(0) === 'w' && bits.length >= 15) {
+    const slots = ['shirt', 'pants', 'shoes', 'hat', 'back'];
+    slots.forEach((slot, i) => {
+      const n = parseInt(bits.substr(1 + i * 2, 2), 36);
+      if (n > 0 && CLOTHES_SLOTS[slot][n - 1]) out[slot] = CLOTHES_SLOTS[slot][n - 1];
+    });
+    if (bits.charAt(11) === '1') out.skin = 'magma';
+    const f = parseInt(bits.substr(12, 2), 36);
+    if (f > 0 && CLOTHES_SLOTS.face[f - 1]) out.face = CLOTHES_SLOTS.face[f - 1];
+    if (bits.charAt(14) === '1') out.gender = 'girl';
+    if (col && col !== '0' && /^[0-9a-f]{6}$/.test(col)) out.color = characterColorHex('#' + col) || null;
+    return out;
+  }
+  // older one-digit codes still read back the same
   if (bits.length < 6) return out;
   const slots = ['shirt', 'pants', 'shoes', 'hat', 'back'];
   slots.forEach((slot, i) => {
@@ -25135,6 +25163,375 @@ function dressCharacter(character, look) {
         mid: BL.sole, out: BL.black4, shaft: 0.18 });
     }
 
+    // ---- THE COLOR DROP: the pieces the hood is wearing right now, in color
+    // (spider-web hoodies, heavyweight cream fleece, tie-dye, wheat workwear,
+    // streetball, court sneakers — inspired colorways, no real trademarks) ----
+    const CD = {
+      lime: 0x8fd93a, limeDark: 0x4f8a1f, limeWeb: 0xf2f6ea,
+      cream: 0xe9e0c8, creamTrim: 0xd6c9a8, creamDark: 0xb9a880,
+      purple: 0x6f45c4, purpleLight: 0xa98be0, purpleDark: 0x3f2470, lavender: 0xd9cdf2,
+      tomato: 0xd8392b, tomatoDark: 0x9c2419,
+      orange: 0xe8741c, orangeDark: 0xb35410, orangeLight: 0xf5a04a,
+      royal: 0x2a55c8, royalLight: 0x6f95e8, royalDark: 0x18306e, sky: 0x9dbcf2,
+      yellow: 0xf2c62a, yellowDark: 0xc79a12,
+      wheat: 0xc9a566, wheatDark: 0x9a7a40, wheatLight: 0xe0c48f,
+      olive: 0x5e6b3a, oliveDark: 0x3c4525, oliveLight: 0x8a9a5c,
+      pink: 0xd98aa8, pinkWash: 0xf0b9cc, pinkDark: 0xa85e7e,
+      green: 0x2f8f4a, greenDark: 0x1c5a2e, greenLight: 0x6fc07f,
+      red: 0xc8232c, redDark: 0x8f1820,
+      white: 0xf2f0ea, offwhite: 0xe3dfd4, grey: 0x8b9099, dgrey: 0x3c3f47,
+      black: 0x141518, black2: 0x1d1f24, black3: 0x2a2d35, black4: 0x0c0d0f,
+      sole: 0xf3f1ea, gum: 0xa9803f
+    };
+
+    if (L.shirt === 'limehood') {
+      // LIME WEB HOODIE: oversized lime hoodie with a white spider-web print
+      // across the chest, dark drawstrings with pale tips and a ribbed hem.
+      blShell(CD.lime, 0.022);
+      blHood(CD.lime, CD.limeDark);
+      blCollar(CD.limeDark);
+      [-0.035, 0.035].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.17, 0.012), clothMat(CD.limeDark), x, 0.06, 0.15);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.018, 0.02, 0.018), clothMat(CD.white), x, -0.04, 0.15);
+      });
+      blBand(CD.limeDark, -0.17, 0.13, 1.2);
+      blTorsoRing(CD.limeDark, -0.095, 0.014, 0.032);
+      blHem(CD.limeDark, -0.302, 0.12, 0.022);
+      // the web: radiating spokes round a bold centre line
+      const web = [];
+      for (let i = -2; i <= 2; i++) {
+        web.push(rectPoly(0, 0.06 + i * 0.046, 0.32 - Math.abs(i) * 0.075, 0.009, blTZ(0.026), false));
+      }
+      for (let i = -2; i <= 2; i++) web.push(rectPoly(i * 0.065, 0.07, 0.009, 0.24, blTZ(0.027), false));
+      addDecal(d.torsoMesh, clothMat(CD.limeWeb), web);
+      addDecal(d.torsoMesh, clothMat(CD.black), [diamondPoly(0, 0.12, 0.045, 0.06, blTZ(0.029), false)]);
+      blSleeves(CD.lime, CD.limeDark, 0.022);
+      arms.forEach((a) => {
+        const side = a === d.leftArm ? -1 : 1;
+        add(a.jointPivot, new THREE.BoxGeometry(0.012, 0.11, 0.012), clothMat(CD.limeWeb), side * (S.armRadius + 0.026), -S.armLower * 0.42, 0);
+      });
+    }
+
+    if (L.shirt === 'creamhood') {
+      // CREAM HEAVYWEIGHT HOODIE: bone-cream boxy hoodie with a small rubber
+      // chest tab, a double-layer hood and ribbed cuffs and hem.
+      blShell(CD.cream, 0.024);
+      blHood(CD.cream, CD.creamTrim);
+      blCollar(CD.creamTrim);
+      blTorsoRing(CD.creamTrim, 0.20, 0.012, 0.028);
+      blTorsoRing(CD.creamTrim, -0.08, 0.012, 0.028);
+      blBand(CD.creamTrim, -0.18, 0.12, 1.15);
+      blHem(CD.creamDark, -0.302, 0.122, 0.022);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.085, 0.03, 0.014), clothMat(CD.creamDark), 0.06, 0.20, 0.147);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.062, 0.016, 0.016), clothMat(CD.creamTrim), 0.06, 0.20, 0.148);
+      [-0.035, 0.035].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.011, 0.16, 0.012), clothMat(CD.creamDark), x, 0.06, 0.15));
+      blSleeves(CD.cream, CD.creamDark, 0.022);
+    }
+
+    if (L.shirt === 'purpledye') {
+      // PURPLE TIE-DYE HOODIE: washed purple and lavender tie-dye hoodie with
+      // dyed blotches over the body, a deep purple hood and dark drawstrings.
+      blShell(CD.purple, 0.022);
+      const dyeA = [], dyeB = [];
+      for (let i = 0; i < 8; i++) {
+        const x = -0.15 + (i % 4) * 0.10, y = -0.22 + Math.floor(i / 4) * 0.36 + (i % 2) * 0.08;
+        dyeA.push(diamondPoly(x, y, 0.07, 0.085, blTZ(0.025), false));
+      }
+      addDecal(d.torsoMesh, clothMat(CD.purpleLight), dyeA);
+      for (let i = 0; i < 7; i++) {
+        dyeB.push(diamondPoly(-0.13 + (i % 4) * 0.085, 0.02 + Math.floor(i / 4) * 0.16 + (i % 3) * 0.03, 0.045, 0.055, blTZ(0.028), false));
+      }
+      addDecal(d.torsoMesh, clothMat(CD.lavender), dyeB);
+      blHood(CD.purpleDark, CD.purpleDark);
+      blCollar(CD.purpleDark);
+      [-0.035, 0.035].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.16, 0.012), clothMat(CD.lavender), x, 0.06, 0.15));
+      blHem(CD.purpleDark, -0.302, 0.12, 0.022);
+      blSleeves(CD.purple, CD.purpleDark, 0.022);
+    }
+
+    if (L.shirt === 'redtee') {
+      // TOMATO GRAPHIC TEE: boxy tomato-red tee with a cream chest block
+      // print, dark bars inside it and a yellow bar under it.
+      blShell(CD.tomato, 0.014);
+      blCrew(CD.tomatoDark);
+      blHem(CD.tomatoDark, -0.30, 0.118, 0.014);
+      blSleeves(CD.tomato, CD.tomatoDark, 0.016, 0.52);
+      addDecal(d.torsoMesh, clothMat(CD.white), [rectPoly(0, 0.075, 0.2, 0.2, blTZ(0.020), false)]);
+      const bars = [];
+      for (let i = 0; i < 4; i++) bars.push(rectPoly(0, 0.13 - i * 0.038, 0.15, 0.022, blTZ(0.023), false));
+      addDecal(d.torsoMesh, clothMat(CD.black), bars);
+      addDecal(d.torsoMesh, clothMat(CD.yellow), [rectPoly(0, -0.055, 0.1, 0.026, blTZ(0.023), false)]);
+      arms.forEach((a) => {
+        const side = a === d.leftArm ? -1 : 1;
+        add(a.rootPivot, new THREE.BoxGeometry(0.014, 0.07, 0.07), clothMat(CD.white), side * (S.armRadius + 0.02), -S.armUpper * 0.34, 0);
+      });
+    }
+
+    if (L.shirt === 'orangevarsity') {
+      // ORANGE VARSITY JACKET: orange wool body with cream leather sleeves,
+      // dark-and-cream striped ribbing, a snap front and a star chest patch.
+      blShell(CD.orange, 0.018);
+      blCollar(CD.orangeDark);
+      addBand(d.torsoMesh, 0.150, 0.03, clothMat(CD.black), -0.285, 1.9);
+      addBand(d.torsoMesh, 0.152, 0.012, clothMat(CD.cream), -0.285, 1.9);
+      addBand(d.torsoMesh, 0.150, 0.03, clothMat(CD.black), 0.275, 1.85);
+      [0.22, 0.16, 0.10, 0.04, -0.02, -0.08].forEach((y) => add(d.torsoMesh, ball(0.010), clothMat(CD.creamDark), 0, y, torsoFitZ(0, y, 0.022, false)));
+      addDecal(d.torsoMesh, clothMat(CD.cream), [rectPoly(-0.08, 0.10, 0.10, 0.10, blTZ(0.021), false)]);
+      addDecal(d.torsoMesh, clothMat(CD.black), [starPoly(-0.08, 0.10, 0.038, blTZ(0.024), false)]);
+      blSleeves(CD.cream, CD.black, 0.018);
+      arms.forEach((a) => add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.008, 0.010, 8, 16), clothMat(CD.orange), 0, -S.armLower * 0.82, 0, Math.PI * 0.5));
+    }
+
+    if (L.shirt === 'bluepuffer') {
+      // ROYAL BLUE PUFFER: glossy royal-blue quilted puffer with horizontal
+      // baffles, a high padded collar, a pale zip and quilted sleeves.
+      blShell(CD.royal, 0.03);
+      for (let i = 0; i < 6; i++) blTorsoRing(CD.royalLight, -0.23 + i * 0.095, 0.012, 0.036);
+      add(d.torsoMesh, new THREE.CylinderGeometry(0.115, 0.105, 0.13, 18, 1, true), clothMat(CD.royal), 0, 0.33, 0).scale.set(1.05, 1, 0.82);
+      add(d.torsoMesh, new THREE.TorusGeometry(0.105, 0.03, 8, 20), clothMat(CD.royalDark), 0, 0.395, 0, Math.PI * 0.5).scale.set(1.05, 0.82, 1);
+      blZip(CD.sky, -0.26, 0.3);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.026, 0.05, 0.02), clothMat(CD.sky), 0, 0.29, 0.11);
+      arms.forEach((a) => {
+        add(a.rootPivot, ball(S.armRadius + 0.034), clothMat(CD.royal), 0, 0, 0);
+        add(a.rootPivot, tube(S.armRadius + 0.032, S.armRadius + 0.028, S.armUpper * 0.98), clothMat(CD.royal), 0, -S.armUpper * 0.47, 0);
+        add(a.jointPivot, ball(S.armRadius + 0.026), clothMat(CD.royal), 0, 0, 0);
+        add(a.jointPivot, tube(S.armRadius + 0.026, S.armRadius + 0.02, S.armLower * 0.8), clothMat(CD.royal), 0, -S.armLower * 0.4, 0);
+        [-0.25, -0.75].forEach((f) => add(a.jointPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.012, 8, 16), clothMat(CD.royalLight), 0, S.armLower * f, 0, Math.PI * 0.5));
+        add(a.jointPivot, new THREE.CylinderGeometry(S.armRadius + 0.02, S.armRadius + 0.012, 0.08, 12), clothMat(CD.royalDark), 0, -S.armLower * 0.87, 0);
+      });
+      blHem(CD.royalDark, -0.31, 0.13, 0.026);
+    }
+
+    if (L.shirt === 'yellowjersey') {
+      // YELLOW STREETBALL JERSEY: yellow mesh basketball jersey with purple
+      // neck, armhole and hem trim, purple side panels and a dark 22.
+      blShell(CD.yellow, 0.016);
+      blCrew(CD.purple);
+      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.014, 8, 16), clothMat(CD.purple), 0, 0.015, 0));
+      blHem(CD.purple, -0.302, 0.118, 0.016);
+      [-0.136, 0.136].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.5, 0.22), clothMat(CD.purpleDark), x, -0.03, 0));
+      const zn = blTZ(0.022);
+      const num = [];
+      for (let ring = 0; ring < 2; ring++) {
+        const cy = ring ? 0.01 : 0.092;
+        for (let i = 0; i < 10; i++) {
+          const a0 = (i / 10) * Math.PI * 2;
+          num.push(rectPoly(Math.cos(a0) * 0.05, cy + Math.sin(a0) * 0.052, 0.024, 0.024, zn, false));
+        }
+      }
+      addDecal(d.torsoMesh, clothMat(CD.black), num);
+    }
+
+    if (L.pants === 'wheatcargo') {
+      // WHEAT CARGO PANTS: wheat cotton cargos with big flapped side pockets,
+      // a dark webbed belt, knee seams and tapered cuffs.
+      blHips(CD.wheat, CD.wheatDark, 0.125, 0.018);
+      addBand(d.bodyRig, 0.130, 0.045, clothMat(CD.wheatDark), 0.10, 2.4);
+      add(d.bodyRig, new THREE.BoxGeometry(0.052, 0.044, 0.022), clothMat(CD.grey), 0, 0.105, 0.126);
+      blLegs(CD.wheat, 0.022, 0.014, 1, 0.96);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, new THREE.BoxGeometry(0.045, 0.16, 0.13), clothMat(CD.wheatLight), side * (S.legRadius + 0.036), -S.legUpper * 0.5, 0.01);
+        add(l.rootPivot, new THREE.BoxGeometry(0.05, 0.035, 0.14), clothMat(CD.wheatDark), side * (S.legRadius + 0.04), -S.legUpper * 0.42, 0.01);
+        add(l.rootPivot, new THREE.BoxGeometry(0.016, 0.02, 0.03), clothMat(CD.grey), side * (S.legRadius + 0.052), -S.legUpper * 0.45, 0.02);
+        add(l.jointPivot, new THREE.BoxGeometry(0.075, 0.02, 0.018), clothMat(CD.wheatDark), side * 0.012, -S.legLower * 0.88, S.legRadius + 0.022);
+      });
+    }
+
+    if (L.pants === 'redtrack') {
+      // RED TRACK PANTS: red nylon track pants with double white side stripes,
+      // a drawstring waist and ribbed cuffs.
+      blHips(CD.red, CD.redDark, 0.126, 0.018);
+      addRing(d.bodyRig, 0.124, 0.016, clothMat(CD.white), 0.105, 1.32, 0.94);
+      add(d.bodyRig, new THREE.BoxGeometry(0.06, 0.02, 0.014), clothMat(CD.white), 0, 0.105, 0.128);
+      [-0.035, 0.035].forEach((x) => add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.09, 0.014), clothMat(CD.white), x, 0.068, 0.127));
+      blLegs(CD.red, 0.022, 0.016, 1, 0.9);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        [-0.014, 0.014].forEach((zOff) => {
+          add(l.rootPivot, new THREE.BoxGeometry(0.010, S.legUpper * 0.94, 0.012), clothMat(CD.white), side * (S.legRadius + 0.024), -S.legUpper * 0.5, zOff);
+          add(l.jointPivot, new THREE.BoxGeometry(0.010, S.legLower * 0.86, 0.012), clothMat(CD.white), side * (S.legRadius + 0.018), -S.legLower * 0.45, zOff);
+        });
+        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.018, 0.022, 8, 18), clothMat(CD.red), 0, -S.legLower * 0.9, 0, Math.PI * 0.5);
+        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.02, 0.010, 8, 18), clothMat(CD.white), 0, -S.legLower * 0.85, 0, Math.PI * 0.5);
+      });
+    }
+
+    if (L.pants === 'bluebaggy') {
+      // ROYAL BAGGY JEANS: wide-leg royal-blue baggy denim stacked at the
+      // ankles, back pockets, belt loops and a raw hem.
+      blHips(CD.royal, CD.royalDark, 0.125, 0.018);
+      addRing(d.bodyRig, 0.126, 0.016, clothMat(CD.royalDark), 0.075, 1.30, 0.94);
+      [-0.085, 0.085].forEach((x) => {
+        add(d.bodyRig, new THREE.BoxGeometry(0.075, 0.085, 0.016), clothMat(CD.royalDark), x, 0.02, 0.126);
+        add(d.bodyRig, new THREE.BoxGeometry(0.078, 0.016, 0.018), clothMat(CD.royalLight), x, -0.02, 0.126);
+      });
+      add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.09, 0.014), clothMat(CD.royalLight), 0, 0.10, 0.128);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, ball(S.legRadius + 0.026), clothMat(CD.royal), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.028, S.legRadius + 0.036, S.legUpper * 0.96), clothMat(CD.royal), 0, -S.legUpper * 0.48, 0);
+        add(l.jointPivot, ball(S.legRadius + 0.036), clothMat(CD.royal), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.036, S.legRadius + 0.04, S.legLower * 0.9), clothMat(CD.royal), 0, -S.legLower * 0.45, 0);
+        [-0.72, -0.8, -0.88].forEach((f, i) => add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.038, i === 1 ? 0.022 : 0.016, 8, 18), clothMat(i === 1 ? CD.royalDark : CD.royalLight), 0, S.legLower * f, 0, Math.PI * 0.5));
+        add(l.rootPivot, new THREE.BoxGeometry(0.09, 0.10, 0.016), clothMat(CD.royalDark), side * 0.01, -S.legUpper * 0.26, -(S.legRadius + 0.034));
+        add(l.rootPivot, new THREE.BoxGeometry(0.014, S.legUpper * 0.9, 0.02), clothMat(CD.royalLight), side * (S.legRadius + 0.032), -S.legUpper * 0.5, 0);
+        add(l.jointPivot, new THREE.BoxGeometry(0.012, S.legLower * 0.8, 0.02), clothMat(CD.royalLight), side * (S.legRadius + 0.04), -S.legLower * 0.44, 0);
+        add(l.jointPivot, new THREE.BoxGeometry(0.09, 0.016, 0.018), clothMat(CD.royalLight), side * 0.01, -S.legLower * 0.96, S.legRadius + 0.04);
+      });
+    }
+
+    if (L.pants === 'greencargo') {
+      // OLIVE CARGO JOGGERS: olive cuffed cargo joggers with side cargo
+      // pockets, knee darts, tapered legs and a drawstring waist.
+      blHips(CD.olive, CD.oliveDark, 0.125, 0.018);
+      addBand(d.bodyRig, 0.130, 0.045, clothMat(CD.oliveDark), 0.10, 2.4);
+      [-0.035, 0.035].forEach((x) => add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.10, 0.014), clothMat(CD.oliveLight), x, 0.068, 0.126));
+      blLegs(CD.olive, 0.024, 0.016, 1, 0.86);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, new THREE.BoxGeometry(0.04, 0.13, 0.11), clothMat(CD.oliveLight), side * (S.legRadius + 0.034), -S.legUpper * 0.52, 0.01);
+        add(l.rootPivot, new THREE.BoxGeometry(0.045, 0.028, 0.12), clothMat(CD.oliveDark), side * (S.legRadius + 0.038), -S.legUpper * 0.45, 0.01);
+        add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.018, 0.024, 8, 18), clothMat(CD.olive), 0, -S.legLower * 0.88, 0, Math.PI * 0.5);
+        add(l.jointPivot, new THREE.BoxGeometry(0.016, 0.08, 0.012), clothMat(CD.oliveLight), side * (S.legRadius + 0.02), -S.legLower * 0.86, 0);
+      });
+    }
+
+    if (L.pants === 'pinkjeans') {
+      // WASHED PINK JEANS: light washed pink baggy denim with white rip
+      // stitching, back pockets, belt loops and a stacked raw hem.
+      blHips(CD.pinkWash, CD.pink, 0.125, 0.018);
+      addRing(d.bodyRig, 0.126, 0.016, clothMat(CD.pink), 0.075, 1.30, 0.94);
+      [-0.085, 0.085].forEach((x) => {
+        add(d.bodyRig, new THREE.BoxGeometry(0.075, 0.085, 0.016), clothMat(CD.pink), x, 0.02, 0.126);
+        add(d.bodyRig, new THREE.BoxGeometry(0.078, 0.016, 0.018), clothMat(CD.white), x, -0.02, 0.126);
+      });
+      add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.09, 0.014), clothMat(CD.white), 0, 0.10, 0.128);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.rootPivot, ball(S.legRadius + 0.024), clothMat(CD.pinkWash), 0, 0, 0);
+        add(l.rootPivot, tube(S.legRadius + 0.026, S.legRadius + 0.034, S.legUpper * 0.96), clothMat(CD.pinkWash), 0, -S.legUpper * 0.48, 0);
+        add(l.jointPivot, ball(S.legRadius + 0.034), clothMat(CD.pinkWash), 0, 0, 0);
+        add(l.jointPivot, tube(S.legRadius + 0.034, S.legRadius + 0.038, S.legLower * 0.92), clothMat(CD.pinkWash), 0, -S.legLower * 0.46, 0);
+        add(l.rootPivot, new THREE.BoxGeometry(0.08, 0.06, 0.016), clothMat(CD.pinkDark), side * 0.015, -S.legUpper * 0.28, S.legRadius + 0.03);
+        add(l.jointPivot, new THREE.BoxGeometry(0.078, 0.05, 0.016), clothMat(CD.white), side * 0.015, -S.legLower * 0.3, S.legRadius + 0.04);
+        add(l.rootPivot, new THREE.BoxGeometry(0.014, S.legUpper * 0.9, 0.02), clothMat(CD.pink), side * (S.legRadius + 0.03), -S.legUpper * 0.5, 0);
+        add(l.jointPivot, new THREE.BoxGeometry(0.012, S.legLower * 0.8, 0.02), clothMat(CD.pink), side * (S.legRadius + 0.038), -S.legLower * 0.44, 0);
+        add(l.jointPivot, new THREE.BoxGeometry(0.09, 0.016, 0.018), clothMat(CD.white), side * 0.01, -S.legLower * 0.96, S.legRadius + 0.038);
+      });
+    }
+
+    if (L.shoes === 'wheatboot') {
+      // WHEAT WORK BOOTS: wheat nubuck work boots up to the ankle on a dark
+      // lugged sole, with a toe cap, padded collar and dark laces.
+      legs.forEach((l) => {
+        add(l.jointPivot, new THREE.BoxGeometry(0.146, 0.05, 0.33), clothMat(CD.dgrey), 0, -0.55, 0.065);
+        add(l.jointPivot, new THREE.BoxGeometry(0.14, 0.035, 0.1), clothMat(CD.black4), 0, -0.572, -0.06);
+        add(l.jointPivot, new THREE.CylinderGeometry(0.096, 0.104, 0.26, 14), clothMat(CD.wheat), 0, -0.4, 0.012);
+        add(l.jointPivot, new THREE.TorusGeometry(0.097, 0.018, 8, 18), clothMat(CD.wheatDark), 0, -0.275, 0.012, Math.PI * 0.5);
+        add(l.jointPivot, ball(0.078), clothMat(CD.wheatLight), 0, -0.492, 0.185).scale.set(1.06, 0.78, 1.3);
+        add(l.jointPivot, ball(0.076), clothMat(CD.wheatDark), 0, -0.49, -0.05).scale.set(1.0, 0.92, 0.86);
+        add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.2, 0.02), clothMat(CD.wheatDark), 0, -0.36, 0.096);
+        [-0.28, -0.32, -0.36, -0.4, -0.44].forEach((ly, i) => add(l.jointPivot, new THREE.BoxGeometry(0.072, 0.01, 0.012), clothMat(CD.black3), 0, ly, 0.104 + i * 0.006));
+      });
+    }
+
+    if (L.shoes === 'orangefoam') {
+      // ORANGE FOAM RUNNERS: chunky moulded orange foam runners with wave
+      // ridges down the body, a dark outsole and a dark collar.
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        add(l.jointPivot, new THREE.BoxGeometry(0.16, 0.06, 0.355), clothMat(CD.orangeDark), 0, -0.6, 0.07);
+        add(l.jointPivot, new THREE.BoxGeometry(0.168, 0.05, 0.345), clothMat(CD.orange), 0, -0.56, 0.07);
+        add(l.jointPivot, ball(0.09), clothMat(CD.orangeLight), 0, -0.5, 0.19).scale.set(1.05, 0.82, 1.24);
+        add(l.jointPivot, ball(0.085), clothMat(CD.orange), 0, -0.5, -0.03).scale.set(1.05, 0.95, 1.02);
+        add(l.jointPivot, new THREE.CylinderGeometry(0.09, 0.098, 0.15, 14), clothMat(CD.orange), 0, -0.435, 0.005);
+        add(l.jointPivot, new THREE.TorusGeometry(0.088, 0.02, 8, 18), clothMat(CD.orangeDark), 0, -0.37, 0.005, Math.PI * 0.5);
+        for (let i = 0; i < 4; i++) {
+          add(l.jointPivot, new THREE.BoxGeometry(0.166, 0.012, 0.02), clothMat(CD.orangeDark), 0, -0.575 + i * 0.03, 0.02 + (i % 2) * 0.06);
+        }
+        add(l.jointPivot, new THREE.BoxGeometry(0.07, 0.11, 0.03), clothMat(CD.orangeLight), 0, -0.45, 0.1, 0.12);
+        add(l.jointPivot, new THREE.BoxGeometry(0.09, 0.02, 0.03), clothMat(CD.orangeDark), 0, -0.525, 0.09);
+        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.05, 0.05), clothMat(CD.black3), side * 0.082, -0.44, 0.03);
+      });
+    }
+
+    if (L.shoes === 'bluecourt') {
+      // ROYAL BLUE HIGH-TOPS: royal blue leather high-tops with dark overlays
+      // and toe box, a white midsole, dark outsole and black collar and laces.
+      blShoe({ up: CD.royal, over: CD.royalDark, toe: CD.royalDark, tcap: CD.royalDark, heel: CD.royalDark,
+        collar: CD.black2, tongue: CD.black2, lace: CD.white, side: CD.royalDark, wing: CD.royalLight,
+        heelTab: CD.white, mid: CD.sole, out: CD.royalDark });
+    }
+
+    if (L.shoes === 'redslides') {
+      // RED SLIDES: red moulded slides with a wide white band over the foot,
+      // a dark logo bar on the strap and an open toe.
+      legs.forEach((l) => {
+        add(l.jointPivot, new THREE.BoxGeometry(0.135, 0.035, 0.3), clothMat(CD.redDark), 0, -0.63, 0.06);
+        add(l.jointPivot, new THREE.BoxGeometry(0.14, 0.02, 0.305), clothMat(CD.red), 0, -0.652, 0.06);
+        add(l.jointPivot, new THREE.TorusGeometry(0.075, 0.028, 8, 16, Math.PI * 1.05), clothMat(CD.white), 0, -0.6, 0.11, -0.35, 0, 0);
+        add(l.jointPivot, new THREE.BoxGeometry(0.1, 0.03, 0.014), clothMat(CD.red), 0, -0.575, 0.155, 0.2);
+        add(l.jointPivot, ball(0.072), clothMat(CD.red), 0, -0.585, 0.2).scale.set(1.02, 0.42, 1.1);
+      });
+    }
+
+    if (L.shoes === 'purplegum') {
+      // PURPLE GUM-SOLE LOWS: purple suede low court shoes with cream
+      // overlays and toe box, a white midsole and a gum outsole.
+      blShoe({ up: CD.purple, over: CD.cream, toe: CD.cream, tcap: CD.cream, heel: CD.cream,
+        collar: CD.purpleDark, collarY: -0.345, tongue: CD.cream, tongueH: 0.1, tongueY: -0.4,
+        lace: CD.white, laceYs: [-0.4, -0.43, -0.46], side: CD.purpleDark, wing: CD.purpleDark,
+        heelTab: CD.cream, mid: CD.sole, out: CD.gum, shaft: 0.16 });
+    }
+
+    if (L.hat === 'greencap') {
+      // GREEN SNAPBACK: forest-green flat-brim cap with a dark band, a suit
+      // box mark on the front and a dark snap strap at the back.
+      const capR = S.headRadius + 0.014;
+      add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(CD.green), 0, 0.004, 0).scale.set(1.02, 0.86, 1.04);
+      add(d.headMesh, new THREE.CylinderGeometry(0.165, 0.165, 0.016, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(CD.greenDark), 0, 0.07, 0.1, 0.1);
+      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.12) * 1.02, 0.012, 8, 22), clothMat(CD.greenDark), 0, 0.004 + capR * 0.86 * Math.cos(1.12), 0, Math.PI * 0.5);
+      add(d.headMesh, new THREE.BoxGeometry(0.11, 0.02, 0.016), clothMat(CD.greenDark), 0, 0.004 + capR * 0.86 * 0.42, -(capR * 0.9));
+      add(d.headMesh, new THREE.BoxGeometry(0.05, 0.05, 0.012), clothMat(CD.white), 0, 0.075, capR * 0.82);
+      add(d.headMesh, new THREE.BoxGeometry(0.03, 0.03, 0.014), clothMat(CD.green), 0, 0.075, capR * 0.84);
+      add(d.headMesh, ball(0.016), clothMat(CD.greenDark), 0, 0.004 + capR * 0.86, 0);
+    }
+
+    if (L.hat === 'creambeanie') {
+      // CREAM BEANIE: bone-cream ribbed knit beanie pulled low with a tan
+      // folded cuff and a small red label.
+      const hatR = S.headRadius + 0.018;
+      add(d.headMesh, new THREE.SphereGeometry(hatR, 22, 10, 0, Math.PI * 2, 0, 1.2), clothMat(CD.cream), 0, 0, 0).scale.set(1.0, 1.08, 1.0);
+      const cuffY = hatR * Math.cos(1.2) * 1.08;
+      add(d.headMesh, new THREE.TorusGeometry(hatR * Math.sin(1.2), 0.034, 8, 22), clothMat(CD.creamTrim), 0, cuffY, 0, Math.PI * 0.5);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        add(d.headMesh, new THREE.BoxGeometry(0.008, 0.062, 0.008), clothMat(CD.creamDark), Math.cos(a) * (hatR * Math.sin(1.2) + 0.032), cuffY, Math.sin(a) * (hatR * Math.sin(1.2) + 0.032));
+      }
+      add(d.headMesh, new THREE.BoxGeometry(0.036, 0.024, 0.012), clothMat(CD.red), 0, cuffY + 0.01, hatR * Math.sin(1.2) + 0.036);
+    }
+
+    if (L.back === 'purplepack') {
+      // PURPLE BACKPACK: purple backpack with a cream front pocket, dark
+      // padded straps down the chest, a grab handle and a pale zip.
+      add(d.torsoMesh, new THREE.BoxGeometry(0.27, 0.34, 0.17), clothMat(CD.purple), 0, 0.02, -0.215);
+      add(d.torsoMesh, new THREE.SphereGeometry(0.135, 14, 8), clothMat(CD.purple), 0, 0.19, -0.215).scale.set(1, 0.5, 0.64);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.2, 0.16, 0.05), clothMat(CD.cream), 0, -0.06, -0.29);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.18, 0.014, 0.016), clothMat(CD.purpleDark), 0, 0.016, -0.318);
+      [-0.085, 0.085].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.014, 0.03, 0.02), clothMat(CD.purpleDark), x, 0.004, -0.32));
+      add(d.torsoMesh, new THREE.BoxGeometry(0.05, 0.05, 0.012), clothMat(CD.white), 0, 0.06, -0.3);
+      add(d.torsoMesh, new THREE.BoxGeometry(0.2, 0.26, 0.02), clothMat(CD.purpleLight), 0, 0.02, -0.128);
+      [-0.05, 0, 0.05].forEach((y) => stitch(d.torsoMesh, 0.16, 0.01, 0, 0.02 + y, -0.139, CD.purpleLight));
+      add(d.torsoMesh, new THREE.TorusGeometry(0.048, 0.012, 8, 14, Math.PI), clothMat(CD.purpleDark), 0, 0.21, -0.16);
+      [-0.078, 0.078].forEach((x) => {
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.32, 0.03), clothMat(CD.purpleDark), x, 0.03, 0.136);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.03, 0.3), clothMat(CD.purpleDark), x, 0.295, -0.01, 0, 0, x < 0 ? 0.3 : -0.3);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.045, 0.024, 0.018), clothMat(CD.white), x, 0.02, 0.153);
+      });
+      [-0.132, 0.132].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.012, 0.3, 0.03), clothMat(CD.purpleLight), x, 0.02, -0.215));
+    }
+
     // ---- gap fillers: close the joins every outfit used to leave open ----
     // the neck base under every top: a crew-neck liner in the top's own trim
     // colour so the chest shell always meets the neck
@@ -25149,7 +25546,10 @@ function dressCharacter(character, look) {
       blackhood: BL.black3, varsity: BL.black2, puffer: BL.black2, techhood: BL.black2,
       graphictee: BL.black2, longsleeve: BL.black2, flannel: BL.dgrey, chore: BL.dgrey,
       bomber: BL.black2, tracksuit: BL.black, sweater: BL.black2, windbreaker: BL.black2,
-      jerseyblack: BL.white, puffervest: BL.black2, boxtee: BL.red
+      jerseyblack: BL.white, puffervest: BL.black2, boxtee: BL.red,
+      limehood: CD.limeDark, creamhood: CD.creamTrim, purpledye: CD.purpleDark,
+      redtee: CD.tomatoDark, orangevarsity: CD.orangeDark, bluepuffer: CD.royalDark,
+      yellowjersey: CD.purple
     };
     const topNeckCol = neckCols[L.shirt] || C.shirtTrim;
     if (L.shirt) {
@@ -25168,7 +25568,9 @@ function dressCharacter(character, look) {
       L.shirt === 'ggjacket' || L.shirt === 'starjacket' || L.shirt === 'obliquehood' ||
       L.shirt === 'blackhood' || L.shirt === 'varsity' || L.shirt === 'puffer' || L.shirt === 'techhood' ||
       L.shirt === 'longsleeve' || L.shirt === 'flannel' || L.shirt === 'chore' || L.shirt === 'bomber' ||
-      L.shirt === 'tracksuit' || L.shirt === 'sweater' || L.shirt === 'windbreaker';
+      L.shirt === 'tracksuit' || L.shirt === 'sweater' || L.shirt === 'windbreaker' ||
+      L.shirt === 'limehood' || L.shirt === 'creamhood' || L.shirt === 'purpledye' ||
+      L.shirt === 'orangevarsity' || L.shirt === 'bluepuffer';
     if (longTop) {
       const cuffCols = {
         solohood: C.soloHot, techjacket: C.techTrim, scuba: C.lumenAccent,
@@ -25177,7 +25579,9 @@ function dressCharacter(character, look) {
         ggjacket: C.ggTrim, starjacket: C.starBlack, obliquehood: C.obliqueGray,
         blackhood: BL.black4, varsity: BL.white, puffer: BL.black4, techhood: BL.black2,
         longsleeve: BL.black2, flannel: BL.dgrey, chore: BL.black2, bomber: BL.black2,
-        tracksuit: BL.black2, sweater: BL.black2, windbreaker: BL.black2
+        tracksuit: BL.black2, sweater: BL.black2, windbreaker: BL.black2,
+        limehood: CD.limeDark, creamhood: CD.creamDark, purpledye: CD.purpleDark,
+        orangevarsity: CD.black, bluepuffer: CD.royalDark
       };
       const cuffCol = cuffCols[L.shirt] || topNeckCol;
       arms.forEach((a) => add(a.jointPivot, new THREE.CylinderGeometry(S.armRadius + 0.004, S.armRadius + 0.002, 0.07, 12), clothMat(cuffCol), 0, -S.armLower * 0.86, 0));
@@ -25190,7 +25594,9 @@ function dressCharacter(character, look) {
         loafers: C.loaferDark, oblique: C.obliqueWhite,
         jumpred: BL.black, jumpwhite: BL.white, jumpgrey: BL.black, jump11: BL.black,
         jump4: BL.black, dunkblack: BL.black, dunkpanda: BL.white,
-        airrun: BL.black, chunkygrey: BL.black, speedknit: BL.black
+        airrun: BL.black, chunkygrey: BL.black, speedknit: BL.black,
+        wheatboot: CD.dgrey, orangefoam: CD.orange, bluecourt: CD.royalDark,
+        redslides: CD.red, purplegum: CD.purpleDark
       };
       const ankleCol = ankleCols[L.shoes] || C.shoeUpper;
       legs.forEach((l) => {
@@ -25232,7 +25638,10 @@ function dressViewModel(look) {
     camohood: [C.camo, C.camoTrim],
     ggjacket: [C.gg, C.ggTrim],
     starjacket: [C.starBlack, C.starWhite],
-    obliquehood: [C.obliqueWhite, C.obliqueGray]
+    obliquehood: [C.obliqueWhite, C.obliqueGray],
+    limehood: [0x8fd93a, 0x4f8a1f], creamhood: [0xe9e0c8, 0xb9a880],
+    purpledye: [0x6f45c4, 0x3f2470], orangevarsity: [0xe9e0c8, 0x141518],
+    bluepuffer: [0x2a55c8, 0x18306e]
   };
   const topColor = sleeveMap[L.shirt] ? sleeveMap[L.shirt][0] : C.shirt;
   const topTrim = sleeveMap[L.shirt] ? sleeveMap[L.shirt][1] : C.shirtTrim;
@@ -25269,18 +25678,24 @@ function dressViewModel(look) {
   const fullPants = L.pants === 'cargo' || L.pants === 'tactical' || L.pants === 'sagging' ||
     L.pants === 'techpants' || L.pants === 'leggings' || L.pants === 'ripped' ||
     L.pants === 'rulzpants' || L.pants === 'wreathjeans' ||
-    L.pants === 'purplejeans' || L.pants === 'trackpants';
+    L.pants === 'purplejeans' || L.pants === 'trackpants' ||
+    L.pants === 'wheatcargo' || L.pants === 'redtrack' || L.pants === 'bluebaggy' ||
+    L.pants === 'greencargo' || L.pants === 'pinkjeans';
   const legColors = {
     cargo: C.pants, tactical: C.tactical, sagging: C.sagging,
     techpants: C.tech, leggings: C.lumen, ripped: C.ripped, shorts: C.shorts,
     rulzpants: C.rulz, wreathjeans: C.wreathDenim,
-    purplejeans: C.purpleJeans, trackpants: C.starBlack, jordanshorts: C.jordanRed
+    purplejeans: C.purpleJeans, trackpants: C.starBlack, jordanshorts: C.jordanRed,
+    wheatcargo: 0xc9a566, redtrack: 0xc8232c, bluebaggy: 0x2a55c8,
+    greencargo: 0x5e6b3a, pinkjeans: 0xf0b9cc
   };
   const kneeColors = {
     cargo: C.pantsTrim, tactical: C.tacticalPad, sagging: C.saggingTrim,
     techpants: C.techTrim, leggings: C.lumenTrim, ripped: C.rippedSkin, shorts: C.shortsTrim,
     rulzpants: C.rulzStripe, wreathjeans: C.wreathStitch,
-    purplejeans: C.purpleWash, trackpants: C.starWhite, jordanshorts: C.jordanWhite
+    purplejeans: C.purpleWash, trackpants: C.starWhite, jordanshorts: C.jordanWhite,
+    wheatcargo: 0x9a7a40, redtrack: 0xf2f0ea, bluebaggy: 0x18306e,
+    greencargo: 0x3c4525, pinkjeans: 0xd98aa8
   };
   const legColor = legColors[L.pants] || skinBody;
   const kneeColor = kneeColors[L.pants] || skinTrim;
