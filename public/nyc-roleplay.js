@@ -1584,7 +1584,7 @@
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
-    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv, taper) {
+    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv, caps) {
       const n = pts.length;
       if (n < 2) return;
       const ys = new Array(n);
@@ -1614,15 +1614,11 @@
         const y1off = (typeof yOff === 'function') ? yOff(p1) : yOff;
         for (let q = 0; q < prof.length - 1; q++) {
           const o0 = prof[q][0] * width, o1 = prof[q + 1][0] * width;
-          // a tapered end sinks the kerb down to the road at a junction corner
-          const tap0 = taper && k === 0 ? 0.15 : 1;
-          const tap1 = taper && k === n - 2 ? 0.15 : 1;
-          const h0 = prof[q][1] * tap0, h1 = prof[q + 1][1] * tap0;
-          const g0 = prof[q][1] * tap1, g1 = prof[q + 1][1] * tap1;
+          const h0 = prof[q][1], h1 = prof[q + 1][1];
           const a0 = [p0[0] + nx * o0, ys[k] + y0off + h0, p0[1] + nz * o0];
           const a1 = [p0[0] + nx * o1, ys[k] + y0off + h1, p0[1] + nz * o1];
-          const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + g0, p1[1] + nz * o0];
-          const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + g1, p1[1] + nz * o1];
+          const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + h0, p1[1] + nz * o0];
+          const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + h1, p1[1] + nz * o1];
           for (let t = 0; t < 6; t++) {
             const vv = t === 0 ? a0 : t === 1 ? b0 : t === 2 ? b1 : t === 3 ? a0 : t === 4 ? b1 : a1;
             bld.p.push(vv[0], vv[1], vv[2]);
@@ -1631,6 +1627,43 @@
             if (uvDiv) bld.u.push(vv[0] / uvDiv, vv[2] / uvDiv);
           }
           const base = bld.v; bld.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); bld.v += 6;
+        }
+      }
+      // solid end walls close the kerb cross-section where a run stops at a
+      // junction corner (the kerb ends in a face, never a hollow slit)
+      if (caps) {
+        for (let e = 0; e < 2; e++) {
+          const kk = e === 0 ? 0 : n - 1;
+          const p = pts[kk], pp = pts[e === 0 ? 1 : n - 2];
+          let tx = p[0] - pp[0], tz = p[1] - pp[1];
+          const tl = Math.hypot(tx, tz);
+          if (tl < 1e-4 || ys[kk] < 0) continue;
+          tx /= tl; tz /= tl;
+          const nx = tz, nz = -tx;
+          const yoff = (typeof yOff === 'function') ? yOff(p) : yOff;
+          const yBase = ys[kk] + yoff - 0.07;
+          for (let q = 0; q < prof.length - 1; q++) {
+            const h0 = prof[q][1], h1 = prof[q + 1][1];
+            if (h0 < 0.055 && h1 < 0.055) continue;   // the dropped strip under the road
+            const o0 = prof[q][0] * width, o1 = prof[q + 1][0] * width;
+            const y0 = ys[kk] + yoff + h0, y1 = ys[kk] + yoff + h1;
+            const A = [p[0] + nx * o0, yBase, p[1] + nz * o0];
+            const B = [p[0] + nx * o1, yBase, p[1] + nz * o1];
+            const C = [p[0] + nx * o1, y1, p[1] + nz * o1];
+            const D = [p[0] + nx * o0, y0, p[1] + nz * o0];
+            // both windings: the wall shows from either side of the corner
+            const tri = [A, B, C, A, C, D, A, C, B, A, D, C];
+            for (let t = 0; t < 12; t++) {
+              const vv = tri[t];
+              bld.p.push(vv[0], vv[1], vv[2]);
+              bld.n.push(tx, 0, tz);
+              bld.c.push(col[0], col[1], col[2]);
+              if (uvDiv) bld.u.push(vv[0] / uvDiv, vv[2] / uvDiv);
+            }
+            const base = bld.v;
+            for (let t = 0; t < 12; t += 3) bld.i.push(base + t, base + t + 1, base + t + 2);
+            bld.v += 12;
+          }
         }
       }
     }
