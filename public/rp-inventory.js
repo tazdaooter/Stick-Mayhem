@@ -367,7 +367,12 @@
   const ICON_CACHE = {};
   function iconUrl(it) {
     if (!it || !it.id) return '';
-    const key = it.id === 'weapon' ? ('w:' + it.gun) : String(it.id);
+    // every piece has its own picture: a weapon by its gun, a piece of clothing
+    // by its style (so two shirts never share the first shirt's icon)
+    const key = it.id === 'weapon' ? ('w:' + it.gun)
+      : (String(it.id).indexOf('wear_') === 0
+        ? ('c:' + it.id + ':' + (clothesStyle(it) || String(it.style || '')))
+        : String(it.id));
     if (ICON_CACHE[key] !== undefined) return ICON_CACHE[key];
     let url = '';
     try {
