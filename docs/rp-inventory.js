@@ -503,40 +503,194 @@
     iLine(c, 24, 18.6, 46, 18.6, ICON_METAL2, 1);
   }
   function drawWearIcon(c, slot, style) {
-    // the colour follows the piece: designer hues from its style name
+    // the piece's colour follows its style name (designer hues) and its SHAPE
+    // follows the family of the piece — a hoodie is a hoodie, a tee is a tee,
+    // jeans are jeans, boots are boots (the wardrobe's clothes, never one
+    // shirt painted in other colours)
     let h = 0;
     const s = String(style || '');
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
     const col = 'hsl(' + h + ', 52%, 54%)';
     const col2 = 'hsl(' + h + ', 52%, 36%)';
+    const has = (w) => s.indexOf(w) >= 0;
     if (slot === 'shirt') {
-      iPoly(c, [[17, 13], [31, 13], [36, 17], [40, 26], [35, 29], [33, 22], [33, 40], [15, 40], [15, 22], [13, 29], [8, 26], [12, 17]], col);
-      iRound(c, 21, 11, 6, 4, 2, '#20242b');
-      iLine(c, 24, 16, 24, 39, col2, 1.6);
+      if (has('hood')) {
+        // hoodie: the hood round her neck, the draw strings, the front pocket
+        iPoly(c, [[15, 16], [33, 16], [37, 20], [40, 31], [34, 33], [33, 25], [33, 42], [15, 42], [15, 25], [14, 33], [8, 31], [11, 20]], col);
+        iCircle(c, 24, 16, 9.5, col2);
+        iCircle(c, 24, 17, 6.6, col);
+        iRound(c, 17, 33, 14, 8, 2, col2);
+        iLine(c, 21, 18, 21, 28, col2, 1.4);
+        iLine(c, 27, 18, 27, 28, col2, 1.4);
+        return;
+      }
+      if (has('tee') || has('box')) {
+        // tee: short sleeves and a round collar; the print on the graphic tees
+        iPoly(c, [[17, 13], [31, 13], [40, 18], [38, 26], [33, 23], [33, 41], [15, 41], [15, 23], [10, 26], [8, 18]], col);
+        iCircle(c, 24, 13, 4.4, col2);
+        iRound(c, 17, 21, 14, 9, 2, col2);
+        if (has('graphic') || has('flame') || has('red') || has('box')) {
+          iRound(c, 18, 25, 12, 11, 2, 'rgba(0,0,0,0.28)');
+          iCircle(c, 24, 31, 3, ICON_WHITE);
+        }
+        return;
+      }
+      if (has('vest')) {
+        // vest: sleeveless, zipped, two pockets
+        iPoly(c, [[17, 13], [31, 13], [35, 22], [34, 41], [14, 41], [13, 22]], col);
+        iLine(c, 24, 14, 24, 41, col2, 1.6);
+        iRect(c, 16, 27, 6, 5, col2);
+        iRect(c, 26, 27, 6, 5, col2);
+        return;
+      }
+      if (has('jersey')) {
+        // jersey: sleeveless sports top with the two sport stripes
+        iPoly(c, [[16, 13], [32, 13], [37, 20], [35, 27], [32, 24], [32, 41], [16, 41], [16, 24], [13, 27], [11, 20]], col);
+        iRound(c, 20, 15, 8, 5, 2, col2);
+        iLine(c, 17, 31, 31, 31, ICON_WHITE, 1.6);
+        iLine(c, 17, 34.5, 31, 34.5, ICON_WHITE, 1.6);
+        return;
+      }
+      // a jacket / coat: collar, zip down the front, pockets
+      iPoly(c, [[17, 13], [31, 13], [37, 17], [40, 30], [35, 33], [33, 24], [33, 41], [15, 41], [15, 24], [13, 33], [8, 30], [11, 17]], col);
+      iPoly(c, [[20, 13], [28, 13], [24, 19]], col2);
+      iLine(c, 24, 19, 24, 41, col2, 1.6);
+      iLine(c, 16, 32, 21, 32, col2, 1.4);
+      iLine(c, 27, 32, 32, 32, col2, 1.4);
       return;
     }
     if (slot === 'pants') {
+      if (has('short')) {
+        // shorts: the short hem, the waistband
+        iPoly(c, [[15, 12], [33, 12], [35, 20], [34, 31], [26, 31], [24, 22], [22, 31], [14, 31], [13, 20]], col);
+        iLine(c, 16, 17, 32, 17, col2, 1.6);
+        return;
+      }
+      if (has('legging')) {
+        // leggings: skin tight down to the ankle
+        iPoly(c, [[17, 11], [31, 11], [33, 40], [26, 40], [24, 22], [22, 40], [15, 40], [15, 20]], col);
+        iLine(c, 17, 15, 31, 15, col2, 1.6);
+        return;
+      }
+      if (has('jogger') || has('sweat') || has('track') || has('work') || has('tech')) {
+        // joggers / track pants: cuffed at the ankle, a side stripe
+        iPoly(c, [[15, 11], [33, 11], [35, 21], [33, 41], [26, 41], [24, 26], [22, 41], [15, 41], [13, 21]], col);
+        iLine(c, 16, 16, 32, 16, col2, 1.6);
+        iLine(c, 15, 20, 14, 39, ICON_WHITE, 1.4);
+        iLine(c, 33, 20, 34, 39, ICON_WHITE, 1.4);
+        iRect(c, 15, 38, 8, 3, col2);
+        iRect(c, 25, 38, 8, 3, col2);
+        return;
+      }
+      if (has('jean') || has('baggy') || has('skate') || has('parachute')) {
+        // jeans: baggy denim, the pockets and the seams
+        iPoly(c, [[14, 11], [34, 11], [36, 22], [34, 42], [27, 42], [24, 26], [21, 42], [14, 42], [12, 22]], col);
+        iLine(c, 15, 16, 33, 16, col2, 1.6);
+        iLine(c, 16, 21, 19, 26, col2, 1.2);
+        iLine(c, 32, 21, 29, 26, col2, 1.2);
+        iLine(c, 24, 17, 24, 26, col2, 1.2);
+        return;
+      }
+      // cargo: the side pockets on the thighs
       iPoly(c, [[15, 11], [33, 11], [35, 21], [32, 41], [25, 41], [24, 26], [23, 41], [16, 41], [13, 21]], col);
       iLine(c, 16, 16, 32, 16, col2, 1.6);
-      iLine(c, 24, 17, 24, 25, col2, 1.4);
+      iRound(c, 14, 26, 6, 8, 1, col2);
+      iRound(c, 28, 26, 6, 8, 1, col2);
       return;
     }
     if (slot === 'shoes') {
-      iPoly(c, [[8, 30], [18, 24], [30, 22], [40, 26], [42, 32], [40, 37], [10, 37], [7, 34]], col);
-      iRect(c, 6, 36, 37, 4, ICON_WHITE);
-      iLine(c, 15, 29, 24, 27, col2, 1.6);
-      iLine(c, 21, 30, 30, 27, col2, 1.6);
-      iLine(c, 26, 26, 34, 25, ICON_WHITE, 1.4);
+      if (has('boot')) {
+        // boots: the high shaft up the shin, the sole
+        iPoly(c, [[12, 8], [26, 8], [27, 30], [40, 31], [42, 37], [10, 37], [8, 33]], col);
+        iRect(c, 7, 36, 36, 4, ICON_WHITE);
+        iLine(c, 13, 12, 26, 12, col2, 1.6);
+        iLine(c, 13, 17, 26, 17, col2, 1.4);
+        return;
+      }
+      if (has('slide') || has('sandal')) {
+        // slides: the band over the foot, the sole
+        iPoly(c, [[8, 28], [20, 26], [32, 26], [41, 30], [41, 35], [8, 35]], col);
+        iRect(c, 6, 35, 38, 4, ICON_WHITE);
+        iRect(c, 16, 28, 16, 4, col2);
+        return;
+      }
+      if (has('high') || has('jump') || has('court') || has('dunk')) {
+        // high-tops: the ankle collar, the laces, the sole
+        iPoly(c, [[10, 14], [24, 12], [28, 22], [36, 25], [41, 30], [41, 35], [8, 35], [7, 27]], col);
+        iRound(c, 10, 14, 10, 10, 2, col2);
+        iRect(c, 6, 34, 38, 4, ICON_WHITE);
+        iLine(c, 14, 21, 27, 20, ICON_WHITE, 1.4);
+        iLine(c, 15, 25, 28, 24, ICON_WHITE, 1.4);
+        iLine(c, 16, 29, 29, 28, ICON_WHITE, 1.4);
+        return;
+      }
+      // sneakers / runners: the low court shoe with its laces
+      iPoly(c, [[8, 28], [18, 23], [30, 22], [40, 26], [42, 32], [40, 35], [10, 35], [7, 32]], col);
+      iRect(c, 6, 35, 37, 4, ICON_WHITE);
+      iLine(c, 15, 28, 24, 26, col2, 1.6);
+      iLine(c, 21, 29, 30, 26, col2, 1.6);
+      iLine(c, 26, 25, 34, 24, ICON_WHITE, 1.4);
       return;
     }
     if (slot === 'hat') {
-      c.fillStyle = col; c.beginPath(); c.arc(24, 25, 12, Math.PI, 0); c.fill();
-      iRound(c, 9, 24, 30, 5, 3, col2);
-      iRound(c, 8, 28, 34, 4, 2, col);
-      iCircle(c, 24, 15, 2, col2);
+      if (has('beanie')) {
+        // beanie: the knit dome and the folded cuff
+        c.fillStyle = col; c.beginPath(); c.arc(24, 25, 13, Math.PI, 0); c.fill();
+        iRound(c, 10, 23, 28, 6, 2, col2);
+        iRound(c, 14, 29, 20, 4, 2, col);
+        iLine(c, 14, 18, 34, 18, col2, 1.4);
+        return;
+      }
+      if (has('bucket')) {
+        // bucket hat: the soft crown and the brim all round
+        c.fillStyle = col; c.beginPath(); c.arc(24, 22, 11, Math.PI, 0); c.fill();
+        iRound(c, 6, 22, 36, 6, 3, col2);
+        iRound(c, 8, 26, 32, 3, 2, col);
+        iCircle(c, 24, 14, 2, col2);
+        return;
+      }
+      if (has('shade') || has('glass')) {
+        // shades: two dark lenses, the bridge and the arms
+        iRound(c, 8, 18, 14, 10, 4, '#16181d');
+        iRound(c, 26, 18, 14, 10, 4, '#16181d');
+        iLine(c, 22, 21, 26, 21, col, 2.4);
+        iLine(c, 4, 21, 8, 21, col, 2);
+        iLine(c, 40, 21, 44, 21, col, 2);
+        iLine(c, 12, 21, 18, 20, ICON_WHITE, 1.4);
+        iLine(c, 30, 21, 36, 20, ICON_WHITE, 1.4);
+        return;
+      }
+      if (has('headband')) {
+        // headband: the band round her forehead
+        iRound(c, 5, 20, 38, 8, 4, col);
+        iLine(c, 8, 24, 40, 24, col2, 1.4);
+        return;
+      }
+      // cap / trucker: the crown, the button, the brim
+      c.fillStyle = col; c.beginPath(); c.arc(24, 24, 12, Math.PI, 0); c.fill();
+      iRound(c, 9, 23, 30, 5, 2, col2);
+      iRound(c, 28, 24, 18, 5, 2, col);
+      iCircle(c, 24, 12, 2, col2);
       return;
     }
     if (slot === 'back') {
+      if (has('sling') || has('waist') || has('shoulder') || has('cross')) {
+        // sling / waist bag: the strap over the shoulder and the small bag
+        iLine(c, 14, 10, 34, 34, col2, 3);
+        iRound(c, 18, 26, 20, 13, 4, col);
+        iLine(c, 21, 32, 35, 32, col2, 1.4);
+        return;
+      }
+      if (has('duffel')) {
+        // duffel: the long bag, the strap, the zip
+        iRound(c, 9, 20, 30, 16, 5, col);
+        iLine(c, 10, 24, 38, 24, col2, 1.4);
+        iLine(c, 16, 20, 20, 12, col2, 2.4);
+        iLine(c, 32, 20, 28, 12, col2, 2.4);
+        iRect(c, 16, 30, 16, 3, col2);
+        return;
+      }
+      // backpack: the pack with the zip, the pocket and the straps
       iRound(c, 13, 11, 22, 30, 5, col);
       iRound(c, 17, 24, 14, 12, 3, col2);
       iRound(c, 16, 12, 16, 8, 3, 'rgba(0,0,0,0.25)');
@@ -545,7 +699,13 @@
       iRect(c, 22, 14, 4, 3, ICON_BRASS);
       return;
     }
-    // face: a mask / balaclava
+    // face: a bandana / gaiter over the lower face, or the mask with eye holes
+    if (has('bandana') || has('gaiter') || has('sneak')) {
+      iRound(c, 11, 16, 26, 20, 7, col);
+      iPoly(c, [[10, 26], [38, 26], [30, 42], [24, 34], [18, 42]], col2);
+      iLine(c, 14, 24, 34, 24, col2, 1.4);
+      return;
+    }
     iRound(c, 13, 10, 22, 28, 9, col);
     iRound(c, 15, 19, 6, 4, 2, '#16181d');
     iRound(c, 27, 19, 6, 4, 2, '#16181d');
@@ -865,15 +1025,17 @@
     }
     if (def.kind === 'wear') {
       // the wardrobe: tapping a piece puts it on her right there in the room
-      // (no extra screen) — her look travels to everyone online
+      // (no extra screen) — her look travels to everyone online. The panels
+      // close at once so nothing is in the way of the view while she changes
       const wt = clothesStyle(it);
       if (!wt) return;
       if (equippedLook[def.slot] === wt) equippedLook[def.slot] = null;
       else equippedLook[def.slot] = wt;
       try { applyEquippedLook(); } catch (_) {}
-      window.showRpToast(equippedLook[def.slot] ? def.name : 'REMOVED');
+      const worn = equippedLook[def.slot] === wt;
+      window.showRpToast(worn ? def.name : 'REMOVED');
       RP.dirty = true;
-      render();
+      API.close();
       return;
     }
     if (def.kind === 'blunt') {
@@ -1112,16 +1274,20 @@
     m.position.set(x, 1.05, z);
     I.group.add(m);
     addBoxTarget(x, z, 'WARDROBE', function () {
+      // every wardrobe holds ALL the clothes: every piece in every catalog
+      // (shirts, pants, shoes, hats, bags, face), ready to wear — the whole
+      // wardrobe, online and offline, never a few pieces and never just colours
       const slots = [];
-      for (let i = 0; i < SLOTS; i++) {
-        const it = RP.inv[i];
-        if (it && String(it.id).indexOf('wear_') === 0) slots.push({ ...it, uid: it.uid });
+      const order = ['shirt', 'pants', 'shoes', 'hat', 'back', 'face'];
+      const cats = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS) || {};
+      for (let o = 0; o < order.length; o++) {
+        const slotName = order[o];
+        const list = cats[slotName] || [];
+        for (let i = 0; i < list.length; i++) {
+          slots.push({ uid: 'wrd_' + slotName + '_' + i, id: 'wear_' + slotName, style: String(i), count: 1 });
+        }
       }
-      for (let i = 0; i < PACK_SLOTS; i++) {
-        const it = RP.pack[i];
-        if (it && String(it.id).indexOf('wear_') === 0) slots.push({ ...it, uid: it.uid });
-      }
-      API.openBox('WARDROBE', slots.length ? 'TAP A PIECE TO WEAR IT · LIVE' : 'NOTHING IN YOUR CLOTHES · VISIT A CLOTHING STORE',
+      API.openBox('WARDROBE', 'EVERY PIECE · TAP ONE TO WEAR IT · THE PANEL CLOSES TO SHOW YOU',
         slots, 'wardrobe');
     });
   }
@@ -1226,6 +1392,23 @@
   }
   const smokeWorldV = { a: null };
   let smokeAimZ = null, smokeAimV = null, smokeAimM = null, smokeHandV = null, smokeMouthV = null;
+  let smokeRootQ = null, smokeFwdV = null;
+  // online: which players in the city have a lit blunt right now (the server
+  // relays every light / put out / pass / toss), so their blunt shows in
+  // their hand on every client, not only on their own
+  const remoteSmoke = {};
+  function smokeTell(on) {
+    if (typeof RPWorld !== 'undefined' && RPWorld.online) RPWorld.send('smoke', { on: on ? 1 : 0 });
+  }
+  if (typeof RPWorld !== 'undefined' && RPWorld.on) {
+    RPWorld.on('smoke', function (d) {
+      if (!d || typeof d !== 'object') return;
+      const from = String(d.from || '');
+      if (!from) return;
+      if (d.on) remoteSmoke[from] = 1;
+      else delete remoteSmoke[from];
+    });
+  }
   SMOKE.light = function (it) {
     SMOKE.on = true; SMOKE.uid = it.uid; SMOKE.lit = 0; SMOKE.timer = 0; SMOKE.puffT = 0;
     SMOKE.puffPhase = 0;
@@ -1233,9 +1416,11 @@
     if (SMOKE.model) SMOKE.model.visible = true;
     syncPassBtn();
     window.showRpToast('BLUNT LIT');
+    smokeTell(true);
   };
   SMOKE.putOut = function () {
     SMOKE.on = false;
+    smokeTell(false);
     syncPassBtn();
     window.showRpToast('PUT IT OUT');
     render();
@@ -1247,6 +1432,7 @@
     const other = RPWorld.nearestPlayer(head.position.x, head.position.z, 3.2);
     if (!other || !RPWorld.send('give', { to: other.sid, uid: uid })) { window.showRpToast('NOBODY CLOSE ENOUGH'); return; }
     SMOKE.on = false; SMOKE.uid = '';
+    smokeTell(false);
     window.showRpToast('PASSED IT TO ' + String(other.name || 'THEM').slice(0, 12));
     render();
   };
@@ -1255,6 +1441,7 @@
     if (!uid) { window.showRpToast('NO BLUNT'); return; }
     if (typeof RPWorld !== 'undefined' && RPWorld.online && RPWorld.send('drop', { uid: uid, count: 1 })) {
       SMOKE.on = false; SMOKE.uid = '';
+      smokeTell(false);
       window.showRpToast('THREW IT AWAY');
       render();
       return;
@@ -1262,29 +1449,39 @@
     const at = findSlot(RP.inv, uid);
     if (at >= 0) removeFrom(RP.inv, at, 1);
     SMOKE.on = false; SMOKE.uid = '';
+    smokeTell(false);
     window.showRpToast('THREW IT AWAY');
     render();
   };
   // the arm pose, called from inside the body driver right after it poses the
-  // arms (before the skinned body is synced), so the rest of her body is free
+  // arms (before the skinned body is synced), so the rest of her body is free.
+  // It runs for HER and for every ONLINE player: a lit blunt shows in the hand
+  // of the player who lit it on every other client too.
   SMOKE.pose = function (d, dt) {
     if (!d || typeof THREE === 'undefined') return;
     const isMe = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
-    const active = SMOKE.on && isMe;
+    const netId = String(d.netId || '');
+    const active = isMe ? SMOKE.on : !!(netId && remoteSmoke[netId]);
     const rate = 1 - Math.exp(-13 * (dt || 0.016));
-    d.gtaBluntW = THREE.MathUtils.clamp((d.gtaBluntW || 0) + (active ? 1 : -1) * rate, 0, 1);
-    const w = d.gtaBluntW;
-    // the blunt belongs to her: a bot's body driver never touches its model
-    if (!isMe) return;
+    if (isMe) d.gtaBluntW = THREE.MathUtils.clamp((d.gtaBluntW || 0) + (active ? 1 : -1) * rate, 0, 1);
+    else d.rpBluntW = THREE.MathUtils.clamp((d.rpBluntW || 0) + (active ? 1 : -1) * rate, 0, 1);
+    const w = isMe ? d.gtaBluntW : d.rpBluntW;
     if (!d.rightArm || !d.rightArm.rootPivot) return;
     if (w <= 0.002) {
-      if (SMOKE.model) SMOKE.model.visible = false;
+      if (isMe && SMOKE.model) SMOKE.model.visible = false;
+      if (!isMe && d.rpBlunt) d.rpBlunt.visible = false;
       return;
     }
-    ensureSmokeModel(d);
-    if (SMOKE.model) SMOKE.model.visible = SMOKE.on || w > 0.1;
+    if (isMe) ensureSmokeModel(d);
+    else if (!d.rpBlunt && d.rightArm.jointPivot) {
+      d.rpBlunt = makeBluntModel();
+      d.rightArm.jointPivot.add(d.rpBlunt);
+    }
+    const mine = isMe ? SMOKE.model : d.rpBlunt;
+    if (!mine) return;
+    mine.visible = active || w > 0.1;
     // the puff: raise the blunt up to her mouth for a beat, then lower it
-    const puff = SMOKE.puffPhase;
+    const puff = isMe ? SMOKE.puffPhase : 0;
     const up = puff > 0 ? Math.min(1, puff / 0.25) * (1 - Math.max(0, Math.min(1, (puff - 1.15) / 0.35))) : 0;
     const b = (typeof gtaSmooth01 === 'function') ? gtaSmooth01(up) : up;
     const ra = d.rightArm;
@@ -1307,21 +1504,33 @@
     // hand rests at her chest (in the elbow joint's own space), then it stays
     // the same in her hand while she walks, runs, aims or lifts it to puff —
     // it never flips round as the arm swings
-    if (SMOKE.model) {
+    {
       const jp = ra.jointPivot;
       const handV = smokeHandV || (smokeHandV = new THREE.Vector3());
       const mouthV = smokeMouthV || (smokeMouthV = new THREE.Vector3());
       const dirV = smokeAimV || (smokeAimV = new THREE.Vector3());
-      const yaw = (typeof state !== 'undefined' && state && typeof state.bodyYaw === 'number') ? state.bodyYaw : 0;
-      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-      if (typeof head !== 'undefined' && head) {
+      if (isMe && typeof head !== 'undefined' && head) {
+        const yaw = (typeof state !== 'undefined' && state && typeof state.bodyYaw === 'number') ? state.bodyYaw : 0;
+        const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
         mouthV.set(head.position.x + fx * 0.11, head.position.y - 0.05, head.position.z + fz * 0.11);
       } else {
+        // an online player's mouth: from their own body (their facing is the
+        // root's +Z, the same way every character rig faces)
+        const root = d.bodyRig && d.bodyRig.parent;
         jp.updateWorldMatrix(true, false);
-        mouthV.set(0, -CHARACTER_SPEC.armLower, 0).applyMatrix4(jp.matrixWorld);
-        mouthV.y += 0.2;
+        if (root) {
+          root.updateWorldMatrix(true, false);
+          const rq = smokeRootQ || (smokeRootQ = new THREE.Quaternion());
+          const fwd = smokeFwdV || (smokeFwdV = new THREE.Vector3());
+          root.getWorldQuaternion(rq);
+          fwd.set(0, 0, 1).applyQuaternion(rq);
+          mouthV.set(root.position.x + fwd.x * 0.11, root.position.y + 1.60, root.position.z + fwd.z * 0.11);
+        } else {
+          mouthV.set(0, -CHARACTER_SPEC.armLower, 0).applyMatrix4(jp.matrixWorld);
+          mouthV.y += 0.2;
+        }
       }
-      if (!SMOKE.localAim || (SMOKE.puffPhase <= 0 && w > 0.95)) {
+      if (!d.bluntAim || (puff <= 0 && w > 0.95)) {
         jp.updateWorldMatrix(true, false);
         handV.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03).applyMatrix4(jp.matrixWorld);
         dirV.subVectors(mouthV, handV);
@@ -1330,18 +1539,18 @@
           invM.copy(jp.matrixWorld).invert();
           dirV.normalize().transformDirection(invM).normalize();
           if (Math.abs(dirV.y) > 0.2) {
-            SMOKE.localAim = (SMOKE.localAim || new THREE.Vector3()).copy(dirV);
+            d.bluntAim = (d.bluntAim || new THREE.Vector3()).copy(dirV);
           }
         }
       }
-      const aimLocal = SMOKE.localAim || dirV.set(0.3, 0.9, 0.3).normalize();
+      const aimLocal = d.bluntAim || dirV.set(0.3, 0.9, 0.3).normalize();
       if (!smokeAimZ) smokeAimZ = new THREE.Vector3(0, 0, 1);
-      SMOKE.model.quaternion.setFromUnitVectors(smokeAimZ, aimLocal);
+      mine.quaternion.setFromUnitVectors(smokeAimZ, aimLocal);
       // the fist holds it near the twisted end, the ember rising out of it
-      SMOKE.model.position.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03).addScaledVector(aimLocal, 0.055);
+      mine.position.set(0, -CHARACTER_SPEC.armLower - 0.01, 0.03).addScaledVector(aimLocal, 0.055);
     }
     // burn down: the blunt shortens as it is smoked
-    if (SMOKE.model && SMOKE.model.userData.body) {
+    if (isMe && SMOKE.model && SMOKE.model.userData.body) {
       const left = Math.max(0.2, 1 - SMOKE.lit * 0.85);
       SMOKE.model.userData.body.scale.y = left;
       SMOKE.model.userData.body.position.z = -0.055 * (1 - left);
@@ -1400,6 +1609,7 @@
       const at = findSlot(RP.inv, SMOKE.uid);
       if (at >= 0) removeFrom(RP.inv, at, 1);
       SMOKE.on = false; SMOKE.uid = '';
+      smokeTell(false);
       window.showRpToast('THE BLUNT IS FINISHED');
       render();
     }
