@@ -641,6 +641,9 @@
     this.doors = [];
     this.ramps = [];
     this.flats = [];
+    // ceiling planes (world-space y per floor area): a jump inside bonks the
+    // ceiling instead of passing through it
+    this.ceilings = [];
     this.bounds = { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
     this.spawn = { x: 0, z: 1.2, yaw: 0 };
   }
@@ -789,6 +792,11 @@
       kit.door(lx - 0.1, L + 1.4, -Math.PI / 2, 'APARTMENT ' + (floorNo * 2 + 3) + 'B', 'apt', PAL.door, ly);
       kit.b.box(geos().low, 0, ly, lz0 + 0.16, 1.4, 0.06, 0.08, 0, trim);
     }
+    kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: hasStairs ? sz0 : L, y: H });
+    if (hasStairs) {
+      // over the stair well and the landing the ceiling is the upper storey's
+      kit.ceilings.push({ minX: -lx - T, maxX: lx + T, minZ: sz0, maxZ: L + 3.0 + T, y: ly + LH });
+    }
     kit.bounds = { minX: -1.8, maxX: 1.8, minZ: 0.3, maxZ: bld.floors > 1 && floorNo === 0 ? 16.4 : 13.5 };
     kit.spawn = { x: 0, z: 1.25, yaw: Math.PI };
     return kit;
@@ -833,9 +841,12 @@
     kit.wallSeg(9.6, 4.4, 9.6, 5.6, T, H, wallC);
     kit.wallSeg(3.2, 5.6, 8.6, 5.6, T, H, wallC, 1.2, 2.3, 2.15);
     kit.wallSeg(8.6, 5.6, 8.6, D, T, H, wallC);
-    kit.wallSeg(9.6, 4.4, 15, 4.4, T, H, wallC, 1.3, 2.4, 2.35);
+    // the doorway from the kitchen straight into the back room sits east of the
+    // kitchen table, so the table never stands in the way of the opening
+    kit.wallSeg(9.6, 4.4, 15, 4.4, T, H, wallC, 2.6, 3.9, 2.35);
     kit.wallSeg(11.8, 5.6, 11.8, D, T, H, wallC);
     kit.wallSeg(8.6, 5.6, 11.8, 5.6, T, H, wallC, 0.9, 1.95, 2.1);
+    kit.ceilings.push({ minX: 0, maxX: W, minZ: 0, maxZ: D, y: H });
     b.box(G.low, T + 0.01, 0, D / 2, 0.07, 0.22, D - 0.4, 0, trim);
     b.box(G.low, W - T - 0.01, 0, D / 2, 0.07, 0.22, D - 0.4, 0, trim);
     b.box(G.low, W / 2, 0, T + 0.01, W - 0.4, 0.22, 0.07, 0, trim);
@@ -1126,6 +1137,7 @@
     }
     // the door to the street
     kit.door(1.6, 0.12, 0, 'EXIT TO STREET', 'exit', PAL.door);
+    kit.ceilings.push({ minX: 0, maxX: W, minZ: 0, maxZ: D, y: H });
     kit.bounds = { minX: 0.3, maxX: W - 0.3, minZ: 0.3, maxZ: D - 0.3 };
     kit.spawn = { x: 1.6, z: 1.7, yaw: Math.PI };
     return kit;
@@ -1211,6 +1223,20 @@
     return false;
   }
 
+  function interiorCeilingY(x, z, feetY) {
+    const I = R.interior;
+    if (!I || !I.kit.ceilings) return null;
+    const lx = x - I.ox, lz = z - I.oz;
+    let best = null;
+    const list = I.kit.ceilings;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (lx < c.minX || lx > c.maxX || lz < c.minZ || lz > c.maxZ) continue;
+      if (c.y < (feetY || 0) + 1.2) continue;   // the ceiling of the floor we stand on
+      if (best === null || c.y < best) best = c.y;
+    }
+    return best;
+  }
   async function build() {
     reset();
     const G = geos();
@@ -2659,7 +2685,7 @@
     if (!R.active || state.activeMode !== 'role-play') return false;
     const r = radius || 0.42;
     const rr = r * 0.5;
-    if (R.interior) return insideHitObstacle(x, z, r);
+    if (R.interior) return insideHitObstacle(x, z, rr);
     if (propBlocked(x, z, rr)) return true;
     // a steep hill or bank rising above the feet is a slope to walk around,
     // never something to phase through (a gentle rise of the hills passes)
@@ -2674,6 +2700,7 @@
     build: build, reset: reset, update: update, interact: interact,
     active: function () { return R.active; },
     supportY: supportY, blocksAt: blocksAt,
+    ceilingAbove: interiorCeilingY,
     state: R,
     nearestStreetName: function (x, z) { const ns = R.nearestStreet ? R.nearestStreet(x, z) : null; return ns ? ns.name : ''; },
     landName: function (x, z) { return landNameAt(x, z); },

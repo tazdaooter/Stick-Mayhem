@@ -2033,7 +2033,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=36"></script>
+<script src="nyc-roleplay.js?v=37"></script>
 <script>
 
 let audioCtx = null;
@@ -2943,6 +2943,12 @@ function getSupportHeightAtPoint(px, pz, currentFeetY = 999) {
 // floor slab is never used as a step up onto the storey above.
 function getCeilingHeightAbove(px, pz, feetY, radius = 0.34) {
   let ceilY = 999;
+  // Role Play's interiors: the ceiling slab over the room she stands in is a
+  // real head room, so a jump bonks it instead of passing through the ceiling
+  if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.ceilingAbove) {
+    const ny = NYCRolePlay.ceilingAbove(px, pz, feetY);
+    if (ny !== null && ny < ceilY) ceilY = ny;
+  }
   const list = collidersNear(px, pz, 0.6);
   for (let n = 0; n < list.length; n++) {
     const c = colliders[list[n]];
