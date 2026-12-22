@@ -855,6 +855,24 @@
       if (P.open && P.screen === 'app' && P.app === 'instagram' && P.instaLive) livePaint();
     }
   }
+  // a smaller copy of a photo for the posts (the room message stays light)
+  function smallJpeg(url, w, q, cb) {
+    try {
+      const im = new Image();
+      im.onload = () => {
+        const cv = document.createElement('canvas');
+        const r = Math.min(1, (w || 280) / Math.max(1, im.width));
+        cv.width = Math.max(1, Math.round(im.width * r));
+        cv.height = Math.max(1, Math.round(im.height * r));
+        const c = cv.getContext('2d');
+        if (!c) { cb(url); return; }
+        c.drawImage(im, 0, 0, cv.width, cv.height);
+        cb(cv.toDataURL('image/jpeg', q || 0.55));
+      };
+      im.onerror = () => cb(url);
+      im.src = url;
+    } catch (_) { cb(url); }
+  }
   function banner(app, title, text) {
     if (!bannerEl) makeDom();
     if (!bannerEl) return;
@@ -1364,7 +1382,18 @@
       P.postText = ''; P.postImg = '';
       render();
     });
-    on('[data-attach-photo]', 'click', () => { P.postImg = P.postImg ? '' : (P.camLast || ''); render(); });
+    on('[data-attach-photo]', 'click', () => {
+      if (P.postImg) { P.postImg = ''; render(); return; }
+      const src = P.camLast || '';
+      if (!src) return;
+      P.postImg = src;
+      smallJpeg(src, 260, 0.55, (small) => {
+        if (!P.postImg) return;
+        P.postImg = small;
+        if (P.open && P.app === 'instagram' && !P.instaLive) render();
+      });
+      render();
+    });
     on('[data-like]', 'click', (el) => {
       const id = el.getAttribute('data-like');
       if (send('soc', { op: 'like', id: id })) return;
