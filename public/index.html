@@ -7392,6 +7392,9 @@ function resetGtaCharacterPose(d) {
   if (!d) return;
   d.gtaRagdoll = null;
   d.gtaSwitch = 0;
+  d.gtaSwSeen = 0;
+  d.gtaSwT = 0;
+  d.gtaTwoBlend = 0;
   d.gtaStow = false;
   clearGtaOldGun(d);
   d.gtaMoveBlend = 0;
@@ -7733,6 +7736,12 @@ function applyGtaModeBody(d, dt) {
     d.gtaSwitch = 0;
     clearGtaOldGun(d);
   } else if (typeof d.gtaSwitch === 'number' && d.gtaSwitch > 0) {
+    // time since this pull-out started: the hand eases onto the switch path
+    // over a fixed beat, so a fast draw (aiming while swapping) or a slow
+    // frame never whips her arm behind her back in one frame
+    if (!(d.gtaSwSeen > 0) || d.gtaSwitch > d.gtaSwSeen + 0.02) d.gtaSwT = 0;
+    d.gtaSwSeen = d.gtaSwitch;
+    d.gtaSwT = (d.gtaSwT || 0) + dt;
     // aiming or firing while drawing finishes the pull-out fast so the gun
     // comes up to the sights without waiting out the whole switch beat
     let fastDraw = !!d.aiIsADS;
@@ -7765,6 +7774,7 @@ function applyGtaModeBody(d, dt) {
     clearGtaOldGun(d);
     if (d.gtaStow) { d.gtaStow = false; setCharacterHands(d); }
   }
+  if (!(d.gtaSwitch > 0)) { d.gtaSwSeen = 0; d.gtaSwT = 0; }
   // the gun fades in from 0 to 1 opacity as her hand pulls it out of the
   // waistband and brings it round her right side (switch 0.52..0.66), so it
   // never shows at her back; putting it away it fades out as the hand brings
@@ -8195,6 +8205,10 @@ function applyGtaModeBody(d, dt) {
       gtaSwitchArc(gtaSwitchTgt, gtaTuckGripT, gtaSwitchOut, s, 0.16);
       swIkW = 1 - gtaSmooth01((switchFrac - 0.84) / 0.16);
     }
+    // ease onto the switch path over a fixed beat: a fast draw (aiming while
+    // swapping) or a slow frame moves her arm to the waistband smoothly
+    const swRamp = gtaSmooth01((d.gtaSwT || 0) / 0.14);
+    if (swRamp < swIkW) swIkW = swRamp;
     gtaIkTarget.copy(gtaSwitchTgt).sub(lsj.position);
     solveArm(gtaArmIk, gtaIkTarget, -1);
     // the off hand stays ready at her side (no both-hands-behind-back look)
@@ -8237,7 +8251,14 @@ function applyGtaModeBody(d, dt) {
   // is aimed (ADS) or fired (hip fire / shooting); the one-hand carry at her
   // side stays one-handed. Her own body, bots and remote players all use it.
   const twoHandW = (!d.aiUsingKnife && holdingNow) ? Math.max(aimW, hipW) : 0;
-  const twoNow = twoHandW > 0.05;
+  // the off hand only rides on the gun while it is actually out in her hands:
+  // it lets go as a switch starts (the gun is tucked away at her back) and
+  // eases back onto the gun once the new one is out, instead of snapping
+  // between the grip and her side in a single frame
+  const supportOn = (switchFrac < 0 && reloadReach <= 0.001) ? twoHandW : 0;
+  d.gtaTwoBlend = THREE.MathUtils.lerp(d.gtaTwoBlend || 0, supportOn, 1 - Math.exp(-11 * dt));
+  const supportW = d.gtaTwoBlend;
+  const twoNow = supportW > 0.05;
   d.gtaGripL = d.aiUsingKnife ? 0.9 : (holdingNow ? 0.88 : 0.18);
   d.gtaGripR = (twoNow || reloadReach > 0.05) ? 0.8 : 0.25;
   // the wrist stays straight on the gun hand whenever she is shooting or
@@ -8249,7 +8270,7 @@ function applyGtaModeBody(d, dt) {
   // support hand can actually reach the gun; the barrel stays on the aim
   // pitch instead of following the bent forearm
   let twoDirW = 0;
-  if (twoHandW > 0.02 && switchFrac < 0 && reloadReach <= 0.001 &&
+  if (supportW > 0.02 && switchFrac < 0 && reloadReach <= 0.001 &&
       d.gunHolder && d.gunMesh && lsj) {
     gtaHoldPtV.set(-0.09,
       THREE.MathUtils.lerp(0.06, 0.20, aimW),
@@ -8258,11 +8279,11 @@ function applyGtaModeBody(d, dt) {
     solveArm(gtaArmIk, gtaIkTarget, -1);
     gtaRestQ1.setFromEuler(gtaRestE.set(gX, gY, gZ, 'XYZ'));
     gtaRestQ2.setFromEuler(gtaRestE.set(gE, gEY || 0, gEZ || 0, 'XYZ'));
-    la.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, twoHandW);
-    la.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, twoHandW);
+    la.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, supportW);
+    la.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, supportW);
     const tilt = THREE.MathUtils.lerp(-0.10, 0.05, aimW);
     gtaHoldDirV.set(0, Math.sin(aimPitch + tilt), Math.cos(aimPitch + tilt));
-    twoDirW = twoHandW;
+    twoDirW = supportW;
   }
 
   // the gun rides in her right hand (leftArm): its grip point sits in the palm
@@ -8311,7 +8332,7 @@ function applyGtaModeBody(d, dt) {
   }
   // support hand on the gun: grips the handguard of a long gun or wraps round
   // the grip of a pistol whenever the gun is aimed or fired (two-handed hold)
-  if (twoHandW > 0.02 && d.gunHolder && d.gunMesh && rsj && reloadReach <= 0.001) {
+  if (supportW > 0.02 && d.gunHolder && d.gunMesh && rsj && reloadReach <= 0.001) {
     gtaSupportPoint(d, gtaSupportPt);
     gtaFootV.copy(gtaSupportPt)
       .applyQuaternion(d.gunHolder.quaternion)
@@ -8320,11 +8341,12 @@ function applyGtaModeBody(d, dt) {
     solveArm(gtaArmIk, gtaIkTarget, 1);
     // absolute blend from the rest/pump pose onto the IK grip (weighted slerp
     // each frame must not be pulled back by the rest lerp, or the hand only
-    // gets halfway to the gun)
+    // gets halfway to the gun); the weight eases in and out so the hand never
+    // snaps onto or off the gun
     gtaRestQ1.setFromEuler(gtaRestE.set(oX, oY, oZ, 'XYZ'));
     gtaRestQ2.setFromEuler(gtaRestE.set(oE, 0, 0, 'XYZ'));
-    ra.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, twoHandW);
-    ra.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, twoHandW);
+    ra.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, supportW);
+    ra.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, supportW);
   }
   if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife && !d.rpHands;
 
@@ -22147,6 +22169,7 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGta
     if (tagScopeEl) tagScopeEl.style.display = 'none';
     document.getElementById('weapon-label').textContent = 'HANDS';
     updateHUD();
+    applyPerspectiveViewModel();
     return;
   }
   state.unarmed = false;
@@ -22168,6 +22191,7 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGta
       knifeGroup.visible = false;
       document.getElementById('weapon-label').textContent = 'HANDS';
       updateHUD();
+      applyPerspectiveViewModel();
       return;
     }
   }
@@ -22214,6 +22238,7 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGta
     muzzleFlashGroup.visible = false;
     document.getElementById('weapon-label').textContent = spec.name;
     updateHUD();
+    applyPerspectiveViewModel();
     return;
   }
 
@@ -22259,6 +22284,10 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGta
 
   document.getElementById('weapon-label').textContent = spec.name;
   updateHUD();
+  // third person: her own first-person gun, arms and slide leg stay out of
+  // the picture from this same frame (the respawn that pulls the gun out
+  // mid-frame never flashes the view model for one rendered frame)
+  applyPerspectiveViewModel();
 }
 
 function cycleEquippedLoadoutSlot(forceSlot = null) {
