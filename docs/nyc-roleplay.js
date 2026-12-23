@@ -3850,30 +3850,79 @@
       root.add(mesh);
     });
   }
+  // the smallest rectangle around a real footprint (tried on every footprint
+  // edge): a building set at an angle to the street gets its model turned with
+  // it, instead of an axis box that sticks out into the street
+  function ringOBB(ring) {
+    let best = null;
+    const n = ring.length;
+    for (let k = 0; k < n; k++) {
+      const a = ring[k], q = ring[(k + 1) % n];
+      const ex = q[0] - a[0], ez = q[1] - a[1];
+      const l = Math.hypot(ex, ez);
+      if (l < 0.5) continue;
+      const ux = ex / l, uz = ez / l;
+      let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+      for (let i = 0; i < n; i++) {
+        const p = ring[i];
+        const pu = p[0] * ux + p[1] * uz;
+        const pv = -p[0] * uz + p[1] * ux;
+        if (pu < u0) u0 = pu;
+        if (pu > u1) u1 = pu;
+        if (pv < v0) v0 = pv;
+        if (pv > v1) v1 = pv;
+      }
+      const w = u1 - u0, d = v1 - v0, area = w * d;
+      if (!best || area < best.area) {
+        const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+        best = {
+          area: area, w: w, d: d,
+          x: cu * ux - cv * uz, z: cu * uz + cv * ux,
+          yaw: Math.atan2(-uz, ux)
+        };
+      }
+    }
+    return best;
+  }
   function loadNycBuildingModels(root) {
     if (!THREE.GLTFLoader) return;
     const station = R.station || { x: 0, z: 0 };
-    const picks = [];
+    const cands = [];
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
       const dx = b.ox - station.x, dz = b.oz - station.z;
       if (dx * dx + dz * dz > 300 * 300) continue;
       if (b.w < 8 || b.d < 8) continue;
-      picks.push({ b: b, a: b.w * b.d });
+      cands.push(b);
     }
-    picks.sort(function (p, q) { return q.a - p.a; });
-    // at most two buildings per model and ten in all: each GLB is downloaded
-    // and parsed once, so the phone is not asked to parse 30 MB ten times
+    // the approved models' own proportions (width / height and depth / height):
+    // a model only goes on a building whose size suits it, so its walls and
+    // windows are not stretched into a flat or a pulled-up sheet. Each GLB is
+    // downloaded and parsed once and only light ones are used, so the phone is
+    // never asked to parse the 10 MB models
+    const models = [
+      { name: 'brick-apartment-building', asp: [0.79, 0.61], fams: [1, 2], cap: 4 },
+      { name: 'new-york-city-building', asp: [0.40, 0.46], fams: [0, 1, 2, 3, 4], cap: 2 }
+    ];
+    const used = {};
     const byName = {};
-    let total = 0;
-    for (let i = 0; i < picks.length && total < 4; i++) {
-      const b = picks[i].b;
-      // two light models only, so the phone never has to parse the 10 MB GLBs
-      const name = (b.fam === 1 || b.fam === 2) ? 'brick-apartment-building' : 'new-york-city-building';
-      const list = byName[name] || (byName[name] = []);
-      if (list.length >= 2) continue;
-      list.push(b);
-      total++;
+    for (let m = 0; m < models.length; m++) {
+      const md = models[m];
+      const list = [];
+      for (let i = 0; i < cands.length; i++) {
+        const b = cands[i];
+        if (used[b.id] || md.fams.indexOf(b.fam) < 0) continue;
+        // both ways round: a model can be set turned a quarter on the footprint
+        const e1 = Math.abs(Math.log((b.w / b.h) / md.asp[0])) + Math.abs(Math.log((b.d / b.h) / md.asp[1]));
+        const e2 = Math.abs(Math.log((b.d / b.h) / md.asp[0])) + Math.abs(Math.log((b.w / b.h) / md.asp[1]));
+        const s = Math.min(e1, e2);
+        if (s > 0.85) continue;
+        list.push({ b: b, s: s });
+      }
+      list.sort(function (p, q) { return p.s - q.s; });
+      const take = list.slice(0, md.cap).map(function (x) { return x.b; });
+      take.forEach(function (b) { used[b.id] = 1; });
+      if (take.length) byName[md.name] = take;
     }
     const loader = new THREE.GLTFLoader();
     const base = 'models/nyc/';
@@ -3908,21 +3957,24 @@
         obj.position.set(-bctr.x, -box.min.y, -bctr.z);
         obj.updateMatrixWorld(true);
         const placements = bs.map(function (b) {
-          // the scale is applied in the model's own axes before the quarter
-          // turn, so a turned model swaps which side fills the footprint width
-          const rot = (b.w >= b.d) === (bsz.x >= bsz.z) ? 0 : Math.PI / 2;
+          const ob = ringOBB(b.ring);
+          if (!ob) return null;
+          // the scale is applied in the model's own axes before the turn, so a
+          // model whose long side is the other way round is turned a quarter
+          let yaw = ob.yaw, w = ob.w, d = ob.d;
+          if ((w >= d) !== (bsz.x >= bsz.z)) { yaw += Math.PI / 2; const t = w; w = d; d = t; }
           const baseG = typeof b.ground === 'number' ? b.ground : worldGroundY(b.ox, b.oz);
           const dg = b.door && typeof b.door.dg === 'number' ? b.door.dg : baseG;
           // the foot of the model reaches the lowest ground the prism reaches
           // and its top sits just over the prism roof, so no prism shows through
           const gy = Math.min(dg, baseG);
           return {
-            x: b.ox, y: gy, z: b.oz, yaw: rot,
-            sx: ((rot ? b.d : b.w) * 1.03) / bsz.x,
+            x: ob.x, y: gy, z: ob.z, yaw: yaw,
+            sx: (w * 1.03) / bsz.x,
             sy: ((baseG + b.h * 1.02) - gy) / size.y,
-            sz: ((rot ? b.w : b.d) * 1.03) / bsz.z
+            sz: (d * 1.03) / bsz.z
           };
-        });
+        }).filter(function (p) { return !!p; });
         const groups = mergeModelParts(obj, placements);
         addGroupMeshes(R.root, groups, 'nyc-building-model-' + name);
         freeModelSource(obj);
