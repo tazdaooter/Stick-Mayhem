@@ -2614,10 +2614,9 @@
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
     loadStreetModels(root);
-    // the approved building models (models/nyc/*.glb): they replace the clay
-    // prism of the biggest real footprints near the station, fitted to the
-    // building's own footprint and height
-    loadNycBuildingModels(root);
+    // the approved building models (models/nyc/*.glb) are loaded after the
+    // station below, so "the biggest footprints near the station" is the real
+    // station
 
     // night lights (street lamps and lit windows), shown after dusk
     const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
@@ -2629,6 +2628,9 @@
 
     // the train station: everyone spawns at it (player + bots)
     buildStation(root, clayMat, G, onAnyRoad);
+    // the approved building models (models/nyc/*.glb) on the biggest real
+    // footprints near the station, fitted to the footprint, height and turn
+    loadNycBuildingModels(root);
     // the job board and the ATM stand beside the station canopy
     if (global.RPShops) { try { global.RPShops.addStationTargets(R.station); } catch (_) {} }
 
