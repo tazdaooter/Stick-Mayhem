@@ -225,6 +225,8 @@
     const amberM = new THREE.MeshBasicMaterial({ color: 0xd88a1a });
     const L = def.len, W = def.wid, H = def.hgt, R = def.wheelR;
     const st = def.style;
+    // draw-call pass: every box that shares a material is merged into one mesh
+    const boxMeshes = [];
     const box = (mat, w, h, l, x, y, z, ry, rz, rx) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat);
       m.position.set(x || 0, y || 0, z || 0);
@@ -232,6 +234,7 @@
       if (ry) m.rotation.y = ry;
       if (rz) m.rotation.z = rz;
       g.add(m);
+      boxMeshes.push(m);
       return m;
     };
     const wheelbase = L * (st === 'truck' ? 0.62 : 0.60);
@@ -374,6 +377,10 @@
     }
     // the code-built parts are only the placeholder: the real downloaded
     // GLB model replaces them the moment it arrives
+    // draw-call pass: the body boxes merge into one mesh per material
+    if (boxMeshes.length > 1 && typeof mergeStaticMeshes === 'function') {
+      mergeStaticMeshes(boxMeshes);
+    }
     const placeholder = g.children.slice();
     const headGlow = new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.28, depthWrite: false });
     const beamL = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.5, 12, 1, true), headGlow);

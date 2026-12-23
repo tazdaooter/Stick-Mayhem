@@ -2076,10 +2076,10 @@
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=92"></script>
 <script src="rp-world.js?v=3"></script>
-<script src="rp-inventory.js?v=22"></script>
+<script src="rp-inventory.js?v=23"></script>
 <script src="rp-shops.js?v=5"></script>
 <script src="rp-phone.js?v=18"></script>
-<script src="rp-cars.js?v=8"></script>
+<script src="rp-cars.js?v=9"></script>
 <script src="rp-life.js?v=6"></script>
 <script>
 
@@ -3218,6 +3218,206 @@ function makeOutlinedPart(parent, w, h, d, x, y, z, col, rx = 0, ry = 0, rz = 0,
   }
   parent.add(mesh);
   return mesh;
+}
+
+// ---------------------------------------------------------------------------
+// Draw-call pass: guns, watches, clothes and cars are built from dozens of
+// small boxes. Merge every static part that shares a material into one mesh,
+// and every outline into one line set — the same picture, far fewer draws.
+// ---------------------------------------------------------------------------
+function mergeMatSignature(m) {
+  if (!m) return '';
+  return [
+    m.type,
+    m.color ? m.color.getHexString() : '',
+    m.map ? m.map.uuid : '',
+    m.emissive ? m.emissive.getHexString() : '',
+    m.transparent ? (m.opacity === undefined ? 1 : m.opacity) : 0,
+    m.depthWrite === false ? 0 : 1,
+    m.side || 0,
+    m.blending === undefined ? 1 : m.blending,
+    m.skinning ? 1 : 0,
+    m.vertexColors ? 1 : 0
+  ].join('|');
+}
+
+// Bakes a list of { geo, matrix } into one BufferGeometry in a single space.
+function mergeGeometryItems(items, lineOnly) {
+  if (!items || !items.length) return null;
+  let total = 0, useUv = !lineOnly, useNormal = !lineOnly;
+  const parts = [];
+  for (let i = 0; i < items.length; i++) {
+    const src = items[i].geo;
+    if (!src || !src.attributes || !src.attributes.position) return null;
+    const g = src.index ? src.toNonIndexed() : src;
+    const p = g.attributes.position;
+    if (!p) return null;
+    if (!lineOnly && !g.attributes.uv) useUv = false;
+    if (!lineOnly && !g.attributes.normal) useNormal = false;
+    parts.push({ p, n: g.attributes.normal, uv: g.attributes.uv, m: items[i].matrix, count: p.count });
+    total += p.count;
+  }
+  if (!total) return null;
+  const pos = new Float32Array(total * 3);
+  const nor = useNormal ? new Float32Array(total * 3) : null;
+  const uv = useUv ? new Float32Array(total * 2) : null;
+  const v = new THREE.Vector3();
+  const nm = new THREE.Matrix3();
+  let o = 0;
+  for (let k = 0; k < parts.length; k++) {
+    const part = parts[k];
+    if (nor) nm.getNormalMatrix(part.m);
+    for (let i = 0; i < part.count; i++) {
+      v.fromBufferAttribute(part.p, i).applyMatrix4(part.m);
+      pos[o * 3] = v.x; pos[o * 3 + 1] = v.y; pos[o * 3 + 2] = v.z;
+      if (nor && part.n) {
+        v.fromBufferAttribute(part.n, i).applyMatrix3(nm).normalize();
+        nor[o * 3] = v.x; nor[o * 3 + 1] = v.y; nor[o * 3 + 2] = v.z;
+      }
+      if (uv && part.uv) {
+        uv[o * 2] = part.uv.getX(i);
+        uv[o * 2 + 1] = part.uv.getY(i);
+      }
+      o++;
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  if (nor) out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.computeBoundingSphere();
+  out.computeBoundingBox();
+  return out;
+}
+
+// rows: [{ mesh, matrix }] where matrix puts the mesh's geometry in anchor
+// space. One merged mesh per material goes under anchor; the old meshes leave
+// the tree, and their outline lines merge into one line set per line material.
+function mergeMeshRows(rows, anchor) {
+  const added = [], removed = [];
+  if (!rows || rows.length < 2 || !anchor) return { added, removed };
+  const buckets = new Map();
+  for (let i = 0; i < rows.length; i++) {
+    const m = rows[i].mesh, matrix = rows[i].matrix;
+    if (!m || !m.isMesh || m.isSkinnedMesh || !m.geometry || !m.material) continue;
+    if (m.userData && m.userData.noMerge) continue;
+    const key = mergeMatSignature(m.material);
+    let b = buckets.get(key);
+    if (!b) { b = { mat: m.material, items: [], meshes: [], lines: [] }; buckets.set(key, b); }
+    b.items.push({ geo: m.geometry, matrix });
+    b.meshes.push(m);
+    for (let j = 0; j < m.children.length; j++) {
+      const k = m.children[j];
+      if ((k.isLineSegments || k.isLine) && k.geometry) {
+        k.updateMatrix();
+        b.lines.push({
+          geo: k.geometry,
+          matrix: new THREE.Matrix4().multiplyMatrices(matrix, k.matrix),
+          mat: k.material
+        });
+      }
+    }
+  }
+  const ok = [];
+  buckets.forEach((b) => {
+    if (b.meshes.length < 2) return;
+    const geo = mergeGeometryItems(b.items, false);
+    if (!geo) return;
+    b.geo = geo;
+    ok.push(b);
+  });
+  if (!ok.length) return { added, removed };
+  // outline lines of the merged meshes become one line set per line material
+  const lineRows = [];
+  for (const b of ok) for (const row of b.lines) lineRows.push(row);
+  const lineBuckets = new Map();
+  for (const row of lineRows) {
+    let lb = lineBuckets.get(row.mat);
+    if (!lb) { lb = []; lineBuckets.set(row.mat, lb); }
+    lb.push({ geo: row.geo, matrix: row.matrix });
+  }
+  lineBuckets.forEach((list, mat) => {
+    if (!list.length) return;
+    const lgeo = mergeGeometryItems(list, true);
+    if (!lgeo) return;
+    const ls = new THREE.LineSegments(lgeo, mat);
+    anchor.add(ls);
+    added.push(ls);
+  });
+  for (const b of ok) {
+    const mesh = new THREE.Mesh(b.geo, b.mat);
+    const ud0 = b.meshes[0].userData;
+    if (ud0) {
+      if (ud0.watchRole) mesh.userData.watchRole = ud0.watchRole;
+      if (ud0.isWristPart) mesh.userData.isWristPart = true;
+    }
+    anchor.add(mesh);
+    added.push(mesh);
+    for (const m of b.meshes) {
+      if (m.parent) m.parent.remove(m);
+      removed.push(m);
+    }
+  }
+  return { added, removed };
+}
+
+// Merges meshes that share one parent, baking each child's own transform.
+function mergeStaticMeshes(list) {
+  const added = [], removed = [];
+  if (!list || list.length < 2) return { added, removed };
+  const parent = list[0].parent;
+  if (!parent) return { added, removed };
+  const rows = [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m || !m.isMesh || m.parent !== parent) continue;
+    m.updateMatrix();
+    rows.push({ mesh: m, matrix: m.matrix.clone() });
+  }
+  return mergeMeshRows(rows, parent);
+}
+
+// Merges a whole rig (a weapon model, a wrist watch) into a few draws. The
+// magazine and pump groups keep moving: they are merged inside themselves.
+function mergeRigParts(root) {
+  if (!root || typeof THREE === 'undefined') return;
+  root.updateMatrixWorld(true);
+  const anchors = [];
+  if (root.userData) {
+    if (root.userData.magPivot) anchors.push(root.userData.magPivot);
+    if (root.userData.pump) anchors.push(root.userData.pump);
+  }
+  root.traverse((o) => {
+    if (o !== root && o.userData && o.userData.mergeAnchor && anchors.indexOf(o) < 0) anchors.push(o);
+  });
+  const mergeScope = (anchor) => {
+    const invAnc = new THREE.Matrix4().copy(anchor.matrixWorld).invert();
+    const rows = [];
+    const walk = (node, visible) => {
+      const kids = node.children;
+      for (let i = 0; i < kids.length; i++) {
+        const c = kids[i];
+        const vis = visible && c.visible !== false;
+        if (c !== anchor && anchors.indexOf(c) >= 0) continue;
+        if (c.isMesh && !c.isSkinnedMesh && c.geometry && c.material && vis) {
+          let leaf = true;
+          for (let j = 0; j < c.children.length; j++) {
+            const k = c.children[j];
+            if (k.visible !== false && !(k.isLineSegments || k.isLine)) { leaf = false; break; }
+          }
+          if (leaf && !(c.userData && (c.userData.noMerge || c.userData.keepSeparate))) {
+            rows.push({ mesh: c, matrix: new THREE.Matrix4().multiplyMatrices(invAnc, c.matrixWorld) });
+            continue;
+          }
+        }
+        walk(c, vis);
+      }
+    };
+    walk(anchor, anchor.visible !== false);
+    if (rows.length > 1) mergeMeshRows(rows, anchor);
+  };
+  mergeScope(root);
+  for (const a of anchors) mergeScope(a);
 }
 
 const stickMatCache = {};
@@ -9471,6 +9671,8 @@ function setCharacterWeapon(d, weaponId, skinId = null, attachCode = null) {
   // the attachments saved for that gun (a bare gun unless one is set)
   applyWeaponAttachmentsToModel(d.gunMesh, weaponId, attachCode);
   applyWeaponSkinToModel(d.gunMesh, resolvedSkin);
+  // draw-call pass: the gun's parts merge into one mesh per material
+  mergeRigParts(d.gunMesh);
   d.gunMesh.scale.setScalar(0.92);
   d.gunMesh.rotation.y = Math.PI;
   d.gunHolder.add(d.gunMesh);
@@ -10983,6 +11185,8 @@ function spawnGroundLootWeapon(caseGroup, weaponId, rarityIndex, towardPos = nul
       o.material = m;
     });
   }
+  // draw-call pass: the loot gun's parts merge into one mesh per material
+  mergeRigParts(model);
   group.add(model);
 
   // Center the spawned gun on the pickup group so the prompt sits over the
@@ -11095,6 +11299,8 @@ function spawnDroppedWeaponAt(x, y, z, weaponId, rarityIndex, dirX, dirZ, ownerK
       o.material = m;
     });
   }
+  // draw-call pass: the dropped gun's parts merge into one mesh per material
+  mergeRigParts(model);
   group.add(model);
   group.position.set(0, 0, 0);
   mapWorldGroup.add(group);
@@ -18618,6 +18824,8 @@ function buildWristGrappleModel() {
   g.traverse((o) => { if (o.isMesh) o.userData.isWristPart = true; });
   watchModels.push(g);
   applyWatchSkinToModel(g, getWeaponSkin('watch'));
+  // draw-call pass: the watch's 24 parts merge into one mesh per finish
+  mergeRigParts(g);
   return g;
 }
 
@@ -18706,6 +18914,8 @@ function buildOuterWristWatchModel() {
   g.traverse((o) => { if (o.isMesh) o.userData.isWristPart = true; });
   watchModels.push(g);
   applyWatchSkinToModel(g, getWeaponSkin('watch'));
+  // draw-call pass: the watch's 24 parts merge into one mesh per finish
+  mergeRigParts(g);
   return g;
 }
 
@@ -22730,6 +22940,8 @@ function applyEquippedWeaponToRig(resetAmmo = true, skinOverride = null, skipGta
     builtRig.userData.playerHeld = true;
     applyWeaponAttachmentsToModel(builtRig, spec.id);
     applyWeaponSkinToModel(builtRig, skinId);
+    // draw-call pass: the view gun's parts merge into one mesh per material
+    mergeRigParts(builtRig);
     attachStandaloneWeaponModel(builtRig);
     // Pistols sit in the fingers like the knives: move the gun rig so its grip
     // lands on the right hand's finger wrap point, instead of back at the wrist.
@@ -26074,6 +26286,29 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.006, 0.01, 8, 16), clothMat(ankleCol), 0, -S.legLower * 0.83, 0, Math.PI * 0.5);
       });
     }
+  }
+
+  // Draw-call pass: clothing pieces that share a parent (torso, each arm, each
+  // leg) and a colour merge into one mesh each — a full outfit is a handful of
+  // draws instead of forty.
+  if (d.extras.length > 1) {
+    const byParent = new Map();
+    for (const m of d.extras) {
+      if (!m || !m.isMesh || !m.parent || m.children.length) continue;
+      let arr = byParent.get(m.parent);
+      if (!arr) { arr = []; byParent.set(m.parent, arr); }
+      arr.push(m);
+    }
+    byParent.forEach((arr) => {
+      if (arr.length < 2) return;
+      const res = mergeStaticMeshes(arr);
+      if (!res || !res.removed.length) return;
+      for (const m of res.removed) {
+        const i = d.extras.indexOf(m);
+        if (i >= 0) d.extras.splice(i, 1);
+      }
+      for (const a of res.added) d.extras.push(a);
+    });
   }
 
   // New pieces must use the same layer as the body, so your own camera never draws them.

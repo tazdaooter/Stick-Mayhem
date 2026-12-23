@@ -1229,8 +1229,8 @@
     const lidMat = new THREE.MeshLambertMaterial({ color: 0x22362a });
     const geo = new THREE.BoxGeometry(1.9, 1.25, 1.05);
     const lidGeo = new THREE.BoxGeometry(2.0, 0.12, 1.15);
-    let placed = 0;
-    for (let i = 0; i < st.streets.length && placed < 70; i++) {
+    const spots = [];
+    for (let i = 0; i < st.streets.length && spots.length < 70; i++) {
       const s = st.streets[i];
       const pts = s.pts || [];
       if (pts.length < 2) continue;
@@ -1257,18 +1257,40 @@
         if (onBr) continue;
       } catch (_) { continue; }
       const y = (typeof NYCRolePlay.supportY === 'function' && NYCRolePlay.supportY(x, z)) || 0;
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y + 0.63, z);
-      m.rotation.y = Math.atan2(dx, dz);
-      const lid = new THREE.Mesh(lidGeo, lidMat);
-      lid.position.set(0, 0.68, 0);
-      m.add(lid);
-      group.add(m);
-      const boxId = 'd' + placed;
+      spots.push({ x: x, y: y, z: z, yaw: Math.atan2(dx, dz) });
+      const boxId = 'd' + (spots.length - 1);
       addBoxTarget(x, z, 'DUMPSTER', function () {
         API.openBox('DUMPSTER', 'SHARED · DRAG WHAT YOU WANT IN OR OUT', null, 'dumpster', boxId);
       });
-      placed++;
+    }
+    const placed = spots.length;
+    if (placed) {
+      // draw-call pass: every dumpster body and lid in two instanced draws
+      const bodyIM = new THREE.InstancedMesh(geo, mat, placed);
+      const lidIM = new THREE.InstancedMesh(lidGeo, lidMat, placed);
+      bodyIM.name = 'rp-dumpster-body';
+      lidIM.name = 'rp-dumpster-lid';
+      bodyIM.frustumCulled = false;
+      lidIM.frustumCulled = false;
+      const m4 = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const up = new THREE.Vector3(0, 1, 0);
+      const p = new THREE.Vector3();
+      const one = new THREE.Vector3(1, 1, 1);
+      for (let i = 0; i < placed; i++) {
+        const s = spots[i];
+        q.setFromAxisAngle(up, s.yaw);
+        p.set(s.x, s.y + 0.63, s.z);
+        m4.compose(p, q, one);
+        bodyIM.setMatrixAt(i, m4);
+        p.set(s.x, s.y + 0.63 + 0.68, s.z);
+        m4.compose(p, q, one);
+        lidIM.setMatrixAt(i, m4);
+      }
+      bodyIM.instanceMatrix.needsUpdate = true;
+      lidIM.instanceMatrix.needsUpdate = true;
+      group.add(bodyIM);
+      group.add(lidIM);
     }
     mapWorldGroup.add(group);
     RP.dumpstersPlaced = placed;
