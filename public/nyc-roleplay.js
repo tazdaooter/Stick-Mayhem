@@ -3856,14 +3856,10 @@
     // and parsed once, so the phone is not asked to parse 30 MB ten times
     const byName = {};
     let total = 0;
-    for (let i = 0; i < picks.length && total < 10; i++) {
+    for (let i = 0; i < picks.length && total < 4; i++) {
       const b = picks[i].b;
-      let name;
-      if (b.h >= 32) name = i % 2 ? 'flatiron-building' : 'new-york-midtown-avenue';
-      else if (b.fam === 4) name = 'new-york-city-building';
-      else if (b.fam === 3) name = 'downtown-storefront-row';
-      else if (b.fam === 0 || b.fam === 2) name = i % 2 ? 'brick-apartment-building' : 'new-york-brownstone-street';
-      else name = i % 2 ? 'new-york-city-building' : 'brick-apartment-building';
+      // two light models only, so the phone never has to parse the 10 MB GLBs
+      const name = (b.fam === 1 || b.fam === 2) ? 'brick-apartment-building' : 'new-york-city-building';
       const list = byName[name] || (byName[name] = []);
       if (list.length >= 2) continue;
       list.push(b);
