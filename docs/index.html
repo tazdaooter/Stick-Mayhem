@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261223-04" />
+<meta name="sm-build" content="20261223-05" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -2074,7 +2074,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=105"></script>
+<script src="nyc-roleplay.js?v=106"></script>
 <script src="rp-world.js?v=3"></script>
 <script src="rp-inventory.js?v=23"></script>
 <script src="rp-shops.js?v=5"></script>
@@ -8608,7 +8608,7 @@ function applyGtaModeBody(d, dt) {
     // a little gravity on every step: the hips sink with the weight of the
     // landing (more dip) and the torso tips into it, then she lifts through
     // the flight beat
-    pelvisY = 0.945 - dip * (0.075 * speedFactor + 0.02 * runBlend);
+    pelvisY = 0.945 - dip * (0.090 * speedFactor + 0.026 * runBlend);
     leanX = 0.04 + 0.10 * speedFactor + 0.04 * runScale +
       THREE.MathUtils.clamp((d.gtaAccel || 0) * 0.012, -0.09, 0.13) +
       0.07 * Math.max(0, pushNow);
@@ -8616,7 +8616,7 @@ function applyGtaModeBody(d, dt) {
     bodyZ = 0.03 * Math.max(0, pushNow) + 0.012 * speedFactor + 0.006 * runScale;
     leanZ = THREE.MathUtils.clamp(-sideSpeed * 0.02, -0.14, 0.14) +
       THREE.MathUtils.clamp((d.gtaTurnRate || 0) * 0.07, -0.12, 0.12);
-    torsoPitch = 0.02 + 0.05 * speedFactor + 0.02 * runScale + 0.03 * dip * speedFactor;
+    torsoPitch = 0.02 + 0.05 * speedFactor + 0.02 * runScale + 0.038 * dip * speedFactor;
     torsoYaw = -s * 0.10 * runScale;
     torsoRoll = THREE.MathUtils.clamp(sideSpeed * 0.008, -0.05, 0.05) +
       Math.sin(2 * Math.PI * u) * 0.03 * runScale;

@@ -488,14 +488,21 @@ class RpWorld {
     this.broadcast("drops", { list: w.drops });
     this.save(false);
   }
+  // where a player is right now: the room's own live player state when the
+  // client has sent one (the saved bundle's position is only from the last
+  // save, so a hand-over next to the other player used to read as TOO FAR)
   playerPos(key) {
     const s = (this.room.rpStore || {})[key] || {};
     const sid = this.sessionOf(key);
-    const pl = sid && this.room.state.players.get(sid);
+    const pl = sid && this.room.state && this.room.state.players ? this.room.state.players.get(sid) : null;
+    const seen = !!(sid && this.room.lastStateAt && this.room.lastStateAt.get(sid));
+    if (pl && seen && typeof pl.x === "number" && isFinite(pl.x) && typeof pl.z === "number" && isFinite(pl.z)) {
+      return { x: pl.x, y: (typeof pl.y === "number" && isFinite(pl.y)) ? pl.y : 0, z: pl.z };
+    }
     return {
       x: typeof s.x === "number" ? s.x : (pl ? pl.x : 0),
       y: typeof s.y === "number" ? s.y : 0,
-      z: typeof s.z === "number" ? s.z : 0
+      z: typeof s.z === "number" ? s.z : (pl ? pl.z : 0)
     };
   }
 

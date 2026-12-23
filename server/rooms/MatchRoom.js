@@ -449,7 +449,21 @@ export class MatchRoom extends Room {
     // every player who joins is recorded with their player ID (the device ID)
     // and the name they play under, guest or signed in
     accounts.recordJoin(auth ? auth.account : "", deviceId, player.name, this.roomId);
-    client.userData = { name: player.name, joinedAt: Date.now(), rpKey: deviceId || "" };
+    // two tabs on one device share the device ID: when a session of the same
+    // device is already in the Role Play room, this one keeps its own bundle
+    // (its own inventory and cash), so a pass between the two is a real hand
+    // over from one player to the other instead of the same bundle
+    let rpKey = deviceId || "";
+    if (rpKey && this.persistent) {
+      const list = Array.from(this.clients || []);
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (!c || c === client || !c.userData) continue;
+        const k = String(c.userData.rpKey || "");
+        if (k === rpKey || k.indexOf(rpKey + "#") === 0) { rpKey = rpKey + "#" + client.sessionId; break; }
+      }
+    }
+    client.userData = { name: player.name, joinedAt: Date.now(), rpKey: rpKey };
     this.lastStateAt.set(client.sessionId, 0);
     if (!this.hostId) this.hostId = client.sessionId;
     this.state.hostId = this.hostId;
