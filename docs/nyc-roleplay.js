@@ -2140,6 +2140,28 @@
               }
             }
           }
+          // the cornice: a stone/trim band overhanging the top of the street
+          // wall, the parapet line every older building carries
+          if (el >= 4.0) {
+            const cornC = mixc(col, trim, 0.45);
+            db.box(G2.plain, mx2 + enx * 0.16, gy + h - 0.34, mz2 + enz * 0.16, el + 0.16, 0.34, 0.42, wyaw, cornC);
+          }
+          // fire escapes on the older brick walk-ups: iron landings and rails
+          // on the street face, one or two floors up
+          if ((fam === 0 || fam === 2) && h >= 10 && h <= 26 && el >= 6.0 && brng() < 0.34) {
+            const iron = rgb(0x3a3d40);
+            const feFl = Math.min(2, bld.floors - 1);
+            for (let f = 1; f <= feFl; f++) {
+              const yy = gy + f * 3.1 + 0.35;
+              const s0 = el * 0.5;
+              const fx2 = a[0] + ux * s0 + enx * 0.42, fz2 = a[1] + uz * s0 + enz * 0.42;
+              db.box(G2.plain, fx2, yy, fz2, 2.6, 0.08, 0.85, wyaw, iron);
+              db.box(G2.plain, fx2 + enx * 0.42, yy + 0.52, fz2 + enz * 0.42, 2.6, 0.06, 0.06, wyaw, iron);
+              for (let b2 = -1; b2 <= 1; b2 += 2) {
+                db.box(G2.plain, fx2 + ux * b2 * 1.3, yy + 0.28, fz2 + uz * b2 * 1.3, 0.06, 0.56, 0.85, wyaw, iron);
+              }
+            }
+          }
         }
       }
       // roof: water tank and bulkhead, only on a spot that is truly on the roof
