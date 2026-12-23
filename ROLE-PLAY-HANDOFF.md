@@ -5,6 +5,14 @@ Rules of the house: **commit and push every pass**, mirror `public/` → `docs/`
 
 Companion file in this repo: `ROLE-PLAY-IDEAS.md` — every idea the user dictated, numbered, with rulings. (The same list also lived at `/scratchpad/role-play-ideas.md` in the chat that built phase 1; a new chat cannot see that scratchpad, so this repo copy is the one to read.)
 
+## Clothes workbench + catalog (commit 7a7bc8c — verified live)
+
+- `public/rp-clothes-wb.js` **v3**: open the game page with the hash **`index.html#clothes`** (a hash, not a query — the build-stamp refresh keeps `location.hash` but drops the query). It builds the game's own rig with `buildCharacterRig`, on the CUSTOMIZE preview's lights + camera numbers, dresses it with `dressCharacter`, lists every `CLOTHES_SLOTS` item per slot (NONE + one chip per variant), has FRONT / SIDE / BACK / TURN views, drag to orbit, wheel to zoom, and three live knobs over `d.extras` (SCALE = uniform ×(1+THICK) on x/z, THICK = shell push off the body, LIFT = y), plus RESET (puts each piece back on its own numbers before dropping the base). `window.__clothes_wb = { model, look, WB, orbit, tweak }` is the handle for evals. `character-viewer.html` has the **CLOTHES** button that opens the bench in a full-screen iframe (`#clothes-frame`, `index.html#clothes`) and a CLOSE button; same-origin, so `contentDocument` / `contentWindow` work from the parent page.
+- The catalog is now **128 items**: shirt 41, pants 31, shoes 23, hat 15, back 14, face 4. All 128 were dressed through `dressCharacter` in one live eval on v3: **0 errors, 0 zero-piece items**, inside 1.5 s.
+- New piece in this pass: **`monogramshorts`** (`MONOGRAM SHORTS`) — purple satin shorts, dark waistband + gold bar, cream drawstring, gold hem piping, all-over monogram diamonds down each leg via `limbMono`, colours `CD.purple` / `CD.purpleDark` / `CD.cream` / `C.ggGold`; viewmodel leg colour added in `legColors` / `kneeColors`. Checked front, side and back on the bench.
+- Knob check on the live bench (v3): base scale 1.000 → SCALE 1.080 + THICK 0.040 = **1.1232** on the pieces → RESET back to **1.000** with labels 1.000 / 0.000 / 0.000.
+- Screenshots: `clothes-workbench-on-the-phone-the-jacket-on-the-rig.jpg`, `monogram-shorts-on-the-rig-front-view.jpg`, `monogram-shorts-on-the-rig-side-view.jpg`, `monogram-shorts-on-the-rig-back-view.jpg`, `black-box-hoodie-on-the-rig-side-view-after-reset.jpg` (paths given in the chat that made them).
+
 ## Phases 4–7 shipped (commit fcb3b18): the RP modules
 
 Each system is its own file; index.html only has the script tags (`?v=`), a few `animate()` lines, the HUD buttons `#btn-phone` / `#btn-emote`, `RPWorld.attach(room, live)` in `SMNet.connect`, and `RP_SMOKE.pose(d, dt)` inside `applyGtaModeBody` before `syncSkinnedCharacter`.
