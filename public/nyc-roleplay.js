@@ -5723,8 +5723,12 @@
   }
   function blocksAt(x, z, feetY, radius) {
     if (!R.active || state.activeMode !== 'role-play') return false;
-    if (R.interior) { /* interior rooms are above ground: subway never in the way */ }
-    else if (global.RPSubway && global.RPSubway.blocksAt && global.RPSubway.blocksAt(x, z, feetY, radius)) return true;
+    if (!R.interior && global.RPSubway && global.RPSubway.blocksAt) {
+      if (global.RPSubway.blocksAt(x, z, feetY, radius)) return true;
+      // underground in the subway: only the subway's own walls and trains
+      // stop her, never the city's above-ground building footprints overhead
+      if (global.RPSubway.inSubway && global.RPSubway.inSubway(x, z, feetY)) return false;
+    }
     const r = radius || 0.42;
     const rr = r * 0.5;
     if (R.interior) return insideHitObstacle(x, z, rr);
