@@ -3741,7 +3741,7 @@
         const m = new THREE.Matrix4().compose(
           new THREE.Vector3(pl.x, pl.y, pl.z),
           new THREE.Quaternion().setFromEuler(new THREE.Euler(0, pl.yaw || 0, 0)),
-          new THREE.Vector3(pl.s || 1, pl.s || 1, pl.s || 1)
+          new THREE.Vector3(pl.sx || pl.s || 1, pl.sy || pl.s || 1, pl.sz || pl.s || 1)
         );
         const mm = new THREE.Matrix4().multiplyMatrices(m, o.matrixWorld);
         const nm = new THREE.Matrix3().getNormalMatrix(mm);
@@ -3852,11 +3852,11 @@
       picks.push({ b: b, a: b.w * b.d });
     }
     picks.sort(function (p, q) { return q.a - p.a; });
-    picks.length = Math.min(picks.length, 18);
-    if (!picks.length) return;
-    const loader = new THREE.GLTFLoader();
-    const base = 'models/nyc/';
-    for (let i = 0; i < picks.length; i++) {
+    // at most two buildings per model and ten in all: each GLB is downloaded
+    // and parsed once, so the phone is not asked to parse 30 MB ten times
+    const byName = {};
+    let total = 0;
+    for (let i = 0; i < picks.length && total < 10; i++) {
       const b = picks[i].b;
       let name;
       if (b.h >= 32) name = i % 2 ? 'flatiron-building' : 'new-york-midtown-avenue';
@@ -3864,6 +3864,15 @@
       else if (b.fam === 3) name = 'downtown-storefront-row';
       else if (b.fam === 0 || b.fam === 2) name = i % 2 ? 'brick-apartment-building' : 'new-york-brownstone-street';
       else name = i % 2 ? 'new-york-city-building' : 'brick-apartment-building';
+      const list = byName[name] || (byName[name] = []);
+      if (list.length >= 2) continue;
+      list.push(b);
+      total++;
+    }
+    const loader = new THREE.GLTFLoader();
+    const base = 'models/nyc/';
+    Object.keys(byName).forEach(function (name) {
+      const bs = byName[name];
       loader.load(base + name + '.glb', function (gltf) {
         if (!R.active || !R.root) return;
         const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
@@ -3872,23 +3881,24 @@
         obj.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(obj);
         const size = new THREE.Vector3(); box.getSize(size);
-        if (size.x < 0.01 || size.z < 0.01 || size.y < 0.01) return;
-        const rot = (b.w >= b.d) === (size.x >= size.z) ? 0 : Math.PI / 2;
-        const fx = rot ? size.z : size.x, fz = rot ? size.x : size.z;
-        const sx = (b.w * 1.03) / fx, sz = (b.d * 1.03) / fz, sy = (b.h * 1.02) / size.y;
         const ctr = new THREE.Vector3(); box.getCenter(ctr);
-        const gy = b.door && typeof b.door.dg === 'number' ? b.door.dg : (b.ground || worldGroundY(b.ox, b.oz));
+        if (size.x < 0.01 || size.z < 0.01 || size.y < 0.01) return;
+        // base centre on the origin, then fit each footprint with its own scale
         obj.position.set(-ctr.x, -box.min.y, -ctr.z);
-        const wrap = new THREE.Group();
-        wrap.add(obj);
-        wrap.position.set(b.ox, gy, b.oz);
-        wrap.rotation.y = rot;
-        wrap.scale.set(sx, sy, sz);
-        wrap.updateMatrixWorld(true);
-        const groups = mergeModelParts(wrap, [{ x: 0, y: 0, z: 0, yaw: 0, s: 1 }]);
+        obj.updateMatrixWorld(true);
+        const placements = bs.map(function (b) {
+          const rot = (b.w >= b.d) === (size.x >= size.z) ? 0 : Math.PI / 2;
+          const fx = rot ? size.z : size.x, fz = rot ? size.x : size.z;
+          const gy = b.door && typeof b.door.dg === 'number' ? b.door.dg : (b.ground || worldGroundY(b.ox, b.oz));
+          return {
+            x: b.ox, y: gy, z: b.oz, yaw: rot,
+            sx: (b.w * 1.03) / fx, sy: (b.h * 1.02) / size.y, sz: (b.d * 1.03) / fz
+          };
+        });
+        const groups = mergeModelParts(obj, placements);
         addGroupMeshes(R.root, groups, 'nyc-building-model-' + name);
       }, undefined, function () {});
-    }
+    });
   }
 
   // ---- the physical doors: one instanced animated wood panel per real door ---
