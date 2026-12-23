@@ -2395,12 +2395,17 @@
       R.doorList.push(bld);
     });
     // the far city beyond the slice: real textured blocks (faint in the haze)
-    // so the map edge reads as the city going on, never a cut-off world
+    // so the map edge reads as the city going on, never a cut-off world.
+    // They are scenery with no collider, so every one of them stands outside
+    // the walk edge: a block inside the map is a wall she walks straight
+    // through, sitting randomly in the middle of a real street.
     const farRng = makeRng(hashStr('far-city'));
     for (let i = 0; i < 150; i++) {
-      const ang = farRng() * Math.PI * 2;
-      const rad = 700 + farRng() * 380;
-      const fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
+      const side = i % 4;
+      const out = EDGE + 36 + farRng() * 340;
+      const along = (farRng() * 2 - 1) * (EDGE + 120);
+      const fx = side < 2 ? along : (side === 2 ? -out : out);
+      const fz = side < 2 ? (side === 0 ? -out : out) : along;
       const fw = 16 + farRng() * 22, fd = 16 + farRng() * 22;
       const fh = 18 + farRng() * farRng() * 95;
       const rot = farRng() * 1.2 - 0.6;
