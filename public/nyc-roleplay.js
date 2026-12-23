@@ -465,6 +465,7 @@
       // cheap street-furniture shapes: the same clay silhouette at a third of
       // the triangles (a street tree was 224 tris, now 102; a cab 432, now 190)
       slim: makeSoftGeo(2, 6, 0.55, 0.85),
+      trunk: makeSoftGeo(3, 6, 0.6, 0.85),
       round: makeSoftGeo(4, 6, 0.92, 0.92),
       puff: makeSoftGeo(3, 5, 0.92, 0.92),
       cup: makeSoftGeo(4, 6, 0.45, 0.45)
@@ -2300,7 +2301,7 @@
     function addTree(x, z, s) {
       const gy = worldGroundY(x, z) + 0.18;
       R.treeSpots.push({ x: x, z: z });
-      pb.box(G2.slim, x, gy - 0.1, z, 0.42 * s, 3.1 * s, 0.42 * s, 0, trunkCol);
+      pb.box(G2.trunk, x, gy - 0.1, z, 0.42 * s, 3.1 * s, 0.42 * s, 0, trunkCol);
       const c1 = treeCols[(Math.abs(Math.round(x * 7 + z * 3)) % treeCols.length)] || treeCols[0];
       pb.add(G2.round, x, gy + 4.0 * s, z, 1.75 * s, 1.9 * s, 1.75 * s, 0, c1);
       pb.add(G2.puff, x + 0.6 * s, gy + 5.2 * s, z + 0.25 * s, 1.1 * s, 1.15 * s, 1.1 * s, 0, c1);
