@@ -111,7 +111,7 @@
   const S = {
     built: false, root: null, R: null, NY: null,
     stations: [], route: null, trains: [], chunks: [], groups: [],
-    holes: [], floors: [], ramps: [], ceils: [], cols: [], entranceCols: [], corridors: [],
+    holes: [], floors: [], ramps: [], ceils: [], cols: [], entranceCols: [], corridors: [], corridorRoutes: [],
     signs: [], boards: [], stripMaps: [], entSigns: [],
     riding: null, playerInSub: false, time: 0, tick: 0, lastBoard: -1,
     hud: null, speech: { busy: false, scope: '', text: '', at: 0, cool: {} },
@@ -721,7 +721,7 @@
   }
   function startBuild(R) {
     S.R = R; S.NY = global.NYCRolePlay; NY = S.NY;
-    S.holes = []; S.stations = []; S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = []; S.corridors = [];
+    S.holes = []; S.stations = []; S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = []; S.corridors = []; S.corridorRoutes = [];
     S.built = false;
     const frames = computeStationFrames();
     // store the station local frames for the city press and for the holes
@@ -2264,6 +2264,7 @@
       const wpts = routeToHall(i);
       es.ent._corr = { P0: es.P0, dir: es.stairDir };
       connectors.push({ ent: es.ent, wpts: wpts });
+      S.corridorRoutes.push({ st: st, pts: wpts });
     }
     // corridor pieces (floors, ceilings, lights) first, walls after so every
     // piece can cut the walls of every other at junctions
@@ -2469,6 +2470,7 @@
     for (let i = 0; i < st.entrances.length; i++) {
       const ent = st.entrances[i];
       if (!ent._bottom) continue;
+      if (ent._corr) continue; // far corridor stairs stay open (no gate pinch)
       const b = ent._bottom;
       const cr = ent._corr;
       const rdx = cr ? cr.dir.x : b.dx, rdz = cr ? cr.dir.z : b.dz;
@@ -3816,7 +3818,7 @@
     if (S.trainMat) { try { S.trainMat.dispose(); } catch (_) {} }
     S.built = false; S.root = null;
     S.trains = []; S.chunks = []; S.groups = []; S.boards = []; S.edges = [];
-    S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = []; S.corridors = [];
+    S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = []; S.corridors = []; S.corridorRoutes = [];
     S.carMeshes = []; S.stripMaps = []; S.entMats = []; S.holes = []; S.halls = [];
     S.riding = null; S.playerStation = null; S.prompt = null;
     S.speech = { queue: [], saying: null, curScope: '', busy: false, cool: {} };
