@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261222-15" />
+<meta name="sm-build" content="20261223-01" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -23125,7 +23125,7 @@ const CLOTHES_SLOTS = {
     'purplejeans', 'trackpants', 'jordanshorts',
     'blackjeans', 'baggyjeans', 'sweatpants', 'cargoblack', 'denimshorts', 'shadowtrack',
     'joggers', 'workpants', 'skatejeans', 'sweatshorts', 'rippedblack', 'cargoshorts', 'parachute',
-    'wheatcargo', 'redtrack', 'bluebaggy', 'greencargo', 'pinkjeans'],
+    'wheatcargo', 'redtrack', 'bluebaggy', 'greencargo', 'pinkjeans', 'monogramshorts'],
   shoes: ['sneakers', 'boots', 'hightops', 'chunky', 'slides',
     'courtshoes', 'loafers', 'oblique',
     'jumpred', 'jumpwhite', 'jumpgrey', 'jump11', 'jump4',
@@ -23190,7 +23190,7 @@ const CLOTHES_LABELS = {
   redtee: 'TOMATO GRAPHIC TEE', orangevarsity: 'ORANGE VARSITY JACKET', bluepuffer: 'ROYAL BLUE PUFFER',
   yellowjersey: 'YELLOW STREETBALL JERSEY',
   wheatcargo: 'WHEAT CARGO PANTS', redtrack: 'RED TRACK PANTS', bluebaggy: 'ROYAL BAGGY JEANS',
-  greencargo: 'OLIVE CARGO JOGGERS', pinkjeans: 'WASHED PINK JEANS',
+  greencargo: 'OLIVE CARGO JOGGERS', pinkjeans: 'WASHED PINK JEANS', monogramshorts: 'MONOGRAM SHORTS',
   wheatboot: 'WHEAT WORK BOOTS', orangefoam: 'ORANGE FOAM RUNNERS', bluecourt: 'ROYAL BLUE HIGH-TOPS',
   redslides: 'RED SLIDES', purplegum: 'PURPLE GUM-SOLE LOWS',
   greencap: 'GREEN SNAPBACK', creambeanie: 'CREAM BEANIE', purplepack: 'PURPLE BACKPACK'
@@ -26107,6 +26107,24 @@ function dressCharacter(character, look) {
       });
     }
 
+    if (L.pants === 'monogramshorts') {
+      // MONOGRAM SHORTS: purple satin monogram shorts — dark waistband with a
+      // gold bar, cream drawstring, all-over monogram diamonds down each leg
+      // and gold piping round the hem.
+      blHips(CD.purple, CD.purpleDark, 0.125, 0.018);
+      addBand(d.bodyRig, 0.132, 0.05, clothMat(CD.purpleDark), 0.10, 2.6);
+      add(d.bodyRig, new THREE.BoxGeometry(0.05, 0.03, 0.02), clothMat(C.ggGold), 0, 0.105, 0.126);
+      [-0.035, 0.035].forEach((x) => add(d.bodyRig, new THREE.BoxGeometry(0.014, 0.11, 0.014), clothMat(CD.cream), x, 0.07, 0.125));
+      [-0.085, 0.085].forEach((x) => blPocket(x, 0.02, 0, 0.075, 0.08, CD.purpleDark));
+      blShorts(CD.purple, null, 0.026, 0.62);
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        limbMono(l.rootPivot, S.legUpper * 0.6, S.legRadius + 0.028, 0.002, clothMat(CD.cream), clothMat(CD.purpleLight));
+        add(l.rootPivot, new THREE.TorusGeometry(S.legRadius + 0.03, 0.012, 8, 18), clothMat(C.ggGold), 0, -S.legUpper * 0.62, 0, Math.PI * 0.5);
+        add(l.rootPivot, new THREE.BoxGeometry(0.012, S.legUpper * 0.5, 0.016), clothMat(CD.purpleDark), side * (S.legRadius + 0.028), -S.legUpper * 0.3, 0);
+      });
+    }
+
     if (L.shoes === 'wheatboot') {
       // WHEAT WORK BOOTS: wheat nubuck work boots up to the ankle on a dark
       // lugged sole, with a toe cap, padded collar and dark laces.
@@ -26396,7 +26414,7 @@ function dressViewModel(look) {
     rulzpants: C.rulz, wreathjeans: C.wreathDenim,
     purplejeans: C.purpleJeans, trackpants: C.starBlack, jordanshorts: C.jordanRed,
     wheatcargo: 0xc9a566, redtrack: 0xc8232c, bluebaggy: 0x2a55c8,
-    greencargo: 0x5e6b3a, pinkjeans: 0xf0b9cc
+    greencargo: 0x5e6b3a, pinkjeans: 0xf0b9cc, monogramshorts: 0x6f45c4
   };
   const kneeColors = {
     cargo: C.pantsTrim, tactical: C.tacticalPad, sagging: C.saggingTrim,
@@ -26404,7 +26422,7 @@ function dressViewModel(look) {
     rulzpants: C.rulzStripe, wreathjeans: C.wreathStitch,
     purplejeans: C.purpleWash, trackpants: C.starWhite, jordanshorts: C.jordanWhite,
     wheatcargo: 0x9a7a40, redtrack: 0xf2f0ea, bluebaggy: 0x18306e,
-    greencargo: 0x3c4525, pinkjeans: 0xd98aa8
+    greencargo: 0x3c4525, pinkjeans: 0xd98aa8, monogramshorts: 0x3f2470
   };
   const legColor = legColors[L.pants] || skinBody;
   const kneeColor = kneeColors[L.pants] || skinTrim;
@@ -34718,6 +34736,7 @@ if (window.visualViewport) {
   try { window.visualViewport.addEventListener('resize', () => { applyHudRelativePositions(); }); } catch (_) {}
 }
 </script>
+<script src="rp-clothes-wb.js?v=1"></script>
 <!-- a cached game page (Safari keeps the old HTML for minutes after a push)
      checks the live copy for a newer build stamp and refreshes itself once -->
 <script>
