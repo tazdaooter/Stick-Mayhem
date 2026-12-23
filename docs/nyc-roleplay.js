@@ -3773,17 +3773,24 @@
     if (!THREE.GLTFLoader) return;
     const station = R.station || { x: 0, z: 0 };
     const sets = [
-      { name: 'street-lamp', path: 'assets/city-lights/models/street_lamp_01/street_lamp_01_1k.gltf', spots: R.lampSpots, cap: 10, scale: 1.0, maxR: 260 },
-      { name: 'trash-can', path: 'assets/city-lights/models/metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 14, scale: 1.0, maxR: 9999 },
-      { name: 'bench', path: 'assets/city-lights/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 10, scale: 1.0, maxR: 9999 },
-      { name: 'planter', path: 'assets/city-lights/models/planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 6, scale: 0.85, maxR: 240 },
-      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 8, scale: 1.0, maxR: 240, off: 0.95 },
-      { name: 'crate', path: 'assets/city-lights/models/wooden_crate_01/wooden_crate_01_1k.gltf', spots: R.trashSpots, stride: 3, cap: 8, scale: 0.8, maxR: 9999, off: 1.15 }
+      { name: 'street-lamp', baked: 'street_lamp_01', file: 'street_lamp_01/street_lamp_01_1k.gltf', spots: R.lampSpots, cap: 10, scale: 1.0, maxR: 260 },
+      { name: 'trash-can', baked: 'metal_trash_can', file: 'metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 14, scale: 1.0, maxR: 9999 },
+      { name: 'bench', baked: 'painted_wooden_bench', file: 'painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 10, scale: 1.0, maxR: 9999 },
+      { name: 'planter', baked: 'planter_box_01', file: 'planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 6, scale: 0.85, maxR: 240 },
+      { name: 'shrub', baked: 'shrub_03', file: 'shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 8, scale: 1.0, maxR: 240, off: 0.95 },
+      { name: 'crate', baked: 'wooden_crate_01', file: 'wooden_crate_01/wooden_crate_01_1k.gltf', spots: R.trashSpots, stride: 3, cap: 8, scale: 0.8, maxR: 9999, off: 1.15 }
     ];
+    const base = 'assets/city-lights/models/';
     const loader = new THREE.GLTFLoader();
-    sets.forEach(function (s) {
+    // one model at a time: six GLTFs parsed together (1K photos + full meshes)
+    // blow the phone's memory, so each one is parsed, merged and freed before
+    // the next one is fetched
+    let qi = 0;
+    function nextModel() {
+      if (qi >= sets.length) return;
+      const s = sets[qi++];
       const src = s.spots || [];
-      if (!src.length) return;
+      if (!src.length) { nextModel(); return; }
       const picks = [];
       const stride = s.stride || 1;
       for (let i = 0; i < src.length; i += stride) {
@@ -3793,27 +3800,35 @@
         picks.push(p);
         if (picks.length >= s.cap) break;
       }
-      if (!picks.length) return;
-      loader.load(s.path, function (gltf) {
-        if (!R.active || !R.root) return;
-        const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
-        if (!obj) return;
-        smallModelMaps(obj);
-        const placements = picks.map(function (p) {
-          const yaw = p.yaw || 0;
-          const ox = s.off ? Math.cos(yaw) * s.off : 0;
-          const oz = s.off ? -Math.sin(yaw) * s.off : 0;
-          return {
-            x: p.x + ox,
-            y: worldGroundY(p.x + ox, p.z + oz) + streetTopAt(p.x + ox, p.z + oz),
-            z: p.z + oz, yaw: yaw, s: s.scale || 1
-          };
-        });
-        const groups = mergeModelParts(obj, placements);
-        addGroupMeshes(R.root, groups, 'nyc-model-' + s.name);
-        freeModelSource(obj);
-      }, undefined, function () {});
-    });
+      if (!picks.length) { nextModel(); return; }
+      const onGltf = function (gltf) {
+        if (R.active && R.root) {
+          const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (obj) {
+            smallModelMaps(obj);
+            const placements = picks.map(function (p) {
+              const yaw = p.yaw || 0;
+              const ox = s.off ? Math.cos(yaw) * s.off : 0;
+              const oz = s.off ? -Math.sin(yaw) * s.off : 0;
+              return {
+                x: p.x + ox,
+                y: worldGroundY(p.x + ox, p.z + oz) + streetTopAt(p.x + ox, p.z + oz),
+                z: p.z + oz, yaw: yaw, s: s.scale || 1
+              };
+            });
+            const groups = mergeModelParts(obj, placements);
+            addGroupMeshes(R.root, groups, 'nyc-model-' + s.name);
+            freeModelSource(obj);
+          }
+        }
+        setTimeout(nextModel, 50);
+      };
+      // the runner-baked 512 px file first, the original glTF as the fallback
+      loader.load(base + 'baked/' + s.baked + '.glb', onGltf, undefined, function () {
+        loader.load(base + s.file, onGltf, undefined, function () { setTimeout(nextModel, 50); });
+      });
+    }
+    nextModel();
   }
 
   function addGroupMeshes(root, groups, name) {
@@ -3876,12 +3891,15 @@
         obj.position.set(-ctr.x, -box.min.y, -ctr.z);
         obj.updateMatrixWorld(true);
         const placements = bs.map(function (b) {
+          // the scale is applied in the model's own axes before the quarter
+          // turn, so a turned model swaps which side fills the footprint width
           const rot = (b.w >= b.d) === (size.x >= size.z) ? 0 : Math.PI / 2;
-          const fx = rot ? size.z : size.x, fz = rot ? size.x : size.z;
           const gy = b.door && typeof b.door.dg === 'number' ? b.door.dg : (b.ground || worldGroundY(b.ox, b.oz));
           return {
             x: b.ox, y: gy, z: b.oz, yaw: rot,
-            sx: (b.w * 1.03) / fx, sy: (b.h * 1.02) / size.y, sz: (b.d * 1.03) / fz
+            sx: ((rot ? b.d : b.w) * 1.03) / size.x,
+            sy: (b.h * 1.02) / size.y,
+            sz: ((rot ? b.w : b.d) * 1.03) / size.z
           };
         });
         const groups = mergeModelParts(obj, placements);

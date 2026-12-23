@@ -1,7 +1,7 @@
-// Bake the approved New York building GLBs into game-ready files:
-// dedup + prune + flatten + weld, simplify the meshes and shrink every texture
-// to 512 px (JPEG, or PNG when the texture needs its alpha channel).
-// Runs on a build machine (GitHub Actions), never on the phone.
+// Bake the approved New York building GLBs and the street furniture GLTFs into
+// game-ready files: dedup + prune + flatten + weld, simplify the meshes and
+// shrink every texture to 512 px (JPEG, or PNG when the texture needs its
+// alpha channel). Runs on a build machine (GitHub Actions), never on the phone.
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune, flatten, weld, simplify, textureCompress } from '@gltf-transform/functions';
@@ -10,12 +10,7 @@ import sharp from 'sharp';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SRC = 'public/models/nyc';
-const OUT = path.join(SRC, 'baked');
-fs.mkdirSync(OUT, { recursive: true });
-
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
-const files = fs.readdirSync(SRC).filter((f) => f.endsWith('.glb'));
 
 function stats(doc) {
   const root = doc.getRoot();
@@ -37,8 +32,16 @@ function stats(doc) {
   };
 }
 
-for (const file of files) {
-  const inPath = path.join(SRC, file);
+function dirSize(p) {
+  const st = fs.statSync(p);
+  if (!st.isDirectory()) return st.size;
+  let n = 0;
+  for (const f of fs.readdirSync(p)) n += dirSize(path.join(p, f));
+  return n;
+}
+
+async function bake(inPath, outPath, ratio, label) {
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const doc = await io.read(inPath);
   const before = stats(doc);
   await doc.transform(
@@ -46,7 +49,7 @@ for (const file of files) {
     prune(),
     flatten(),
     weld(),
-    simplify({ simplifier: MeshoptSimplifier, ratio: 0.35, error: 0.005 }),
+    simplify({ simplifier: MeshoptSimplifier, ratio, error: 0.005 }),
     textureCompress({ encoder: sharp, targetFormat: 'jpeg', resize: [512, 512], quality: 78 }),
     prune()
   );
@@ -62,12 +65,27 @@ for (const file of files) {
       .toBuffer();
     tex.setImage(new Uint8Array(out)).setMimeType('image/png');
   }
-  const outPath = path.join(OUT, file);
   await io.write(outPath, doc);
   const after = stats(doc);
-  const inMb = fs.statSync(inPath).size / 1048576;
-  const outMb = fs.statSync(outPath).size / 1048576;
-  console.log(`${file}: ${inMb.toFixed(1)} MB -> ${outMb.toFixed(1)} MB | ` +
+  const inKb = dirSize(path.dirname(inPath)) / 1024;
+  const outKb = fs.statSync(outPath).size / 1024;
+  console.log(`${label}: ${inKb.toFixed(0)} KB -> ${outKb.toFixed(0)} KB | ` +
     `ext[${before.ext}] meshes ${before.meshes}->${after.meshes} prims ${before.prims}->${after.prims} ` +
     `verts ${before.verts}->${after.verts} tris ${before.tris}->${after.tris} tex ${before.tex}->${after.tex}`);
+}
+
+// 1. the approved New York building GLBs: public/models/nyc/<name>.glb
+const NYC = 'public/models/nyc';
+for (const file of fs.readdirSync(NYC).filter((f) => f.endsWith('.glb'))) {
+  await bake(path.join(NYC, file), path.join(NYC, 'baked', file), 0.35, file);
+}
+
+// 2. the approved street furniture GLTFs: public/assets/city-lights/models/<dir>/<dir>_1k.gltf
+// (1K textures + full meshes are too heavy to decode on the phone several times)
+const STREET = 'public/assets/city-lights/models';
+for (const d of fs.readdirSync(STREET, { withFileTypes: true })) {
+  if (!d.isDirectory() || d.name === 'baked') continue;
+  const gltf = path.join(STREET, d.name, d.name + '_1k.gltf');
+  if (!fs.existsSync(gltf)) continue;
+  await bake(gltf, path.join(STREET, 'baked', d.name + '.glb'), 0.6, 'street/' + d.name + '.gltf');
 }
