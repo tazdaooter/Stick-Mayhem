@@ -3862,7 +3862,7 @@
     const base = 'models/nyc/';
     Object.keys(byName).forEach(function (name) {
       const bs = byName[name];
-      loader.load(base + name + '.glb', function (gltf) {
+      const onGltf = function (gltf) {
         if (!R.active || !R.root) return;
         const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
         if (!obj) return;
@@ -3887,7 +3887,11 @@
         const groups = mergeModelParts(obj, placements);
         addGroupMeshes(R.root, groups, 'nyc-building-model-' + name);
         freeModelSource(obj);
-      }, undefined, function () {});
+      };
+      // the baked file first (runner-baked dedup/simplify/512 px), original as fallback
+      loader.load(base + 'baked/' + name + '.glb', onGltf, undefined, function () {
+        loader.load(base + name + '.glb', onGltf, undefined, function () {});
+      });
     });
   }
 
