@@ -1757,8 +1757,8 @@
     landBank(landRect, 1);                      // the map edge, facing out
     waterOuter.forEach(function (r) { landBank(r, -1); });   // the real banks, facing the water
     waterIslands.forEach(function (r) { landTop(r, []); landBank(r, 1); });
-    const landMeshGeo = lb.geo();
-    addTiled(root, landMeshGeo, clayMat, 'nyc-land', 300);
+    // the land is tiled below, after the bridge sides have joined the same
+    // builder (the land and the bridge sides are one clay layer)
 
     // exact hills
     const HG = R.HG || 6.0, cw = Math.ceil(EDGE * 2 / HG);
@@ -1827,7 +1827,12 @@
     // and the painted markings are separate meshes, each with the right surface
     // the crowd for the railings and the sign atlas: the road, sidewalk and
     // paint meshes, and the bridge sides (girders + parapets) beneath them
-    const sbWalk = new Build(), sbRoad = new Build(), sbMark = new Build(), sbEdge = new Build();
+    // the clay layers share one builder per cull distance: the land and the
+    // bridge sides are one tiled layer, and the road paint, the real doors and
+    // the street life are one tiled layer — one clay draw call per tile, with
+    // the same vertices they were built with (no copy, no extra memory)
+    const clayFarB = new Build();
+    const sbWalk = new Build(), sbRoad = new Build(), sbMark = clayFarB, sbEdge = lb;
     const steelC = rgb(0x70767c), parapetC = rgb(0x9a958a);
     const roadCol = texes[0] ? [0.92, 0.92, 0.92] : rgb(PAL.road);
     const walkCol = texes[1] ? [0.97, 0.95, 0.93] : rgb(PAL.sidewalk);
@@ -2025,8 +2030,8 @@
     });
     addTiled(root, sbWalk.geo(), walkMat, 'nyc-sidewalks', 300);
     addTiled(root, sbRoad.geo(), roadMat, 'nyc-roads', 300);
-    addTiled(root, sbMark.geo(), clayMat, 'nyc-road-marks', 300);
-    addTiled(root, sbEdge.geo(), clayMat, 'nyc-bridge-sides', 300);
+    // the land and the bridge sides (both clay) are one tiled layer
+    addTiled(root, lb.geo(), clayMat, 'nyc-land', 300);
 
     // every bridge span is already pushed above, on the very same subdivided
     // vertices the street ribbon lifts its deck hump on
@@ -2034,7 +2039,10 @@
     // buildings: real textured prisms (one mesh per facade family), colliders
     // for the game
     const gbList = [new Build(), new Build(), new Build(), new Build(), new Build()];
-    const gbRoof = new Build(), db = new Build(), signB = new Build(), doorFaceB = new Build();
+    const gbRoof = new Build(), signB = new Build(), doorFaceB = new Build();
+    // the real doors are clay: they go into the clay builder of the road paint
+    // and the street life (one tiled layer for the three of them)
+    const db = clayFarB;
     const stPts = [];
     rawStreets.forEach(function (st) {
       for (let i = 0; i < st.pts.length; i++) stPts.push({ x: st.pts[i][0], z: st.pts[i][1], name: st.name, w: st.w });
@@ -2380,7 +2388,6 @@
     }
     addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 300);
     addTiled(root, signB.geo(), signMat, 'nyc-shop-signs', 300);
-    addTiled(root, db.geo(), clayMat, 'nyc-doors', 300);
     if (doorFaceB.v > 0) {
       addTiled(root, doorFaceB.geo(), R.doorMat || clayMat, 'nyc-door-faces', 300);
     }
@@ -2388,8 +2395,9 @@
     // one instanced mesh for the whole city, the one you walk through swings in
     buildDoorPanels(root);
 
-    // street life: trees, hydrants, lamps, yellow cabs
-    const pb = new Build();
+    // street life: trees, hydrants, lamps, yellow cabs — built into the clay
+    // builder of the road paint and the doors, so the three are one tiled layer
+    const pb = clayFarB;
     const treeCols = PAL.tree.map(rgb), trunkCol = rgb(PAL.trunk);
     function addTree(x, z, s) {
       const gy = worldGroundY(x, z) + 0.18;
@@ -2868,10 +2876,8 @@
         if (sigB.v > 0) addTiled(root, sigB.geo(), sMat, 'nyc-street-signs', 300);
       }
     }
+    // the road paint, the real doors and the street life, one tiled clay layer
     addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300);
-    // the clay layers (land + bridge sides, and road paint + doors + street
-    // life) join into one tiled layer each: one clay draw call per tile
-    mergeClayTiles();
     // real street furniture models (the CC0 Poly Haven sets already in the
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
@@ -4012,98 +4018,6 @@
       if (m.visible !== vis) m.visible = vis;
     }
   }
-  // The clay layers — the land and the bridge sides, and the road paint, the
-  // real doors and the street life — all wear the same clay material, so the
-  // tile meshes of one cull distance join into one mesh per tile: five clay
-  // draw calls per tile become two. The vertex buffers are joined once and
-  // every tile shares them, exactly as the separate layers did, so the memory
-  // is the same and the triangles stay in the tiles they were built in.
-  function mergeClayTiles() {
-    const list = R.tiles, clay = R.clayMat, root = R.root;
-    if (!list || !list.length || !clay || !root) return;
-    const sets = new Map();
-    for (let i = 0; i < list.length; i++) {
-      const m = list[i], c = m.userData.cull, g = m.geometry;
-      if (!c || m.material !== clay || !g || !g.attributes.position || !g.index) continue;
-      const key = (c.far || 0) + '';
-      let S = sets.get(key);
-      if (!S) { S = { far: c.far || 0, layers: new Map(), meshes: [] }; sets.set(key, S); }
-      S.meshes.push(m);
-      const pos = g.attributes.position;
-      let L = S.layers.get(pos);
-      if (!L) { L = { pos: pos, nor: g.attributes.normal, col: g.attributes.color, tiles: [] }; S.layers.set(pos, L); }
-      L.tiles.push(m);
-    }
-    sets.forEach(function (S) {
-      if (S.layers.size < 2) return;
-      // one buffer for the whole set: every layer's vertices one after another
-      const layers = [];
-      let nv = 0;
-      S.layers.forEach(function (L) { layers.push(L); nv += L.pos.count; });
-      const p = new Float32Array(nv * 3), n = new Float32Array(nv * 3), c = new Float32Array(nv * 3);
-      let o = 0;
-      for (let i = 0; i < layers.length; i++) {
-        const L = layers[i], cnt = L.pos.count;
-        p.set(L.pos.array.subarray(0, cnt * 3), o * 3);
-        if (L.nor) n.set(L.nor.array.subarray(0, cnt * 3), o * 3);
-        if (L.col) c.set(L.col.array.subarray(0, cnt * 3), o * 3);
-        else for (let k = 0; k < cnt * 3; k++) c[o * 3 + k] = 1;
-        L.off = o;
-        o += cnt;
-      }
-      const posAttr = new THREE.BufferAttribute(p, 3);
-      const norAttr = new THREE.BufferAttribute(n, 3);
-      const colAttr = new THREE.BufferAttribute(c, 3);
-      // every triangle goes into its own 300 m tile again, shifted into the
-      // joined buffer
-      const T = 300;
-      const maps = new Map();
-      for (let i = 0; i < layers.length; i++) {
-        const L = layers[i], off = L.off;
-        for (let k = 0; k < L.tiles.length; k++) {
-          const idx = L.tiles[k].geometry.index.array;
-          for (let t = 0; t + 2 < idx.length; t += 3) {
-            const a = idx[t] + off, b = idx[t + 1] + off, d = idx[t + 2] + off;
-            const mx = (p[a * 3] + p[b * 3] + p[d * 3]) / 3, mz = (p[a * 3 + 2] + p[b * 3 + 2] + p[d * 3 + 2]) / 3;
-            const key = Math.floor(mx / T) + ',' + Math.floor(mz / T);
-            let G = maps.get(key);
-            if (!G) { G = { i: [], minX: 1e9, minY: 1e9, minZ: 1e9, maxX: -1e9, maxY: -1e9, maxZ: -1e9 }; maps.set(key, G); }
-            G.i.push(a, b, d);
-            for (let q = 0; q < 3; q++) {
-              const v = q === 0 ? a : q === 1 ? b : d;
-              const x = p[v * 3], y = p[v * 3 + 1], z = p[v * 3 + 2];
-              if (x < G.minX) G.minX = x; if (x > G.maxX) G.maxX = x;
-              if (y < G.minY) G.minY = y; if (y > G.maxY) G.maxY = y;
-              if (z < G.minZ) G.minZ = z; if (z > G.maxZ) G.maxZ = z;
-            }
-          }
-        }
-      }
-      // the old clay tile meshes go, the joined tiles take their place
-      for (let i = 0; i < S.meshes.length; i++) {
-        const m = S.meshes[i];
-        root.remove(m);
-        const k = list.indexOf(m);
-        if (k >= 0) list.splice(k, 1);
-        if (m.geometry && m.geometry.dispose) m.geometry.dispose();
-      }
-      maps.forEach(function (G) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', posAttr);
-        g.setAttribute('normal', norAttr);
-        g.setAttribute('color', colAttr);
-        g.setIndex(G.i);
-        const cx = (G.minX + G.maxX) / 2, cy = (G.minY + G.maxY) / 2, cz = (G.minZ + G.maxZ) / 2;
-        const r = 0.5 * Math.hypot(G.maxX - G.minX, G.maxY - G.minY, G.maxZ - G.minZ) + 0.5;
-        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
-        const m = new THREE.Mesh(g, clay);
-        m.name = 'nyc-clay';
-        m.userData.cull = { x: cx, z: cz, r: r, far: S.far };
-        root.add(m);
-        list.push(m);
-      });
-    });
-  }
 
   // ---- real street furniture from the repo's approved Poly Haven models ------
   // Every placement is merged into one geometry per material, so a whole run of
@@ -5243,8 +5157,25 @@
       tex.offset.set(0.1, 0.08);
       tex.repeat.set(0.33, 0.67);
     }
-    const geo = new THREE.BoxGeometry(0.96, 2.2, 0.07);
-    geo.translate(0.48, 1.1, 0);
+    // the panel is a plank 7 cm thick: from the street and from the room only
+    // its front and its back face are ever seen, so the 12-triangle box (4 edge
+    // strips nobody looks at) is two quads — the city's 2,375 panels are 9,500
+    // triangles instead of 28,500
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0, 0.035, 0.96, 0, 0.035, 0.96, 2.2, 0.035, 0, 2.2, 0.035,
+      0, 0, -0.035, 0.96, 0, -0.035, 0.96, 2.2, -0.035, 0, 2.2, -0.035
+    ], 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute([
+      0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+      0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1
+    ], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([
+      0, 0, 1, 0, 1, 1, 0, 1,
+      1, 0, 0, 0, 0, 1, 1, 1
+    ], 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]);
+    geo.computeBoundingSphere();
     const mat = new THREE.MeshLambertMaterial({ map: tex || null, color: tex ? 0xffffff : 0x6a523c });
     const inst = new THREE.InstancedMesh(geo, mat, list.length);
     inst.name = 'nyc-door-panels';
