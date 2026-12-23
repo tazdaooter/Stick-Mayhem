@@ -2666,12 +2666,17 @@
     const ix = -door.nx, iz = -door.nz;      // local +z: into the building
     const wx = door.x - door.nx * 0.12, wz = door.z - door.nz * 0.12;   // the wall line
     function ok(W, D) {
-      const pts = [[-W / 2, 0.1], [W / 2, 0.1], [-W / 2, D], [W / 2, D], [0, D], [-W / 2, D / 2], [W / 2, D / 2], [0, 0.1]];
+      // the front edge sits on the building's own street wall (the doorway is
+      // there); the sides and back must stay inside the footprint with a gap
+      // to the walls so the room never pokes out of the building
+      const pts = [[-W / 2, 0.02, false], [W / 2, 0.02, false], [-W / 2, D, true], [W / 2, D, true],
+        [0, D, true], [-W / 2, D / 2, true], [W / 2, D / 2, true], [0, 0.05, false]];
       for (let i = 0; i < pts.length; i++) {
         const u = pts[i][0], v = pts[i][1];
         const x = wx + tx * u + ix * v, z = wz + tz * u + iz * v;
         const ri = ringInfo(x, z, ring);
-        if (!ri.inside || ri.d < 0.18) return false;
+        if (!ri.inside) return false;
+        if (pts[i][2] && ri.d < 0.18) return false;
       }
       return true;
     }
