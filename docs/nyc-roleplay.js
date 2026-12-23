@@ -1441,8 +1441,8 @@
     // floor and interior painted wall — plus the drawn glass curtain wall, the
     // drawn ground grain, wood door, wood floor and ceiling photos
     const PBR_DIR = 'assets/city-lights/tex/';
-    const pbrNames = ['asphalt_04', 'concrete_pavers', 'wall_brick_001', 'brick_wall_04',
-      'brick_wall_12', 'wall_concrete_005', 'floor_concrete_03', 'floor_antislip', 'wall_painted_003'];
+    const pbrNames = ['asphalt_04', 'concrete_pavement', 'wall_brick_001', 'brick_wall_04',
+      'brick_wall_12', 'wall_concrete_005', 'floor_concrete_03', 'floor_antislip', 'wall_layers'];
     const pbrP = Promise.all(pbrNames.map(function (nm) {
       return Promise.all([
         texLoad(PBR_DIR + nm + '_diff.jpg', true),
