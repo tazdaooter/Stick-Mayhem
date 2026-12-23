@@ -2869,6 +2869,9 @@
       }
     }
     addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300);
+    // the clay layers (land + bridge sides, and road paint + doors + street
+    // life) join into one tiled layer each: one clay draw call per tile
+    mergeClayTiles();
     // real street furniture models (the CC0 Poly Haven sets already in the
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
@@ -4009,10 +4012,124 @@
       if (m.visible !== vis) m.visible = vis;
     }
   }
+  // The clay layers — the land and the bridge sides, and the road paint, the
+  // real doors and the street life — all wear the same clay material, so the
+  // tile meshes of one cull distance join into one mesh per tile: five clay
+  // draw calls per tile become two. The vertex buffers are joined once and
+  // every tile shares them, exactly as the separate layers did, so the memory
+  // is the same and the triangles stay in the tiles they were built in.
+  function mergeClayTiles() {
+    const list = R.tiles, clay = R.clayMat, root = R.root;
+    if (!list || !list.length || !clay || !root) return;
+    const sets = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i], c = m.userData.cull, g = m.geometry;
+      if (!c || m.material !== clay || !g || !g.attributes.position || !g.index) continue;
+      const key = (c.far || 0) + '';
+      let S = sets.get(key);
+      if (!S) { S = { far: c.far || 0, layers: new Map(), meshes: [] }; sets.set(key, S); }
+      S.meshes.push(m);
+      const pos = g.attributes.position;
+      let L = S.layers.get(pos.uuid);
+      if (!L) { L = { pos: pos, nor: g.attributes.normal, col: g.attributes.color, tiles: [] }; S.layers.set(pos.uuid, L); }
+      L.tiles.push(m);
+    }
+    sets.forEach(function (S) {
+      if (S.layers.size < 2) return;
+      // one buffer for the whole set: every layer's vertices one after another
+      const layers = [];
+      let nv = 0;
+      S.layers.forEach(function (L) { layers.push(L); nv += L.pos.count; });
+      const p = new Float32Array(nv * 3), n = new Float32Array(nv * 3), c = new Float32Array(nv * 3);
+      let o = 0;
+      for (let i = 0; i < layers.length; i++) {
+        const L = layers[i], cnt = L.pos.count;
+        p.set(L.pos.array.subarray(0, cnt * 3), o * 3);
+        if (L.nor) n.set(L.nor.array.subarray(0, cnt * 3), o * 3);
+        if (L.col) c.set(L.col.array.subarray(0, cnt * 3), o * 3);
+        else for (let k = 0; k < cnt * 3; k++) c[o * 3 + k] = 1;
+        L.off = o;
+        o += cnt;
+      }
+      const posAttr = new THREE.BufferAttribute(p, 3);
+      const norAttr = new THREE.BufferAttribute(n, 3);
+      const colAttr = new THREE.BufferAttribute(c, 3);
+      // every triangle goes into its own 300 m tile again, shifted into the
+      // joined buffer
+      const T = 300;
+      const maps = new Map();
+      for (let i = 0; i < layers.length; i++) {
+        const L = layers[i], off = L.off;
+        for (let k = 0; k < L.tiles.length; k++) {
+          const idx = L.tiles[k].geometry.index.array;
+          for (let t = 0; t + 2 < idx.length; t += 3) {
+            const a = idx[t] + off, b = idx[t + 1] + off, d = idx[t + 2] + off;
+            const mx = (p[a * 3] + p[b * 3] + p[d * 3]) / 3, mz = (p[a * 3 + 2] + p[b * 3 + 2] + p[d * 3 + 2]) / 3;
+            const key = Math.floor(mx / T) + ',' + Math.floor(mz / T);
+            let G = maps.get(key);
+            if (!G) { G = { i: [], minX: 1e9, minY: 1e9, minZ: 1e9, maxX: -1e9, maxY: -1e9, maxZ: -1e9 }; maps.set(key, G); }
+            G.i.push(a, b, d);
+            for (let q = 0; q < 3; q++) {
+              const v = q === 0 ? a : q === 1 ? b : d;
+              const x = p[v * 3], y = p[v * 3 + 1], z = p[v * 3 + 2];
+              if (x < G.minX) G.minX = x; if (x > G.maxX) G.maxX = x;
+              if (y < G.minY) G.minY = y; if (y > G.maxY) G.maxY = y;
+              if (z < G.minZ) G.minZ = z; if (z > G.maxZ) G.maxZ = z;
+            }
+          }
+        }
+      }
+      // the old clay tile meshes go, the joined tiles take their place
+      for (let i = 0; i < S.meshes.length; i++) {
+        const m = S.meshes[i];
+        root.remove(m);
+        const k = list.indexOf(m);
+        if (k >= 0) list.splice(k, 1);
+        if (m.geometry && m.geometry.dispose) m.geometry.dispose();
+      }
+      maps.forEach(function (G) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', posAttr);
+        g.setAttribute('normal', norAttr);
+        g.setAttribute('color', colAttr);
+        g.setIndex(G.i);
+        const cx = (G.minX + G.maxX) / 2, cy = (G.minY + G.maxY) / 2, cz = (G.minZ + G.maxZ) / 2;
+        const r = 0.5 * Math.hypot(G.maxX - G.minX, G.maxY - G.minY, G.maxZ - G.minZ) + 0.5;
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
+        const m = new THREE.Mesh(g, clay);
+        m.name = 'nyc-clay';
+        m.userData.cull = { x: cx, z: cz, r: r, far: S.far };
+        root.add(m);
+        list.push(m);
+      });
+    });
+  }
 
   // ---- real street furniture from the repo's approved Poly Haven models ------
   // Every placement is merged into one geometry per material, so a whole run of
   // lamps, benches, trash cans, planters or shrubs is a couple of draw calls.
+  // The building models go through the same merge: their materials are grouped
+  // by what shows in this city's light (the maps and the surface band) and each
+  // material's own colour is written into the vertices, so a model's 96
+  // materials become a few dozen meshes instead of one mesh per material.
+  function modelRoughBand(r) { return r === undefined ? undefined : (r < 0.3 ? 0.15 : (r < 0.65 ? 0.5 : 0.9)); }
+  function modelMetalBand(m) { return m === undefined ? undefined : (m < 0.25 ? 0 : (m < 0.65 ? 0.5 : 0.8)); }
+  function modelMatSig(mat) {
+    const rm = mat.roughness === undefined ? 1 : mat.roughness;
+    const mm = mat.metalness === undefined ? 1 : mat.metalness;
+    return [
+      mat.type || '',
+      mat.map ? mat.map.uuid : '',
+      mat.normalMap ? mat.normalMap.uuid : '',
+      mat.roughnessMap ? mat.roughnessMap.uuid : '',
+      mat.emissiveMap ? mat.emissiveMap.uuid : '',
+      modelMetalBand(mm), modelRoughBand(rm),
+      mat.emissive ? mat.emissive.getHexString() : '',
+      mat.alphaTest ? 1 : 0, mat.transparent ? 1 : 0,
+      mat.transparent ? Math.round((mat.opacity === undefined ? 1 : mat.opacity) * 100) : 100,
+      mat.side || 0, mat.clearcoat ? (mat.clearcoat < 0.6 ? 1 : 2) : 0
+    ].join('|');
+  }
   function mergeModelParts(obj, placements) {
     const groups = new Map();
     obj.updateMatrixWorld(true);
@@ -4023,6 +4140,7 @@
       const pl = placements[k];
       if (pl.cuts) for (let i = 0; i < pl.cuts.length; i++) cutMap.set(pl.cuts[i].node, pl.cuts[i]);
     }
+    let curCr = 1, curCg = 1, curCb = 1;
     function emitPoly(G, poly) {
       const base = G.v;
       for (let i = 0; i < poly.length; i++) {
@@ -4030,6 +4148,7 @@
         G.p.push(p[0], p[1], p[2]);
         G.n.push(p[3], p[4], p[5]);
         G.u.push(p[6], p[7]);
+        G.c.push(curCr, curCg, curCb);
         if (i >= 2) G.i.push(base, base + i - 1, base + i);
       }
       G.v += poly.length;
@@ -4058,9 +4177,19 @@
       const mat = Array.isArray(o.material) ? o.material[0] : o.material;
       if (!mat) return;
       const mname = mat.name || '';
-      const key = mat.uuid;
+      const key = modelMatSig(mat);
       let G = groups.get(key);
-      if (!G) { G = { mat: mat, p: new NumBuf(Float32Array), n: new NumBuf(Float32Array), u: new NumBuf(Float32Array), i: new NumBuf(Uint32Array), v: 0 }; groups.set(key, G); }
+      if (!G) {
+        G = {
+          mat: mat, rough: modelRoughBand(mat.roughness), metal: modelMetalBand(mat.metalness),
+          p: new NumBuf(Float32Array), n: new NumBuf(Float32Array), u: new NumBuf(Float32Array),
+          c: new NumBuf(Float32Array), i: new NumBuf(Uint32Array), v: 0, mul: false
+        };
+        groups.set(key, G);
+      }
+      const cr = mat.color ? mat.color.r : 1, cg = mat.color ? mat.color.g : 1, cb = mat.color ? mat.color.b : 1;
+      if (cr < 0.999 || cg < 0.999 || cb < 0.999) G.mul = true;
+      curCr = cr; curCg = cg; curCb = cb;
       let cut = null;
       if (cutMap.size) {
         let top = o;
@@ -4091,6 +4220,7 @@
             if (nor) { nv.fromBufferAttribute(nor, q).applyMatrix3(nm).normalize(); G.n.push(nv.x, nv.y, nv.z); }
             else G.n.push(0, 1, 0);
             if (uv) G.u.push(uv.getX(q), uv.getY(q));
+            G.c.push(curCr, curCg, curCb);
           }
           if (idx) { for (let q = 0; q < idx.count; q++) G.i.push(idx.getX(q) + base); }
           else { for (let q = 0; q < pos.count; q++) G.i.push(base + q); }
@@ -4126,6 +4256,7 @@
             G.p.push(V[i0], V[i0 + 1], V[i0 + 2], V[i1], V[i1 + 1], V[i1 + 2], V[i2], V[i2 + 1], V[i2 + 2]);
             G.n.push(V[i0 + 3], V[i0 + 4], V[i0 + 5], V[i1 + 3], V[i1 + 4], V[i1 + 5], V[i2 + 3], V[i2 + 4], V[i2 + 5]);
             G.u.push(V[i0 + 6], V[i0 + 7], V[i1 + 6], V[i1 + 7], V[i2 + 6], V[i2 + 7]);
+            G.c.push(curCr, curCg, curCb, curCr, curCg, curCb, curCr, curCg, curCb);
             const b0 = G.v;
             G.i.push(b0, b0 + 1, b0 + 2);
             G.v += 3;
@@ -4228,10 +4359,26 @@
       geo.setAttribute('position', new THREE.BufferAttribute(g.p.take(), 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(g.n.take(), 3));
       if (g.u.length === g.v * 2) geo.setAttribute('uv', new THREE.BufferAttribute(g.u.take(), 2));
+      // the group's materials keep their own colour in the vertices (3 bytes a
+      // vertex, normalized), so one mesh holds all the colours of the group
+      let tinted = false;
+      if (g.mul && g.c.length === g.v * 3) {
+        const cf = g.c.take();
+        const cb8 = new Uint8Array(cf.length);
+        for (let k = 0; k < cf.length; k++) {
+          const t = cf[k];
+          cb8[k] = t <= 0 ? 0 : (t >= 1 ? 255 : Math.round(t * 255));
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(cb8, 3, true));
+        tinted = true;
+      }
       geo.setIndex(new THREE.BufferAttribute(g.i.take(), 1));
       geo.computeBoundingSphere();
       const mat = g.mat.clone ? g.mat.clone() : g.mat;
-      mat.vertexColors = false;
+      mat.vertexColors = tinted;
+      if (tinted) mat.color.setRGB(1, 1, 1);
+      if (g.rough !== undefined) mat.roughness = g.rough;
+      if (g.metal !== undefined) mat.metalness = g.metal;
       mat.fog = true;
       if (mat.map) mat.map.anisotropy = 2;
       const mesh = new THREE.Mesh(geo, mat);
