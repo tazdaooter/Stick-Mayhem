@@ -144,12 +144,13 @@
       return tex;
     }).catch(function () { return null; });
   }
-  // a loaded model's 1K map drawn down to 512 px: the street furniture is
-  // small on the screen, the full 1K maps are wasted phone memory
-  function smallMap(tex) {
-    if (!tex || !tex.image || typeof tex.image.width !== 'number' || tex.image.width <= 512) return tex;
+  // a loaded model's 1K map drawn down to `size` px (512 unless asked): the
+  // street furniture is small on the screen, the full 1K maps are wasted phone
+  // memory, while the tall building models keep 1024 so their walls stay sharp
+  function smallMap(tex, size) {
+    const S = size || 512;
+    if (!tex || !tex.image || typeof tex.image.width !== 'number' || tex.image.width <= S) return tex;
     try {
-      const S = 512;
       const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
       cv.getContext('2d').drawImage(tex.image, 0, 0, S, S);
       const out = new THREE.CanvasTexture(cv);
@@ -169,7 +170,7 @@
       if (o.geometry && o.geometry.dispose) { try { o.geometry.dispose(); } catch (e) {} }
     });
   }
-  function smallModelMaps(obj) {
+  function smallModelMaps(obj, size) {
     const seen = new Set();
     obj.traverse(function (o) {
       if (!o.isMesh || !o.material) return;
@@ -180,7 +181,7 @@
         seen.add(m.uuid);
         const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap'];
         for (let k = 0; k < keys.length; k++) {
-          if (m[keys[k]]) m[keys[k]] = smallMap(m[keys[k]]);
+          if (m[keys[k]]) m[keys[k]] = smallMap(m[keys[k]], size);
         }
       }
     });
@@ -3932,7 +3933,7 @@
         if (!R.active || !R.root) return;
         const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
         if (!obj) return;
-        smallModelMaps(obj);
+        smallModelMaps(obj, 1024);
         obj.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(obj);
         const size = new THREE.Vector3(); box.getSize(size);

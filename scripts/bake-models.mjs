@@ -40,7 +40,7 @@ function dirSize(p) {
   return n;
 }
 
-async function bake(inPath, outPath, ratio, label) {
+async function bake(inPath, outPath, ratio, label, size, quality) {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const doc = await io.read(inPath);
   const before = stats(doc);
@@ -50,17 +50,17 @@ async function bake(inPath, outPath, ratio, label) {
     flatten(),
     weld(),
     simplify({ simplifier: MeshoptSimplifier, ratio, error: 0.005 }),
-    textureCompress({ encoder: sharp, targetFormat: 'jpeg', resize: [512, 512], quality: 78 }),
+    textureCompress({ encoder: sharp, targetFormat: 'jpeg', resize: [size, size], quality }),
     prune()
   );
   // textures that carry an alpha channel are skipped by the JPEG pass above
-  // (base colour with alpha mode MASK/BLEND): shrink them to a 512 PNG instead
+  // (base colour with alpha mode MASK/BLEND): shrink them to a PNG instead
   for (const tex of doc.getRoot().listTextures()) {
     if (tex.getMimeType() === 'image/jpeg') continue;
     const img = tex.getImage();
     if (!img || !img.length) continue;
     const out = await sharp(Buffer.from(img))
-      .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
+      .resize(size, size, { fit: 'inside', withoutEnlargement: true })
       .png({ compressionLevel: 9 })
       .toBuffer();
     tex.setImage(new Uint8Array(out)).setMimeType('image/png');
@@ -75,9 +75,11 @@ async function bake(inPath, outPath, ratio, label) {
 }
 
 // 1. the approved New York building GLBs: public/models/nyc/<name>.glb
+// (they stand 100 m tall right in front of the player, so their walls keep
+// 1024 px maps while the street furniture drops to 512)
 const NYC = 'public/models/nyc';
 for (const file of fs.readdirSync(NYC).filter((f) => f.endsWith('.glb'))) {
-  await bake(path.join(NYC, file), path.join(NYC, 'baked', file), 0.35, file);
+  await bake(path.join(NYC, file), path.join(NYC, 'baked', file), 0.35, file, 1024, 82);
 }
 
 // 2. the approved street furniture GLTFs: public/assets/city-lights/models/<dir>/<dir>_1k.gltf
@@ -87,5 +89,5 @@ for (const d of fs.readdirSync(STREET, { withFileTypes: true })) {
   if (!d.isDirectory() || d.name === 'baked') continue;
   const gltf = path.join(STREET, d.name, d.name + '_1k.gltf');
   if (!fs.existsSync(gltf)) continue;
-  await bake(gltf, path.join(STREET, 'baked', d.name + '.glb'), 0.6, 'street/' + d.name + '.gltf');
+  await bake(gltf, path.join(STREET, 'baked', d.name + '.glb'), 0.6, 'street/' + d.name + '.gltf', 512, 78);
 }
