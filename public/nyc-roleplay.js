@@ -2391,70 +2391,15 @@
         return [p1[0] + (p2[0] - p1[0]) * t, p1[1] + (p2[1] - p1[1]) * t];
       }
       // street-name plates: the real street names from the data drawn as the
-      // green NYC name signs (white border, white caps) on one small atlas,
-      // the streets nearest the station first
+      // green NYC name signs (white border, white caps) on one small atlas.
+      // The plates are collected with the signal poles and the atlas is drawn
+      // after the junction loop from the names that actually got a pole.
       const NM_CW = 512, NM_CH = 128, NM_COLS = 2, NM_ROWS = 4, NM_MAX = NM_COLS * NM_ROWS;
-      const nmRefX = -HALF * 0.35, nmRefZ = 0;
-      const nmBest = {};
-      for (let i = 0; i < rawStreets.length; i++) {
-        const st = rawStreets[i];
-        const nm = String(st.name || '').trim().toUpperCase();
-        if (!nm) continue;
-        let d = 1e9;
-        for (let k = 0; k < st.pts.length; k++) {
-          const dx = st.pts[k][0] - nmRefX, dz = st.pts[k][1] - nmRefZ;
-          const dd = dx * dx + dz * dz;
-          if (dd < d) d = dd;
-        }
-        if (!(nm in nmBest) || d < nmBest[nm]) nmBest[nm] = d;
-      }
-      const nmNames = Object.keys(nmBest).sort(function (a, b) { return nmBest[a] - nmBest[b]; }).slice(0, NM_MAX);
-      function nameCell(nm) { return nmNames.indexOf(String(nm || '').trim().toUpperCase()); }
-      function nameUV(i) {
+      const nmNames = [], nmPlates = [];
+      function nmCell(nm) { return nmNames.indexOf(nm); }
+      function nmUV(i) {
         const c = i % NM_COLS, r = Math.floor(i / NM_COLS);
         return [c / NM_COLS, 1 - (r + 1) / NM_ROWS, (c + 1) / NM_COLS, 1 - r / NM_ROWS];
-      }
-      let nmTex = null;
-      function streetNameTexture() {
-        if (nmTex) return nmTex;
-        const cv = document.createElement('canvas');
-        cv.width = NM_CW * NM_COLS; cv.height = NM_CH * NM_ROWS;
-        const ctx = cv.getContext('2d');
-        for (let i = 0; i < nmNames.length; i++) {
-          const x = (i % NM_COLS) * NM_CW, y = Math.floor(i / NM_COLS) * NM_CH;
-          const nm = nmNames[i];
-          ctx.save();
-          ctx.beginPath(); ctx.rect(x, y, NM_CW, NM_CH); ctx.clip();
-          ctx.fillStyle = '#17603a'; ctx.fillRect(x, y, NM_CW, NM_CH);
-          ctx.strokeStyle = '#f2f4ef'; ctx.lineWidth = 9;
-          ctx.strokeRect(x + 9, y + 9, NM_CW - 18, NM_CH - 18);
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          let sz = 74;
-          ctx.font = 'bold ' + sz + 'px Arial, Helvetica, sans-serif';
-          while (sz > 34 && ctx.measureText(nm).width > NM_CW * 0.86) {
-            sz -= 4;
-            ctx.font = 'bold ' + sz + 'px Arial, Helvetica, sans-serif';
-          }
-          ctx.fillStyle = '#f5f7f2';
-          ctx.fillText(nm, x + NM_CW / 2, y + NM_CH * 0.52);
-          // a little wear along the bottom edge so it reads as enamel on the street
-          const gr = ctx.createLinearGradient(0, y + NM_CH * 0.66, 0, y + NM_CH);
-          gr.addColorStop(0, 'rgba(0,0,0,0)');
-          gr.addColorStop(1, 'rgba(0,0,0,0.22)');
-          ctx.fillStyle = gr; ctx.fillRect(x, y + NM_CH * 0.66, NM_CW, NM_CH * 0.34);
-          ctx.restore();
-        }
-        nmTex = new THREE.CanvasTexture(cv);
-        nmTex.anisotropy = 4;
-        nmTex.wrapS = nmTex.wrapT = THREE.ClampToEdgeWrapping;
-        if (THREE.sRGBEncoding !== undefined) nmTex.encoding = THREE.LinearEncoding;
-        return nmTex;
-      }
-      let nmMat = null, nameB = null;
-      if (nmNames.length) {
-        nmMat = new THREE.MeshBasicMaterial({ map: streetNameTexture(), side: THREE.DoubleSide });
-        R.nameMat = nmMat;
-        nameB = new Build();
       }
       const boxOf = rawStreets.map(function (st) {
         let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -2525,20 +2470,13 @@
               pb.box(G2.box, lx, gy + 2.4, lz, 0.3, 0.32, 0.26, yaw, dk);
               pb.box(G2.disc, lx + dA.nx * -0.14, gy + 2.4, lz + dA.nz * -0.14, 0.17, 0.17, 0.1, yaw, redC);
               R.props.push({ x: lx, z: lz, r: 0.2 });
-              // the street-name plates on the signal pole: the two real
-              // street names that cross here, each facing along its street
-              if (nameB) {
-                const ia = nameCell(A.name);
-                if (ia >= 0) {
-                  const uvA = nameUV(ia);
-                  nameB.uvQuad(lx, gy + 3.74, lz, 1.18, 0.295, Math.atan2(dA.ux, dA.uz), [1, 1, 1], uvA[0], uvA[1], uvA[2], uvA[3]);
-                }
-                const ib = nameCell(B.name);
-                if (ib >= 0) {
-                  const uvB = nameUV(ib);
-                  nameB.uvQuad(lx, gy + 3.38, lz, 1.18, 0.295, Math.atan2(dB.ux, dB.uz), [1, 1, 1], uvB[0], uvB[1], uvB[2], uvB[3]);
-                }
-              }
+              // collect the two street-name plates for this pole: the real
+              // names of the streets that cross here, each facing along its
+              // own street so it reads to the traffic on that street
+              const nmA = String(A.name || '').trim().toUpperCase();
+              if (nmA) nmPlates.push({ x: lx, y: gy + 3.74, z: lz, yaw: Math.atan2(dA.ux, dA.uz), nm: nmA });
+              const nmB = String(B.name || '').trim().toUpperCase();
+              if (nmB) nmPlates.push({ x: lx, y: gy + 3.38, z: lz, yaw: Math.atan2(dB.ux, dB.uz), nm: nmB });
             }
           }
           if (junctions % 2 === 0) {
@@ -2689,7 +2627,56 @@
           }
         }
       }
-      if (nameB && nmMat) addTiled(root, nameB.geo(), nmMat, 'nyc-street-names', 300);
+      // draw the street-name atlas from the names that got a pole, then add
+      // the plates to the tiled street layer (in the map's own tiles)
+      if (nmPlates.length) {
+        for (let i = 0; i < nmPlates.length && nmNames.length < NM_MAX; i++) {
+          if (nmNames.indexOf(nmPlates[i].nm) < 0) nmNames.push(nmPlates[i].nm);
+        }
+        const cv = document.createElement('canvas');
+        cv.width = NM_CW * NM_COLS; cv.height = NM_CH * NM_ROWS;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#17603a'; ctx.fillRect(0, 0, cv.width, cv.height);
+        for (let i = 0; i < nmNames.length; i++) {
+          const x = (i % NM_COLS) * NM_CW, y = Math.floor(i / NM_COLS) * NM_CH;
+          const nm = nmNames[i];
+          ctx.save();
+          ctx.beginPath(); ctx.rect(x, y, NM_CW, NM_CH); ctx.clip();
+          ctx.fillStyle = '#17603a'; ctx.fillRect(x, y, NM_CW, NM_CH);
+          ctx.strokeStyle = '#f2f4ef'; ctx.lineWidth = 9;
+          ctx.strokeRect(x + 9, y + 9, NM_CW - 18, NM_CH - 18);
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          let sz = 74;
+          ctx.font = 'bold ' + sz + 'px Arial, Helvetica, sans-serif';
+          while (sz > 34 && ctx.measureText(nm).width > NM_CW * 0.86) {
+            sz -= 4;
+            ctx.font = 'bold ' + sz + 'px Arial, Helvetica, sans-serif';
+          }
+          ctx.fillStyle = '#f5f7f2';
+          ctx.fillText(nm, x + NM_CW / 2, y + NM_CH * 0.52);
+          // a little wear along the bottom edge so it reads as enamel on the street
+          const gr = ctx.createLinearGradient(0, y + NM_CH * 0.66, 0, y + NM_CH);
+          gr.addColorStop(0, 'rgba(0,0,0,0)');
+          gr.addColorStop(1, 'rgba(0,0,0,0.22)');
+          ctx.fillStyle = gr; ctx.fillRect(x, y + NM_CH * 0.66, NM_CW, NM_CH * 0.34);
+          ctx.restore();
+        }
+        const nmTex = new THREE.CanvasTexture(cv);
+        nmTex.anisotropy = 4;
+        nmTex.wrapS = nmTex.wrapT = THREE.ClampToEdgeWrapping;
+        if (THREE.sRGBEncoding !== undefined) nmTex.encoding = THREE.LinearEncoding;
+        const nmMat = new THREE.MeshBasicMaterial({ map: nmTex, side: THREE.DoubleSide });
+        R.nameMat = nmMat;
+        const nameB = new Build();
+        for (let i = 0; i < nmPlates.length; i++) {
+          const pl = nmPlates[i];
+          const cell = nmCell(pl.nm);
+          if (cell < 0) continue;
+          const uv = nmUV(cell);
+          nameB.uvQuad(pl.x, pl.y, pl.z, 1.18, 0.295, pl.yaw, [1, 1, 1], uv[0], uv[1], uv[2], uv[3]);
+        }
+        if (nameB.v > 0) addTiled(root, nameB.geo(), nmMat, 'nyc-street-names', 300);
+      }
     }
     addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300);
     // real street furniture models (the CC0 Poly Haven sets already in the
