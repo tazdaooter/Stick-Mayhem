@@ -111,7 +111,7 @@
   const S = {
     built: false, root: null, R: null, NY: null,
     stations: [], route: null, trains: [], chunks: [], groups: [],
-    holes: [], floors: [], ramps: [], ceils: [], cols: [], entranceCols: [],
+    holes: [], floors: [], ramps: [], ceils: [], cols: [], entranceCols: [], corridors: [],
     signs: [], boards: [], stripMaps: [], entSigns: [],
     riding: null, playerInSub: false, time: 0, tick: 0, lastBoard: -1,
     hud: null, speech: { busy: false, scope: '', text: '', at: 0, cool: {} },
@@ -721,7 +721,7 @@
   }
   function startBuild(R) {
     S.R = R; S.NY = global.NYCRolePlay; NY = S.NY;
-    S.holes = []; S.stations = []; S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = [];
+    S.holes = []; S.stations = []; S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = []; S.corridors = [];
     S.built = false;
     const frames = computeStationFrames();
     // store the station local frames for the city press and for the holes
@@ -1059,6 +1059,18 @@
       if (Math.abs(u) < c.hl + r && Math.abs(v) < c.hw + r) return true;
     }
     const surf = NY && NY.surfaceY ? NY.surfaceY(x, z) : 0.45;
+    if (y < surf - 0.25) {
+      // beneath the street the camera must be inside real subway air: the
+      // open entrance stair cut, a ceiling above it, or a subway floor below
+      // it — never in the soil or void beside a station or stair works
+      let open = inHole(x, z, 1.9, 2.5);
+      if (!open) {
+        const ceil = subwayCeilingY(x, z, y - 1.4);
+        if (ceil !== null && y <= ceil + 0.2) open = true;
+      }
+      if (!open && feetCandidate(x, z, y - 0.2, false) !== null) open = true;
+      if (!open) return true;
+    }
     if (y > surf - 1.2) {
       for (let i = 0; i < S.entranceCols.length; i++) {
         const c = S.entranceCols[i];
@@ -2072,6 +2084,94 @@
       const n = Math.ceil(drop / 0.185), planLen = 1.0 + n * 0.29;
       ent._bottom = { x: ent.x + ent.dx * planLen, z: ent.z + ent.dz * planLen, dx: ent.dx, dz: ent.dz };
     }
+    // entrance stairs that land outside the hall (3 Av-138 St's real exits sit
+    // far out along the streets) get an enclosed corridor each, so every street
+    // stair is really joined to the mezzanine — floor, walls, ceiling, lights
+    const hallOpenings = { sideP: [], sideN: [], endP: [], endN: [] };
+    const connectors = [];
+    function localOf(pt) {
+      return { u: (pt.x - hc.x) * st.fx + (pt.z - hc.z) * st.fz, v: (pt.x - hc.x) * st.rx + (pt.z - hc.z) * st.rz };
+    }
+    function worldOf(u, v) { return { x: hc.x + st.fx * u + st.rx * v, z: hc.z + st.fz * u + st.rz * v }; }
+    for (let i = 0; i < st.entrances.length; i++) {
+      const ent = st.entrances[i];
+      if (ent.type !== 'Stair' || !ent._bottom) continue;
+      const b = ent._bottom;
+      const P0 = { x: b.x + b.dx * 0.62, z: b.z + b.dz * 0.62 };
+      const l0 = localOf(P0);
+      if (Math.abs(l0.u) <= halfL - 0.6 && Math.abs(l0.v) <= halfW - 0.6) continue;
+      const tIn = { u: clamp(l0.u, -(halfL - 1.4), halfL - 1.4), v: clamp(l0.v, -(halfW - 1.4), halfW - 1.4) };
+      const P1 = worldOf(tIn.u, tIn.v);
+      const cdx = P1.x - P0.x, cdz = P1.z - P0.z;
+      const clen = Math.hypot(cdx, cdz);
+      if (clen < 0.4) continue;
+      const dir = { x: cdx / clen, z: cdz / clen };
+      // where the centre line enters the hall box (hall-local)
+      let tEnt = 0, face = null, faceCoord = 0;
+      const du = tIn.u - l0.u, dv = tIn.v - l0.v;
+      if (l0.u > halfL && du < -1e-6) { const t = (halfL - l0.u) / du; if (t > tEnt) { tEnt = t; face = 'endP'; faceCoord = halfL; } }
+      else if (l0.u < -halfL && du > 1e-6) { const t = (-halfL - l0.u) / du; if (t > tEnt) { tEnt = t; face = 'endN'; faceCoord = -halfL; } }
+      if (l0.v > halfW && dv < -1e-6) { const t = (halfW - l0.v) / dv; if (t > tEnt) { tEnt = t; face = 'sideP'; faceCoord = halfW; } }
+      else if (l0.v < -halfW && dv > 1e-6) { const t = (-halfW - l0.v) / dv; if (t > tEnt) { tEnt = t; face = 'sideN'; faceCoord = -halfW; } }
+      if (!face) continue;
+      const wallHalf = (face === 'sideP' || face === 'sideN') ? halfL + 0.3 : halfW + 0.3;
+      const cw = 1.3;
+      let a0 = 1e9, a1 = -1e9;
+      for (const sg of [-1, 1]) {
+        const el = localOf({ x: P0.x + (-dir.z) * sg * cw, z: P0.z + dir.x * sg * cw });
+        let along;
+        if (face === 'sideP' || face === 'sideN') {
+          if (Math.abs(dv) < 1e-4) along = el.u;
+          else along = el.u + ((faceCoord - el.v) / dv) * du;
+        } else {
+          if (Math.abs(du) < 1e-4) along = el.v;
+          else along = el.v + ((faceCoord - el.u) / du) * dv;
+        }
+        if (along < a0) a0 = along;
+        if (along > a1) a1 = along;
+      }
+      const lo = clamp(Math.min(a0, a1) - 0.28, -wallHalf, wallHalf);
+      const hi = clamp(Math.max(a0, a1) + 0.28, -wallHalf, wallHalf);
+      hallOpenings[face].push([lo, hi]);
+      connectors.push({ ent: ent, P0: P0, dir: dir, len: clen, tEnt: tEnt });
+    }
+    for (let ci = 0; ci < connectors.length; ci++) {
+      const cn = connectors[ci];
+      const P0 = cn.P0, dir = cn.dir, len = cn.len;
+      const yawC = Math.atan2(dir.x, dir.z);
+      const crx = -dir.z, crz = dir.x;
+      const cwHalf = 1.3, cwW = cwHalf * 2;
+      const s0 = -0.35, s1 = len + 0.1;
+      const midS = (s0 + s1) / 2, clen = s1 - s0;
+      const mid = { x: P0.x + dir.x * midS, z: P0.z + dir.z * midS };
+      const fl = function (s, v) { return { x: P0.x + dir.x * s + crx * v, z: P0.z + dir.z * s + crz * v }; };
+      // floor slab + tiled top + walkable floor
+      Bx(cwW + 0.5, 0.3, clen + 0.1, mid.x, mezzY - 0.3, mid.z, yawC, col(0x77736b));
+      const f1 = fl(s0, -cwHalf), f2 = fl(s0, cwHalf), f3 = fl(s1, cwHalf), f4 = fl(s1, -cwHalf);
+      hQuad(K.T, [
+        [f1.x, mezzY + 0.011, f1.z], [f2.x, mezzY + 0.011, f2.z],
+        [f3.x, mezzY + 0.011, f3.z], [f4.x, mezzY + 0.011, f4.z]
+      ], [1, 1, 1], 1.6);
+      addFloor(mid.x, mid.z, dir.x, dir.z, cwHalf - 0.04, clen / 2, mezzY, 'corridor');
+      // ceiling slab + lights + ceiling
+      Bx(cwW + 0.5, 0.16, clen + 0.1, mid.x, ceilY + 0.02, mid.z, yawC, col(0xbdb8aa));
+      addCeil(mid.x, mid.z, dir.x, dir.z, cwHalf, clen / 2, ceilY + 0.02, 'corridor');
+      for (let s = 2; s < clen - 1; s += 6) {
+        const lp = fl(s0 + s, 0);
+        Bx(0.2, 0.05, 1.4, lp.x, ceilY - 0.04, lp.z, yawC, [1, 0.97, 0.86], K.G);
+      }
+      // side walls to just past the hall opening
+      const wallEnd = len * cn.tEnt + 0.35;
+      const wl = wallEnd - s0;
+      for (const side of [-1, 1]) {
+        const wc = fl((s0 + wallEnd) / 2, side * (cwHalf + 0.12));
+        Bx(0.22, (ceilY - mezzY) + 0.4, wl, wc.x, mezzY - 0.2, wc.z, yawC, col(0x8d8a82));
+        addBoxCol(wc.x, wc.z, dir.x, dir.z, 0.12, wl / 2, mezzY - 0.2, ceilY + 0.12, 'corridorwall');
+        const i0 = fl(s0, side * cwHalf), i1 = fl(wallEnd, side * cwHalf);
+        K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, ceilY, 2.0, -crx * side, -crz * side, [1, 1, 1]);
+      }
+      S.corridors.push({ st: st, x: mid.x, z: mid.z, fx: dir.x, fz: dir.z, rx: crx, rz: crz, hw: cwHalf, hl: clen / 2, y: mezzY });
+    }
     // grid floor (tile) + solid slabs, skipping the stairwell openings
     const cell = 1.6;
     const nx = Math.ceil(hallLen / cell), nz = Math.ceil(hallLen / cell);
@@ -2104,23 +2204,55 @@
     addCeilWithHoles(hc.x, hc.z, st.fx, st.fz, halfW, halfL, ceilY, mezzCeilHoles, 'mezz');
     S.halls.push({ x: hc.x, z: hc.z, fx: st.fx, fz: st.fz, rx: st.rx, rz: st.rz,
       hw: halfW, hl: halfL, y: mezzY, holes: floorHoles });
-    // hall perimeter with tile inner faces
+    // hall perimeter with tile inner faces, opened where corridors join
+    function wallSegments(list, fullHalf) {
+      const sorted = list.map(function (a) {
+        const lo = Math.min(a[0], a[1]), hi = Math.max(a[0], a[1]);
+        return [Math.max(-fullHalf, lo), Math.min(fullHalf, hi)];
+      }).filter(function (a) { return a[1] > a[0] + 0.02; }).sort(function (a, b) { return a[0] - b[0]; });
+      const runs = [];
+      let cur = -fullHalf;
+      for (let i = 0; i < sorted.length; i++) {
+        if (sorted[i][0] > cur + 0.05) runs.push([cur, sorted[i][0]]);
+        cur = Math.max(cur, sorted[i][1]);
+      }
+      if (cur < fullHalf - 0.05) runs.push([cur, fullHalf]);
+      return runs;
+    }
     for (const side of [-1, 1]) {
-      const wx = hc.x + st.rx * side * (halfW + 0.15), wz = hc.z + st.rz * side * (halfW + 0.15);
-      Bx(0.3, mh + 0.3, hallLen + 0.6, wx, mezzY - 0.3, wz, yaw, col(0x77736b));
-      const a = { x: hc.x - st.fx * halfL + st.rx * side * halfW, z: hc.z - st.fz * halfL + st.rz * side * halfW };
-      const b = { x: hc.x + st.fx * halfL + st.rx * side * halfW, z: hc.z + st.fz * halfL + st.rz * side * halfW };
-      K.T.uvWall(a.x, a.z, b.x, b.z, mezzY, ceilY, 2.0, -st.rx * side, -st.rz * side, [1, 1, 1]);
-      addBoxCol(wx, wz, st.fx, st.fz, 0.15, halfL + 0.3, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
+      const gaps = side > 0 ? hallOpenings.sideP : hallOpenings.sideN;
+      const runs = wallSegments(gaps, halfL + 0.3);
+      for (const run of runs) {
+        const a = run[0], b = run[1], mid = (a + b) / 2, wlen = b - a;
+        if (wlen < 0.08) continue;
+        const wx = hc.x + st.fx * mid + st.rx * side * (halfW + 0.15);
+        const wz = hc.z + st.fz * mid + st.rz * side * (halfW + 0.15);
+        Bx(0.3, mh + 0.3, wlen, wx, mezzY - 0.3, wz, yaw, col(0x77736b));
+        const pa = { x: hc.x + st.fx * a + st.rx * side * halfW, z: hc.z + st.fz * a + st.rz * side * halfW };
+        const pb = { x: hc.x + st.fx * b + st.rx * side * halfW, z: hc.z + st.fz * b + st.rz * side * halfW };
+        K.T.uvWall(pa.x, pa.z, pb.x, pb.z, mezzY, ceilY, 2.0, -st.rx * side, -st.rz * side, [1, 1, 1]);
+        addBoxCol(wx, wz, st.fx, st.fz, 0.15, wlen / 2, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
+      }
     }
     for (const end of [-1, 1]) {
-      const ex = hc.x + st.fx * end * (halfL + 0.15), ez = hc.z + st.fz * end * (halfL + 0.15);
-      Bx(halfW * 2 + 0.6, mh + 0.3, 0.3, ex, mezzY - 0.3, ez, yaw, col(0x77736b));
-      addBoxCol(ex, ez, st.rx, st.rz, halfW + 0.3, 0.15, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
+      const gaps = end > 0 ? hallOpenings.endP : hallOpenings.endN;
+      const runs = wallSegments(gaps, halfW + 0.3);
+      for (const run of runs) {
+        const a = run[0], b = run[1], mid = (a + b) / 2, wlen = b - a;
+        if (wlen < 0.08) continue;
+        const ex = hc.x + st.fx * end * (halfL + 0.15) + st.rx * mid;
+        const ez = hc.z + st.fz * end * (halfL + 0.15) + st.rz * mid;
+        Bx(wlen, mh + 0.3, 0.3, ex, mezzY - 0.3, ez, yaw, col(0x77736b));
+        addBoxCol(ex, ez, st.rx, st.rz, wlen / 2, 0.15, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
+      }
     }
-    // station name mosaics on the mezzanine walls
+    // station name mosaics on the mezzanine walls (skipping corridor openings)
     for (const side of [-1, 1]) {
+      const gaps = side > 0 ? hallOpenings.sideP : hallOpenings.sideN;
       for (const a of [-16, 0, 16]) {
+        let cut = false;
+        for (let gi = 0; gi < gaps.length; gi++) if (a + 1.25 > gaps[gi][0] && a - 1.25 < gaps[gi][1]) cut = true;
+        if (cut) continue;
         const p = { x: hc.x + st.fx * a + st.rx * side * (halfW - 0.06),
           z: hc.z + st.fz * a + st.rz * side * (halfW - 0.06) };
         signQuad(K.SG, p.x, mezzY + 2.05, p.z, 2.2, 0.55, Math.atan2(-st.rx * side, -st.rz * side),
@@ -3137,6 +3269,15 @@
       else if (inHole(x, z, 3.0, 2.4)) how = 'stair';
       return { st: st, how: how };
     }
+    // outlying mezzanine corridors between the concourse and far street stairs
+    for (let i = 0; i < S.corridors.length; i++) {
+      const c = S.corridors[i];
+      const dx = x - c.x, dz = z - c.z;
+      const u = dx * c.fx + dz * c.fz, v = dx * c.rx + dz * c.rz;
+      if (Math.abs(u) <= c.hl && Math.abs(v) <= c.hw + 0.45 && Math.abs(feetY - c.y) < 2.8) {
+        return { st: c.st, how: 'mezz' };
+      }
+    }
     return null;
   }
   function playerCar(tr, x, z, feetY) {
@@ -3466,7 +3607,7 @@
     if (S.trainMat) { try { S.trainMat.dispose(); } catch (_) {} }
     S.built = false; S.root = null;
     S.trains = []; S.chunks = []; S.groups = []; S.boards = []; S.edges = [];
-    S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = [];
+    S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = []; S.corridors = [];
     S.carMeshes = []; S.stripMaps = []; S.entMats = []; S.holes = []; S.halls = [];
     S.riding = null; S.playerStation = null; S.prompt = null;
     S.speech = { queue: [], saying: null, curScope: '', busy: false, cool: {} };
