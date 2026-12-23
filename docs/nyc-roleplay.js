@@ -2236,7 +2236,7 @@
       } else if (flatHost) {
         bld.flatironHost = true; bld.noVisual = true; bld.roomOk = false;
       }
-      if (bld.noVisual) continue;
+      if (bld.noVisual) return;
       // building collision is the exact ring test in insideObstacle
 
       // low threshold step at the doorway (the door panel itself is the
