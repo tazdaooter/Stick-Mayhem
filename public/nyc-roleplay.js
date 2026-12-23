@@ -3034,12 +3034,13 @@
     const tx = door.nz, tz = -door.nx;       // local +x: along the wall
     const ix = -door.nx, iz = -door.nz;      // local +z: into the building
     const wx = door.x - door.nx * 0.12, wz = door.z - door.nz * 0.12;   // the wall line
-    function ok(W, D) {
+    function ok(W, D, u0) {
       // the front edge sits on the building's own street wall (the doorway is
       // there); the sides and back must stay inside the footprint with a gap
       // to the walls so the room never pokes out of the building
-      const pts = [[-W / 2, 0.02, false], [W / 2, 0.02, false], [-W / 2, D, true], [W / 2, D, true],
-        [0, D, true], [-W / 2, D / 2, true], [W / 2, D / 2, true], [0, 0.05, false]];
+      const s = u0 || 0;
+      const pts = [[s - W / 2, 0.02, false], [s + W / 2, 0.02, false], [s - W / 2, D, true], [s + W / 2, D, true],
+        [s, D, true], [s - W / 2, D / 2, true], [s + W / 2, D / 2, true], [s, 0.05, false]];
       for (let i = 0; i < pts.length; i++) {
         const u = pts[i][0], v = pts[i][1];
         const x = wx + tx * u + ix * v, z = wz + tz * u + iz * v;
@@ -3050,10 +3051,15 @@
       return true;
     }
     // the width is tried every 5 cm: a narrow row house (2 m of hallway beside
-    // the stoop door) fits a real two-room flat instead of losing the width
-    for (let D = maxD; D >= 1.5; D -= 0.5) {
-      for (let W = maxW; W >= 1.05; W -= 0.05) {
-        if (ok(W, D)) return { W: Math.round(W * 100) / 100, D: D };
+    // the stoop door) fits a real two-room flat instead of losing the width.
+    // The room also slides along the street wall (u0) to the widest spot inside
+    // the footprint, so a door beside a corner still gets a real room width
+    for (let W = maxW; W >= 1.05; W -= 0.05) {
+      for (let D = maxD; D >= 1.5; D -= 0.5) {
+        for (let u0 = 0; u0 <= 3.5; u0 += 0.25) {
+          if (ok(W, D, u0)) return { W: Math.round(W * 100) / 100, D: D, u: u0 };
+          if (u0 > 0 && ok(W, D, -u0)) return { W: Math.round(W * 100) / 100, D: D, u: -u0 };
+        }
       }
     }
     return null;
@@ -3085,6 +3091,10 @@
     const kit = new InteriorKit();
     const G = geos(), b = kit.b;
     const W = fit.W, D = fit.D, H = 2.66, T = 0.18;
+    // the room's centre can sit off the door (the widest spot inside the
+    // footprint): the doorway stays on the door, so the exit sits at x = sh
+    const sh = fit.u || 0;
+    kit.shift = sh;
     const seed = bld.seed || 0;
     const wallC = rgb(PAL.wall[seed % PAL.wall.length]);
     const accent = rgb(PAL.wallAccent[seed % PAL.wallAccent.length]);
@@ -3102,7 +3112,7 @@
     kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, D, T, H, wallC);
     kit.wallSeg(W / 2 - T / 2, 0, W / 2 - T / 2, D, T, H, wallC);
     kit.wallSeg(-W / 2, D, W / 2, D, T, H, wallC);
-    kit.wallSeg(-W / 2, 0, W / 2, 0, T, H, wallC, W / 2 - 0.48, W / 2 + 0.48, 2.2);
+    kit.wallSeg(-W / 2, 0, W / 2, 0, T, H, wallC, W / 2 + sh - 0.48, W / 2 + sh + 0.48, 2.2);
     // skirting along the side walls
     b.box(G.low, -W / 2 + T + 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
     b.box(G.low, W / 2 - T - 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
@@ -3127,11 +3137,11 @@
         // partition wall — you walk from one room into the other
         const D1 = Math.min(2.8, D - 2.4);
         const dz = D1;
-        kit.wallSeg(-W / 2, dz, W / 2, dz, T, H, wallC, W / 2 - 0.48, W / 2 + 0.48, 2.2);
+        kit.wallSeg(-W / 2, dz, W / 2, dz, T, H, wallC, W / 2 + sh - 0.48, W / 2 + sh + 0.48, 2.2);
         // the painted door frame round the interior doorway
-        furn(-0.56, 0, dz, 0.12, 2.24, 0.22, trim, false);
-        furn(0.56, 0, dz, 0.12, 2.24, 0.22, trim, false);
-        furn(0, 2.2, dz, 1.36, 0.12, 0.24, trim, false);
+        furn(sh - 0.56, 0, dz, 0.12, 2.24, 0.22, trim, false);
+        furn(sh + 0.56, 0, dz, 0.12, 2.24, 0.22, trim, false);
+        furn(sh, 2.2, dz, 1.36, 0.12, 0.24, trim, false);
         // front hallway: mailboxes on the left, a radiator by the door
         if (D1 >= 2.2) {
           const mz = Math.min(D1 * 0.5, 1.4);
@@ -3165,7 +3175,7 @@
         }
         kit.light(0, H - 0.07, Math.min(1.2, D1 * 0.5), 0.34);
         kit.light(0, H - 0.07, z0b + D2 * 0.5, 0.34);
-        kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+        kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
       } else {
         // the shared hallway: mailboxes on the left wall, a radiator by the door
         // and the apartment door at the back
@@ -3178,7 +3188,7 @@
         if (D >= 3.4 && W >= 1.9) {
           kit.door(0, D - T - 0.08, Math.PI, 'APARTMENT ' + (1 + (seed % 4)) + 'A', 'apt', PAL.door);
         }
-        kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+        kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
       }
     } else if (kind === 'apt') {
       // a furnished flat: sofa and TV facing each other, a bed at the back and
@@ -3207,7 +3217,7 @@
           furn(halfW - 0.3, 0.9, kz, 0.6, 0.06, Math.min(1.7, D * 0.36), white, false);
         }
       }
-      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO HALLWAY', kind: 'exitApt' });
+      kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO HALLWAY', kind: 'exitApt' });
     } else if (kind === 'deli') {
       // the shop: counter on the right, stocked shelves at the back, a cooler
       if (W >= 2.2) {
@@ -3226,7 +3236,7 @@
         }
       }
       if (W >= 2.2 && D >= 3.6) furn(-halfW + 0.34, 0, Math.min(D - 1.2, 1.4), 0.46, 1.9, 0.7, rgb(0xd8e6ea), true);
-      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+      kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
     } else if (kind === 'hospital') {
       // the emergency room: reception desk, waiting chairs and treatment beds
       if (D >= 2.4) {
@@ -3252,7 +3262,7 @@
           furn(halfW - 0.5 - i * 0.62, 0.44, 2.2, 0.5, 0.46, 0.08, steel, false);
         }
       }
-      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+      kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
     }
     return kit;
   }
@@ -3270,6 +3280,11 @@
       const inset = (typeof d.inset === 'number') ? d.inset : 0;
       ox = d.x - d.nx * (0.03 + inset);
       oz = d.z - d.nz * (0.03 + inset);
+      // the room's centre sits at the widest spot inside the footprint: it
+      // slides along the street wall by kit.shift, so the doorway stays on
+      // the real door (the room's own hole is cut at x = shift)
+      const wsh = (kit && typeof kit.shift === 'number') ? kit.shift : 0;
+      if (wsh) { ox += wsh * d.nz; oz -= wsh * d.nx; }
       oy = (typeof d.dg === 'number') ? d.dg : worldGroundY(d.x, d.z);
       yaw = Math.atan2(-d.nx, -d.nz);
       g.position.set(ox, oy, oz);
