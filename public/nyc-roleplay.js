@@ -3130,10 +3130,13 @@
         const sofaC = rgb(PAL.sofa[seed % PAL.sofa.length]);
         const rugC = rgb(PAL.rug[seed % PAL.rug.length]);
         const c0 = z0b + Math.min(D2 * 0.3, 1.2);
-        furn(-halfW + 0.44, 0, c0, 0.8, 0.42, Math.min(1.4, D2 * 0.4), sofaC, true);
-        furn(-halfW + 0.44, 0.42, c0 - Math.min(0.5, D2 * 0.14), 0.8, 0.34, 0.22, sofaC, false);
-        furn(halfW - 0.24, 0.5, c0, 0.1, 0.72, Math.min(1.0, W * 0.45), dark, false);
-        kit.colliders.push({ x: halfW - 0.24, z: c0, hw: 0.1, hd: Math.min(0.5, W * 0.225), yaw: 0 });
+        // a narrow row house flat keeps a clear path past the sofa and the TV
+        const soW = Math.min(0.8, Math.max(0.42, W * 0.26));
+        const soX = -halfW + 0.04 + soW / 2;
+        furn(soX, 0, c0, soW, 0.42, Math.min(1.4, D2 * 0.4), sofaC, true);
+        furn(soX, 0.42, c0 - Math.min(0.5, D2 * 0.14), soW, 0.34, 0.22, sofaC, false);
+        furn(halfW - 0.08, 0.5, c0, 0.1, 0.72, Math.min(1.0, W * 0.45), dark, false);
+        kit.colliders.push({ x: halfW - 0.08, z: c0, hw: 0.05, hd: Math.min(0.5, W * 0.225), yaw: 0 });
         b.box(G.low, 0, 0.006, c0, Math.min(1.4, W - 0.9), 0.02, Math.min(1.3, D2 * 0.36), 0, rugC);
         if (D2 >= 3.0) {
           const bz = D - T / 2 - 0.95;
