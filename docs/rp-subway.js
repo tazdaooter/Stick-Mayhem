@@ -907,7 +907,8 @@
       let open = false;
       for (let ti = 0; ti < S.trains.length && !open; ti++) {
         const tr = S.trains[ti];
-        if (tr.doorsOpen < 0.72 || Math.abs(tr.speed) > 0.2 || tr.stopStation !== e.stId) continue;
+        if (tr.doorsOpen < 0.72 || Math.abs(tr.v) > 0.25) continue;
+        if (!tr.stopStation || tr.stopStation.id !== e.stId) continue;
         if (tr.dir !== e.dir) continue;
         // along coordinate of the player on this edge
         for (let ci = 0; ci < tr.cars.length; ci++) {
