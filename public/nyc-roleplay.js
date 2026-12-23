@@ -5235,16 +5235,19 @@
     const inst = R.doorMesh;
     if (!inst || !R.doorList || !R.doorList.length) return;
     let want = -1;
-    if (R.interior && R.interior.bld && R.interior.bld.door) want = R.interior.bld.door.idx;
-    if (want < 0) {
-      let bd = 2.3 * 2.3;
-      const hx = head.position.x, hz = head.position.z;
-      for (let i = 0; i < R.doorList.length; i++) {
-        const b = R.doorList[i];
-        if (b.roomOk === false) continue;
-        const d = b.door, dx = d.x - hx, dz = d.z - hz, dd = dx * dx + dz * dz;
-        if (dd < bd) { bd = dd; want = i; }
-      }
+    // inside a room the room's own door stays shut: the doorway hole is
+    // covered by the panel, so the street is never on show through the flat.
+    // It swings open only in the last metre before the doorway (from inside or
+    // from the street), so she still walks out through it.
+    const insideDoor = (R.interior && R.interior.bld && R.interior.bld.door) ? R.interior.bld : null;
+    const hx = head.position.x, hz = head.position.z;
+    let bd = insideDoor ? 1.15 * 1.15 : 2.3 * 2.3;
+    for (let i = 0; i < R.doorList.length; i++) {
+      const b = R.doorList[i];
+      if (b.roomOk === false) continue;
+      if (insideDoor && b !== insideDoor) continue;
+      const d = b.door, dx = d.x - hx, dz = d.z - hz, dd = dx * dx + dz * dz;
+      if (dd < bd) { bd = dd; want = i; }
     }
     const cur = R.doorAnim || (R.doorAnim = { idx: -1, angle: 0 });
     if (want >= 0 && want !== cur.idx) {
