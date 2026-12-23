@@ -3606,11 +3606,11 @@
     if (!THREE.GLTFLoader) return;
     const station = R.station || { x: 0, z: 0 };
     const sets = [
-      { name: 'street-lamp', path: 'assets/city-lights/models/street_lamp_01/street_lamp_01_1k.gltf', spots: R.lampSpots, cap: 28, scale: 1.0, maxR: 340 },
-      { name: 'trash-can', path: 'assets/city-lights/models/metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 22, scale: 1.0, maxR: 340 },
-      { name: 'bench', path: 'assets/city-lights/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 16, scale: 1.0, maxR: 340 },
-      { name: 'planter', path: 'assets/city-lights/models/planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 12, scale: 0.85, maxR: 260 },
-      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 16, scale: 1.0, maxR: 260, off: 0.95 }
+      { name: 'street-lamp', path: 'assets/city-lights/models/street_lamp_01/street_lamp_01_1k.gltf', spots: R.lampSpots, cap: 14, scale: 1.0, maxR: 280 },
+      { name: 'trash-can', path: 'assets/city-lights/models/metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 16, scale: 1.0, maxR: 9999 },
+      { name: 'bench', path: 'assets/city-lights/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 12, scale: 1.0, maxR: 9999 },
+      { name: 'planter', path: 'assets/city-lights/models/planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 8, scale: 0.85, maxR: 260 },
+      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 10, scale: 1.0, maxR: 260, off: 0.95 }
     ];
     const loader = new THREE.GLTFLoader();
     sets.forEach(function (s) {
