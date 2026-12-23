@@ -7456,6 +7456,10 @@ const rigQHead = new THREE.Quaternion();
 const rigSpinQ = new THREE.Quaternion();
 const rigEuler = new THREE.Euler();
 const rigBoneL = {};
+// the spine shares the lean, twist and roll along these four bones (the list
+// and the split are fixed: no object or closure built per character a frame)
+const RIG_SPINE_BONES = ['hips', 'spine1', 'spine2', 'chest'];
+const RIG_SPINE_SPLIT = [0.14, 0.4, 0.72, 1];
 ['hips', 'spine1', 'spine2', 'chest', 'neck', 'head',
   'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR',
   'thighL', 'calfL', 'footL', 'thighR', 'calfR', 'footR'].forEach((n) => {
@@ -7501,15 +7505,15 @@ function syncSkinnedCharacter(d) {
 
   // Spine chain: the lean, twist and roll are shared along hips, spine1,
   // spine2 and chest (a real spine curves), not one rigid torso block
-  const spineSplit = { hips: 0.14, spine1: 0.4, spine2: 0.72, chest: 1 };
-  ['hips', 'spine1', 'spine2', 'chest'].forEach((name) => {
+  for (let sp = 0; sp < RIG_SPINE_BONES.length; sp++) {
+    const name = RIG_SPINE_BONES[sp];
     const yb = RIG_BONE_BIND_Y[name];
-    rigSpinQ.identity().slerp(torso.quaternion, spineSplit[name]);
+    rigSpinQ.identity().slerp(torso.quaternion, RIG_SPINE_SPLIT[sp]);
     rigTorsoRigid.makeRotationFromQuaternion(rigSpinQ);
     rigTmpV.set(0, yb - 1.24, 0).applyQuaternion(rigSpinQ);
     rigTorsoRigid.setPosition(rigTmpV.x, 1.24 + rigTmpV.y, rigTmpV.z);
     rigBoneL[name].copy(rigTorsoRigid);
-  });
+  }
 
   // Neck and head: the neck takes part of the head's turn and tilt so the
   // whole neck bends, then the head follows the head pivot fully
@@ -28401,6 +28405,9 @@ function applyShotHits(hits, zoneDamage) {
 }
 
 const botTempVec = new THREE.Vector3();
+// the player's chest point, refreshed once a frame for the bots' AI (no new
+// vector every frame)
+const botPlayerPos = new THREE.Vector3();
 const botAimOrigin = new THREE.Vector3();
 const botAimDir = new THREE.Vector3();
 const botMuzzlePos = new THREE.Vector3();
@@ -28555,7 +28562,7 @@ function updateBotsArticulationAndAI(dt) {
   // while you browsed the loadout and send you back to the lobby.
   if ((state.isPaused && !state.spectating) || state.isCustomizingHUD) return;
   const isFFA = isFfaFamilyMode(state.activeMode) || state.activeMode === 'battle-royale' || isDuelLikeMode(state.activeMode);
-  const playerPos = new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z);
+  const playerPos = botPlayerPos.set(head.position.x, head.position.y - 0.35, head.position.z);
 
   for (let i = 0; i < targets.length; i++) {
     const bot = targets[i];
