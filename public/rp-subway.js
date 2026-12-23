@@ -812,8 +812,13 @@
       if (best === null || y > best) best = y;
     }
     const surface = (NY && NY.surfaceY) ? NY.surfaceY(x, z) : 0.45;
-    const lo = known ? feetY - 0.65 : surface - 0.35;
-    const hi = known ? feetY + 3.0 : surface + 0.45;
+    // the game's support probe passes currentFeetY (feet, or eye height when
+    // outside, or feet+0.36 under a ceiling): only surfaces at or just above
+    // that height can be stood on, and nothing far below it while on the
+    // street (so walking over a station never snaps her underground)
+    const streetProbe = !known || feetY < surface - 3.0;
+    const lo = streetProbe ? surface - 0.25 : feetY - 4.5;
+    const hi = streetProbe ? surface + 0.45 : feetY + 0.45;
     for (let i = 0; i < S.floors.length; i++) {
       const f = S.floors[i];
       const dx = x - f.x, dz = z - f.z;
