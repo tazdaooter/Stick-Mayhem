@@ -2183,6 +2183,7 @@
     const treeCols = PAL.tree.map(rgb), trunkCol = rgb(PAL.trunk);
     function addTree(x, z, s) {
       const gy = worldGroundY(x, z) + 0.18;
+      R.treeSpots.push({ x: x, z: z });
       pb.box(G2.pill, x, gy - 0.1, z, 0.42 * s, 3.1 * s, 0.42 * s, 0, trunkCol);
       const c1 = treeCols[(Math.abs(Math.round(x * 7 + z * 3)) % treeCols.length)] || treeCols[0];
       pb.add(G2.ball, x, gy + 4.0 * s, z, 1.75 * s, 1.9 * s, 1.75 * s, 0, c1);
@@ -2198,6 +2199,7 @@
     }
     function addLamp(x, z, yaw) {
       const gy = worldGroundY(x, z) + 0.18, lc = rgb(PAL.lamp);
+      R.lampSpots.push({ x: x, z: z, yaw: yaw });
       pb.box(G2.pill, x, gy - 0.05, z, 0.26, 6.2, 0.26, 0, lc);
       pb.box(G2.pill, x + Math.sin(yaw) * 1.05, gy + 6.0, z + Math.cos(yaw) * 1.05, 0.22, 0.18, 2.0, yaw, lc);
       pb.box(G2.disc, x + Math.sin(yaw) * 1.75, gy + 5.86, z + Math.cos(yaw) * 1.75, 0.62, 0.22, 0.62, yaw, rgb(PAL.lampWarm));
@@ -2452,6 +2454,7 @@
               pb.box(G2.pill, sp[0], gy, sp[1], 0.52, 0.88, 0.52, 0, stC);
               pb.box(G2.disc, sp[0], gy + 0.88, sp[1], 0.6, 0.12, 0.6, 0, dk);
               R.props.push({ x: sp[0], z: sp[1], r: 0.3 });
+              R.trashSpots.push({ x: sp[0], z: sp[1], yaw: Math.atan2(ux, uz) });
               trashN++;
             }
             nextTr += 34 + ((si + Math.floor(t)) % 4) * 9;
@@ -2486,6 +2489,7 @@
                 pb.box(G2.low, bx2, bgy + 0.4, bz2, 0.46, 0.08, 1.6, Math.atan2(ux, uz), trC);
                 pb.box(G2.low, bx2, bgy, bz2, 0.36, 0.42, 0.16, Math.atan2(ux, uz), stC);
                 R.props.push({ x: bx2, z: bz2, hw: 0.33, hd: 0.9, yaw: Math.atan2(ux, uz) });
+                R.benchSpots.push({ x: bx2, z: bz2, yaw: Math.atan2(ux, uz) });
               }
               R.props.push({ x: sp[0], z: sp[1], r: 0.14 });
               busN++;
@@ -2556,6 +2560,10 @@
     const propMesh = new THREE.Mesh(pb.geo(), clayMat);
     propMesh.name = 'nyc-street-life';
     root.add(propMesh);
+    // real street furniture models (the CC0 Poly Haven sets already in the
+    // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
+    // near the station, merged per material so they cost almost no draw calls
+    loadStreetModels(root);
 
     // night lights (street lamps and lit windows), shown after dusk
     const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
@@ -3554,6 +3562,106 @@
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     window.addEventListener('resize', function () { if (MM.open) drawBigMap(); });
   }
+  // ---- real street furniture from the repo's approved Poly Haven models ------
+  // Every placement is merged into one geometry per material, so a whole run of
+  // lamps, benches, trash cans, planters or shrubs is a couple of draw calls.
+  function mergeModelParts(obj, placements) {
+    const groups = new Map();
+    obj.updateMatrixWorld(true);
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      const g = o.geometry;
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!mat) return;
+      const key = mat.uuid;
+      let G = groups.get(key);
+      if (!G) { G = { mat: mat, p: [], n: [], u: [], i: [], v: 0 }; groups.set(key, G); }
+      const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index;
+      for (let k = 0; k < placements.length; k++) {
+        const pl = placements[k];
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(pl.x, pl.y, pl.z),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, pl.yaw || 0, 0)),
+          new THREE.Vector3(pl.s || 1, pl.s || 1, pl.s || 1)
+        );
+        const mm = new THREE.Matrix4().multiplyMatrices(m, o.matrixWorld);
+        const nm = new THREE.Matrix3().getNormalMatrix(mm);
+        const pv = new THREE.Vector3(), nv = new THREE.Vector3();
+        const base = G.v;
+        for (let q = 0; q < pos.count; q++) {
+          pv.fromBufferAttribute(pos, q).applyMatrix4(mm);
+          G.p.push(pv.x, pv.y, pv.z);
+          if (nor) { nv.fromBufferAttribute(nor, q).applyMatrix3(nm).normalize(); G.n.push(nv.x, nv.y, nv.z); }
+          else G.n.push(0, 1, 0);
+          if (uv) G.u.push(uv.getX(q), uv.getY(q));
+        }
+        if (idx) { for (let q = 0; q < idx.count; q++) G.i.push(idx.getX(q) + base); }
+        else { for (let q = 0; q < pos.count; q++) G.i.push(base + q); }
+        G.v += pos.count;
+      }
+    });
+    return groups;
+  }
+  function loadStreetModels(root) {
+    if (!THREE.GLTFLoader) return;
+    const station = R.station || { x: 0, z: 0 };
+    const sets = [
+      { name: 'street-lamp', path: 'assets/city-lights/models/street_lamp_01/street_lamp_01_1k.gltf', spots: R.lampSpots, cap: 28, scale: 1.0, maxR: 340 },
+      { name: 'trash-can', path: 'assets/city-lights/models/metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 22, scale: 1.0, maxR: 340 },
+      { name: 'bench', path: 'assets/city-lights/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 16, scale: 1.0, maxR: 340 },
+      { name: 'planter', path: 'assets/city-lights/models/planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 12, scale: 0.85, maxR: 260 },
+      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 16, scale: 1.0, maxR: 260, off: 0.95 }
+    ];
+    const loader = new THREE.GLTFLoader();
+    sets.forEach(function (s) {
+      const src = s.spots || [];
+      if (!src.length) return;
+      const picks = [];
+      const stride = s.stride || 1;
+      for (let i = 0; i < src.length; i += stride) {
+        const p = src[i];
+        const dx = p.x - station.x, dz = p.z - station.z;
+        if (dx * dx + dz * dz > s.maxR * s.maxR) continue;
+        picks.push(p);
+        if (picks.length >= s.cap) break;
+      }
+      if (!picks.length) return;
+      loader.load(s.path, function (gltf) {
+        if (!R.active || !R.root) return;
+        const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (!obj) return;
+        const placements = picks.map(function (p) {
+          const yaw = p.yaw || 0;
+          const ox = s.off ? Math.cos(yaw) * s.off : 0;
+          const oz = s.off ? -Math.sin(yaw) * s.off : 0;
+          return {
+            x: p.x + ox,
+            y: worldGroundY(p.x + ox, p.z + oz) + streetTopAt(p.x + ox, p.z + oz),
+            z: p.z + oz, yaw: yaw, s: s.scale || 1
+          };
+        });
+        const groups = mergeModelParts(obj, placements);
+        groups.forEach(function (g) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
+          geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3));
+          if (g.u.length === g.v * 2) geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2));
+          geo.setIndex(g.i);
+          geo.computeBoundingSphere();
+          const mat = g.mat.clone ? g.mat.clone() : g.mat;
+          mat.vertexColors = false;
+          mat.fog = true;
+          if (mat.map) mat.map.anisotropy = 4;
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.name = 'nyc-model-' + s.name;
+          R.root.add(mesh);
+        });
+        // the models replace the clay placeholder at their own spots: they sit
+        // in the same place, the clay one stays as the far-away fallback
+      }, undefined, function () {});
+    });
+  }
+
   // ---- the physical doors: one instanced animated wood panel per real door ---
   function buildDoorPanels(root) {
     const list = R.doorList;
@@ -3726,6 +3834,7 @@
     R.triedBld = null;
     R.doorMesh = null; R.doorDummy = null; R.doorAnim = null;
     R.active = false; R.ready = false;
+    R.lampSpots = []; R.trashSpots = []; R.benchSpots = []; R.treeSpots = [];
     R.land = []; R.water = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
