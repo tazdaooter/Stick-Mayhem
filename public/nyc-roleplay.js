@@ -1472,7 +1472,10 @@
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
     hillH: null, hCount: 0, HG: 6.0, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: [],
-    modelPlan: [], modelDecks: [], flatironKey: '', bigModels: []
+    modelPlan: [], modelDecks: [], flatironKey: '', bigModels: [],
+    // the model row houses' stoops (real step profiles) and the flatiron
+    // model's plaza, so she walks up the model's own steps and on its slab
+    stoops: [], modelFlat: null
   };
   // real water: the holes cut out of the solid map floor
   function inWater(x, z) {
@@ -2077,6 +2080,24 @@
       return false;
     }
     R.nearestStreet = nearestStreet;
+    // how far a point is outside the nearest real street's carriageway and
+    // sidewalk (from the 5 m street-point grid): the model buildings pick
+    // their street wall with it — the wall nearest a real street gets the door
+    function streetClearAt(x, z) {
+      const cx = Math.floor(x / SGRID), cz = Math.floor(z / SGRID);
+      let best = 1e9;
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+        const cell = stGrid.get(stKey(cx + i, cz + j));
+        if (!cell) continue;
+        for (let k = 0; k < cell.length; k++) {
+          const p = cell[k];
+          const d = Math.hypot(x - p.x, z - p.z) - (p.w / 2 + SW);
+          if (d < best) best = d;
+        }
+      }
+      return best < 1e8 ? best : null;
+    }
+    R.streetClearAt = streetClearAt;
     const G2 = geos();
     rawBuildings.forEach(function (B, bi) {
       const ring = B.ring, n = ring.length;
@@ -3017,9 +3038,11 @@
       }
       return true;
     }
+    // the width is tried every 5 cm: a narrow row house (2 m of hallway beside
+    // the stoop door) fits a real two-room flat instead of losing the width
     for (let D = maxD; D >= 1.5; D -= 0.5) {
-      for (let W = maxW; W >= 1.05; W -= 0.35) {
-        if (ok(W, D)) return { W: W, D: D };
+      for (let W = maxW; W >= 1.05; W -= 0.05) {
+        if (ok(W, D)) return { W: Math.round(W * 100) / 100, D: D };
       }
     }
     return null;
@@ -3224,8 +3247,12 @@
     const g = new THREE.Group();
     let ox = 0, oy = 0, oz = 0, yaw = 0;
     if (d) {
-      ox = d.x - d.nx * 0.03;
-      oz = d.z - d.nz * 0.03;
+      // a room behind a model's wall sits slightly inside it (inset), so the
+      // model's own facade hides the room's front wall and only the doorway
+      // the model's wall is cut open for shows the room
+      const inset = (typeof d.inset === 'number') ? d.inset : 0;
+      ox = d.x - d.nx * (0.03 + inset);
+      oz = d.z - d.nz * (0.03 + inset);
       oy = (typeof d.dg === 'number') ? d.dg : worldGroundY(d.x, d.z);
       yaw = Math.atan2(-d.nx, -d.nz);
       g.position.set(ox, oy, oz);
@@ -3986,17 +4013,61 @@
   function mergeModelParts(obj, placements) {
     const groups = new Map();
     obj.updateMatrixWorld(true);
+    // the doorway cuts on the model buildings (addModelBlocks): a cut belongs
+    // to one building node, so only that node's meshes are cut
+    const cutMap = new Map();
+    for (let k = 0; k < placements.length; k++) {
+      const pl = placements[k];
+      if (pl.cuts) for (let i = 0; i < pl.cuts.length; i++) cutMap.set(pl.cuts[i].node, pl.cuts[i]);
+    }
+    function emitPoly(G, poly) {
+      const base = G.v;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        G.p.push(p[0], p[1], p[2]);
+        G.n.push(p[3], p[4], p[5]);
+        G.u.push(p[6], p[7]);
+        if (i >= 2) G.i.push(base, base + i - 1, base + i);
+      }
+      G.v += poly.length;
+    }
+    // clip a convex polygon by one half-plane of the doorway rectangle; keep
+    // the side f(v) <= 0 and interpolate the corner attributes on the cut edge
+    function clipHalf(poly, f) {
+      const out = [];
+      const n = poly.length;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i], b = poly[(i + 1) % n];
+        const va = f(a), vb = f(b);
+        if (va <= 0) out.push(a);
+        if ((va < 0 && vb > 0) || (va > 0 && vb < 0)) {
+          const t = va / (va - vb);
+          const r = new Array(10);
+          for (let j = 0; j < 10; j++) r[j] = a[j] + (b[j] - a[j]) * t;
+          out.push(r);
+        }
+      }
+      return out.length >= 3 ? out : null;
+    }
     obj.traverse(function (o) {
       if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
       const g = o.geometry;
       const mat = Array.isArray(o.material) ? o.material[0] : o.material;
       if (!mat) return;
+      const mname = mat.name || '';
       const key = mat.uuid;
       let G = groups.get(key);
       if (!G) { G = { mat: mat, p: new NumBuf(Float32Array), n: new NumBuf(Float32Array), u: new NumBuf(Float32Array), i: new NumBuf(Uint32Array), v: 0 }; groups.set(key, G); }
+      let cut = null;
+      if (cutMap.size) {
+        let top = o;
+        while (top.parent && top.parent !== obj) top = top.parent;
+        cut = cutMap.get(top) || null;
+      }
       const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index;
       for (let k = 0; k < placements.length; k++) {
         const pl = placements[k];
+        if (cut && cut.skip && cut.skip.test(mname) && pl.cuts && pl.cuts.indexOf(cut) >= 0) continue;
         const m = new THREE.Matrix4().compose(
           new THREE.Vector3(pl.x, pl.y, pl.z),
           new THREE.Quaternion().setFromEuler(new THREE.Euler(0, pl.yaw || 0, 0)),
@@ -4005,21 +4076,80 @@
         const mm = new THREE.Matrix4().multiplyMatrices(m, o.matrixWorld);
         const nm = new THREE.Matrix3().getNormalMatrix(mm);
         const pv = new THREE.Vector3(), nv = new THREE.Vector3();
-        const base = G.v;
+        if (!cut) {
+          const base = G.v;
+          for (let q = 0; q < pos.count; q++) {
+            pv.fromBufferAttribute(pos, q).applyMatrix4(mm);
+            // the big street rows lie on the real hills: every vertex is moved
+            // by the ground under it, so the model's street stays on the ground
+            // she walks on and its base sinks into the hill instead of floating
+            if (pl.drape !== undefined) pv.y = worldGroundY(pv.x, pv.z) + (pl.lift || 0) + (pv.y - pl.drape);
+            G.p.push(pv.x, pv.y, pv.z);
+            if (nor) { nv.fromBufferAttribute(nor, q).applyMatrix3(nm).normalize(); G.n.push(nv.x, nv.y, nv.z); }
+            else G.n.push(0, 1, 0);
+            if (uv) G.u.push(uv.getX(q), uv.getY(q));
+          }
+          if (idx) { for (let q = 0; q < idx.count; q++) G.i.push(idx.getX(q) + base); }
+          else { for (let q = 0; q < pos.count; q++) G.i.push(base + q); }
+          G.v += pos.count;
+          continue;
+        }
+        // a doorway cut mesh (a building wall): its vertices are moved to
+        // world space once, then the facade triangles are clipped against the
+        // doorway hole so the model's wall is really open behind the door
+        const V = new Float64Array(pos.count * 10);
         for (let q = 0; q < pos.count; q++) {
           pv.fromBufferAttribute(pos, q).applyMatrix4(mm);
-          // the big street rows lie on the real hills: every vertex is moved
-          // by the ground under it, so the model's street stays on the ground
-          // she walks on and its base sinks into the hill instead of floating
           if (pl.drape !== undefined) pv.y = worldGroundY(pv.x, pv.z) + (pl.lift || 0) + (pv.y - pl.drape);
-          G.p.push(pv.x, pv.y, pv.z);
-          if (nor) { nv.fromBufferAttribute(nor, q).applyMatrix3(nm).normalize(); G.n.push(nv.x, nv.y, nv.z); }
-          else G.n.push(0, 1, 0);
-          if (uv) G.u.push(uv.getX(q), uv.getY(q));
+          let nx = 0, ny = 1, nz = 0;
+          if (nor) { nv.fromBufferAttribute(nor, q).applyMatrix3(nm).normalize(); nx = nv.x; ny = nv.y; nz = nv.z; }
+          const o10 = q * 10;
+          const dxc = pv.x - cut.dx, dzc = pv.z - cut.dz;
+          V[o10] = pv.x; V[o10 + 1] = pv.y; V[o10 + 2] = pv.z;
+          V[o10 + 3] = nx; V[o10 + 4] = ny; V[o10 + 5] = nz;
+          V[o10 + 6] = uv ? uv.getX(q) : 0; V[o10 + 7] = uv ? uv.getY(q) : 0;
+          V[o10 + 8] = dxc * cut.tx + dzc * cut.tz;      // along the wall
+          V[o10 + 9] = dxc * cut.nx + dzc * cut.nz;      // out of the wall
         }
-        if (idx) { for (let q = 0; q < idx.count; q++) G.i.push(idx.getX(q) + base); }
-        else { for (let q = 0; q < pos.count; q++) G.i.push(base + q); }
-        G.v += pos.count;
+        const cnt = idx ? idx.count : pos.count;
+        for (let q = 0; q < cnt; q += 3) {
+          const i0 = (idx ? idx.getX(q) : q) * 10;
+          const i1 = (idx ? idx.getX(q + 1) : q + 1) * 10;
+          const i2 = (idx ? idx.getX(q + 2) : q + 2) * 10;
+          const onWall = V[i0 + 9] >= cut.nMin && V[i0 + 9] <= cut.nMax &&
+            V[i1 + 9] >= cut.nMin && V[i1 + 9] <= cut.nMax &&
+            V[i2 + 9] >= cut.nMin && V[i2 + 9] <= cut.nMax;
+          if (!onWall) {
+            G.p.push(V[i0], V[i0 + 1], V[i0 + 2], V[i1], V[i1 + 1], V[i1 + 2], V[i2], V[i2 + 1], V[i2 + 2]);
+            G.n.push(V[i0 + 3], V[i0 + 4], V[i0 + 5], V[i1 + 3], V[i1 + 4], V[i1 + 5], V[i2 + 3], V[i2 + 4], V[i2 + 5]);
+            G.u.push(V[i0 + 6], V[i0 + 7], V[i1 + 6], V[i1 + 7], V[i2 + 6], V[i2 + 7]);
+            const b0 = G.v;
+            G.i.push(b0, b0 + 1, b0 + 2);
+            G.v += 3;
+            continue;
+          }
+          const poly = [
+            [V[i0], V[i0 + 1], V[i0 + 2], V[i0 + 3], V[i0 + 4], V[i0 + 5], V[i0 + 6], V[i0 + 7], V[i0 + 8], V[i0 + 9]],
+            [V[i1], V[i1 + 1], V[i1 + 2], V[i1 + 3], V[i1 + 4], V[i1 + 5], V[i1 + 6], V[i1 + 7], V[i1 + 8], V[i1 + 9]],
+            [V[i2], V[i2 + 1], V[i2 + 2], V[i2 + 3], V[i2 + 4], V[i2 + 5], V[i2 + 6], V[i2 + 7], V[i2 + 8], V[i2 + 9]]
+          ];
+          // outside the doorway rectangle: three strips round the hole
+          const p1 = clipHalf(poly, function (v) { return v[8] - cut.tMin; });
+          if (p1) emitPoly(G, p1);
+          const q1 = clipHalf(poly, function (v) { return cut.tMin - v[8]; });
+          if (!q1) continue;
+          const p2 = clipHalf(q1, function (v) { return cut.tMax - v[8]; });
+          if (p2) emitPoly(G, p2);
+          const q2 = clipHalf(q1, function (v) { return v[8] - cut.tMax; });
+          if (!q2) continue;
+          const p3 = clipHalf(q2, function (v) { return cut.yMax - v[2]; });
+          if (p3) emitPoly(G, p3);
+          const q3 = clipHalf(q2, function (v) { return v[2] - cut.yMax; });
+          if (!q3) continue;
+          const p4 = clipHalf(q3, function (v) { return v[2] - cut.yMin; });
+          if (p4) emitPoly(G, p4);
+          // what is left (inside the rectangle) is the doorway hole
+        }
       }
     });
     return groups;
@@ -4429,11 +4559,171 @@
     }
     return null;
   }
+  // the real top surface of a model row house's own stoop (the RH_Base mesh)
+  // as a height profile from its raised door down to the sidewalk: the profile
+  // is the model's real steps, so she climbs them to the raised brownstone door
+  function makeStoop(stoopMeshes, pl, wx, wz, nx, nz, tx, tz) {
+    const cs = pl.cs, sn = pl.sn, lift = pl.lift || 0, streetY = pl.streetY || 0;
+    const T = [];
+    const v = new THREE.Vector3();
+    for (let m = 0; m < stoopMeshes.length; m++) {
+      const o = stoopMeshes[m];
+      const g = o.geometry, pos = g.attributes.position, idx = g.index;
+      const n = pos.count;
+      if (!n) continue;
+      const so = new Float64Array(n), sl = new Float64Array(n), sy = new Float64Array(n);
+      for (let q = 0; q < n; q++) {
+        v.fromBufferAttribute(pos, q).applyMatrix4(o.matrixWorld);
+        const x = pl.x + v.x * cs + v.z * sn;
+        const z = pl.z - v.x * sn + v.z * cs;
+        const dx = x - wx, dz = z - wz;
+        so[q] = dx * nx + dz * nz;
+        sl[q] = dx * tx + dz * tz;
+        sy[q] = worldGroundY(x, z) + lift + (v.y - streetY);
+      }
+      const cnt = idx ? idx.count : n;
+      for (let q = 0; q < cnt; q += 3) {
+        const i0 = idx ? idx.getX(q) : q, i1 = idx ? idx.getX(q + 1) : q + 1, i2 = idx ? idx.getX(q + 2) : q + 2;
+        T.push(so[i0], sl[i0], sy[i0], so[i1], sl[i1], sy[i1], so[i2], sl[i2], sy[i2]);
+      }
+    }
+    if (!T.length) return null;
+    function hAt(out, lat) {
+      let best = -1e9;
+      for (let k = 0; k < T.length; k += 9) {
+        const ax = T[k], ay = T[k + 1], az = T[k + 2];
+        const bx = T[k + 3], by = T[k + 4], bz = T[k + 5];
+        const cx = T[k + 6], cy = T[k + 7], cz = T[k + 8];
+        const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+        if (den > -1e-9 && den < 1e-9) continue;
+        const u = ((by - cy) * (out - cx) + (cx - bx) * (lat - cy)) / den;
+        const w2 = ((cy - ay) * (out - cx) + (ax - cx) * (lat - cy)) / den;
+        if (u < -1e-4 || w2 < -1e-4 || u + w2 > 1 + 1e-4) continue;
+        const y = u * az + w2 * bz + (1 - u - w2) * cz;
+        if (y > best) best = y;
+      }
+      return best;
+    }
+    // the sidewalk at the foot of the stoop (outside the steps)
+    let deck = modelDeckAt(wx + nx * 5.0, wz + nz * 5.0);
+    if (deck === null) deck = worldGroundY(wx + nx * 5.0, wz + nz * 5.0) + lift + 0.12;
+    // the stair between its cheek walls: where the steps are higher than the
+    // sidewalk at the middle of the flight
+    let la0 = 1e9, la1 = -1e9;
+    for (let la = -3.0; la <= 3.0; la += 0.05) {
+      if (hAt(1.5, la) > deck + 0.3) {
+        if (la < la0) la0 = la;
+        if (la > la1) la1 = la;
+      }
+    }
+    if (la1 - la0 < 0.5) return null;
+    const tc = (la0 + la1) / 2, halfT = (la1 - la0) / 2 - 0.05;
+    // the profile of the real step tops, cell by cell down from the door
+    const cell = 0.1;
+    const prof = [];
+    let sMax = 0;
+    for (let k = 0; k < 60; k++) {
+      const out = k * cell;
+      let y = -1e9;
+      for (let q = -1; q <= 1; q++) {
+        const h = hAt(out, tc + q * Math.min(0.3, halfT * 0.6));
+        if (h > y) y = h;
+      }
+      if (y < deck + 0.06) {
+        if (k > 2 && prof.length) { sMax = (k + 0.5) * cell; break; }
+        continue;
+      }
+      prof.push(y);
+    }
+    if (prof.length < 4) return null;
+    if (sMax <= 0) sMax = prof.length * cell;
+    // the profile drops to the sidewalk at the foot of the steps
+    prof.push(deck);
+    return {
+      x: wx, z: wz, nx: nx, nz: nz, tx: tx, tz: tz,
+      tc: tc, halfT: halfT, cell: cell, sMax: sMax,
+      prof: new Float32Array(prof)
+    };
+  }
+  // the flatiron model is a tower standing on a flat plaza, set back from the
+  // real footprint: the tower's own walls become the host building's real ring
+  // (the collision she is stopped by, the minimap block and the room behind
+  // its door), the middle of the tower's +z face becomes the street door (the
+  // model's wall is cut open there) and the model's plaza is the flat slab she
+  // walks on round the tower
+  function flatironHost(b, obj, pl, size) {
+    const yaw = pl.yaw, cs = Math.cos(yaw), sn = Math.sin(yaw);
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    const v = new THREE.Vector3();
+    const yLo = size.y * 0.25, yHi = size.y * 0.7;
+    let firstMesh = null;
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      if (!firstMesh) firstMesh = o;
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        if (v.y < yLo || v.y > yHi) continue;
+        if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
+        if (v.z < z0) z0 = v.z; if (v.z > z1) z1 = v.z;
+      }
+    });
+    if (!firstMesh || x1 - x0 < 0.05 || z1 - z0 < 0.05) return null;
+    function wpt(px, pz) {
+      return [pl.x + px * pl.sx * cs + pz * pl.sz * sn, pl.z - px * pl.sx * sn + pz * pl.sz * cs];
+    }
+    const ring = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(function (p) { return wpt(p[0], p[1]); });
+    let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+    for (let k = 0; k < 4; k++) {
+      const p = ring[k];
+      if (p[0] < bx0) bx0 = p[0]; if (p[0] > bx1) bx1 = p[0];
+      if (p[1] < bz0) bz0 = p[1]; if (p[1] > bz1) bz1 = p[1];
+    }
+    const ox = (bx0 + bx1) / 2, oz = (bz0 + bz1) / 2;
+    // the tower's +z face is the street face: the placement turned it to the
+    // street the real doorway opens onto
+    const nx = sn, nz = cs;
+    const fw = wpt((x0 + x1) / 2, z1);
+    const doorX = fw[0] + nx * 0.12, doorZ = fw[1] + nz * 0.12;
+    const el = (x1 - x0) * pl.sx;
+    const dg = pl.y + 0.02;
+    const door = { x: doorX, z: doorZ, nx: nx, nz: nz, dg: dg, el: el };
+    if (!fitRoom(ring, door, Math.min(9.0, Math.max(1.35, el - 1.1)), 10.0)) return null;
+    door.gap = true;
+    door.off = 0.06;
+    door.inset = 0.28;
+    door.idx = 0;
+    b.ring = ring; b.bx0 = bx0; b.bx1 = bx1; b.bz0 = bz0; b.bz1 = bz1;
+    b.ox = ox; b.oz = oz; b.w = bx1 - bx0; b.d = bz1 - bz0;
+    b.ground = pl.y;
+    b.door = door;
+    b.roomOk = false;
+    b.name = 'FLATIRON BUILDING';
+    b.seed = hashStr('flatiron');
+    if (R.doorList.indexOf(b) < 0) R.doorList.push(b);
+    // the plaza round the tower: the model's base is a diamond in its own axes
+    R.modelFlat = {
+      x: pl.x, z: pl.z, cs: cs, sn: sn,
+      hx: size.x * 0.5 * pl.sx, hz: size.z * 0.5 * pl.sz, y: pl.y
+    };
+    let top = firstMesh;
+    while (top.parent && top.parent !== obj) top = top.parent;
+    return {
+      node: top, dx: fw[0], dz: fw[1], nx: nx, nz: nz, tx: nz, tz: -nx,
+      tMin: -0.48, tMax: 0.48, yMin: dg + 0.04, yMax: dg + 2.24,
+      nMin: -0.20, nMax: 0.5, skip: null
+    };
+  }
   // the big model's own buildings are solid: every building/tower node of the
   // GLB becomes a real collision rectangle (and a footprint on the minimap),
-  // because the real prisms under the model have been dropped
+  // because the real prisms under the model have been dropped. Every street
+  // wall of them also gets a real door: the wall is cut open at the doorway
+  // (mergeModelParts skips the triangles in the hole), the animated wood panel
+  // sits on the model's wall and a room is built in place behind it.
   function addModelBlocks(obj, pl) {
     const cs = pl.cs, sn = pl.sn;
+    const lift = pl.lift || 0, streetY = pl.streetY || 0;
+    const cuts = [];
     let id = 900000 + R.buildings.length;
     obj.updateMatrixWorld(true);
     const kids = obj.children || [];
@@ -4444,7 +4734,19 @@
       if (/^Water_Tower/.test(nm)) continue;
       const box = new THREE.Box3().setFromObject(c);
       if (box.isEmpty()) continue;
-      const x0 = box.min.x, x1 = box.max.x, z0 = box.min.z, z1 = box.max.z;
+      // the walls are the Facade / Shop / Party meshes: the cornice, the
+      // awning, the fire escape and the stoop stick out of the real wall box
+      let body = null;
+      c.traverse(function (o) {
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+        const mn = (o.material && o.material.name) || '';
+        if (!/^(Facade_|Shop_|Party_)/.test(mn)) return;
+        const b = new THREE.Box3().setFromObject(o);
+        if (b.isEmpty()) return;
+        if (!body) body = b.clone(); else body.union(b);
+      });
+      if (!body) continue;
+      const x0 = body.min.x, x1 = body.max.x, z0 = body.min.z, z1 = body.max.z;
       if (x1 - x0 < 0.5 || z1 - z0 < 0.5) continue;
       const corners = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(function (p) {
         return [pl.x + p[0] * cs + p[1] * sn, pl.z - p[0] * sn + p[1] * cs];
@@ -4456,14 +4758,111 @@
         if (p[1] < bz0) bz0 = p[1]; if (p[1] > bz1) bz1 = p[1];
       }
       const ox = (bx0 + bx1) / 2, oz = (bz0 + bz1) / 2;
-      const h = Math.max(3, box.max.y - pl.streetY);
-      R.buildings.push({
-        id: id++, ox: ox, oz: oz, w: bx1 - bx0, d: bz1 - bz0, h: h, yaw: pl.yaw,
+      const h = Math.max(3, box.max.y - streetY);
+      const bid = id++;
+      const bld = {
+        id: bid, ox: ox, oz: oz, w: bx1 - bx0, d: bz1 - bz0, h: h, yaw: pl.yaw,
         ground: worldGroundY(ox, oz), fam: 0, year: 0, store: -1,
         ring: corners, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1,
-        door: null, roomOk: false, modelBlock: true, name: pl.name
+        door: null, roomOk: false, modelBlock: true, name: pl.name + ' #' + bid,
+        seed: hashStr('mb' + Math.round(ox * 7) + ',' + Math.round(oz * 7))
+      };
+      R.buildings.push(bld);
+      // the model's own door (a brownstone row house) and its stoop mesh
+      let doorMesh = null;
+      const stoopMeshes = [];
+      c.traverse(function (o) {
+        if (!o.isMesh) return;
+        const mn = (o.material && o.material.name) || '';
+        if (/^RH_Door/.test(mn)) doorMesh = o;
+        else if (/^RH_Base/.test(mn)) stoopMeshes.push(o);
       });
+      // the street wall: the edge nearest a real street; a row house keeps the
+      // door on the facade its own modelled door and stoop stand on
+      let ei = -1;
+      if (doorMesh) {
+        const dm = new THREE.Box3().setFromObject(doorMesh);
+        const dcx = (dm.min.x + dm.max.x) / 2, dcz = (dm.min.z + dm.max.z) / 2;
+        const dwx = pl.x + dcx * cs + dcz * sn, dwz = pl.z - dcx * sn + dcz * cs;
+        let bd = 1e9;
+        for (let k = 0; k < 4; k++) {
+          const a = corners[k], q = corners[(k + 1) % 4];
+          const ex = q[0] - a[0], ez = q[1] - a[1], l2 = ex * ex + ez * ez;
+          if (l2 < 1e-6) continue;
+          const tt = clamp(((dwx - a[0]) * ex + (dwz - a[1]) * ez) / l2, 0, 1);
+          const dd = Math.hypot(dwx - (a[0] + ex * tt), dwz - (a[1] + ez * tt));
+          if (dd < bd) { bd = dd; ei = k; }
+        }
+        if (bd > 0.9) ei = -1;
+      } else if (R.streetClearAt) {
+        let best = 1e9, bestLen = 0;
+        for (let k = 0; k < 4; k++) {
+          const a = corners[k], q = corners[(k + 1) % 4];
+          const ex = q[0] - a[0], ez = q[1] - a[1], el = Math.hypot(ex, ez);
+          if (el < 1.4) continue;
+          let nx = ez / el, nz = -ex / el;
+          const mx = (a[0] + q[0]) / 2, mz = (a[1] + q[1]) / 2;
+          if ((mx - ox) * nx + (mz - oz) * nz < 0) { nx = -nx; nz = -nz; }
+          const clr = R.streetClearAt(mx + nx * 0.4, mz + nz * 0.4);
+          if (clr === null || clr > 8.5) continue;
+          if (clr < best - 0.3 || (Math.abs(clr - best) <= 0.3 && el > bestLen)) {
+            best = clr; bestLen = el; ei = k;
+          }
+        }
+      }
+      if (ei < 0) continue;
+      const a = corners[ei], q = corners[(ei + 1) % 4];
+      const ex = q[0] - a[0], ez = q[1] - a[1], el = Math.hypot(ex, ez);
+      if (el < 1.35) continue;
+      let nx = ez / el, nz = -ex / el;
+      if ((a[0] + ex * 0.5 - ox) * nx + (a[1] + ez * 0.5 - oz) * nz < 0) { nx = -nx; nz = -nz; }
+      let tt = 0.5, doorLow = 0;
+      if (doorMesh) {
+        const dm = new THREE.Box3().setFromObject(doorMesh);
+        const dcx = (dm.min.x + dm.max.x) / 2, dcz = (dm.min.z + dm.max.z) / 2;
+        const dwx = pl.x + dcx * cs + dcz * sn, dwz = pl.z - dcx * sn + dcz * cs;
+        tt = clamp(((dwx - a[0]) * ex + (dwz - a[1]) * ez) / (el * el), 0, 1);
+        doorLow = dm.min.y;
+      }
+      const ht = 0.5 / el + 0.03;
+      tt = clamp(tt, ht, 1 - ht);
+      const wx = a[0] + ex * tt, wz = a[1] + ez * tt;          // the wall face
+      const doorX = wx + nx * 0.12, doorZ = wz + nz * 0.12;   // the door hinge
+      // the floor behind the door: the row house's stoop landing (its raised
+      // parlor floor) or the model's own sidewalk for the avenue and corners
+      const gnd = worldGroundY(wx, wz);
+      let dg;
+      if (doorMesh) dg = gnd + lift + (doorLow - streetY) + 0.02;
+      else {
+        const dy = modelDeckAt(wx, wz);
+        dg = (dy !== null ? dy : gnd + lift + 0.12) + 0.01;
+      }
+      const maxW = Math.min(9.0, Math.max(1.35, el - 1.1));
+      const door = { x: doorX, z: doorZ, nx: nx, nz: nz, dg: dg, el: el };
+      if (!fitRoom(corners, door, maxW, 10.0)) continue;
+      door.gap = true;
+      door.off = 0.06;
+      door.inset = 0.28;
+      door.idx = 0;
+      bld.door = door;
+      R.doorList.push(bld);
+      // the doorway cut out of the model's wall (the wall face and the trim
+      // standing on it): a 0.96 m wide, 2.2 m high opening behind the panel
+      const tx = nz, tz = -nx;
+      const cy = dg + 0.04;
+      cuts.push({
+        node: c, dx: wx, dz: wz, nx: nx, nz: nz, tx: tx, tz: tz,
+        tMin: -0.48, tMax: 0.48, yMin: cy, yMax: cy + 2.2,
+        nMin: -0.10, nMax: 0.46,
+        skip: doorMesh ? /^RH_Door/ : null
+      });
+      // the brownstone stoop: the model's real steps up to the raised door
+      if (doorMesh && stoopMeshes.length) {
+        const st = makeStoop(stoopMeshes, pl, wx, wz, nx, nz, tx, tz);
+        if (st) R.stoops.push(st);
+      }
     }
+    if (cuts.length) pl.cuts = cuts;
   }
   function loadNycBuildingModels(root) {
     if (!THREE.GLTFLoader) return;
@@ -4577,6 +4976,13 @@
         };
       }).filter(function (p) { return !!p; });
       if (placements.length) {
+        // the flatiron model: its tower gives the host building its real walls
+        // and its street door, and its plaza is the slab she walks on
+        if (task.flatHost && task.bs[0] && task.bs[0].flatironHost) {
+          const fcut = flatironHost(task.bs[0], obj, placements[0], size);
+          if (fcut) placements[0].cuts = [fcut];
+          MM.base = null;
+        }
         const groups = mergeModelParts(obj, placements);
         addGroupMeshes(R.root, groups, 'nyc-building-model-' + task.name);
         // the real door panel sits proud of the model's 3 % larger facade, so
@@ -4600,7 +5006,8 @@
       MM.base = null;
       const placement = {
         x: pl.x, y: 0, z: pl.z, yaw: pl.yaw,
-        sx: 1, sy: 1, sz: 1, drape: pl.streetY, lift: pl.lift
+        sx: 1, sy: 1, sz: 1, drape: pl.streetY, lift: pl.lift,
+        cuts: pl.cuts
       };
       const groups = mergeModelParts(obj, [placement]);
       const added = addGroupMeshes(R.root, groups, 'nyc-building-model-' + pl.name);
@@ -4626,7 +5033,12 @@
     const base = 'models/nyc/';
     let qi = 0;
     function nextTask() {
-      if (qi >= tasks.length) return;
+      if (qi >= tasks.length) {
+        // the model buildings' doors are in the door list now: one more door
+        // panel for each of them (the panel mesh was sized before they loaded)
+        if (R.ready && R.root) rebuildDoorPanels();
+        return;
+      }
       if (!R.root) return;
       const task = tasks[qi++];
       const onGltf = function (gltf) {
@@ -4684,6 +5096,24 @@
     R.doorDummy = dummy;
     R.doorAnim = { idx: -1, angle: 0 };
     root.add(inst);
+  }
+  // the panels' instance count is fixed when the city is built, and the model
+  // buildings add their doors after that: the one instanced panel mesh is built
+  // again over the whole door list (every door gets its new index again)
+  function rebuildDoorPanels() {
+    const root = R.root;
+    if (!root || !R.doorList || !R.doorList.length) return;
+    const old = root.getObjectByName('nyc-door-panels');
+    if (old) {
+      root.remove(old);
+      if (old.geometry) old.geometry.dispose();
+      if (old.material) {
+        if (old.material.map && old.material.map !== (R.doorMat && R.doorMat.map)) old.material.map.dispose();
+        old.material.dispose();
+      }
+    }
+    R.doorMesh = null; R.doorDummy = null; R.doorAnim = null;
+    buildDoorPanels(root);
   }
   function setDoorAngle(idx, angle) {
     const inst = R.doorMesh, dummy = R.doorDummy, list = R.doorList;
@@ -4844,6 +5274,7 @@
     R.lampSpots = []; R.trashSpots = []; R.benchSpots = []; R.treeSpots = [];
     R.land = []; R.water = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
     R.modelPlan = []; R.modelDecks = []; R.flatironKey = ''; R.bigModels = [];
+    R.stoops = []; R.modelFlat = null;
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
@@ -5075,12 +5506,41 @@
     }
     return false;
   }
+  // the model row house's own stoop: a 1D profile of the real step tops from
+  // the door down to the sidewalk, so she climbs the model's steps to the
+  // raised door instead of a wall of collision
+  function stoopY(x, z) {
+    const list = R.stoops;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const dx = x - s.x, dz = z - s.z;
+      const out = dx * s.nx + dz * s.nz;
+      if (out < -0.3 || out > s.sMax) continue;
+      const lat = dx * s.tx + dz * s.tz - s.tc;
+      if (lat < -s.halfT || lat > s.halfT) continue;
+      const f = (out < 0 ? 0 : out) / s.cell;
+      const k = Math.floor(f), kf = f - k;
+      const p = s.prof, n = p.length;
+      const y0 = p[k < n ? k : n - 1], y1 = p[k + 1 < n ? k + 1 : n - 1];
+      return y0 + (y1 - y0) * kf;
+    }
+    return null;
+  }
   function supportY(x, z) {
     if (!R.active) return null;
     if (state.activeMode !== 'role-play') return null;
     if (R.interior) return interiorFloor(x, z);
+    const stp = stoopY(x, z);
+    if (stp !== null) return stp;
     const deckY = modelDeckAt(x, z);
     if (deckY !== null) return deckY;
+    // the flatiron model's plaza: a flat slab the model carries under its tower
+    if (R.modelFlat) {
+      const F = R.modelFlat;
+      const dx = x - F.x, dz = z - F.z;
+      const lx = dx * F.cs - dz * F.sn, lz = dx * F.sn + dz * F.cs;
+      if (Math.abs(lx) / F.hx + Math.abs(lz) / F.hz <= 1.03) return F.y;
+    }
     const br = bridgeAt(x, z);
     if (br !== null) return br;
     return worldGroundY(x, z) + streetTopAt(x, z);
