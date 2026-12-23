@@ -1705,7 +1705,7 @@
         if (a > st.coreTopA - 11.5 && a < st.coreTopA + 0.3 && lat > -1.9 && lat < 0.05) return true;
         if (a > hu0 - 0.2 && a < hu1 + 0.2 && lat > 0.0 && lat < 1.85) return true;
       } else {
-        if (a > hu0 - 0.2 && a < hu1 + 0.2 && lat > -0.05 && lat < 1.85) return true;
+        if (a > hu0 - 2.0 && a < hu1 + 0.8 && lat > -0.05 && lat < 1.85) return true;
       }
       return false;
     }
@@ -2345,6 +2345,11 @@
       }
     }
     const pos = b.p.take(), nor = b.n.take(), colr = b.c.take(), idx = b.i.take();
+    // mirror the car in local x so its doors sit on the train's RIGHT side
+    // (local +z is the direction of travel, and in three.js that puts local
+    // +x on the left; the platform side at every modeled stop is the right)
+    for (let k = 0; k < pos.length; k += 3) { pos[k] = -pos[k]; nor[k] = -nor[k]; }
+    for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; }
     // capture the base z of every panel vertex
     for (let i = 0; i < panels.length; i++) {
       const pn = panels[i];
@@ -2743,16 +2748,16 @@
         const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
         if (Math.abs(lx) > 1.9 || Math.abs(lz) > 8.05) continue;
         const inBody = Math.abs(lx) < 1.3 && Math.abs(lz) < 7.56;
-        // side walls
+        // side walls (doors open on the train's right side = local -x)
         if (Math.abs(lz) < 7.64) {
-          if (lx >= 1.22 - r && lx <= 1.44 + r) {
+          if (lx <= -1.22 + r && lx >= -1.44 - r) {
             let door = false;
             if (tr.doorsOpen > 0.55) {
               for (let di = 0; di < 2; di++) if (Math.abs(lz - (di ? 3.85 : -3.85)) < 0.64) door = true;
             }
             if (!door) return true;
           }
-          if (lx <= -1.22 + r && lx >= -1.44 - r) return true;
+          if (lx >= 1.22 - r && lx <= 1.44 + r) return true;
         }
         // end walls
         if (Math.abs(lx) <= 1.44 && Math.abs(Math.abs(lz) - 7.66) <= 0.16 + r) return true;
