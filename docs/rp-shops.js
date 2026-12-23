@@ -135,9 +135,12 @@
     const code = row.id.indexOf('wear_') === 0 ? String(row.slot || 'cl').slice(0, 2).toUpperCase() : def.code;
     const meta = row.kind === 'ammo' ? ('BOX OF 30 · STOCK ' + row.count)
       : ('STOCK ' + row.count);
+    // ammo is sold by the 30-round box, so the button shows the box price
+    const unit = typeof row.price === 'number' ? row.price : 10;
+    const price = row.kind === 'ammo' ? Math.ceil(unit * 30) : unit;
     return `<div class="rps-row">${picImg(picRow(row), col, code)}
       <div class="rps-name">${name}<div class="rps-meta">${meta}</div></div>
-      <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${row.price}</button></div>`;
+      <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${price}</button></div>`;
   }
 
   // ---- opening the panels ----------------------------------------------------
@@ -182,9 +185,10 @@
         const slot = key.slice(8);
         out.push({ key: key, id: 'wear_' + slot, slot: slot, count: count, price: CLOTHES_PRICE, kind: 'wear' });
       } else {
-        const def = window.RPInv.ITEMS[key] || { price: 10, name: key.toUpperCase() };
+        const def = window.RPInv.ITEMS[key] || {};
         const isAmmo = key === 'ammo_pistol' || key === 'ammo_rifle';
-        out.push({ key: key, id: key, count: count, price: def.price, kind: isAmmo ? 'ammo' : 'item' });
+        const price = typeof def.price === 'number' ? def.price : 10;
+        out.push({ key: key, id: key, count: count, price: price, kind: isAmmo ? 'ammo' : 'item' });
       }
     }
     return out;
@@ -391,6 +395,8 @@
       if (!list.length) html += '<div class="rps-sub">SHELVES ARE EMPTY</div>';
       for (let i = 0; i < list.length; i++) {
         const row = list[i];
+        const unit = typeof row.price === 'number' ? row.price : 10;
+        const shown = row.kind === 'ammo' ? Math.ceil(unit * 30) : unit;
         if (row.kind === 'gun') {
           const price = row.price || gunPrice(row.gun);
           html += `<div class="rps-row">${picImg(picRow(row), '#3a3d45', gunName(row.gun).slice(0, 2))}
@@ -399,13 +405,13 @@
         } else if (row.kind === 'wear') {
           html += `<div class="rps-row">${picImg(picRow(row), '#6a5aa0', String(row.slot || 'cl').slice(0, 2).toUpperCase())}
             <div class="rps-name">CLOTHING · ${String(row.slot || '').toUpperCase()}<div class="rps-meta">STOCK ${row.count} · TAP TO WEAR IT</div></div>
-            <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${row.price}</button></div>`;
+            <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${shown}</button></div>`;
         } else {
           const def = R.itemDef({ id: row.id });
           const meta = row.kind === 'ammo' ? ('BOX OF 30 · STOCK ' + row.count) : ('STOCK ' + row.count);
           html += `<div class="rps-row">${picImg(picRow(row), def.col, def.code)}
             <div class="rps-name">${def.name}<div class="rps-meta">${meta}</div></div>
-            <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${row.price}</button></div>`;
+            <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${shown}</button></div>`;
         }
       }
       if (S.kindName === 'CORNER STORE' || S.kindName === 'LIQUOR STORE' || S.kindName === 'PAWN SHOP' || S.kindName === 'GAS STATION') {

@@ -2390,6 +2390,72 @@
         if (t < 0.02 || t > 0.98 || u < 0.02 || u > 0.98) return null;
         return [p1[0] + (p2[0] - p1[0]) * t, p1[1] + (p2[1] - p1[1]) * t];
       }
+      // street-name plates: the real street names from the data drawn as the
+      // green NYC name signs (white border, white caps) on one small atlas,
+      // the streets nearest the station first
+      const NM_CW = 512, NM_CH = 128, NM_COLS = 2, NM_ROWS = 4, NM_MAX = NM_COLS * NM_ROWS;
+      const nmRefX = -HALF * 0.35, nmRefZ = 0;
+      const nmBest = {};
+      for (let i = 0; i < rawStreets.length; i++) {
+        const st = rawStreets[i];
+        const nm = String(st.name || '').trim().toUpperCase();
+        if (!nm) continue;
+        let d = 1e9;
+        for (let k = 0; k < st.pts.length; k++) {
+          const dx = st.pts[k][0] - nmRefX, dz = st.pts[k][1] - nmRefZ;
+          const dd = dx * dx + dz * dz;
+          if (dd < d) d = dd;
+        }
+        if (!(nm in nmBest) || d < nmBest[nm]) nmBest[nm] = d;
+      }
+      const nmNames = Object.keys(nmBest).sort(function (a, b) { return nmBest[a] - nmBest[b]; }).slice(0, NM_MAX);
+      function nameCell(nm) { return nmNames.indexOf(String(nm || '').trim().toUpperCase()); }
+      function nameUV(i) {
+        const c = i % NM_COLS, r = Math.floor(i / NM_COLS);
+        return [c / NM_COLS, 1 - (r + 1) / NM_ROWS, (c + 1) / NM_COLS, 1 - r / NM_ROWS];
+      }
+      let nmTex = null;
+      function streetNameTexture() {
+        if (nmTex) return nmTex;
+        const cv = document.createElement('canvas');
+        cv.width = NM_CW * NM_COLS; cv.height = NM_CH * NM_ROWS;
+        const ctx = cv.getContext('2d');
+        for (let i = 0; i < nmNames.length; i++) {
+          const x = (i % NM_COLS) * NM_CW, y = Math.floor(i / NM_COLS) * NM_CH;
+          const nm = nmNames[i];
+          ctx.save();
+          ctx.beginPath(); ctx.rect(x, y, NM_CW, NM_CH); ctx.clip();
+          ctx.fillStyle = '#17603a'; ctx.fillRect(x, y, NM_CW, NM_CH);
+          ctx.strokeStyle = '#f2f4ef'; ctx.lineWidth = 9;
+          ctx.strokeRect(x + 9, y + 9, NM_CW - 18, NM_CH - 18);
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          let sz = 74;
+          ctx.font = 'bold ' + sz + 'px Arial, Helvetica, sans-serif';
+          while (sz > 34 && ctx.measureText(nm).width > NM_CW * 0.86) {
+            sz -= 4;
+            ctx.font = 'bold ' + sz + 'px Arial, Helvetica, sans-serif';
+          }
+          ctx.fillStyle = '#f5f7f2';
+          ctx.fillText(nm, x + NM_CW / 2, y + NM_CH * 0.52);
+          // a little wear along the bottom edge so it reads as enamel on the street
+          const gr = ctx.createLinearGradient(0, y + NM_CH * 0.66, 0, y + NM_CH);
+          gr.addColorStop(0, 'rgba(0,0,0,0)');
+          gr.addColorStop(1, 'rgba(0,0,0,0.22)');
+          ctx.fillStyle = gr; ctx.fillRect(x, y + NM_CH * 0.66, NM_CW, NM_CH * 0.34);
+          ctx.restore();
+        }
+        nmTex = new THREE.CanvasTexture(cv);
+        nmTex.anisotropy = 4;
+        nmTex.wrapS = nmTex.wrapT = THREE.ClampToEdgeWrapping;
+        if (THREE.sRGBEncoding !== undefined) nmTex.encoding = THREE.LinearEncoding;
+        return nmTex;
+      }
+      let nmMat = null, nameB = null;
+      if (nmNames.length) {
+        nmMat = new THREE.MeshBasicMaterial({ map: streetNameTexture(), side: THREE.DoubleSide });
+        R.nameMat = nmMat;
+        nameB = new Build();
+      }
       const boxOf = rawStreets.map(function (st) {
         let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
         for (let i = 0; i < st.pts.length; i++) {
@@ -2459,6 +2525,20 @@
               pb.box(G2.box, lx, gy + 2.4, lz, 0.3, 0.32, 0.26, yaw, dk);
               pb.box(G2.disc, lx + dA.nx * -0.14, gy + 2.4, lz + dA.nz * -0.14, 0.17, 0.17, 0.1, yaw, redC);
               R.props.push({ x: lx, z: lz, r: 0.2 });
+              // the street-name plates on the signal pole: the two real
+              // street names that cross here, each facing along its street
+              if (nameB) {
+                const ia = nameCell(A.name);
+                if (ia >= 0) {
+                  const uvA = nameUV(ia);
+                  nameB.uvQuad(lx, gy + 3.74, lz, 1.18, 0.295, Math.atan2(dA.ux, dA.uz), [1, 1, 1], uvA[0], uvA[1], uvA[2], uvA[3]);
+                }
+                const ib = nameCell(B.name);
+                if (ib >= 0) {
+                  const uvB = nameUV(ib);
+                  nameB.uvQuad(lx, gy + 3.38, lz, 1.18, 0.295, Math.atan2(dB.ux, dB.uz), [1, 1, 1], uvB[0], uvB[1], uvB[2], uvB[3]);
+                }
+              }
             }
           }
           if (junctions % 2 === 0) {
@@ -2609,6 +2689,7 @@
           }
         }
       }
+      if (nameB && nmMat) addTiled(root, nameB.geo(), nmMat, 'nyc-street-names', 300);
     }
     addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300);
     // real street furniture models (the CC0 Poly Haven sets already in the
@@ -3309,6 +3390,7 @@
     if (R.signMat) {
       const s = lerp(1.0, 0.72, day);
       R.signMat.color.setRGB(s, s, s);
+      if (R.nameMat) R.nameMat.color.setRGB(s, s, s);
     }
     if (R.glowMat && R.glowMesh) {
       const on = clamp((0.55 - day) / 0.4, 0, 1);
@@ -4166,7 +4248,7 @@
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
-    R.signMat = null; R.waterMat = null;
+    R.signMat = null; R.nameMat = null; R.waterMat = null;
     R.bldName = '';
     ensurePrompt();
     // the minimap and the full map start again from the new map
