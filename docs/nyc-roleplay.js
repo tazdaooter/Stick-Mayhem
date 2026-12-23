@@ -1629,9 +1629,8 @@
     landBank(landRect, 1);                      // the map edge, facing out
     waterOuter.forEach(function (r) { landBank(r, -1); });   // the real banks, facing the water
     waterIslands.forEach(function (r) { landTop(r, []); landBank(r, 1); });
-    const landMesh = new THREE.Mesh(lb.geo(), clayMat);
-    landMesh.name = 'nyc-land';
-    root.add(landMesh);
+    const landMeshGeo = lb.geo();
+    addTiled(root, landMeshGeo, clayMat, 'nyc-land', 300);
 
     // exact hills
     const HG = R.HG || 6.0, cw = Math.ceil(EDGE * 2 / HG);
@@ -1694,9 +1693,7 @@
     hillGeo.setIndex(hb.i);
     hillGeo.computeVertexNormals();
     hillGeo.computeBoundingSphere();
-    const hillMesh = new THREE.Mesh(hillGeo, groundMat);
-    hillMesh.name = 'nyc-hills';
-    root.add(hillMesh);
+    addTiled(root, hillGeo, groundMat, 'nyc-hills', 300);
 
     // streets: smooth ribbons (bridges lift over the river). Roads, sidewalks
     // and the painted markings are separate meshes, each with the right surface
@@ -1898,18 +1895,10 @@
         }
       }
     });
-    const walkMesh = new THREE.Mesh(sbWalk.geo(), walkMat);
-    walkMesh.name = 'nyc-sidewalks';
-    root.add(walkMesh);
-    const roadMesh = new THREE.Mesh(sbRoad.geo(), roadMat);
-    roadMesh.name = 'nyc-roads';
-    root.add(roadMesh);
-    const markMesh = new THREE.Mesh(sbMark.geo(), clayMat);
-    markMesh.name = 'nyc-road-marks';
-    root.add(markMesh);
-    const edgeMesh = new THREE.Mesh(sbEdge.geo(), clayMat);
-    edgeMesh.name = 'nyc-bridge-sides';
-    root.add(edgeMesh);
+    addTiled(root, sbWalk.geo(), walkMat, 'nyc-sidewalks', 300);
+    addTiled(root, sbRoad.geo(), roadMat, 'nyc-roads', 300);
+    addTiled(root, sbMark.geo(), clayMat, 'nyc-road-marks', 300);
+    addTiled(root, sbEdge.geo(), clayMat, 'nyc-bridge-sides', 300);
 
     // every bridge span is already pushed above, on the very same subdivided
     // vertices the street ribbon lifts its deck hump on
@@ -2197,23 +2186,13 @@
       gbList[ffam].prism(fRing, -1, fh, [ftv, ftv, ftv], [ftv * 0.55, ftv * 0.58, ftv * 0.62], gbRoof, ffam === 2 ? 1.7 : 3.2);
     }
     for (let f = 0; f < 5; f++) {
-      const m = new THREE.Mesh(gbList[f].geo(), wallMats[f]);
-      m.name = 'nyc-buildings-' + f;
-      root.add(m);
+      addTiled(root, gbList[f].geo(), wallMats[f], 'nyc-buildings-' + f, 300);
     }
-    const roofMesh = new THREE.Mesh(gbRoof.geo(), roofMat);
-    roofMesh.name = 'nyc-roofs';
-    root.add(roofMesh);
-    const signMesh = new THREE.Mesh(signB.geo(), signMat);
-    signMesh.name = 'nyc-shop-signs';
-    root.add(signMesh);
-    const doorMesh = new THREE.Mesh(db.geo(), clayMat);
-    doorMesh.name = 'nyc-doors';
-    root.add(doorMesh);
+    addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 300);
+    addTiled(root, signB.geo(), signMat, 'nyc-shop-signs', 300);
+    addTiled(root, db.geo(), clayMat, 'nyc-doors', 300);
     if (doorFaceB.v > 0) {
-      const doorFaceMesh = new THREE.Mesh(doorFaceB.geo(), R.doorMat || clayMat);
-      doorFaceMesh.name = 'nyc-door-faces';
-      root.add(doorFaceMesh);
+      addTiled(root, doorFaceB.geo(), R.doorMat || clayMat, 'nyc-door-faces', 300);
     }
     // every real building door is an animated wood panel in its doorway hole:
     // one instanced mesh for the whole city, the one you walk through swings in
@@ -2598,9 +2577,7 @@
         }
       }
     }
-    const propMesh = new THREE.Mesh(pb.geo(), clayMat);
-    propMesh.name = 'nyc-street-life';
-    root.add(propMesh);
+    addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300);
     // real street furniture models (the CC0 Poly Haven sets already in the
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
@@ -3648,6 +3625,74 @@
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     window.addEventListener('resize', function () { if (MM.open) drawBigMap(); });
   }
+  // ---- tiled city layers -----------------------------------------------------
+  // A merged layer (whole-city sidewalks, doors, buildings...) is split into
+  // 300 m tiles that share the same vertex buffers: each tile has its own index
+  // and its own bounding sphere, so the frustum culls the tiles off screen and
+  // the update hides the tiles past the fog — the phone only draws the city
+  // around her, not the whole 1.8 km square on every frame.
+  function addTiled(root, geo, mat, name, size) {
+    if (!R.tiles) R.tiles = [];
+    const pos = geo.attributes.position;
+    if (!pos || !geo.index) {
+      const single = new THREE.Mesh(geo, mat);
+      single.name = name;
+      root.add(single);
+      return;
+    }
+    const idx = geo.index.array;
+    const n = Math.floor(idx.length / 3);
+    const T = size || 300;
+    const maps = new Map();
+    for (let t = 0; t < n; t++) {
+      const a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
+      const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+      const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
+      const cx = pos.getX(c), cy = pos.getY(c), cz = pos.getZ(c);
+      const mx = (ax + bx + cx) / 3, mz = (az + bz + cz) / 3;
+      const k = Math.floor(mx / T) + ',' + Math.floor(mz / T);
+      let G = maps.get(k);
+      if (!G) { G = { i: [], minX: 1e9, minY: 1e9, minZ: 1e9, maxX: -1e9, maxY: -1e9, maxZ: -1e9 }; maps.set(k, G); }
+      G.i.push(a, b, c);
+      if (ax < G.minX) G.minX = ax; if (ax > G.maxX) G.maxX = ax;
+      if (bx < G.minX) G.minX = bx; if (bx > G.maxX) G.maxX = bx;
+      if (cx < G.minX) G.minX = cx; if (cx > G.maxX) G.maxX = cx;
+      if (ay < G.minY) G.minY = ay; if (ay > G.maxY) G.maxY = ay;
+      if (by < G.minY) G.minY = by; if (by > G.maxY) G.maxY = by;
+      if (cy < G.minY) G.minY = cy; if (cy > G.maxY) G.maxY = cy;
+      if (az < G.minZ) G.minZ = az; if (az > G.maxZ) G.maxZ = az;
+      if (bz < G.minZ) G.minZ = bz; if (bz > G.maxZ) G.maxZ = bz;
+      if (cz < G.minZ) G.minZ = cz; if (cz > G.maxZ) G.maxZ = cz;
+    }
+    const attrNames = Object.keys(geo.attributes);
+    maps.forEach(function (G) {
+      const g = new THREE.BufferGeometry();
+      for (let q = 0; q < attrNames.length; q++) g.setAttribute(attrNames[q], geo.attributes[attrNames[q]]);
+      g.setIndex(G.i);
+      const cx = (G.minX + G.maxX) / 2, cy = (G.minY + G.maxY) / 2, cz = (G.minZ + G.maxZ) / 2;
+      const r = 0.5 * Math.hypot(G.maxX - G.minX, G.maxY - G.minY, G.maxZ - G.minZ) + 0.5;
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
+      const m = new THREE.Mesh(g, mat);
+      m.name = name;
+      m.userData.cull = { x: cx, z: cz, r: r };
+      root.add(m);
+      R.tiles.push(m);
+    });
+  }
+  function cullTiles() {
+    const list = R.tiles;
+    if (!list || !list.length) return;
+    const px = head.position.x, pz = head.position.z;
+    const far = (typeof scene !== 'undefined' && scene.fog && scene.fog.far ? scene.fog.far : 760) + 90;
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i], c = m.userData.cull;
+      if (!c) continue;
+      const dx = c.x - px, dz = c.z - pz;
+      const vis = Math.sqrt(dx * dx + dz * dz) - c.r < far;
+      if (m.visible !== vis) m.visible = vis;
+    }
+  }
+
   // ---- real street furniture from the repo's approved Poly Haven models ------
   // Every placement is merged into one geometry per material, so a whole run of
   // lamps, benches, trash cans, planters or shrubs is a couple of draw calls.
@@ -3886,6 +3931,7 @@
     if (!R.active || state.activeMode !== 'role-play') return;
     updateRoom(dt);
     updateDoor(dt);
+    cullTiles();
     // the sky dome stays centred on her, so the sky is the sky anywhere in the
     // bigger city and never a giant dome sitting off to one side
     if (R.skyMesh && head) { R.skyMesh.position.x = head.position.x; R.skyMesh.position.z = head.position.z; }
@@ -3921,6 +3967,7 @@
     R.triedBld = null;
     R.doorMesh = null; R.doorDummy = null; R.doorAnim = null;
     R.active = false; R.ready = false;
+    R.tiles = [];
     R.lampSpots = []; R.trashSpots = []; R.benchSpots = []; R.treeSpots = [];
     R.land = []; R.water = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
