@@ -2,7 +2,7 @@
 
 **Read this whole file first.** Then `ROLE-PLAY-HANDOFF.md`, `CITY-HANDOFF.md`, `CLAY-CITY-SPEC.md` for the rest of the game.
 Repo: `../Stick Mayhem` — branch `main`, live page `https://tazdaooter.github.io/Stick-Mayhem/`, Suga server auto-deploys on push.
-Latest on `main`: `nyc-roleplay.js?v=96`, `rp-inventory.js?v=23`, `rp-shops.js?v=5`, `rp-cars.js?v=9`, code commit `c2b1875` (the 420 m street-row cull) + handoff commit `b720de8` — the draw-call pass is §4b, tree clean.
+Latest on `main`: `nyc-roleplay.js?v=96`, `rp-inventory.js?v=23`, `rp-shops.js?v=5`, `rp-cars.js?v=9`, code commit `c2b1875` (the 420 m street-row cull) — handoff commits follow on top; the draw-call pass is §4b, tree clean.
 
 **Next agent — no new handoff, do it in passes and update THIS file at the end of each pass:**
 - **Pass 1 (NEXT): interiors for the new model buildings.** The 148 real prisms under the two big street rows + the flatiron host have no doors any more, and the 184 `modelBlock` collision rows have no interiors yet. Give the midtown/brownstone street-front model buildings and the flatiron real doors + walkable rooms (start with the station block of the midtown avenue and the 5th Ave brownstone street, then the rest). Do NOT start performance in this pass; when it is done update §3, §4 and §8 with the live numbers + screenshots.
