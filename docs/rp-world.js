@@ -88,7 +88,9 @@
     try {
       SMNet.roomState.players.forEach((p, id) => {
         if (id === sid) return;
-        if (!p.alive) return;
+        // Role Play has no death: its room state never marks players alive,
+        // so only a real match's dead player is left out
+        if (!p.alive && !(typeof state !== 'undefined' && state && state.activeMode === 'role-play')) return;
         out.push({ sid: id, name: p.name || 'PLAYER', x: p.x || 0, y: p.y || 0, z: p.z || 0 });
       });
     } catch (e) { }
