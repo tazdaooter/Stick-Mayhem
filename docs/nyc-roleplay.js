@@ -2383,10 +2383,12 @@
       const ftv = 0.55 + farRng() * 0.12;
       gbList[ffam].prism(fRing, -1, fh, [ftv, ftv, ftv], [ftv * 0.55, ftv * 0.58, ftv * 0.62], gbRoof, ffam === 2 ? 1.7 : 3.2);
     }
+    // the brick walls and roofs are one draw per tile: 600 m tiles keep them in
+    // the same few draws for the whole block she stands on and beside her
     for (let f = 0; f < 5; f++) {
-      addTiled(root, gbList[f].geo(), wallMats[f], 'nyc-buildings-' + f, 300);
+      addTiled(root, gbList[f].geo(), wallMats[f], 'nyc-buildings-' + f, 600);
     }
-    addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 300);
+    addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 600);
     addTiled(root, signB.geo(), signMat, 'nyc-shop-signs', 300);
     if (doorFaceB.v > 0) {
       addTiled(root, doorFaceB.geo(), R.doorMat || clayMat, 'nyc-door-faces', 300);
@@ -3996,10 +3998,10 @@
       m.name = name;
       // the layers of small detail (window panes, shop signs, street names,
       // paint, street life) stop being drawn long before the fog ends: a pane
-      // or a tree is a pixel past ~420 m while the wall texture still reads,
+      // or a tree is a pixel past ~340 m while the wall texture still reads,
       // and those layers are 4 of the 5 heaviest tile sets in the frame
-      const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life)$/.test(name);
-      m.userData.cull = { x: cx, z: cz, r: r, far: small ? 420 : 0 };
+      const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life|street-signs|door-faces)$/.test(name);
+      m.userData.cull = { x: cx, z: cz, r: r, far: small ? 340 : 0 };
       root.add(m);
       R.tiles.push(m);
     });
