@@ -4071,12 +4071,16 @@
     if (!list || !list.length) return;
     const px = head.position.x, pz = head.position.z;
     const far = (typeof scene !== 'undefined' && scene.fog && scene.fog.far ? scene.fog.far : 760) + 90;
+    const hideLand = !!R.hideLand;
     for (let i = 0; i < list.length; i++) {
       const m = list[i], c = m.userData.cull;
       if (!c) continue;
       const dx = c.x - px, dz = c.z - pz;
       const lim = c.far && c.far < far ? c.far : far;
-      const vis = Math.sqrt(dx * dx + dz * dz) - c.r < lim;
+      let vis = Math.sqrt(dx * dx + dz * dz) - c.r < lim;
+      // underground in the subway the flat base land sheet would slice through
+      // the stations and stairs, so it is hidden (the subway hides it too)
+      if (hideLand && m.name === 'nyc-land') vis = false;
       if (m.visible !== vis) m.visible = vis;
     }
   }
@@ -5452,6 +5456,7 @@
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
     R.signMat = null; R.nameMat = null; R.sigMat = null; R.waterMat = null; R.waterMesh = null;
+    R.hideLand = false;
     R.bldName = '';
     ensurePrompt();
     // the minimap and the full map start again from the new map
