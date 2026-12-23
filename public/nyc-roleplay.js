@@ -4030,8 +4030,8 @@
       if (!S) { S = { far: c.far || 0, layers: new Map(), meshes: [] }; sets.set(key, S); }
       S.meshes.push(m);
       const pos = g.attributes.position;
-      let L = S.layers.get(pos.uuid);
-      if (!L) { L = { pos: pos, nor: g.attributes.normal, col: g.attributes.color, tiles: [] }; S.layers.set(pos.uuid, L); }
+      let L = S.layers.get(pos);
+      if (!L) { L = { pos: pos, nor: g.attributes.normal, col: g.attributes.color, tiles: [] }; S.layers.set(pos, L); }
       L.tiles.push(m);
     }
     sets.forEach(function (S) {
