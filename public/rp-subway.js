@@ -1012,6 +1012,12 @@
       Bx(width + 0.04, 0.2, stepRun + 0.02, c[0], yT - 0.2, c[1], yaw, conc);
       const ns = lp(u0 + 0.035, 0);
       Bx(width + 0.02, 0.012, 0.07, ns[0], yT + 0.002, ns[1], yaw, yellow);
+      // a small wall light every few stairs so the flight always reads, day or night
+      if (i % 7 === 0) {
+        const side = (i / 7) % 2 ? 1 : -1;
+        const lpz = lp(u0 + 0.16, side * (halfW + 0.02));
+        Bx(0.05, 0.1, 0.42, lpz[0], yT + 1.45, lpz[1], yaw, [1, 0.95, 0.82], K.G);
+      }
     }
     // bottom landing slab
     Bx(width + 0.28, 0.18, 1.1, bc[0], bottomY - 0.18, bc[1], yaw, conc);
@@ -1838,6 +1844,11 @@
       Bx(width + 0.02, 0.2, stepRun + 0.02, c[0], yT - 0.2, c[1], yaw, conc);
       const ns = lp(u0 + 0.035, 0);
       Bx(width, 0.012, 0.07, ns[0], yT + 0.002, ns[1], yaw, yellow);
+      if (i % 7 === 0) {
+        const side = (i / 7) % 2 ? 1 : -1;
+        const lpz = lp(u0 + 0.16, side * (halfW + 0.02));
+        Bx(0.05, 0.1, 0.42, lpz[0], yT + 1.45, lpz[1], yaw, [1, 0.95, 0.82], K.G);
+      }
     }
     Bx(width + 0.24, 0.16, 1.1, bl[0], botY - 0.16, bl[1], yaw, conc);
     // side walls + tile faces + colliders
