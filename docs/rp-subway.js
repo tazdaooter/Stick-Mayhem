@@ -1031,6 +1031,18 @@
     if (!S.built || S.riding) return false;
     const r = 0.36;
     const y0 = y - 0.55, y1 = y + 0.3;
+    // trains are solid for the camera too (never let it sink into a car)
+    for (let ti = 0; ti < S.trains.length; ti++) {
+      const tr = S.trains[ti];
+      for (let ci = 0; ci < tr.cars.length; ci++) {
+        const c = tr.cars[ci];
+        if (y < c.floorY - 0.1 || y > c.floorY + 2.5) continue;
+        const dx = x - c.x, dz = z - c.z;
+        const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        if (Math.abs(lx) <= 1.74 && Math.abs(lz) <= 7.78) return true;
+      }
+    }
     for (let i = 0; i < S.cols.length; i++) {
       const c = S.cols[i];
       if (y1 < c.y0 || y0 > c.y1) continue;
