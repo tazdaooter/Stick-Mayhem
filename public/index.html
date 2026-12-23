@@ -281,6 +281,26 @@
   #nyc-prompt { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 12; display: none; }
   #nyc-prompt button { font-family: inherit; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;
     padding: 11px 18px; border: 2px solid #f7f4ee; background: #1a1a1a; color: #f7f4ee; }
+  /* Role Play: the subway location plate — the exact station / platform / train
+     the player is in, always readable underground */
+  #nyc-subway-hud {
+    display: none; position: fixed; z-index: 13; pointer-events: none;
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    top: calc(88px + env(safe-area-inset-top, 0px));
+    max-width: 60vw; padding: 8px 11px 8px 10px;
+    background: rgba(8, 11, 10, 0.86); color: #f2f5ee;
+    border: 2px solid rgba(244, 246, 240, 0.74); border-radius: 8px;
+    box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+    font-family: inherit; line-height: 1.28;
+  }
+  #nyc-subway-hud .sub-line { white-space: nowrap; font-size: 12px; letter-spacing: 0.3px; }
+  #nyc-subway-hud .sub-small { font-size: 10px; color: #b9c4ba; }
+  #nyc-subway-hud .sub-next { font-size: 13px; color: #ffe071; }
+  #nyc-subway-hud .sub-bullet {
+    display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center;
+    border-radius: 50%; background: #00933c; color: #fff; font-size: 12px; font-weight: bold;
+    margin-right: 2px; vertical-align: middle;
+  }
   /* Role Play: the GTA-style minimap (tap it to open the full map) and the
      full map overlay (drag to pan, pinch or + / - to zoom, tap for a
      checkpoint) */
@@ -1644,6 +1664,7 @@
 </div>
 
 <div id="nyc-prompt"><button id="nyc-prompt-btn" type="button">ENTER BUILDING</button></div>
+<div id="nyc-subway-hud"></div>
 <canvas id="nyc-minimap" width="272" height="208" aria-label="Minimap"></canvas>
 <div id="nyc-map-overlay">
   <div id="nyc-map-head">
@@ -2074,13 +2095,14 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=109"></script>
+<script src="nyc-roleplay.js?v=110"></script>
 <script src="rp-world.js?v=3"></script>
 <script src="rp-inventory.js?v=23"></script>
 <script src="rp-shops.js?v=5"></script>
 <script src="rp-phone.js?v=18"></script>
 <script src="rp-cars.js?v=9"></script>
 <script src="rp-life.js?v=6"></script>
+<script src="rp-subway.js?v=1"></script>
 <script>
 
 let audioCtx = null;
@@ -3562,7 +3584,7 @@ function collidersNear(px, pz, radius) {
 function getSupportHeightAtPoint(px, pz, currentFeetY = 999) {
   // Role Play's clay New York: real hills, the street slab and interiors
   if (typeof NYCRolePlay !== 'undefined') {
-    const ny = NYCRolePlay.supportY(px, pz);
+    const ny = NYCRolePlay.supportY(px, pz, currentFeetY);
     if (ny !== null) return ny;
   }
   let supportY = 0;

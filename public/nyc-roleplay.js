@@ -1633,6 +1633,9 @@
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
     R.land = boroLand; R.water = waterBodies; R.terrain = terrain; R.streets = rawStreets;
+    // the subway's real street entrance openings must be known before the
+    // land, hills and sidewalk ribbons are built (they are cut out of them)
+    if (global.RPSubway && global.RPSubway.startBuild) global.RPSubway.startBuild(R);
     // the big approved street rows replace whole runs of real buildings: their
     // rectangles are planned first, so the prisms under them are skipped below
     planBigModels(rawStreets, rawBuildings);
@@ -1659,6 +1662,7 @@
     }
     const roadMat = pbrMat(pbrs[0]);
     const walkMat = pbrMat(pbrs[1]);
+    R.roadMat = roadMat; R.walkMat = walkMat;
     // 0 red brick, 1 dark brick, 2 NYCHA tan brick, 3 concrete panels, 4 glass
     const wallMats = [pbrMat(pbrs[2]), pbrMat(pbrs[3]), pbrMat(pbrs[4]), pbrMat(pbrs[5]),
       new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[3] || null })];
@@ -1758,7 +1762,12 @@
       waterOuter.push(W.ring);
       (W.holes || []).forEach(function (h) { waterIslands.push(h); });
     });
-    landTop(landRect, waterOuter);
+    const landTopHoles = waterOuter.slice();
+    if (global.RPSubway && global.RPSubway.landHoles) {
+      const lh = global.RPSubway.landHoles();
+      for (let i = 0; i < lh.length; i++) landTopHoles.push(lh[i]);
+    }
+    landTop(landRect, landTopHoles);
     landBank(landRect, 1);                      // the map edge, facing out
     waterOuter.forEach(function (r) { landBank(r, -1); });   // the real banks, facing the water
     waterIslands.forEach(function (r) { landTop(r, []); landBank(r, 1); });
@@ -1802,6 +1811,8 @@
     for (let j = 0; j < cw; j++) {
       for (let i = 0; i < cw; i++) {
         if (!cellIn[j * cw + i]) continue;
+        if (global.RPSubway && global.RPSubway.skipHillCell &&
+            global.RPSubway.skipHillCell(hX0 + (i + 0.5) * HG, hX0 + (j + 0.5) * HG)) continue;
         const ks = [j * hCount + i, j * hCount + i + 1, (j + 1) * hCount + i, (j + 1) * hCount + i + 1];
         for (let q = 0; q < 4; q++) {
           const k = ks[q];
@@ -1844,7 +1855,14 @@
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
-    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv, caps) {
+    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv, caps, cut) {
+      if (cut && global.RPSubway && global.RPSubway.subdivideForHoles) {
+        const holes = global.RPSubway.sidewalkHoles ? global.RPSubway.sidewalkHoles() : null;
+        if (holes && holes.length) {
+          const sub = global.RPSubway.subdivideForHoles(pts, holes);
+          if (sub && sub.length >= 2) pts = sub;
+        }
+      }
       const n = pts.length;
       if (n < 2) return;
       const ys = new Array(n);
@@ -1879,6 +1897,11 @@
           const a1 = [p0[0] + nx * o1, ys[k] + y0off + h1, p0[1] + nz * o1];
           const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + h0, p1[1] + nz * o0];
           const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + h1, p1[1] + nz * o1];
+          if (cut && global.RPSubway && global.RPSubway.inSidewalkHole) {
+            const mx = (a0[0] + a1[0] + b0[0] + b1[0]) * 0.25;
+            const mz = (a0[2] + a1[2] + b0[2] + b1[2]) * 0.25;
+            if (global.RPSubway.inSidewalkHole(mx, mz)) continue;
+          }
           for (let t = 0; t < 6; t++) {
             const vv = t === 0 ? a0 : t === 1 ? b0 : t === 2 ? b1 : t === 3 ? a0 : t === 4 ? b1 : a1;
             bld.p.push(vv[0], vv[1], vv[2]);
@@ -2001,7 +2024,7 @@
       const walkProfSt = [[-0.5, -0.06], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.02],
         [rr, 0.02], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, -0.06]];
       for (let ri = 0; ri < runs.length; ri++) {
-        if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 0, 3.0, true);
+        if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 0, 3.0, true, true);
       }
       // painted road markings: yellow centre line on every street, white
       // parking-lane lines on the avenues. Each line sits on the crown of the
@@ -2483,6 +2506,7 @@
             const off = wantRoad ? (st.w / 2 - 1.3) : (st.w / 2 + SW * lane);
             const tx = px + nx * off * side, tz = pz + nz * off * side;
             if (inModelPlan(tx, tz)) continue;
+            if (global.RPSubway && global.RPSubway.inEntranceArea && global.RPSubway.inEntranceArea(tx, tz, 1.6)) continue;
             if (inLand(tx, tz) && !insideObstacle(tx, tz, 0.9) && !onAnyRoad(tx, tz, 0.35)) return [tx, tz, side];
           }
           return null;
@@ -2701,6 +2725,7 @@
               const off = st.w / 2 + (wantRoad ? 0.9 : SW * 0.62);
               const tx = px + nx * off * side, tz = pz + nz * off * side;
               if (inModelPlan(tx, tz)) continue;
+              if (global.RPSubway && global.RPSubway.inEntranceArea && global.RPSubway.inEntranceArea(tx, tz, 1.6)) continue;
               if (!inLand(tx, tz)) continue;
               if (insideObstacle(tx, tz, 0.45)) continue;
               if (!wantRoad && onAnyRoad(tx, tz, 0.35)) continue;
@@ -2903,6 +2928,9 @@
 
     // the train station: everyone spawns at it (player + bots)
     buildStation(root, clayMat, G, onAnyRoad);
+    // the real NYC subway system (the city subway, added after the city so
+    // the stations, tunnels and trains are built on the real city ground)
+    if (global.RPSubway && global.RPSubway.build) global.RPSubway.build(root, R);
     // the approved building models (models/nyc/*.glb) on the biggest real
     // footprints near the station, fitted to the footprint, height and turn
     loadNycBuildingModels(root);
@@ -3528,6 +3556,11 @@
       return null;
     }
     // on the street: nearest real building door
+    if (global.RPSubway && global.RPSubway.prompt) {
+      const sp = global.RPSubway.prompt();
+      if (sp) return sp;
+      if (global.RPSubway.inSubway && global.RPSubway.inSubway(head.position.x, head.position.z, head.position.y - EYE)) return null;
+    }
     let bld = null, bd = 1.9 * 1.9;
     for (let i = 0; i < R.doorList.length; i++) {
       const b = R.doorList[i], dx = b.door.x - head.position.x, dz = b.door.z - head.position.z;
@@ -3693,6 +3726,9 @@
     for (let i = 0; i < streets.length; i++) strokeStreet(streets[i], Math.max(1.6, streets[i].w * k + 1.4));
     ctx.strokeStyle = '#7d8794';
     for (let i = 0; i < streets.length; i++) strokeStreet(streets[i], Math.max(1.0, streets[i].w * k * 0.62));
+    if (global.RPSubway && global.RPSubway.drawMapBase) {
+      try { global.RPSubway.drawMapBase(ctx, X, Z); } catch (_) {}
+    }
     MM.base = cv;
     return cv;
   }
@@ -5351,6 +5387,7 @@
   }
   function update(dt) {
     if (!R.active || state.activeMode !== 'role-play') return;
+    if (global.RPSubway && global.RPSubway.update) global.RPSubway.update(dt, head, state);
     updateRoom(dt);
     updateDoor(dt);
     cullTiles();
@@ -5401,6 +5438,7 @@
   }
   function reset() {
     disposeInterior();
+    if (global.RPSubway && global.RPSubway.reset) { try { global.RPSubway.reset(); } catch (_) {} }
     R.triedBld = null;
     R.doorMesh = null; R.doorDummy = null; R.doorAnim = null;
     R.active = false; R.ready = false;
@@ -5660,10 +5698,14 @@
     }
     return null;
   }
-  function supportY(x, z) {
+  function supportY(x, z, feetY) {
     if (!R.active) return null;
     if (state.activeMode !== 'role-play') return null;
     if (R.interior) return interiorFloor(x, z);
+    if (global.RPSubway && global.RPSubway.supportY) {
+      const sy = global.RPSubway.supportY(x, z, feetY);
+      if (sy !== null && sy !== undefined) return sy;
+    }
     const stp = stoopY(x, z);
     if (stp !== null) return stp;
     const deckY = modelDeckAt(x, z);
@@ -5681,6 +5723,8 @@
   }
   function blocksAt(x, z, feetY, radius) {
     if (!R.active || state.activeMode !== 'role-play') return false;
+    if (R.interior) { /* interior rooms are above ground: subway never in the way */ }
+    else if (global.RPSubway && global.RPSubway.blocksAt && global.RPSubway.blocksAt(x, z, feetY, radius)) return true;
     const r = radius || 0.42;
     const rr = r * 0.5;
     if (R.interior) return insideHitObstacle(x, z, rr);
@@ -5707,7 +5751,20 @@
     enterHospital: enterHospital, hospitalAt: hospitalAt, isHospital: isHospital,
     active: function () { return R.active; },
     supportY: supportY, blocksAt: blocksAt,
-    ceilingAbove: interiorCeilingY,
+    ceilingAbove: function (x, z, feetY) {
+      let best = interiorCeilingY(x, z, feetY);
+      if (global.RPSubway && global.RPSubway.ceilingAbove) {
+        const sy = global.RPSubway.ceilingAbove(x, z, feetY);
+        if (sy !== null && sy !== undefined && (best === null || sy < best)) best = sy;
+      }
+      return best;
+    },
+    // shared real-coordinate helpers + geometry builders for the subway module
+    Build: Build, geos: geos, rgb: rgb, NumBuf: NumBuf,
+    gx: GX, gz: GZ, edge: EDGE, base: BASE,
+    groundY: worldGroundY,
+    surfaceY: function (x, z) { return worldGroundY(x, z) + streetTopAt(x, z); },
+    inLand: inLand,
     state: R,
     nearestStreetName: function (x, z) { const ns = R.nearestStreet ? R.nearestStreet(x, z) : null; return ns ? ns.name : ''; },
     landName: function (x, z) { return landNameAt(x, z); },
