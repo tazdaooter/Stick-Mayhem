@@ -281,6 +281,8 @@
   #nyc-prompt { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 12; display: none; }
   #nyc-prompt button { font-family: inherit; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;
     padding: 11px 18px; border: 2px solid #f7f4ee; background: #1a1a1a; color: #f7f4ee; }
+  /* Role Play: the subway location plate — the exact station / platform / train
+     the player is in, always readable underground */
   #nyc-subway-hud {
     display: none; position: fixed; z-index: 13; pointer-events: none;
     left: calc(14px + env(safe-area-inset-left, 0px));
@@ -2103,7 +2105,7 @@
 <script src="rp-phone.js?v=18"></script>
 <script src="rp-cars.js?v=9"></script>
 <script src="rp-life.js?v=6"></script>
-<script src="rp-subway.js?v=14"></script>
+<script src="rp-subway.js?v=15"></script>
 <script>
 
 let audioCtx = null;
@@ -29446,7 +29448,13 @@ function updatePerspectiveCamera(dt) {
   }
   // the floor under the seat: the camera stays above it
   const seatFloor = getSupportHeightAtPoint(tpsDesired.x, tpsDesired.z, tpsDesired.y);
-  const seatY = Math.max(py + wantUp, seatFloor + 0.35);
+  let seatY = Math.max(py + wantUp, seatFloor + 0.35);
+  // underground (subway station, stair, tunnel or train car) the camera is held
+  // inside the space — never lifted to the city ground above the station
+  if (typeof RPSubway !== 'undefined' && RPSubway.cameraSeatY) {
+    const subSeatY = RPSubway.cameraSeatY(px, pz, py, getEyeHeightForCurrentPose(), tpsDesired.x, tpsDesired.z, py + wantUp);
+    if (subSeatY !== null && subSeatY !== undefined) seatY = subSeatY;
+  }
 
   // ease the arm in fast when a wall shows up, and back out gently when clear
   const rate = dist < (state.perspDist === undefined ? dist : state.perspDist) ? 26 : 9;

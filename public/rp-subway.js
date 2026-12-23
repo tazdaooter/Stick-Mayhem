@@ -969,6 +969,46 @@
     }
     return best;
   }
+  // third-person camera seat height underground: the seat never rides the city
+  // ground (street) while she is in a station, stair or tunnel; it stays inside
+  // the car while riding, and below the ceiling and the street above everywhere
+  function cameraSeatY(px, pz, headY, eyeH, camX, camZ, baseY) {
+    if (!S.built) return null;
+    const feetY = headY - eyeH;
+    const surfP = NY.surfaceY ? NY.surfaceY(px, pz) : 0.45;
+    const surfC = NY.surfaceY ? NY.surfaceY(camX, camZ) : 0.45;
+    if (S.riding) {
+      const tr = S.riding;
+      let floor = feetY;
+      for (let ci = 0; ci < tr.cars.length; ci++) {
+        const c = tr.cars[ci];
+        const dx = px - c.x, dz = pz - c.z;
+        const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        if (Math.abs(lx) <= 1.62 && Math.abs(lz) <= 7.7) { floor = c.floorY; break; }
+      }
+      let y = Math.max(baseY, floor + 0.42);
+      const ceil = floor + 2.38;
+      if (y > ceil - 0.2) y = ceil - 0.2;
+      return y;
+    }
+    const underground = feetY < surfP - 0.9 || (inHole(px, pz, 1.8, 2.4) && feetY < surfP - 0.35);
+    if (!underground) return null;
+    // floor under the camera seat: the subway floor/ramp below her, else her own
+    // floor when the seat hangs past a wall — never the street far above
+    let floor = feetCandidate(camX, camZ, feetY, false);
+    if (floor === null || floor > feetY + 0.55 || floor < feetY - 4.6) floor = feetY;
+    let y = Math.max(baseY, floor + 0.38);
+    // stay below the ceiling over the seat
+    const ceil = subwayCeilingY(camX, camZ, feetY);
+    if (ceil !== null && y > ceil - 0.26) y = ceil - 0.26;
+    // and never above the street above her or the seat
+    const topLimit = Math.min(surfP, surfC) - 0.4;
+    if (y > topLimit) y = topLimit;
+    // never below her own feet either
+    if (y < feetY + 0.35) y = feetY + 0.35;
+    return y;
+  }
   function subwayPrompt() { return S.prompt; }
 
   // ---- textures / materials ----------------------------------------------
@@ -1569,22 +1609,59 @@
     // tracks: northbound east (+2.6), southbound west (-2.6)
     trackStraight(st, 2.6, railY, -alongLen / 2, alongLen / 2, 1.15);
     trackStraight(st, -2.6, railY, -alongLen / 2, alongLen / 2, -1.15);
-    // ceiling + beams + lights
-    stationCeiling(st, ceilY, halfW, alongLen);
+    // ceiling + beams + lights (openings cut where the entrance stairs pass
+    // through the station ceiling down to the platforms)
+    const ceilHoles = [];
+    for (let i = 0; i < stairs.length; i++) {
+      const q = stairs[i];
+      const drop = Math.max(0.5, q.topY - platY);
+      const n = Math.ceil(drop / 0.185), runTot = n * 0.29;
+      const t = clamp((q.topY - ceilY) / drop, 0, 1);
+      const uc = 1.0 + t * runTot;
+      let au0 = 1e9, au1 = -1e9, av0 = 1e9, av1 = -1e9;
+      for (const du of [-3.4, 3.4]) for (const dv of [-2.8, 2.8]) {
+        const px = q.ent.x + q.ent.dx * (uc + du) + (-q.ent.dz) * dv;
+        const pz = q.ent.z + q.ent.dz * (uc + du) + q.ent.dx * dv;
+        const au = (px - st.x) * st.fx + (pz - st.z) * st.fz;
+        const av = (px - st.x) * st.rx + (pz - st.z) * st.rz;
+        if (au < au0) au0 = au; if (au > au1) au1 = au;
+        if (av < av0) av0 = av; if (av > av1) av1 = av;
+      }
+      ceilHoles.push({ u0: au0, u1: au1, v0: av0, v1: av1 });
+    }
+    stationCeilingWithHoles(st, ceilY, halfW, alongLen, ceilHoles);
     for (let a = -70; a <= 70; a += 8) {
       const p = W(st, 0, a);
       Bx(halfW * 2 - 1.0, 0.22, 0.3, p.x, ceilY - 0.22, p.z, yaw, col(0x4c4b47));
     }
     lightsAlong(st, [5.3, -5.3], ceilY - 0.18, 9, [1, 0.96, 0.84]);
-    // columns along the outer walls + benches + help point + signs
+    // columns along the outer walls + benches + help point + signs, kept clear
+    // of every entrance stair corridor so nothing stands in the stairway
+    function inStairCorridor(x, z) {
+      for (let i = 0; i < stairs.length; i++) {
+        const q = stairs[i];
+        const dx = x - q.ent.x, dz = z - q.ent.z;
+        const u = dx * q.ent.dx + dz * q.ent.dz;
+        const v = dx * (-q.ent.dz) + dz * q.ent.dx;
+        if (u > -0.5 && u < q.planLen + 1.9 && Math.abs(v) < 1.66) return true;
+      }
+      return false;
+    }
     for (const side of [-1, 1]) {
-      for (let a = -66; a <= 66; a += 11) columnAt(st, side * 6.35, a, platY, ceilY);
-      benchAt(st, side * 6.4, -22, platY, 0);
-      benchAt(st, side * 6.4, 24, platY, 0);
+      for (let a = -66; a <= 66; a += 11) {
+        const cp = W(st, side * 6.35, a);
+        if (!inStairCorridor(cp.x, cp.z)) columnAt(st, side * 6.35, a, platY, ceilY);
+      }
+      for (const ba of [-22, 24]) {
+        const bp = W(st, side * 6.4, ba);
+        if (!inStairCorridor(bp.x, bp.z)) benchAt(st, side * 6.4, ba, platY, 0);
+      }
       const hp = W(st, side * 6.55, 2);
-      Bx(0.24, 1.75, 0.2, hp.x, platY, hp.z, yaw, col(0x1d4f8a));
-      signQuad(K.SG, hp.x - st.rx * side * 0.11, platY + 1.1, hp.z - st.rz * side * 0.11, 0.5, 0.44,
-        Math.atan2(-st.rx * side, -st.rz * side), 11);
+      if (!inStairCorridor(hp.x, hp.z)) {
+        Bx(0.24, 1.75, 0.2, hp.x, platY, hp.z, yaw, col(0x1d4f8a));
+        signQuad(K.SG, hp.x - st.rx * side * 0.11, platY + 1.1, hp.z - st.rz * side * 0.11, 0.5, 0.44,
+          Math.atan2(-st.rx * side, -st.rz * side), 11);
+      }
     }
     stationNames(st, 0, [1, -1], platY, platY + 2.45, [-58, -34, -10, 14, 38, 62]);
     hangingSigns(st, 'nb', 4, 5.3, platY, [-44, 0, 44]);
@@ -1599,11 +1676,11 @@
       const rx = -q.ent.dz, rz = q.ent.dx;
       const yw = Math.atan2(q.ent.dx, q.ent.dz);
       for (const side of [-1, 1]) {
-        const cx2 = bx + rx * side * 0.78, cz2 = bz + rz * side * 0.78;
-        Bx(0.34, 1.05, 0.86, cx2, platY, cz2, yw, col(0x9a9d9f));
+        const cx2 = bx + rx * side * 0.92, cz2 = bz + rz * side * 0.92;
+        Bx(0.32, 1.05, 0.86, cx2, platY, cz2, yw, col(0x9a9d9f));
         Bx(0.28, 0.1, 0.78, cx2, platY + 1.05, cz2, yw, col(0x2f6b4b));
         Bx(0.08, 0.08, 0.08, cx2, platY + 1.15, cz2, 0, [0.3, 0.95, 0.5]);
-        addBoxCol(cx2, cz2, q.ent.dx, q.ent.dz, 0.2, 0.48, platY, platY + 1.2, 'turnstile');
+        addBoxCol(cx2, cz2, q.ent.dx, q.ent.dz, 0.18, 0.48, platY, platY + 1.2, 'turnstile');
       }
       Bx(0.05, 0.9, 0.9, bx + rx * 0.35, platY + 0.1, bz + rz * 0.35, yw + 1.1, col(0x8c9094));
     }
@@ -1922,10 +1999,10 @@
       const bx = b.x + b.dx * 0.8, bz = b.z + b.dz * 0.8;
       const rx = -b.dz, rz = b.dx;
       for (const side of [-1, 1]) {
-        const cx2 = bx + rx * side * 0.78, cz2 = bz + rz * side * 0.78;
-        Bx(0.34, 1.05, 0.86, cx2, mezzY, cz2, Math.atan2(b.dx, b.dz), col(0x9a9d9f));
+        const cx2 = bx + rx * side * 0.92, cz2 = bz + rz * side * 0.92;
+        Bx(0.32, 1.05, 0.86, cx2, mezzY, cz2, Math.atan2(b.dx, b.dz), col(0x9a9d9f));
         Bx(0.28, 0.1, 0.78, cx2, mezzY + 1.05, cz2, Math.atan2(b.dx, b.dz), col(0x2f6b4b));
-        addBoxCol(cx2, cz2, b.dx, b.dz, 0.2, 0.48, mezzY, mezzY + 1.2, 'turnstile');
+        addBoxCol(cx2, cz2, b.dx, b.dz, 0.18, 0.48, mezzY, mezzY + 1.2, 'turnstile');
         // little green gate lamp
         Bx(0.08, 0.08, 0.08, cx2, mezzY + 1.15, cz2, 0, [0.3, 0.95, 0.5]);
       }
@@ -3267,6 +3344,9 @@
     blocksAt: function (x, z, feetY, radius) { return subwayBlocksAt(x, z, feetY, radius); },
     ceilingAbove: function (x, z, feetY) { return subwayCeilingY(x, z, feetY); },
     prompt: function () { return subwayPrompt(); },
+    cameraSeatY: function (px, pz, headY, eyeH, camX, camZ, baseY) {
+      return cameraSeatY(px, pz, headY, eyeH, camX, camZ, baseY);
+    },
     inSubway: function (x, z, feetY) { return inSubwaySpace(x, z, feetY); },
     landHoles: function () { return landHoles(); },
     sidewalkHoles: function () { return S.holes; },
