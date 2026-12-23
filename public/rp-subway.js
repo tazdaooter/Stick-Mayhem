@@ -275,20 +275,25 @@
     ctx.closePath();
   }
   function drawnSign(ctx, w, h, station, dir, sub) {
-    // black enamel NYC subway sign: station name, bullets, direction line
+    // black enamel NYC subway sign: route bullet(s), direction text
     ctx.fillStyle = '#0b0d0e'; ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#e8ebe6'; ctx.lineWidth = Math.max(3, w * 0.008);
     roundRect(ctx, w * 0.02, h * 0.04, w * 0.96, h * 0.92, h * 0.1); ctx.stroke();
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const r = h * 0.145;
-    let bx = w * 0.075 + r;
+    let tx = w * 0.06;
     for (let i = 0; i < station.bullets.length; i++) {
+      const bx = w * 0.06 + r + i * r * 2.25;
       bullet(ctx, bx, h * 0.34, r, station.bullets[i], GREEN);
-      bx += r * 2.25;
+      tx = bx + r + 10;
     }
     ctx.fillStyle = '#f4f6f2';
-    ctx.font = 'bold ' + Math.round(h * 0.25) + 'px Arial, Helvetica, sans-serif';
-    ctx.fillText(station.sign, w * 0.06, h * 0.34);
+    let fs = Math.round(h * 0.24);
+    ctx.font = 'bold ' + fs + 'px Arial, Helvetica, sans-serif';
+    while (fs > 12 && ctx.measureText(station.sign).width > w - tx - 14) {
+      fs -= 2; ctx.font = 'bold ' + fs + 'px Arial, Helvetica, sans-serif';
+    }
+    ctx.fillText(station.sign, tx, h * 0.34);
     ctx.font = 'bold ' + Math.round(h * 0.12) + 'px Arial, Helvetica, sans-serif';
     ctx.fillStyle = dir === 'up' ? '#8fd6a4' : '#9ec5e8';
     ctx.fillText(dir === 'up' ? 'Uptown & The Bronx' : 'Downtown & Brooklyn', w * 0.06, h * 0.62);
@@ -305,8 +310,12 @@
       ctx.strokeRect(8, 8, w - 16, h - 16);
       // station name in two lines if needed like the real street entrance boards
       ctx.fillStyle = '#f4f6f1'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 54px Arial, Helvetica, sans-serif';
+      let fs = 54;
       const nm = st.sign + ' Station';
+      ctx.font = 'bold ' + fs + 'px Arial, Helvetica, sans-serif';
+      while (fs > 24 && ctx.measureText(nm).width > w - 210) {
+        fs -= 2; ctx.font = 'bold ' + fs + 'px Arial, Helvetica, sans-serif';
+      }
       ctx.fillText(nm, 26, 52);
       let bx = 260;
       if (st.bullets.length > 2) bx = 300;
@@ -2427,10 +2436,10 @@
     else targetS = tr.dir === 'nb' ? S.trainMaxS : S.trainMinS;
     const dist = (targetS - tr.s) * ds;
     if (tr.mode === 'stop') {
-      // doors and dwell
+      // doors and dwell (no doors open out in the tail staging)
       if (tr.dwell > 0) {
         tr.dwell -= dt;
-        tr.doorTarget = tr.dwell > 1.8 ? 1 : 0;
+        tr.doorTarget = (tr.stopStation && tr.dwell > 1.8) ? 1 : 0;
         if (tr.doorTarget === 0 && !tr.annClose) {
           tr.annClose = '1';
           if (tr.stopStation) {
@@ -2456,7 +2465,7 @@
         }
       } else {
         // stopped out in the tail staging: turn around
-        tr.dwell -= dt;
+        if (tr.dwell > 0) tr.dwell -= dt;
         if (tr.dwell <= 0) {
           tr.dir = tr.dir === 'nb' ? 'sb' : 'nb';
           tr.dest = tr.dir === 'nb' ? 'Pelham Bay Park' : 'Brooklyn Bridge-City Hall';
