@@ -284,5 +284,6 @@
   buildChips();
   resize();
   wear();
+  window.__clothes_wb = { model, look, WB, orbit, tweak };
   requestAnimationFrame(frame);
 })();
