@@ -1584,15 +1584,37 @@
       const alongEnd = dx * st.fx + dz * st.fz;
       const latEnd = dx * st.rx + dz * st.rz;
       const side = latEnd >= 0 ? 1 : -1;
-      // find along where this stair crosses the station wall latitude
-      let tWall = 1;
+      // find along where this stair crosses the station wall latitude; the
+      // opening must span both edges of the whole stair strip, so a shallow
+      // crossing (the stair nearly parallel to the wall) opens a long stretch
+      // instead of nicking the stairway with wall segments
+      const latWall = side * (halfW - 0.3);
+      const stripHalf = 1.28;
+      const perpX = -ent.dz, perpZ = ent.dx;
+      const perpLat = perpX * st.rx + perpZ * st.rz;
+      const perpAlong = perpX * st.fx + perpZ * st.fz;
       const mdx = ent.x - st.x, mdz = ent.z - st.z;
       const latM = mdx * st.rx + mdz * st.rz;
       const latT = latEnd;
-      if (Math.abs(latT - latM) > 0.01) tWall = ((side * (halfW - 0.3)) - latM) / (latT - latM);
+      const alongM = mdx * st.fx + mdz * st.fz;
+      const dLat = (latT - latM) / Math.max(0.01, planLen);
+      const dAlong = ((ex - ent.x) * st.fx + (ez - ent.z) * st.fz) / Math.max(0.01, planLen);
+      let tWall = 1;
+      if (Math.abs(latT - latM) > 0.01) tWall = (latWall - latM) / (latT - latM);
       tWall = clamp(tWall, 0, 1);
-      const alongWall = (mdx * st.fx + mdz * st.fz) + tWall * ((ex - ent.x) * st.fx + (ez - ent.z) * st.fz);
-      const gap = [alongWall - 1.6, alongWall + 1.6];
+      const alongWall = alongM + tWall * ((ex - ent.x) * st.fx + (ez - ent.z) * st.fz);
+      let g0 = 1e9, g1 = -1e9;
+      for (const sg of [-1, 1]) {
+        let ux;
+        if (Math.abs(dLat) > 0.02) ux = (latWall - latM - sg * stripHalf * perpLat) / dLat;
+        else ux = Math.abs(latM + sg * stripHalf * perpLat - latWall) < 2.9 ? 0 : NaN;
+        if (!isFinite(ux)) continue;
+        ux = clamp(ux, 0, planLen);
+        const al = alongM + ux * dAlong + sg * stripHalf * perpAlong;
+        if (al < g0) g0 = al;
+        if (al > g1) g1 = al;
+      }
+      const gap = g0 > g1 ? [alongWall - 1.6, alongWall + 1.6] : [g0 - 0.5, g1 + 0.5];
       if (side > 0) gapsPos.push(gap); else gapsNeg.push(gap);
       stairs.push({ ent: ent, topY: topY, planLen: planLen, side: side });
     }
