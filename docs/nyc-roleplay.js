@@ -120,6 +120,23 @@
     }).catch(function () { return null; });
   }
 
+  // a PBR map (diffuse, OpenGL normal or roughness) straight from the CC0
+  // Poly Haven 1K set already in the repo, tiled by the mesh UVs: the diffuse
+  // is sRGB, the normal and roughness maps are linear data
+  function texLoad(url, srgb) {
+    return loadImage(url).then(function (img) {
+      const tex = new THREE.Texture(img);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+      if (THREE.sRGBEncoding !== undefined) tex.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+      return tex;
+    }).catch(function () { return null; });
+  }
+
   // drawn glass curtain wall for the modern towers: one tile is 4 floors of 4
   // blue-grey panes with concrete mullions, a few windows lit
   function glassCurtainTexture() {
@@ -1418,25 +1435,29 @@
   async function build() {
     reset();
     const G = geos();
-    // real surface textures (CC0 Poly Haven photos: asphalt, concrete slabs,
-    // red brick, dark brick, NYCHA tan brick, concrete panels, grey roof), a
-    // drawn glass curtain wall and a drawn ground grain, loaded with the data
+    // PBR surfaces: the CC0 Poly Haven 1K sets already in the repo (diffuse +
+    // OpenGL normal + roughness) — asphalt road, concrete pavement, red brick,
+    // dark brick, NYCHA tan brick, concrete panels, concrete roof, interior
+    // floor and interior painted wall — plus the drawn glass curtain wall, the
+    // drawn ground grain, wood door, wood floor and ceiling photos
+    const PBR_DIR = 'assets/city-lights/tex/';
+    const pbrNames = ['asphalt_04', 'concrete_pavers', 'wall_brick_001', 'brick_wall_04',
+      'brick_wall_12', 'wall_concrete_005', 'floor_concrete_03', 'floor_antislip', 'wall_painted_003'];
+    const pbrP = Promise.all(pbrNames.map(function (nm) {
+      return Promise.all([
+        texLoad(PBR_DIR + nm + '_diff.jpg', true),
+        texLoad(PBR_DIR + nm + '_nor.jpg', false),
+        texLoad(PBR_DIR + nm + '_rough.jpg', false)
+      ]).then(function (a) { return { diff: a[0], nor: a[1], rough: a[2] }; });
+    })).catch(function () { return []; });
     const texP = Promise.all([
-      skinTexture('textures/asphalt.jpg'),
-      skinTexture('textures/sidewalk.jpg', true),
-      skinTexture('textures/brick.jpg'),
-      skinTexture('textures/brick_alt.jpg'),
-      skinTexture('textures/tan_brick.jpg'),
-      skinTexture('textures/concrete_panels.jpg'),
-      skinTexture('textures/roof.jpg'),
-      skinTexture('textures/floor_tiles.jpg'),
-      skinTexture('textures/plaster.jpg'),
-      skinTexture('textures/ceiling.jpg'),
       skinTexture('textures/wood_door.jpg'),
-      skinTexture('textures/wood_floor.jpg')
+      skinTexture('textures/wood_floor.jpg'),
+      skinTexture('textures/ceiling.jpg')
     ]).then(function (t) { t.push(glassCurtainTexture(), groundDetailTexture()); return t; });
-    const [boroLand, waterBodies, rawBuildings, rawStreets, texes] = await Promise.all([
-      loadLand(), loadWater().catch(function () { return []; }), loadBuildings(), loadStreets(), texP
+    const [boroLand, waterBodies, rawBuildings, rawStreets, texes, pbrs] = await Promise.all([
+      loadLand(), loadWater().catch(function () { return []; }), loadBuildings(), loadStreets(),
+      texP, pbrP
     ]);
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
@@ -1447,24 +1468,38 @@
     R.root = root;
     const clayMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     R.clayMat = clayMat;
-    const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[0] || null });
-    const walkMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[1] || null });
+    // a PBR surface material: diffuse + normal + roughness maps, matte
+    // (metalness 0), still tinted by the per-building vertex colour
+    function pbrMat(set) {
+      if (!set || !set.diff) return new THREE.MeshLambertMaterial({ vertexColors: true });
+      const m = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: set.diff,
+        normalMap: set.nor || null,
+        roughnessMap: set.rough || null,
+        roughness: 1.0,
+        metalness: 0.0
+      });
+      if (set.nor) m.normalScale.set(0.8, 0.8);
+      return m;
+    }
+    const roadMat = pbrMat(pbrs[0]);
+    const walkMat = pbrMat(pbrs[1]);
     // 0 red brick, 1 dark brick, 2 NYCHA tan brick, 3 concrete panels, 4 glass
-    const wallMats = [texes[2], texes[3], texes[4], texes[5], texes[10]].map(function (t) {
-      return new THREE.MeshLambertMaterial({ vertexColors: true, map: t || null });
-    });
-    const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[6] || null });
-    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[11] || null });
+    const wallMats = [pbrMat(pbrs[2]), pbrMat(pbrs[3]), pbrMat(pbrs[4]), pbrMat(pbrs[5]),
+      new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[3] || null })];
+    const roofMat = pbrMat(pbrs[6]);
+    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[4] || null });
     // interior surfaces (bodegas and building hallways only, apartments keep
     // their own furniture look): floor tiles, painted plaster, ceiling panels
-    R.floorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[7] || null });
-    R.wallMatI = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[8] || null });
-    R.ceilMatI = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[9] || null });
+    R.floorMat = pbrMat(pbrs[7]);
+    R.wallMatI = pbrMat(pbrs[8]);
+    R.ceilMatI = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[2] || null });
     // CC0 doors (dark paneled wood) and apartment wood floors: the door faces
     // and the apartment interiors get the same real photo textures as the
     // buildings, in the same tones they already wear
-    R.doorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[12] || null });
-    R.woodFloorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[13] || null });
+    R.doorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[0] || null });
+    R.woodFloorMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: texes[1] || null });
     const signMat = new THREE.MeshBasicMaterial({ map: signAtlasTexture() });
     R.signMat = signMat;
     const glowB = new Build();
