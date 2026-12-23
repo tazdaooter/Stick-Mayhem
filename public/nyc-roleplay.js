@@ -2145,6 +2145,8 @@
           if (el >= 4.0) {
             const cornC = mixc(col, trim, 0.45);
             db.box(G2.plain, mx2 + enx * 0.16, gy + h - 0.34, mz2 + enz * 0.16, el + 0.16, 0.34, 0.42, wyaw, cornC);
+            // stone base course at the foot of the wall
+            db.box(G2.plain, mx2 + enx * 0.05, gy + 0.25, mz2 + enz * 0.05, el + 0.08, 0.55, 0.18, wyaw, mixc(col, trim, 0.3));
           }
           // fire escapes on the older brick walk-ups: iron landings and rails
           // on the street face, one or two floors up
@@ -2763,8 +2765,8 @@
       }
       return true;
     }
-    for (let D = maxD; D >= 1.8; D -= 0.5) {
-      for (let W = maxW; W >= 1.35; W -= 0.35) {
+    for (let D = maxD; D >= 1.5; D -= 0.5) {
+      for (let W = maxW; W >= 1.05; W -= 0.35) {
         if (ok(W, D)) return { W: W, D: D };
       }
     }
