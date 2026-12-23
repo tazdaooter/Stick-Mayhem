@@ -610,6 +610,59 @@
     }
     return out;
   }
+  // keep a real street entrance point inside the sidewalk band of its street
+  // (the hole is 2.9 m wide, the NYC sidewalk is 4.2 m wide)
+  function clampEntranceToSidewalk(px, pz) {
+    const R = S.R, streets = (R && R.streets) || [];
+    let best = null, bd = 1e18;
+    for (let si = 0; si < streets.length; si++) {
+      const st = streets[si], pts = st.pts;
+      for (let k = 1; k < pts.length; k++) {
+        const ax = pts[k - 1][0], az = pts[k - 1][1], bx = pts[k][0], bz = pts[k][1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        if (l2 < 1e-6) continue;
+        const t = clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1);
+        const qx = ax + dx * t, qz = az + dz * t;
+        const d2 = (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
+        if (d2 < bd) {
+          bd = d2;
+          const l = Math.sqrt(l2);
+          best = { qx: qx, qz: qz, ux: dx / l, uz: dz / l, w: st.w };
+        }
+      }
+    }
+    if (!best || bd > 25 * 25) return { x: px, z: pz };
+    const nx = best.uz, nz = -best.ux;
+    const d = (px - best.qx) * nx + (pz - best.qz) * nz;
+    const side = d >= 0 ? 1 : -1, ad = Math.abs(d);
+    const lo = best.w / 2 + 1.55, hi = best.w / 2 + 4.2 - 1.55;
+    const nd = clamp(ad, lo, hi);
+    if (Math.abs(nd - ad) < 0.02) return { x: px, z: pz };
+    return { x: best.qx + nx * side * nd, z: best.qz + nz * side * nd };
+  }
+  function quadHitsHole(a0, a1, b0, b1) {
+    if (!S.holes.length) return false;
+    let x0 = Math.min(a0[0], a1[0], b0[0], b1[0]), x1 = Math.max(a0[0], a1[0], b0[0], b1[0]);
+    let z0 = Math.min(a0[2], a1[2], b0[2], b1[2]), z1 = Math.max(a0[2], a1[2], b0[2], b1[2]);
+    for (let i = 0; i < S.holes.length; i++) {
+      const h = S.holes[i];
+      if (x1 < h.ax0 - 0.1 || x0 > h.ax1 + 0.1 || z1 < h.az0 - 0.1 || z0 > h.az1 + 0.1) continue;
+      // 5x5 samples across the quad: if any lies in the stair opening, cut it
+      for (let s = 0; s <= 4; s++) {
+        const u = s / 4;
+        const ax = lerp(a0[0], a1[0], u), az = lerp(a0[2], a1[2], u);
+        const bx = lerp(b0[0], b1[0], u), bz = lerp(b0[2], b1[2], u);
+        for (let t = 0; t <= 4; t++) {
+          const v = t / 4;
+          const px = lerp(ax, bx, v), pz = lerp(az, bz, v);
+          const dx = px - h.mx, dz = pz - h.mz;
+          const lu = dx * h.dx + dz * h.dz, lv = dx * (-h.dz) + dz * h.dx;
+          if (lu >= h.u0 && lu <= h.u1 && Math.abs(lv) <= h.hw) return true;
+        }
+      }
+    }
+    return false;
+  }
   function subdivideForHoles(pts, holes) {
     if (!holes || !holes.length || !pts || pts.length < 2) return pts;
     const out = [pts[0]];
@@ -621,9 +674,10 @@
       const ts = [];
       for (let hi = 0; hi < holes.length; hi++) {
         const h = holes[hi];
-        // slab clip against the hole's expanded AABB
+        // slab clip against the hole's AABB widened by the sidewalk reach, so
+        // a centreline that only runs beside the opening is split too
         let t0 = 0, t1 = 1;
-        const x0 = h.ax0 - 0.8, x1 = h.ax1 + 0.8, z0 = h.az0 - 0.8, z1 = h.az1 + 0.8;
+        const x0 = h.ax0 - 5.4, x1 = h.ax1 + 5.4, z0 = h.az0 - 5.4, z1 = h.az1 + 5.4;
         function cp(p0, q0) {
           if (Math.abs(p0) < 1e-9) return q0 >= 0;
           const r = q0 / p0;
@@ -682,7 +736,8 @@
       // hall along estimate for bilevel/138
       let mouthAlongSum = 0, mCount = 0;
       const pre = st.entrances.map(function (e) {
-        const p = P(e.lat, e.lon);
+        const p0 = P(e.lat, e.lon);
+        const p = clampEntranceToSidewalk(p0.x, p0.z);
         const dx = p.x - fr.x, dz = p.z - fr.z;
         const along = dx * fr.fx + dz * fr.fz;
         const lat = dx * fr.rx + dz * fr.rz;
@@ -1513,6 +1568,23 @@
     hangingSigns(st, 'nb', 4, 5.3, platY, [-44, 0, 44]);
     hangingSigns(st, 'sb', 5, -5.3, platY, [-44, 0, 44]);
     // exit signs to the street at the stair bottoms
+    // fare control at platform level (116 St has no crossover): a two-gate
+    // turnstile row at the foot of every entrance stair
+    for (let i = 0; i < stairs.length; i++) {
+      const q = stairs[i];
+      const bx = q.ent.x + q.ent.dx * (q.planLen + 0.8);
+      const bz = q.ent.z + q.ent.dz * (q.planLen + 0.8);
+      const rx = -q.ent.dz, rz = q.ent.dx;
+      const yw = Math.atan2(q.ent.dx, q.ent.dz);
+      for (const side of [-1, 1]) {
+        const cx2 = bx + rx * side * 0.78, cz2 = bz + rz * side * 0.78;
+        Bx(0.34, 1.05, 0.86, cx2, platY, cz2, yw, col(0x9a9d9f));
+        Bx(0.28, 0.1, 0.78, cx2, platY + 1.05, cz2, yw, col(0x2f6b4b));
+        Bx(0.08, 0.08, 0.08, cx2, platY + 1.15, cz2, 0, [0.3, 0.95, 0.5]);
+        addBoxCol(cx2, cz2, q.ent.dx, q.ent.dz, 0.2, 0.48, platY, platY + 1.2, 'turnstile');
+      }
+      Bx(0.05, 0.9, 0.9, bx + rx * 0.35, platY + 0.1, bz + rz * 0.35, yw + 1.1, col(0x8c9094));
+    }
     addBoard(st, K, 'nb', '116-nb', 5.3, 0, platY + 2.55, 1.65, 0.78);
     addBoard(st, K, 'sb', '116-sb', -5.3, 0, platY + 2.55, 1.65, 0.78);
     // exit signs near the entrance bottom landings
@@ -1675,7 +1747,7 @@
     const holes = [];
     // the core stair opening in the mezz floor + ceiling
     let coreA = 0, coreB = 0, coreLat = [];
-    coreA = coreTopA - 2.6; coreB = coreTopA + 0.7;
+    coreA = coreTopA - 2.6; coreB = coreTopA;
     coreLat = [-1.8, 1.8];
     const coreLatHalf = st.id === '125' ? 1.9 : 3.9;
     holes.push({ x: st.x + st.fx * ((coreA + coreB) / 2), z: st.z + st.fz * ((coreA + coreB) / 2),
@@ -1792,6 +1864,10 @@
       buildCoreStair(st, -0.88, topA, upperDrop, st.platU, 1.4, -1);
       buildCoreStair(st, 0.88, topA, lowerDrop, st.platL, 1.4, -1);
       // escalator visual alongside the upper stair? keep the two stairs
+      // signs over the stair core mouths (facing the concourse)
+      const su = W(st, -0.88, topA + 0.45), sd = W(st, 0.88, topA + 0.45);
+      signQuad(K.SG, su.x, mezzY + 2.35, su.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 6);
+      signQuad(K.SG, sd.x, mezzY + 2.35, sd.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 7);
       // transfer + exit + elevator signs on the hall
       const p1 = W(st, 0, alongC + 20);
       signQuad(K.SG, p1.x, mezzY + 2.65, p1.z, 1.8, 0.46, Math.atan2(st.fx, st.fz), 6);
@@ -1805,6 +1881,9 @@
       const drop = mezzY - st.platY;
       buildCoreStair(st, -2.85, topA, drop, st.platY, 1.3, -1);
       buildCoreStair(st, 2.85, topA, drop, st.platY, 1.3, -1);
+      const su = W(st, -2.85, topA + 0.45), sd = W(st, 2.85, topA + 0.45);
+      signQuad(K.SG, su.x, mezzY + 2.35, su.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 4);
+      signQuad(K.SG, sd.x, mezzY + 2.35, sd.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 5);
       const p1 = W(st, -2.85, alongC + 6);
       signQuad(K.SG, p1.x, mezzY + 2.65, p1.z, 1.7, 0.46, Math.atan2(st.fx, st.fz), 5);
       const p2 = W(st, 2.85, alongC + 6);
@@ -3108,6 +3187,7 @@
     landHoles: function () { return landHoles(); },
     sidewalkHoles: function () { return S.holes; },
     inSidewalkHole: function (x, z) { return inHole(x, z, 0); },
+    quadHitsHole: function (a0, a1, b0, b1) { return quadHitsHole(a0, a1, b0, b1); },
     inEntranceArea: function (x, z, pad) { return inHole(x, z, pad || 0, (pad || 0) + 1.0); },
     subdivideForHoles: function (pts, holes) { return subdivideForHoles(pts, holes); },
     skipHillCell: function (x, z) { return skipHillCell(x, z); },

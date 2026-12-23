@@ -1897,17 +1897,10 @@
           const a1 = [p0[0] + nx * o1, ys[k] + y0off + h1, p0[1] + nz * o1];
           const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + h0, p1[1] + nz * o0];
           const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + h1, p1[1] + nz * o1];
-          if (cut && global.RPSubway && global.RPSubway.inSidewalkHole) {
-            // cut the whole strip quad if any corner (or its centre) is over a
-            // subway stair opening: the concrete apron round the opening
-            // covers the slightly larger cut edge cleanly
-            const mx = (a0[0] + a1[0] + b0[0] + b1[0]) * 0.25;
-            const mz = (a0[2] + a1[2] + b0[2] + b1[2]) * 0.25;
-            if (global.RPSubway.inSidewalkHole(mx, mz) ||
-                global.RPSubway.inSidewalkHole(a0[0], a0[2]) ||
-                global.RPSubway.inSidewalkHole(a1[0], a1[2]) ||
-                global.RPSubway.inSidewalkHole(b0[0], b0[2]) ||
-                global.RPSubway.inSidewalkHole(b1[0], b1[2])) continue;
+          if (cut && global.RPSubway && global.RPSubway.quadHitsHole) {
+            // cut the whole strip quad if it overlaps a subway stair opening
+            // (the concrete apron round the opening covers the larger cut)
+            if (global.RPSubway.quadHitsHole(a0, a1, b0, b1)) continue;
           }
           for (let t = 0; t < 6; t++) {
             const vv = t === 0 ? a0 : t === 1 ? b0 : t === 2 ? b1 : t === 3 ? a0 : t === 4 ? b1 : a1;
