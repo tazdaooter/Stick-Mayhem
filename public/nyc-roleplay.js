@@ -3765,7 +3765,8 @@
       { name: 'trash-can', path: 'assets/city-lights/models/metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 14, scale: 1.0, maxR: 9999 },
       { name: 'bench', path: 'assets/city-lights/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 10, scale: 1.0, maxR: 9999 },
       { name: 'planter', path: 'assets/city-lights/models/planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 6, scale: 0.85, maxR: 240 },
-      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 8, scale: 1.0, maxR: 240, off: 0.95 }
+      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 8, scale: 1.0, maxR: 240, off: 0.95 },
+      { name: 'crate', path: 'assets/city-lights/models/wooden_crate_01/wooden_crate_01_1k.gltf', spots: R.trashSpots, stride: 3, cap: 8, scale: 0.8, maxR: 9999, off: 1.15 }
     ];
     const loader = new THREE.GLTFLoader();
     sets.forEach(function (s) {
