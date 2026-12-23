@@ -3887,21 +3887,40 @@
         obj.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(obj);
         const size = new THREE.Vector3(); box.getSize(size);
-        const ctr = new THREE.Vector3(); box.getCenter(ctr);
         if (size.x < 0.01 || size.z < 0.01 || size.y < 0.01) return;
+        // the wall box below the roofline: rooftop pieces and overhangs stick
+        // out of the bbox, so the footprint fit uses the walls, not the whole box
+        const body = new THREE.Box3();
+        const yLim = box.max.y - size.y * 0.12;
+        const vtmp = new THREE.Vector3();
+        obj.traverse(function (o) {
+          if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+          const p = o.geometry.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            vtmp.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+            if (vtmp.y <= yLim) body.expandByPoint(vtmp);
+          }
+        });
+        let bsz = size.clone(), bctr = new THREE.Vector3();
+        if (!body.isEmpty()) { body.getSize(bsz); body.getCenter(bctr); }
+        if (bsz.x < 0.01 || bsz.z < 0.01) { bsz.copy(size); bctr.set(0, 0, 0); }
         // base centre on the origin, then fit each footprint with its own scale
-        obj.position.set(-ctr.x, -box.min.y, -ctr.z);
+        obj.position.set(-bctr.x, -box.min.y, -bctr.z);
         obj.updateMatrixWorld(true);
         const placements = bs.map(function (b) {
           // the scale is applied in the model's own axes before the quarter
           // turn, so a turned model swaps which side fills the footprint width
-          const rot = (b.w >= b.d) === (size.x >= size.z) ? 0 : Math.PI / 2;
-          const gy = b.door && typeof b.door.dg === 'number' ? b.door.dg : (b.ground || worldGroundY(b.ox, b.oz));
+          const rot = (b.w >= b.d) === (bsz.x >= bsz.z) ? 0 : Math.PI / 2;
+          const baseG = typeof b.ground === 'number' ? b.ground : worldGroundY(b.ox, b.oz);
+          const dg = b.door && typeof b.door.dg === 'number' ? b.door.dg : baseG;
+          // the foot of the model reaches the lowest ground the prism reaches
+          // and its top sits just over the prism roof, so no prism shows through
+          const gy = Math.min(dg, baseG);
           return {
             x: b.ox, y: gy, z: b.oz, yaw: rot,
-            sx: ((rot ? b.d : b.w) * 1.03) / size.x,
-            sy: (b.h * 1.02) / size.y,
-            sz: ((rot ? b.w : b.d) * 1.03) / size.z
+            sx: ((rot ? b.d : b.w) * 1.03) / bsz.x,
+            sy: ((baseG + b.h * 1.02) - gy) / size.y,
+            sz: ((rot ? b.w : b.d) * 1.03) / bsz.z
           };
         });
         const groups = mergeModelParts(obj, placements);
