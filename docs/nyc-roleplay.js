@@ -120,14 +120,19 @@
     }).catch(function () { return null; });
   }
 
-  // a PBR map (diffuse, OpenGL normal or roughness) straight from the CC0
-  // Poly Haven 1K set already in the repo, tiled by the mesh UVs: the diffuse
-  // is sRGB, the normal and roughness maps are linear data
+  // a PBR map (diffuse, OpenGL normal or roughness) from the CC0 Poly Haven
+  // 1K set already in the repo, tiled by the mesh UVs: the diffuse is sRGB,
+  // the normal and roughness maps are linear data. They are drawn down to
+  // 512 px so the phone keeps 4x less texture memory per map (same as the
+  // other Role Play surface maps).
   function texLoad(url, srgb) {
     return loadImage(url).then(function (img) {
-      const tex = new THREE.Texture(img);
+      const S = 512;
+      const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+      cv.getContext('2d').drawImage(img, 0, 0, S, S);
+      const tex = new THREE.CanvasTexture(cv);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.anisotropy = 4;
+      tex.anisotropy = 2;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.generateMipmaps = true;
@@ -135,6 +140,39 @@
       if (THREE.sRGBEncoding !== undefined) tex.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
       return tex;
     }).catch(function () { return null; });
+  }
+  // a loaded model's 1K map drawn down to 512 px: the street furniture is
+  // small on the screen, the full 1K maps are wasted phone memory
+  function smallMap(tex) {
+    if (!tex || !tex.image || typeof tex.image.width !== 'number' || tex.image.width <= 512) return tex;
+    try {
+      const S = 512;
+      const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+      cv.getContext('2d').drawImage(tex.image, 0, 0, S, S);
+      const out = new THREE.CanvasTexture(cv);
+      out.wrapS = tex.wrapS; out.wrapT = tex.wrapT;
+      out.encoding = tex.encoding;
+      out.flipY = tex.flipY;
+      out.anisotropy = 2;
+      out.needsUpdate = true;
+      return out;
+    } catch (e) { return tex; }
+  }
+  function smallModelMaps(obj) {
+    const seen = new Set();
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!m || seen.has(m.uuid)) continue;
+        seen.add(m.uuid);
+        const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap'];
+        for (let k = 0; k < keys.length; k++) {
+          if (m[keys[k]]) m[keys[k]] = smallMap(m[keys[k]]);
+        }
+      }
+    });
   }
 
   // drawn glass curtain wall for the modern towers: one tile is 4 floors of 4
@@ -3651,11 +3689,11 @@
     if (!THREE.GLTFLoader) return;
     const station = R.station || { x: 0, z: 0 };
     const sets = [
-      { name: 'street-lamp', path: 'assets/city-lights/models/street_lamp_01/street_lamp_01_1k.gltf', spots: R.lampSpots, cap: 14, scale: 1.0, maxR: 280 },
-      { name: 'trash-can', path: 'assets/city-lights/models/metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 16, scale: 1.0, maxR: 9999 },
-      { name: 'bench', path: 'assets/city-lights/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 12, scale: 1.0, maxR: 9999 },
-      { name: 'planter', path: 'assets/city-lights/models/planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 8, scale: 0.85, maxR: 260 },
-      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 10, scale: 1.0, maxR: 260, off: 0.95 }
+      { name: 'street-lamp', path: 'assets/city-lights/models/street_lamp_01/street_lamp_01_1k.gltf', spots: R.lampSpots, cap: 10, scale: 1.0, maxR: 260 },
+      { name: 'trash-can', path: 'assets/city-lights/models/metal_trash_can/metal_trash_can_1k.gltf', spots: R.trashSpots, cap: 14, scale: 1.0, maxR: 9999 },
+      { name: 'bench', path: 'assets/city-lights/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', spots: R.benchSpots, cap: 10, scale: 1.0, maxR: 9999 },
+      { name: 'planter', path: 'assets/city-lights/models/planter_box_01/planter_box_01_1k.gltf', spots: R.treeSpots, stride: 4, cap: 6, scale: 0.85, maxR: 240 },
+      { name: 'shrub', path: 'assets/city-lights/models/shrub_03/shrub_03_1k.gltf', spots: R.treeSpots, stride: 5, cap: 8, scale: 1.0, maxR: 240, off: 0.95 }
     ];
     const loader = new THREE.GLTFLoader();
     sets.forEach(function (s) {
@@ -3675,6 +3713,7 @@
         if (!R.active || !R.root) return;
         const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
         if (!obj) return;
+        smallModelMaps(obj);
         const placements = picks.map(function (p) {
           const yaw = p.yaw || 0;
           const ox = s.off ? Math.cos(yaw) * s.off : 0;
