@@ -1,13 +1,18 @@
 name: Bake the building models for the phone
 
-# Runs the glTF post-processing (dedup, prune, weld, simplify, 512 px textures)
-# on a GitHub runner so the phone never has to parse the full-size GLBs.
+# Runs the glTF post-processing (dedup, prune, flatten, weld, simplify, 512 px
+# textures) on a GitHub runner so the phone never has to parse the full-size
+# GLBs, then commits the baked files back to the repo (public/ + docs/ mirror).
 on:
   workflow_dispatch:
   push:
     paths:
       - 'public/models/nyc/*.glb'
       - 'scripts/bake-models.mjs'
+
+permissions:
+  contents: write
+  actions: write
 
 jobs:
   bake:
@@ -21,9 +26,34 @@ jobs:
         run: npm install --no-save --no-audit --no-fund @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions sharp meshoptimizer
       - name: Bake the models
         run: node scripts/bake-models.mjs
+      - name: Mirror the baked models into docs
+        run: |
+          mkdir -p docs/models/nyc/baked
+          cp public/models/nyc/baked/*.glb docs/models/nyc/baked/
+          ls -l public/models/nyc/baked
       - name: Upload the baked models
         uses: actions/upload-artifact@v4
         with:
           name: nyc-baked-models
           path: public/models/nyc/baked/*.glb
           if-no-files-found: error
+      - name: Commit the baked models
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/models/nyc/baked docs/models/nyc/baked
+          if git diff --cached --quiet; then
+            echo 'Baked models unchanged.'
+          else
+            git commit -m 'Commit the baked New York building models'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+      # a push made with the workflow token does not start other workflows, so
+      # ask for the Pages publish of the new commit explicitly
+      - name: Start the page publish for the new commit
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
+
