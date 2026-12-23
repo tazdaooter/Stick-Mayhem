@@ -1026,7 +1026,16 @@
       const inv = side * (halfW + 0.005);
       const a = lp(u0w, inv), b = lp(u1w, inv);
       K.T.uvWall(a[0], a[1], b[0], b[1], bottomY - 0.05, topY + 0.02, 2.0, -rx * side, -rz * side, tileC);
-      addBoxCol(c[0], c[1], dx, dz, 0.15, wl / 2, bottomY - 0.3, topY + 1.2, 'stairwall');
+      // colliders: the open hole part reaches the railings, the buried part
+      // stops below the sidewalk so walking on the street above is free
+      const holdLen = 5.55, holdMid = (u0w + 5.3) / 2;
+      const ch = lp(holdMid, side * (halfW + 0.14));
+      addBoxCol(ch[0], ch[1], dx, dz, 0.15, holdLen / 2, bottomY - 0.3, topY + 1.2, 'stairwall');
+      if (u1w > 5.5) {
+        const umid = (5.3 + u1w) / 2, ulen = u1w - 5.3;
+        const cu = lp(umid, side * (halfW + 0.14));
+        addBoxCol(cu[0], cu[1], dx, dz, 0.15, ulen / 2, bottomY - 0.3, topY - 0.32, 'stairwall');
+      }
     }
     // enclosed ceiling from the hole end to the bottom
     const cu0 = 5.25, cu1 = planLen + 1.0;
@@ -1088,7 +1097,7 @@
     // the black sign board on the posts, facing back toward the street mouth
     const sc = lp(-0.13, 0);
     Bx(2.66, 1.2, 0.1, sc[0], topY + 2.02, sc[1], yaw, col(0x141616));
-    const qc = lp(-0.065, 0);
+    const qc = lp(-0.195, 0);
     // the sign quad faces -descend direction (toward the street / mouth)
     if (K.ES) {
       K.ES.uvQuad(qc[0], topY + 2.06, qc[1], 2.5, 1.12, Math.atan2(-dx, -dz), [1, 1, 1], 0, 0, 1, 1);
@@ -1295,6 +1304,7 @@
   function platformSlab(st, latC, width, platY, alongLen, tileColor, edgeLats, edgeDirs) {
     const yaw = Math.atan2(st.fx, st.fz);
     const c = W(st, latC, 0);
+    addFloor(c.x, c.z, st.fx, st.fz, width / 2 - 0.04, alongLen / 2 - 0.1, platY, 'platform');
     Bx(width, 0.36, alongLen, c.x, platY - 0.36, c.z, yaw, col(0x77736b));
     // tiled deck
     const p1 = W(st, latC - width / 2, -alongLen / 2), p2 = W(st, latC + width / 2, -alongLen / 2);
@@ -1661,8 +1671,9 @@
     let coreA = 0, coreB = 0, coreLat = [];
     coreA = coreTopA - 2.6; coreB = coreTopA + 0.7;
     coreLat = [-1.8, 1.8];
+    const coreLatHalf = st.id === '125' ? 1.9 : 3.9;
     holes.push({ x: st.x + st.fx * ((coreA + coreB) / 2), z: st.z + st.fz * ((coreA + coreB) / 2),
-      fx: st.fx, fz: st.fz, rx: st.rx, rz: st.rz, hl: (coreB - coreA) / 2, hw: 1.9, tag: 'core' });
+      fx: st.fx, fz: st.fz, rx: st.rx, rz: st.rz, hl: (coreB - coreA) / 2, hw: coreLatHalf, tag: 'core' });
     // entrance stair shaft holes in the mezz ceiling around each mouth
     function holeInRect(x, z, r) {
       const dx = x - r.x, dz = z - r.z;
@@ -1710,7 +1721,22 @@
         }
       }
     }
-    addFloor(hc.x, hc.z, st.fx, st.fz, halfW, halfL, mezzY, 'mezz');
+    // floor support around the core stair opening (the opening itself has no
+    // mezzanine floor, so the stairs really descend through it)
+    {
+      const hu0 = coreA - alongC, hu1 = coreB - alongC;
+      function mezzFloorPiece(u0, u1, v0, v1) {
+        const len = u1 - u0, wid = v1 - v0;
+        if (len < 0.15 || wid < 0.15) return;
+        const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+        const p = { x: hc.x + st.fx * cu + st.rx * cv, z: hc.z + st.fz * cu + st.rz * cv };
+        addFloor(p.x, p.z, st.fx, st.fz, wid / 2 - 0.03, len / 2 - 0.03, mezzY, 'mezz');
+      }
+      mezzFloorPiece(-halfL, hu0, -halfW, halfW);
+      mezzFloorPiece(hu1, halfL, -halfW, halfW);
+      mezzFloorPiece(hu0, hu1, -halfW, -coreLatHalf);
+      mezzFloorPiece(hu0, hu1, coreLatHalf, halfW);
+    }
     addCeil(hc.x, hc.z, st.fx, st.fz, halfW, halfL, ceilY, 'mezz');
     // hall perimeter with tile inner faces
     for (const side of [-1, 1]) {
