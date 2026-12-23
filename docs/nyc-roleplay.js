@@ -3083,9 +3083,9 @@
     const door = bld && bld.door;
     if (!door || !door.gap) return null;
     // the room runs as wide as the street wall allows (a narrow brownstone
-    // frontage keeps a real room width: only 25 cm of wall left each side,
-    // never the old 55 cm that made a 1.8 m corridor)
-    const maxW = Math.min(9.0, Math.max(1.6, (door.el || 3) - 0.5));
+    // frontage keeps a real room width: the whole facade, never the old 55 cm
+    // margin that made a 1.8 m corridor)
+    const maxW = Math.min(9.0, Math.max(1.6, (door.el || 3) - 0.1));
     const fit = fitRoom(bld.ring, door, maxW, 10.0);
     if (!fit) return null;
     const kit = new InteriorKit();
@@ -4794,7 +4794,7 @@
     const plazaY = hitsY.length ? hitsY[Math.floor(hitsY.length / 2)] : worldGroundY(ox, oz);
     const dg = plazaY + 0.02;
     const door = { x: doorX, z: doorZ, nx: nx, nz: nz, dg: dg, el: el };
-    if (!fitRoom(ring, door, Math.min(9.0, Math.max(1.6, el - 0.5)), 10.0)) return null;
+    if (!fitRoom(ring, door, Math.min(9.0, Math.max(1.6, el - 0.1)), 10.0)) return null;
     door.gap = true;
     door.off = 0.06;
     door.inset = 0.28;
@@ -4946,7 +4946,7 @@
         const dy = modelDeckAt(wx, wz);
         dg = (dy !== null ? dy : gnd + lift + 0.12) + 0.01;
       }
-      const maxW = Math.min(9.0, Math.max(1.6, el - 0.5));
+      const maxW = Math.min(9.0, Math.max(1.6, el - 0.1));
       const door = { x: doorX, z: doorZ, nx: nx, nz: nz, dg: dg, el: el };
       if (!fitRoom(corners, door, maxW, 10.0)) continue;
       door.gap = true;
