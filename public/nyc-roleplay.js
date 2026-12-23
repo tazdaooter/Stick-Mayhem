@@ -4220,6 +4220,7 @@
   function addGroupMeshes(root, groups, name) {
     const added = [];
     groups.forEach(function (g) {
+      if (!g.v) return;
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(g.p.take(), 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(g.n.take(), 3));
@@ -4655,7 +4656,7 @@
     const yaw = pl.yaw, cs = Math.cos(yaw), sn = Math.sin(yaw);
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     const v = new THREE.Vector3();
-    const yLo = size.y * 0.25, yHi = size.y * 0.7;
+    const yLo = size.y * 0.3;
     let firstMesh = null;
     obj.traverse(function (o) {
       if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
@@ -4663,7 +4664,7 @@
       const p = o.geometry.attributes.position;
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
-        if (v.y < yLo || v.y > yHi) continue;
+        if (v.y < yLo) continue;
         if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
         if (v.z < z0) z0 = v.z; if (v.z > z1) z1 = v.z;
       }
@@ -4686,7 +4687,28 @@
     const fw = wpt((x0 + x1) / 2, z1);
     const doorX = fw[0] + nx * 0.12, doorZ = fw[1] + nz * 0.12;
     const el = (x1 - x0) * pl.sx;
-    const dg = pl.y + 0.02;
+    // the plaza's own surface: cast down on the model round the tower and take
+    // the middle of the real base tops (the plaza is the model's flat slab, set
+    // 0.8 m over its footing, never the real ground under it)
+    const rc = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const spots = [
+      [(x0 + x1) / 2, z1 + 0.07], [(x0 + x1) / 2, z0 - 0.03],
+      [x0 - 0.12, (z0 + z1) / 2], [x1 + 0.12, (z0 + z1) / 2],
+      [(x0 + x1) / 2, z1 + 0.16], [x0 - 0.2, z0 - 0.02], [x1 + 0.2, z0 - 0.02]
+    ];
+    const hitsY = [];
+    for (let i = 0; i < spots.length; i++) {
+      rc.set(new THREE.Vector3(spots[i][0], size.y + 1, spots[i][1]), down, 0, size.y + 4);
+      const hits = rc.intersectObject(obj, true);
+      if (!hits.length) continue;
+      const hy = hits[0].point.y;
+      if (hy > size.y * 0.5) continue;
+      hitsY.push(pl.y + hy * pl.sy);
+    }
+    hitsY.sort(function (p, q) { return p - q; });
+    const plazaY = hitsY.length ? hitsY[Math.floor(hitsY.length / 2)] : worldGroundY(ox, oz);
+    const dg = plazaY + 0.02;
     const door = { x: doorX, z: doorZ, nx: nx, nz: nz, dg: dg, el: el };
     if (!fitRoom(ring, door, Math.min(9.0, Math.max(1.35, el - 1.1)), 10.0)) return null;
     door.gap = true;
@@ -4704,7 +4726,7 @@
     // the plaza round the tower: the model's base is a diamond in its own axes
     R.modelFlat = {
       x: pl.x, z: pl.z, cs: cs, sn: sn,
-      hx: size.x * 0.5 * pl.sx, hz: size.z * 0.5 * pl.sz, y: pl.y
+      hx: size.x * 0.5 * pl.sx, hz: size.z * 0.5 * pl.sz, y: plazaY
     };
     let top = firstMesh;
     while (top.parent && top.parent !== obj) top = top.parent;
@@ -4828,12 +4850,15 @@
       tt = clamp(tt, ht, 1 - ht);
       const wx = a[0] + ex * tt, wz = a[1] + ez * tt;          // the wall face
       const doorX = wx + nx * 0.12, doorZ = wz + nz * 0.12;   // the door hinge
-      // the floor behind the door: the row house's stoop landing (its raised
-      // parlor floor) or the model's own sidewalk for the avenue and corners
+      // the floor behind the door: the brownstone's own stoop landing (the
+      // real step top) or the model's own sidewalk for the avenue and corners
       const gnd = worldGroundY(wx, wz);
-      let dg;
-      if (doorMesh) dg = gnd + lift + (doorLow - streetY) + 0.02;
-      else {
+      const tx = nz, tz = -nx;
+      let dg, stoop = null;
+      if (doorMesh) {
+        if (stoopMeshes.length) stoop = makeStoop(stoopMeshes, pl, wx, wz, nx, nz, tx, tz);
+        dg = stoop ? stoop.prof[0] + 0.02 : gnd + lift + (doorLow - streetY) + 0.02;
+      } else {
         const dy = modelDeckAt(wx, wz);
         dg = (dy !== null ? dy : gnd + lift + 0.12) + 0.01;
       }
@@ -4848,7 +4873,6 @@
       R.doorList.push(bld);
       // the doorway cut out of the model's wall (the wall face and the trim
       // standing on it): a 0.96 m wide, 2.2 m high opening behind the panel
-      const tx = nz, tz = -nx;
       const cy = dg + 0.04;
       cuts.push({
         node: c, dx: wx, dz: wz, nx: nx, nz: nz, tx: tx, tz: tz,
@@ -4857,10 +4881,7 @@
         skip: doorMesh ? /^RH_Door/ : null
       });
       // the brownstone stoop: the model's real steps up to the raised door
-      if (doorMesh && stoopMeshes.length) {
-        const st = makeStoop(stoopMeshes, pl, wx, wz, nx, nz, tx, tz);
-        if (st) R.stoops.push(st);
-      }
+      if (stoop) R.stoops.push(stoop);
     }
     if (cuts.length) pl.cuts = cuts;
   }
