@@ -827,6 +827,22 @@
       if (Math.abs(u) > f.hl || Math.abs(v) > f.hw) continue;
       if (f.y >= lo && f.y <= hi) consider(f.y);
     }
+    // concourse floors: exact support over the whole hall except the stair wells
+    for (let i = 0; i < S.halls.length; i++) {
+      const h = S.halls[i];
+      const dx = x - h.x, dz = z - h.z;
+      const u = dx * h.fx + dz * h.fz, v = dx * h.rx + dz * h.rz;
+      if (Math.abs(u) > h.hl || Math.abs(v) > h.hw) continue;
+      if (h.y < lo || h.y > hi) continue;
+      let inHole = false;
+      for (let k = 0; k < h.holes.length; k++) {
+        const hr = h.holes[k];
+        const hx = x - hr.x, hz = z - hr.z;
+        const hu = hx * hr.fx + hz * hr.fz, hv = hx * hr.rx + hz * hr.rz;
+        if (Math.abs(hu) <= hr.hl && Math.abs(hv) <= hr.hw) { inHole = true; break; }
+      }
+      if (!inHole) consider(h.y);
+    }
     for (let i = 0; i < S.ramps.length; i++) {
       const r = S.ramps[i];
       const dx = x - r.x, dz = z - r.z;
@@ -1214,7 +1230,7 @@
     S.R = R; S.NY = global.NYCRolePlay; NY = S.NY;
     S.root = root; S.trains = []; S.chunks = []; S.groups = []; S.boards = [];
     S.edges = []; S.meshes = []; S.stripMaps = []; S.entMats = []; S.carMeshes = [];
-    S.currentGroup = null;
+    S.currentGroup = null; S.halls = [];
     S.riding = null; S.prompt = null; S.time = 0; S.tick = 0;
     S.speech = { queue: [], saying: null, curScope: '', busy: false, cool: {} };
     if (S.audio && S.audio.stopAll) { try { S.audio.stopAll(); } catch (_) {} }
@@ -1645,6 +1661,13 @@
     upPiece(hu1, st.platLen / 2, -1.8, 1.8, true, true);
     upPiece(hu0, hu1, -1.8, hv0, true, false);
     upPiece(hu0, hu1, hv1, 1.8, false, false);
+    // railings across both ends of the stair well opening in the upper platform
+    for (const hu of [hu0, hu1]) {
+      const a = W(st, hv0, hu), b = W(st, hv1, hu);
+      railSeg(a.x, a.z, b.x, b.z, platU, 1.02, col(0x2f6b4b), 0.9);
+      const q = W(st, (hv0 + hv1) / 2, hu);
+      addBoxCol(q.x, q.z, st.rx, st.rz, (hv1 - hv0) / 2, 0.09, platU, platU + 1.1, 'stairhole');
+    }
     {
       const e0 = W(st, -1.8, 0), e1 = W(st, 1.8, 0);
       S.edges.push({ x: e0.x, z: e0.z, fx: st.fx, fz: st.fz, rx: -st.fz, rz: st.fx,
@@ -1850,7 +1873,6 @@
         if (!skipF) {
           const cw = Math.min(cell, halfW - (iz + 0.5) * cell + cell / 2);
           Bx(cell, 0.3, cell, px, mezzY - 0.3, pz, yaw, col(0x77736b));
-          addFloor(px, pz, st.fx, st.fz, cell / 2 - 0.03, cell / 2 - 0.03, mezzY, 'mezz');
           // tiled floor cell
           const p1 = { x: px - st.fx * cell / 2 - st.rx * cell / 2, z: pz - st.fz * cell / 2 - st.rz * cell / 2 };
           const p2 = { x: px - st.fx * cell / 2 + st.rx * cell / 2, z: pz - st.fz * cell / 2 + st.rz * cell / 2 };
@@ -1866,6 +1888,8 @@
       }
     }
     addCeil(hc.x, hc.z, st.fx, st.fz, halfW, halfL, ceilY, 'mezz');
+    S.halls.push({ x: hc.x, z: hc.z, fx: st.fx, fz: st.fz, rx: st.rx, rz: st.rz,
+      hw: halfW, hl: halfL, y: mezzY, holes: floorHoles });
     // hall perimeter with tile inner faces
     for (const side of [-1, 1]) {
       const wx = hc.x + st.rx * side * (halfW + 0.15), wz = hc.z + st.rz * side * (halfW + 0.15);
@@ -1957,15 +1981,16 @@
     const halfW = width / 2;
     const conc = col(0x8a8780), yellow = col(0xd6a62a);
     function lp(u, v) { return [top.x + dx * u + rx * v, top.z + dz * u + rz * v]; }
-    // top landing + bottom landing data
-    const tl = lp(0.5, 0);
-    addFloor(tl[0], tl[1], dx, dz, halfW - 0.03, 0.5, topY, 'corestair');
+    // top landing + bottom landing data (landing reaches a little into the hall
+    // so the hall floor and the first steps meet with no gap)
+    const tl = lp(0.3, 0);
+    addFloor(tl[0], tl[1], dx, dz, halfW - 0.03, 0.7, topY, 'corestair');
     const rc = lp(1.0 + runTot / 2, 0);
     addRamp(rc[0], rc[1], dx, dz, halfW - 0.03, runTot / 2, topY, botY, 'corestair');
     const bl = lp(planLen + 0.55, 0);
     addFloor(bl[0], bl[1], dx, dz, halfW + 0.14, 0.55, botY, 'corestair');
     // slabs and steps
-    Bx(width + 0.24, 0.2, 1.1, tl[0], topY - 0.2, tl[1], yaw, conc);
+    Bx(width + 0.24, 0.2, 1.5, tl[0], topY - 0.2, tl[1], yaw, conc);
     for (let i = 0; i < n; i++) {
       const u0 = 1.0 + i * stepRun, u1 = u0 + stepRun, yT = topY - (i + 1) * rise;
       const c = lp((u0 + u1) / 2, 0);
@@ -3216,7 +3241,7 @@
     S.built = false; S.root = null;
     S.trains = []; S.chunks = []; S.groups = []; S.boards = []; S.edges = [];
     S.floors = []; S.ramps = []; S.ceils = []; S.cols = []; S.entranceCols = [];
-    S.carMeshes = []; S.stripMaps = []; S.entMats = []; S.holes = [];
+    S.carMeshes = []; S.stripMaps = []; S.entMats = []; S.holes = []; S.halls = [];
     S.riding = null; S.playerStation = null; S.prompt = null;
     S.speech = { queue: [], saying: null, curScope: '', busy: false, cool: {} };
     S.currentGroup = null; S.route = null;
