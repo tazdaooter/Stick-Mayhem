@@ -1001,22 +1001,22 @@
     const camFloor = floor;
     if (floor === null) floor = feetY;
     let y = Math.max(baseY, floor + 0.42);
-    const inWell = inHole(camX, camZ, 1.9, 2.5);
-    if (inWell) {
-      // the open stairwell cut in the ground: open to the sky, just stay above
-      // the steps (never sink into the solid pavement beside the hole)
-      if (y < feetY + 0.35) y = feetY + 0.35;
-      return y;
-    }
+    const ceil = subwayCeilingY(camX, camZ, feetY);
     if (camFloor !== null) {
-      // inside the subway (station, mezzanine, stair tunnel): under its ceiling
-      // and under the street above
-      const ceil = subwayCeilingY(camX, camZ, feetY);
-      if (ceil !== null && ceil < surfC - 0.12) {
+      // the seat is over subway floor: if a subway ceiling covers this spot the
+      // camera stays below it and below the street above (never in the soil or
+      // the tunnel roof); over an open stairwell hole the sky is open
+      if (ceil !== null) {
         if (y > ceil - 0.3) y = ceil - 0.3;
         const topLimit = Math.min(surfP, surfC) - 0.45;
         if (y > topLimit) y = topLimit;
       }
+      if (y < feetY + 0.35) y = feetY + 0.35;
+      return y;
+    }
+    if (inHole(camX, camZ, 1.9, 2.5)) {
+      // the open stairwell cut in the ground: open to the sky, just stay above
+      // the steps (never sink into the solid pavement beside the hole)
       if (y < feetY + 0.35) y = feetY + 0.35;
       return y;
     }
