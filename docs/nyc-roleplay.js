@@ -309,6 +309,53 @@
     return tex;
   }
 
+  // the street-sign atlas on the signal poles: the pedestrian DON'T WALK
+  // countdown (orange numerals on black), the WALK figure (white on black) and
+  // a ONE WAY plate (a black arrow and lettering on white). 2x2 cells of 256x128
+  let SIG_ATLAS = null;
+  function sigCellUV(i) {
+    const c = i % 2, r = Math.floor(i / 2);
+    return [c / 2, 1 - (r + 1) / 2, (c + 1) / 2, 1 - r / 2];
+  }
+  function streetSignAtlas() {
+    if (SIG_ATLAS) return SIG_ATLAS;
+    const CW = 256, CH = 128, cv = document.createElement('canvas');
+    cv.width = CW * 2; cv.height = CH * 2;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#0c0c0d'; ctx.fillRect(0, 0, CW * 2, CH * 2);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // cell 0: the countdown numerals
+    ctx.fillStyle = '#ff7a1e';
+    ctx.font = 'bold 84px Arial, Helvetica, sans-serif';
+    ctx.fillText('12', CW * 0.5, CH * 0.54);
+    // cell 1: the WALK figure
+    ctx.strokeStyle = '#eef2ec'; ctx.fillStyle = '#eef2ec'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+    const ox = CW * 1.5, oy = CH * 0.5;
+    ctx.beginPath(); ctx.arc(ox + 2, oy - 38, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(ox + 2, oy - 22); ctx.lineTo(ox + 4, oy + 8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ox + 4, oy + 8); ctx.lineTo(ox - 16, oy + 40); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ox + 4, oy + 8); ctx.lineTo(ox + 24, oy + 40); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ox + 2, oy - 14); ctx.lineTo(ox - 18, oy + 8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ox + 2, oy - 14); ctx.lineTo(ox + 22, oy + 2); ctx.stroke();
+    // cell 2: the ONE WAY plate
+    ctx.fillStyle = '#f1f3ee'; ctx.fillRect(6, CH + 6, CW - 12, CH - 12);
+    ctx.fillStyle = '#121213';
+    // the arrow shaft and head pointing along the plate
+    ctx.fillRect(34, CH + CH * 0.5 - 13, CW - 120, 26);
+    ctx.beginPath();
+    ctx.moveTo(CW - 86, CH + CH * 0.5 - 34); ctx.lineTo(CW - 30, CH + CH * 0.5); ctx.lineTo(CW - 86, CH + CH * 0.5 + 34);
+    ctx.closePath(); ctx.fill();
+    ctx.font = 'bold 34px Arial, Helvetica, sans-serif';
+    ctx.fillText('ONE WAY', CW * 0.5, CH + CH * 0.24);
+    // cell 3: the spare plate (kept black)
+    const tex = new THREE.CanvasTexture(cv);
+    tex.anisotropy = 4;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    if (THREE.sRGBEncoding !== undefined) tex.encoding = THREE.LinearEncoding;
+    SIG_ATLAS = tex;
+    return tex;
+  }
+
   // plain drawn ground grain (no download needed): soft mottling + speckle
   function groundDetailTexture() {
     const S = 256, cv = document.createElement('canvas'); cv.width = S; cv.height = S;
@@ -2460,6 +2507,8 @@
       // after the junction loop from the names that actually got a pole.
       const NM_CW = 512, NM_CH = 128, NM_COLS = 2, NM_ROWS = 4, NM_MAX = NM_COLS * NM_ROWS;
       const nmNames = [], nmPlates = [];
+      // the pedestrian WALK / countdown box and the ONE WAY plate on each pole
+      const sigPlates = [];
       function nmCell(nm) { return nmNames.indexOf(nm); }
       function nmUV(i) {
         const c = i % NM_COLS, r = Math.floor(i / NM_COLS);
@@ -2527,12 +2576,27 @@
               pb.box(G2.pill, lx + dA.nx * side * -1.5, gy + 5.3, lz + dA.nz * side * -1.5, 0.1, 0.1, 3.0, yaw, dk);
               const hx2 = lx + dA.nx * side * -2.7, hz2 = lz + dA.nz * side * -2.7;
               pb.box(G2.box, hx2, gy + 4.9, hz2, 0.34, 0.95, 0.3, yaw, dk);
-              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 5.2, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, redC);
-              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 4.9, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, ambC);
-              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 4.6, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, grnC);
+              // the lamps turn with the crossing: one street is green, the
+              // crossing street is red, the third lens stays dark (it used to
+              // draw all three bright at once)
+              const aGo = ((i + j) % 3) !== 0;
+              const lensOff = rgb(0x3c3a33);
+              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 5.2, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, aGo ? lensOff : redC);
+              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 4.9, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, lensOff);
+              pb.box(G2.disc, hx2 + dA.nx * -0.16, gy + 4.6, hz2 + dA.nz * -0.16, 0.2, 0.2, 0.1, yaw, aGo ? grnC : lensOff);
+              // the head for the crossing street on the pole, the other colour
+              const yawB = Math.atan2(dB.nx, dB.nz);
+              pb.box(G2.box, lx + dB.nx * 0.12, gy + 3.2, lz + dB.nz * 0.12, 0.3, 0.86, 0.26, yawB, dk);
+              pb.box(G2.disc, lx + dB.nx * 0.28, gy + 3.82, lz + dB.nz * 0.28, 0.17, 0.17, 0.09, yawB, aGo ? redC : lensOff);
+              pb.box(G2.disc, lx + dB.nx * 0.28, gy + 3.55, lz + dB.nz * 0.28, 0.17, 0.17, 0.09, yawB, lensOff);
+              pb.box(G2.disc, lx + dB.nx * 0.28, gy + 3.28, lz + dB.nz * 0.28, 0.17, 0.17, 0.09, yawB, aGo ? lensOff : grnC);
               // the pedestrian signal box on the pole
               pb.box(G2.box, lx, gy + 2.4, lz, 0.3, 0.32, 0.26, yaw, dk);
               pb.box(G2.disc, lx + dA.nx * -0.14, gy + 2.4, lz + dA.nz * -0.14, 0.17, 0.17, 0.1, yaw, redC);
+              // the WALK / countdown box facing the crosswalk across A and the
+              // ONE WAY plate facing along B
+              sigPlates.push({ x: lx + dA.nx * 0.17, y: gy + 2.22, z: lz + dA.nz * 0.17, yaw: Math.atan2(-dA.ux, -dA.uz), w: 0.44, h: 0.44, cell: aGo ? 1 : 0 });
+              sigPlates.push({ x: lx + dB.nx * 0.17, y: gy + 3.12, z: lz + dB.nz * 0.17, yaw: Math.atan2(dB.ux, dB.uz), w: 0.8, h: 0.27, cell: 2 });
               R.props.push({ x: lx, z: lz, r: 0.2 });
               // collect the two street-name plates for this pole: the real
               // names of the streets that cross here, each facing along its
@@ -2740,6 +2804,18 @@
           nameB.uvQuad(pl.x, pl.y, pl.z, 1.18, 0.295, pl.yaw, [1, 1, 1], uv[0], uv[1], uv[2], uv[3]);
         }
         if (nameB.v > 0) addTiled(root, nameB.geo(), nmMat, 'nyc-street-names', 300);
+      }
+      // the pedestrian WALK / countdown and ONE WAY plates on their own atlas
+      if (sigPlates.length) {
+        const sMat = new THREE.MeshBasicMaterial({ map: streetSignAtlas(), side: THREE.DoubleSide });
+        R.sigMat = sMat;
+        const sigB = new Build();
+        for (let i = 0; i < sigPlates.length; i++) {
+          const pl = sigPlates[i];
+          const uv = sigCellUV(pl.cell);
+          sigB.uvQuad(pl.x, pl.y, pl.z, pl.w, pl.h, pl.yaw, [1, 1, 1], uv[0], uv[1], uv[2], uv[3]);
+        }
+        if (sigB.v > 0) addTiled(root, sigB.geo(), sMat, 'nyc-street-signs', 300);
       }
     }
     addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300);
@@ -3265,6 +3341,8 @@
     const obj = openKit(kit, kind, bld, label);
     R.interior = obj;
     R.bldName = bld.name || 'NEW YORK';
+    // a shop panel left open over the street is put away for the room HUD
+    if (global.RPShops && typeof global.RPShops.close === 'function') { try { global.RPShops.close(); } catch (_) {} }
     return obj;
   }
   function enterStore(bld) {
@@ -3442,6 +3520,7 @@
       const s = lerp(1.0, 0.72, day);
       R.signMat.color.setRGB(s, s, s);
       if (R.nameMat) R.nameMat.color.setRGB(s, s, s);
+      if (R.sigMat) R.sigMat.color.setRGB(s, s, s);
     }
     if (R.glowMat && R.glowMesh) {
       const on = clamp((0.55 - day) / 0.4, 0, 1);
@@ -3846,7 +3925,12 @@
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
       const m = new THREE.Mesh(g, mat);
       m.name = name;
-      m.userData.cull = { x: cx, z: cz, r: r };
+      // the layers of small detail (window panes, shop signs, street names,
+      // paint, street life) stop being drawn long before the fog ends: a pane
+      // or a tree is a pixel past ~420 m while the wall texture still reads,
+      // and those layers are 4 of the 5 heaviest tile sets in the frame
+      const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life)$/.test(name);
+      m.userData.cull = { x: cx, z: cz, r: r, far: small ? 420 : 0 };
       root.add(m);
       R.tiles.push(m);
     });
@@ -3860,7 +3944,8 @@
       const m = list[i], c = m.userData.cull;
       if (!c) continue;
       const dx = c.x - px, dz = c.z - pz;
-      const vis = Math.sqrt(dx * dx + dz * dz) - c.r < far;
+      const lim = c.far && c.far < far ? c.far : far;
+      const vis = Math.sqrt(dx * dx + dz * dz) - c.r < lim;
       if (m.visible !== vis) m.visible = vis;
     }
   }
@@ -4036,6 +4121,7 @@
     // never asked to parse the 10 MB models
     const models = [
       { name: 'brick-apartment-building', asp: [0.79, 0.61], fams: [1, 2], cap: 4 },
+      { name: 'downtown-storefront-row', asp: [1.9, 1.9], fams: [0, 1, 2, 3, 4], cap: 2 },
       { name: 'new-york-city-building', asp: [0.40, 0.46], fams: [0, 1, 2, 3, 4], cap: 2 }
     ];
     const used = {};
@@ -4097,16 +4183,34 @@
           // model whose long side is the other way round is turned a quarter
           let yaw = ob.yaw, w = ob.w, d = ob.d;
           if ((w >= d) !== (bsz.x >= bsz.z)) { yaw += Math.PI / 2; const t = w; w = d; d = t; }
+          const dn = b.door && typeof b.door.nx === 'number' ? b.door : null;
+          // the model's own door is the middle of its +z face: that face is
+          // turned to the street the real doorway opens onto (the +z face of a
+          // model placed at yaw points (sin yaw, cos yaw) in the world)
+          if (dn && Math.sin(yaw) * dn.nx + Math.cos(yaw) * dn.nz < 0) yaw += Math.PI;
           const baseG = typeof b.ground === 'number' ? b.ground : worldGroundY(b.ox, b.oz);
           const dg = b.door && typeof b.door.dg === 'number' ? b.door.dg : baseG;
           // the foot of the model reaches the lowest ground the prism reaches
           // and its top sits just over the prism roof, so no prism shows through
           const gy = Math.min(dg, baseG);
+          const sx = (w * 1.03) / bsz.x, sz = (d * 1.03) / bsz.z;
+          // slide the model along its own facade so its own door stands in the
+          // real doorway hole (the door used to sit on the prism wall at the
+          // middle, not in the hole); a building whose door is too far off the
+          // middle of the facade would leave a strip of prism showing, so it is
+          // left for the next model
+          let mx = ob.x, mz = ob.z, t = 0;
+          if (dn) {
+            const cs = Math.cos(yaw), sn = Math.sin(yaw);
+            t = (dn.x - ob.x) * cs - (dn.z - ob.z) * sn;
+            mx += t * cs; mz -= t * sn;
+            if (Math.abs(t) > w * 0.2) return null;
+          }
           return {
-            x: ob.x, y: gy, z: ob.z, yaw: yaw,
-            sx: (w * 1.03) / bsz.x,
+            x: mx, y: gy, z: mz, yaw: yaw,
+            sx: sx,
             sy: ((baseG + b.h * 1.02) - gy) / size.y,
-            sz: (d * 1.03) / bsz.z
+            sz: sz
           };
         }).filter(function (p) { return !!p; });
         const groups = mergeModelParts(obj, placements);
@@ -4249,7 +4353,9 @@
       if (p.z > 0.14 && Math.abs(p.x) < 0.5) {
         R.interior = S;
         R.bldName = bld.name || 'NEW YORK';
-        if (S.kind === 'deli' && global.RPShops) { try { global.RPShops.openShop(bld); } catch (_) {} }
+        // walked in through the doorway: the shop panel from the street closes
+        // so the room HUD (ENTER button, BAG, money) is clear inside
+        if (global.RPShops && typeof global.RPShops.close === 'function') { try { global.RPShops.close(); } catch (_) {} }
       }
     }
   }
@@ -4299,7 +4405,7 @@
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
-    R.signMat = null; R.nameMat = null; R.waterMat = null;
+    R.signMat = null; R.nameMat = null; R.sigMat = null; R.waterMat = null;
     R.bldName = '';
     ensurePrompt();
     // the minimap and the full map start again from the new map

@@ -879,6 +879,7 @@
     openBoard: openBoard,
     openMarket: openMarket,
     openTrade: openTrade,
+    close: close,
     addStationTargets: addStationTargets,
     frame: frame,
     state: S,
