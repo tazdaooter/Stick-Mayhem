@@ -971,7 +971,7 @@
   }
   // third-person camera seat height underground: the seat never rides the city
   // ground (street) while she is in a station, stair or tunnel; it stays inside
-  // the car while riding, and below the ceiling and the street above everywhere
+  // the car while riding, and inside the covered underground space everywhere
   function cameraSeatY(px, pz, headY, eyeH, camX, camZ, baseY) {
     if (!S.built) return null;
     const feetY = headY - eyeH;
@@ -997,17 +997,58 @@
     // floor under the camera seat: the subway floor/ramp below her, else her own
     // floor when the seat hangs past a wall — never the street far above
     let floor = feetCandidate(camX, camZ, feetY, false);
-    if (floor === null || floor > feetY + 0.55 || floor < feetY - 4.6) floor = feetY;
-    let y = Math.max(baseY, floor + 0.38);
-    // stay below the ceiling over the seat
-    const ceil = subwayCeilingY(camX, camZ, feetY);
-    if (ceil !== null && y > ceil - 0.26) y = ceil - 0.26;
-    // and never above the street above her or the seat
-    const topLimit = Math.min(surfP, surfC) - 0.4;
-    if (y > topLimit) y = topLimit;
-    // never below her own feet either
-    if (y < feetY + 0.35) y = feetY + 0.35;
+    if (floor === null || floor > feetY + 0.55 || floor < feetY - 4.6) floor = null;
+    const camFloor = floor;
+    if (floor === null) floor = feetY;
+    let y = Math.max(baseY, floor + 0.42);
+    const inWell = inHole(camX, camZ, 1.9, 2.5);
+    if (inWell) {
+      // the open stairwell cut in the ground: open to the sky, just stay above
+      // the steps (never sink into the solid pavement beside the hole)
+      if (y < feetY + 0.35) y = feetY + 0.35;
+      return y;
+    }
+    if (camFloor !== null) {
+      // inside the subway (station, mezzanine, stair tunnel): under its ceiling
+      // and under the street above
+      const ceil = subwayCeilingY(camX, camZ, feetY);
+      if (ceil !== null && ceil < surfC - 0.12) {
+        if (y > ceil - 0.3) y = ceil - 0.3;
+        const topLimit = Math.min(surfP, surfC) - 0.45;
+        if (y > topLimit) y = topLimit;
+      }
+      if (y < feetY + 0.35) y = feetY + 0.35;
+      return y;
+    }
+    // the seat hangs out over the open street/sidewalk: stay above the ground,
+    // never beneath the pavement mesh (the ground is only drawn from above)
+    y = Math.max(y, surfC + 0.4, feetY + 0.35);
     return y;
+  }
+  // would a third-person camera body at (x, y, z) sit inside subway geometry?
+  // walls, columns, stair walls, platform guard rails, railings and posts
+  function cameraBlocked(x, z, y) {
+    if (!S.built || S.riding) return false;
+    const r = 0.36;
+    const y0 = y - 0.55, y1 = y + 0.3;
+    for (let i = 0; i < S.cols.length; i++) {
+      const c = S.cols[i];
+      if (y1 < c.y0 || y0 > c.y1) continue;
+      const dx = x - c.x, dz = z - c.z;
+      const u = dx * c.fx + dz * c.fz, v = dx * c.rx + dz * c.rz;
+      if (Math.abs(u) < c.hl + r && Math.abs(v) < c.hw + r) return true;
+    }
+    const surf = NY && NY.surfaceY ? NY.surfaceY(x, z) : 0.45;
+    if (y > surf - 1.2) {
+      for (let i = 0; i < S.entranceCols.length; i++) {
+        const c = S.entranceCols[i];
+        if (y1 < c.y0 || y0 > c.y1) continue;
+        const dx = x - c.x, dz = z - c.z;
+        const u = dx * c.fx + dz * c.fz, v = dx * c.rx + dz * c.rz;
+        if (Math.abs(u) < c.hl + r && Math.abs(v) < c.hw + r) return true;
+      }
+    }
+    return false;
   }
   function subwayPrompt() { return S.prompt; }
 
@@ -1555,7 +1596,38 @@
       }
     }
     const c = W(st, 0, 0);
-    addCeil(c.x, c.z, st.fx, st.fz, halfW, alongLen / 2, y, 'station');
+    addCeilWithHoles(c.x, c.z, st.fx, st.fz, halfW, alongLen / 2, y, holes, 'station');
+  }
+  // analytic ceiling split around rectangular openings (station stair shafts)
+  function addCeilWithHoles(cx, cz, fx, fz, halfW, halfAlong, y, holes, tag) {
+    const cutsU = [-halfAlong, halfAlong], cutsV = [-halfW, halfW];
+    for (let i = 0; i < holes.length; i++) {
+      const h = holes[i];
+      cutsU.push(clamp(h.u0, -halfAlong, halfAlong), clamp(h.u1, -halfAlong, halfAlong));
+      cutsV.push(clamp(h.v0, -halfW, halfW), clamp(h.v1, -halfW, halfW));
+    }
+    function uniq(a) {
+      a.sort(function (p, q) { return p - q; });
+      const o = [];
+      for (let i = 0; i < a.length; i++) if (!o.length || a[i] - o[o.length - 1] > 0.05) o.push(a[i]);
+      return o;
+    }
+    const us = uniq(cutsU), vs = uniq(cutsV);
+    const rx = -fz, rz = fx;
+    for (let i = 0; i < us.length - 1; i++) {
+      for (let j = 0; j < vs.length - 1; j++) {
+        const u0 = us[i], u1 = us[i + 1], v0 = vs[j], v1 = vs[j + 1];
+        const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+        let cut = false;
+        for (let k = 0; k < holes.length; k++) {
+          const h = holes[k];
+          if (uc > h.u0 && uc < h.u1 && vc > h.v0 && vc < h.v1) { cut = true; break; }
+        }
+        if (cut) continue;
+        const px = cx + fx * uc + rx * vc, pz = cz + fz * uc + rz * vc;
+        addCeil(px, pz, fx, fz, (v1 - v0) / 2, (u1 - u0) / 2, y, tag);
+      }
+    }
   }
   function stationCeiling(st, y, halfW, alongLen, color) {
     const yaw = Math.atan2(st.fx, st.fz);
@@ -1730,14 +1802,27 @@
     stationWallSegments(st, -1, halfW - 0.3, [], floorY - 0.1, ceilU + 0.3, alongLen / 2, ceilU);
     // lower level floor (track bed shell)
     Bx(halfW * 2, 0.3, alongLen, c0.x, floorY - 0.3, c0.z, yaw, col(0x2a2c2e));
-    // upper-level track slab (also the lower-level ceiling)
-    Bx(halfW * 2 - 0.4, 0.32, alongLen, c0.x, ceilL, c0.z, yaw, col(0x55534d));
     // island platforms: upper level has the stairwell opening for the lower
     // core stair, so the two levels stay stacked and both stairs really work
     const lowerDrop = st.mezzY - platL;
     const lowerPlan = 1.0 + Math.max(2, Math.ceil(lowerDrop / 0.185)) * 0.29;
     const hu0 = st.coreDnA - lowerPlan - 0.35, hu1 = st.coreDnA + 0.15;
-    const hv0 = 0.03, hv1 = 1.56;
+    const hv0 = 0.01, hv1 = 1.64;
+    // upper-level track slab (also the lower-level ceiling): built around the
+    // stairwell opening of the lower core stair so the slab never cuts it
+    const slabHalfW = halfW - 0.2, slabEnd = alongLen / 2;
+    const sh0 = Math.max(-slabEnd, hu0), sh1 = Math.min(slabEnd, hu1);
+    const shv0 = hv0 - 0.16, shv1 = hv1 + 0.2;
+    function slabPiece(l0, l1, v0, v1) {
+      if (l1 - l0 < 0.2 || v1 - v0 < 0.2) return;
+      const pc = W(st, (v0 + v1) / 2, (l0 + l1) / 2);
+      Bx(v1 - v0, 0.32, l1 - l0, pc.x, ceilL, pc.z, yaw, col(0x55534d));
+      addCeil(pc.x, pc.z, st.fx, st.fz, (v1 - v0) / 2, (l1 - l0) / 2, ceilL, 'station-lower');
+    }
+    slabPiece(-slabEnd, sh0, -slabHalfW, slabHalfW);
+    slabPiece(sh1, slabEnd, -slabHalfW, slabHalfW);
+    slabPiece(sh0, sh1, -slabHalfW, shv0);
+    slabPiece(sh0, sh1, shv1, slabHalfW);
     function upPiece(u0, u1, v0, v1, edge0, edge1) {
       const len = u1 - u0, wid = v1 - v0;
       if (len < 0.15 || wid < 0.15) return;
@@ -1787,7 +1872,6 @@
       { u0: st.coreTopA - 8.0, u1: st.coreTopA - 1.0, v0: -2.15, v1: 0.45 },
       { u0: st.coreDnA - 8.0, u1: st.coreDnA - 1.0, v0: -0.35, v1: 2.25 }
     ]);
-    addCeil(c0.x, c0.z, st.fx, st.fz, halfW, alongLen / 2, ceilL, 'station-lower');
     lightsAlong(st, [0], ceilU - 0.18, 8, [1, 0.97, 0.86]);
     // lower level lights hanging from the upper slab
     for (let a = -70; a <= 70; a += 9) {
@@ -1951,7 +2035,7 @@
       if (ent.type !== 'Stair') continue;
       // the stair's footprint at the mezz ceiling is near its mouth (hole)
       const tx = ent.x + ent.dx * 2.4, tz = ent.z + ent.dz * 2.4;
-      ceilingHoles.push({ x: tx, z: tz, fx: ent.dx, fz: ent.dz, rx: -ent.dz, rz: ent.dx, hl: 3.6, hw: 1.65 });
+      ceilingHoles.push({ x: tx, z: tz, fx: ent.dx, fz: ent.dz, rx: -ent.dz, rz: ent.dx, hl: 4.4, hw: 2.3 });
       // record stair bottom for the turnstile row (computed for real drop)
       const topY = NY.surfaceY ? NY.surfaceY(ent.x, ent.z) : st.streetY;
       const drop = Math.max(0.5, topY - mezzY);
@@ -3369,6 +3453,7 @@
     cameraSeatY: function (px, pz, headY, eyeH, camX, camZ, baseY) {
       return cameraSeatY(px, pz, headY, eyeH, camX, camZ, baseY);
     },
+    cameraBlocked: function (x, z, y) { return cameraBlocked(x, z, y); },
     inSubway: function (x, z, feetY) { return inSubwaySpace(x, z, feetY); },
     landHoles: function () { return landHoles(); },
     sidewalkHoles: function () { return S.holes; },

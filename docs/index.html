@@ -2105,7 +2105,7 @@
 <script src="rp-phone.js?v=18"></script>
 <script src="rp-cars.js?v=9"></script>
 <script src="rp-life.js?v=6"></script>
-<script src="rp-subway.js?v=16"></script>
+<script src="rp-subway.js?v=17"></script>
 <script>
 
 let audioCtx = null;
@@ -29434,6 +29434,18 @@ function updatePerspectiveCamera(dt) {
     pz + cy * wantDist - sy * wantSide
   );
 
+  // the floor under the seat: the camera stays above it
+  const seatFloor = getSupportHeightAtPoint(tpsDesired.x, tpsDesired.z, tpsDesired.y);
+  let seatY = Math.max(py + wantUp, seatFloor + 0.35);
+  let seatUnderground = false;
+  // underground (subway station, stair, tunnel or train car) the camera is held
+  // inside the space — never lifted to the city ground above the station
+  if (typeof RPSubway !== 'undefined' && RPSubway.cameraSeatY) {
+    const subSeatY = RPSubway.cameraSeatY(px, pz, py, getEyeHeightForCurrentPose(), tpsDesired.x, tpsDesired.z, py + wantUp);
+    if (subSeatY !== null && subSeatY !== undefined) { seatY = subSeatY; seatUnderground = true; }
+  }
+  tpsDesired.y = seatY;
+
   // the arm: step back from her head to the seat and stop at the first wall
   let dist = wantDist;
   const steps = 8;
@@ -29441,19 +29453,12 @@ function updatePerspectiveCamera(dt) {
     const t = i / steps;
     tpsPoint.lerpVectors(head.position, tpsDesired, t);
     const feet = tpsPoint.y - 0.9;
-    if (blocksPointAt(tpsPoint.x, tpsPoint.z, feet, tpsPoint.y + 0.25, 0.26)) {
+    if (blocksPointAt(tpsPoint.x, tpsPoint.z, feet, tpsPoint.y + 0.25, 0.26) ||
+        (typeof RPSubway !== 'undefined' && RPSubway.cameraBlocked &&
+          RPSubway.cameraBlocked(tpsPoint.x, tpsPoint.z, tpsPoint.y))) {
       dist = Math.max(0.35, wantDist * ((i - 1) / steps));
       break;
     }
-  }
-  // the floor under the seat: the camera stays above it
-  const seatFloor = getSupportHeightAtPoint(tpsDesired.x, tpsDesired.z, tpsDesired.y);
-  let seatY = Math.max(py + wantUp, seatFloor + 0.35);
-  // underground (subway station, stair, tunnel or train car) the camera is held
-  // inside the space — never lifted to the city ground above the station
-  if (typeof RPSubway !== 'undefined' && RPSubway.cameraSeatY) {
-    const subSeatY = RPSubway.cameraSeatY(px, pz, py, getEyeHeightForCurrentPose(), tpsDesired.x, tpsDesired.z, py + wantUp);
-    if (subSeatY !== null && subSeatY !== undefined) seatY = subSeatY;
   }
 
   // ease the arm in fast when a wall shows up, and back out gently when clear
@@ -29461,10 +29466,39 @@ function updatePerspectiveCamera(dt) {
   state.perspDist = state.perspDist === undefined ? dist
     : THREE.MathUtils.lerp(state.perspDist, dist, Math.min(1, rate * dt));
   const d = state.perspDist;
+  // in a narrow underground passage the sideways seat shift can push the camera
+  // into the station or stair wall: slide it back toward her (and to the other
+  // side if needed) and shorten the arm until the seat is clear of every wall
+  let seatSide = wantSide;
+  let seatDist = d;
+  if (seatUnderground) {
+    const clearAt = function (dd, ss) {
+      const cx = px + sy * dd + cy * ss;
+      const cz = pz + cy * dd - sy * ss;
+      if (blocksPointAt(cx, cz, seatY - 0.9, seatY + 0.25, 0.3)) return false;
+      if (RPSubway.cameraBlocked && RPSubway.cameraBlocked(cx, cz, seatY)) return false;
+      return true;
+    };
+    let found = false;
+    const sides = [wantSide, wantSide * 0.66, wantSide * 0.33, 0, -wantSide * 0.33, -wantSide * 0.66, -wantSide];
+    for (let i = 0; i < sides.length; i++) {
+      if (clearAt(seatDist, sides[i])) { seatSide = sides[i]; found = true; break; }
+    }
+    if (!found) {
+      const shortSides = [0, -wantSide * 0.5, wantSide * 0.5];
+      for (let k = 0; k < 12 && seatDist > 0.32; k++) {
+        seatDist = Math.max(0.32, seatDist - 0.28);
+        for (let i = 0; i < shortSides.length; i++) {
+          if (clearAt(seatDist, shortSides[i])) { seatSide = shortSides[i]; found = true; break; }
+        }
+        if (found) break;
+      }
+    }
+  }
   tpsDesired.set(
-    px + sy * d + cy * wantSide,
+    px + sy * seatDist + cy * seatSide,
     seatY,
-    pz + cy * d - sy * wantSide
+    pz + cy * seatDist - sy * seatSide
   );
 
   // the camera is a child of her head: put the seat in the world, then express
