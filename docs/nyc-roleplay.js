@@ -463,10 +463,10 @@
       disc: makeSoftGeo(4, 8, 0.85, 0.85),
       plain: new THREE.BoxGeometry(1, 1, 1),
       // cheap street-furniture shapes: the same clay silhouette at a third of
-      // the triangles (a street tree was 224 tris, now 80; a cab 432, now 180)
+      // the triangles (a street tree was 224 tris, now 102; a cab 432, now 190)
       slim: makeSoftGeo(2, 6, 0.55, 0.85),
-      round: makeSoftGeo(3, 6, 0.92, 0.92),
-      puff: makeSoftGeo(2, 5, 0.92, 0.92),
+      round: makeSoftGeo(4, 6, 0.92, 0.92),
+      puff: makeSoftGeo(3, 5, 0.92, 0.92),
       cup: makeSoftGeo(4, 6, 0.45, 0.45)
     };
     return GEO;
