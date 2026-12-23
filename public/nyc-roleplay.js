@@ -1472,7 +1472,7 @@
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
     hillH: null, hCount: 0, HG: 6.0, hX0: -HALF, cellIn: null, flat: null,
     interior: null, enterables: [],
-    modelPlan: [], modelDecks: [], flatironKey: ''
+    modelPlan: [], modelDecks: [], flatironKey: '', bigModels: []
   };
   // real water: the holes cut out of the solid map floor
   function inWater(x, z) {
@@ -4088,6 +4088,7 @@
   }
 
   function addGroupMeshes(root, groups, name) {
+    const added = [];
     groups.forEach(function (g) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(g.p.take(), 3));
@@ -4102,7 +4103,9 @@
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = name;
       root.add(mesh);
+      added.push(mesh);
     });
+    return added;
   }
   // the smallest rectangle around a real footprint (tried on every footprint
   // edge): a building set at an angle to the street gets its model turned with
@@ -4600,7 +4603,11 @@
         sx: 1, sy: 1, sz: 1, drape: pl.streetY, lift: pl.lift
       };
       const groups = mergeModelParts(obj, [placement]);
-      addGroupMeshes(R.root, groups, 'nyc-building-model-' + pl.name);
+      const added = addGroupMeshes(R.root, groups, 'nyc-building-model-' + pl.name);
+      R.bigModels.push({
+        x: pl.x, z: pl.z, cs: pl.cs, sn: pl.sn, halfW: pl.halfW, halfD: pl.halfD,
+        meshes: added, vis: true
+      });
       freeModelSource(obj);
       // the station stands on the model's new sidewalk: lift the canopy and
       // steps so the subway entrance sits flush on the model's pavement
@@ -4783,6 +4790,21 @@
     updateRoom(dt);
     updateDoor(dt);
     cullTiles();
+    // the two big street rows are whole blocks: when the nearest edge of the
+    // block is past the detail cull distance (420 m) its ~90 meshes are not
+    // drawn (the fog is already closing over it), so only the block she is in
+    // or beside costs draw calls
+    for (let bi = 0; bi < R.bigModels.length; bi++) {
+      const M = R.bigModels[bi];
+      const mdx = head.position.x - M.x, mdz = head.position.z - M.z;
+      const mlx = mdx * M.cs - mdz * M.sn, mlz = mdx * M.sn + mdz * M.cs;
+      const mox = Math.max(0, Math.abs(mlx) - M.halfW), moz = Math.max(0, Math.abs(mlz) - M.halfD);
+      const mvis = Math.hypot(mox, moz) < 420;
+      if (M.vis !== mvis) {
+        M.vis = mvis;
+        for (let k = 0; k < M.meshes.length; k++) M.meshes[k].visible = mvis;
+      }
+    }
     // the sky dome stays centred on her, so the sky is the sky anywhere in the
     // bigger city and never a giant dome sitting off to one side
     if (R.skyMesh && head) { R.skyMesh.position.x = head.position.x; R.skyMesh.position.z = head.position.z; }
@@ -4821,7 +4843,7 @@
     R.tiles = [];
     R.lampSpots = []; R.trashSpots = []; R.benchSpots = []; R.treeSpots = [];
     R.land = []; R.water = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
-    R.modelPlan = []; R.modelDecks = []; R.flatironKey = '';
+    R.modelPlan = []; R.modelDecks = []; R.flatironKey = ''; R.bigModels = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
