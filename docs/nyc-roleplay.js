@@ -1471,7 +1471,8 @@
     time: 10.5, skyT: -1, day: 1,
     root: null, landName: null, nearestStreet: null, doorList: [], station: { x: 0, z: 0 },
     hillH: null, hCount: 0, HG: 6.0, hX0: -HALF, cellIn: null, flat: null,
-    interior: null, enterables: []
+    interior: null, enterables: [],
+    modelPlan: [], modelDecks: [], flatironKey: ''
   };
   // real water: the holes cut out of the solid map floor
   function inWater(x, z) {
@@ -1522,6 +1523,7 @@
     const skin = 0.05 + (r || 0.42);
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
+      if (b.noCollide) continue;
       if (x < b.bx0 - skin || x > b.bx1 + skin || z < b.bz0 - skin || z > b.bz1 + skin) continue;
       // the real doorway: the one gap through the wall, where she walks in and
       // out of the building instead of being stopped by the footprint ring
@@ -1623,6 +1625,9 @@
     let terrain = null;
     try { terrain = await loadTerrain(); } catch (e) { terrain = null; }
     R.land = boroLand; R.water = waterBodies; R.terrain = terrain; R.streets = rawStreets;
+    // the big approved street rows replace whole runs of real buildings: their
+    // rectangles are planned first, so the prisms under them are skipped below
+    planBigModels(rawStreets, rawBuildings);
     const root = new THREE.Group();
     root.name = 'nyc-roleplay';
     mapWorldGroup.add(root);
@@ -2177,16 +2182,30 @@
           }
         }
       }
+      // the big approved street rows and the flatiron model replace these
+      // buildings: their prisms, windows, signs, roofs and doors are not built.
+      // Under a big street row the collision moves to the model's own building
+      // nodes (addModelBlocks); the flatiron host keeps its real ring.
+      let coverPlan = inModelPlan(ox, oz);
+      if (!coverPlan) {
+        for (let ci = 0; ci < n; ci++) {
+          coverPlan = inModelPlan(ring[ci][0], ring[ci][1]);
+          if (coverPlan) break;
+        }
+      }
+      const fkey = Math.round(ox * 10) + ',' + Math.round(oz * 10);
+      const flatHost = !coverPlan && !!R.flatironKey && fkey === R.flatironKey;
+      const hideGeom = !!(coverPlan || flatHost);
       // the walls are the real footprint: an extruded prism textured with the
       // brick / concrete / glass that belongs on this street, with the doorway
       // cut out of the street wall so the player walks through the real door
-      gbList[fam].prism(ring, gyMin - 0.5, gy + h - (gyMin - 0.5), col, roofCol, gbRoof, wallUs, gap);
+      if (!hideGeom) gbList[fam].prism(ring, gyMin - 0.5, gy + h - (gyMin - 0.5), col, roofCol, gbRoof, wallUs, gap);
       // ground-floor shop: a storefront on 125th St or an avenue (or a corner
       // deli on a side street) gets an invented sign and a deli inside
       const isShop = fam !== 4 && h >= 10 && area >= 150 && ns &&
         nearStreet(doorX + nx * 1.5, doorZ + nz * 1.5, 1.5) &&
         (nm.indexOf('125') >= 0 || onAve || (h < 20 && area < 500 && spick < 0.3));
-      const shopIdx = isShop ? (seed % SHOP_NAMES.length) : -1;
+      const shopIdx = isShop && !hideGeom ? (seed % SHOP_NAMES.length) : -1;
       // storefront sign above the door: sized to the shopfront wall it sits on
       // (a real shop board spans the storefront, not a tiny plaque)
       if (shopIdx >= 0) {
@@ -2212,6 +2231,12 @@
         floors: Math.min(32, Math.max(1, Math.round(h / 3.1)))
       };
       R.buildings.push(bld);
+      if (coverPlan) {
+        bld.hiddenModel = coverPlan.name; bld.noVisual = true; bld.noCollide = true; bld.roomOk = false;
+      } else if (flatHost) {
+        bld.flatironHost = true; bld.noVisual = true; bld.roomOk = false;
+      }
+      if (bld.noVisual) continue;
       // building collision is the exact ring test in insideObstacle
 
       // low threshold step at the doorway (the door panel itself is the
@@ -2421,6 +2446,7 @@
             const lane = pass < 2 ? 0.55 : 0.3;
             const off = wantRoad ? (st.w / 2 - 1.3) : (st.w / 2 + SW * lane);
             const tx = px + nx * off * side, tz = pz + nz * off * side;
+            if (inModelPlan(tx, tz)) continue;
             if (inLand(tx, tz) && !insideObstacle(tx, tz, 0.9) && !onAnyRoad(tx, tz, 0.35)) return [tx, tz, side];
           }
           return null;
@@ -2540,6 +2566,7 @@
           }
           if (!hit) continue;
           const cx = hit[0], cz = hit[1];
+          if (inModelPlan(cx, cz)) continue;
           if (!inLand(cx, cz) || insideObstacle(cx, cz, 0.6)) continue;
           const dA = segDirNear(A, cx, cz, 4.5), dB = segDirNear(B, cx, cz, 4.5);
           if (!dA || !dB) continue;
@@ -2637,6 +2664,7 @@
               const side = ((si + Math.floor(along)) % 2 ? 1 : -1) * (pass % 2 ? -1 : 1);
               const off = st.w / 2 + (wantRoad ? 0.9 : SW * 0.62);
               const tx = px + nx * off * side, tz = pz + nz * off * side;
+              if (inModelPlan(tx, tz)) continue;
               if (!inLand(tx, tz)) continue;
               if (insideObstacle(tx, tz, 0.45)) continue;
               if (!wantRoad && onAnyRoad(tx, tz, 0.35)) continue;
@@ -2744,6 +2772,7 @@
             // the street mouths at the shore: the bridge decks pass through
             // here, so no sea wall or railing is ever across a bridge
             if (onAnyRoad(wx, wz, SW + 1.2)) continue;
+            if (inModelPlan(wx, wz)) continue;
             const gy = worldGroundY(wx, wz);
             const yaw = Math.atan2(dx, dz) + Math.PI / 2;
             const seg = l / pieces + 0.25;
@@ -3579,6 +3608,7 @@
     ctx.fill('evenodd');
     ctx.fillStyle = '#454d58';
     (R.buildings || []).forEach(function (b) {
+      if (b.hiddenModel) return;
       const ring = b.ring; if (!ring || ring.length < 3) return;
       path(ring); ctx.fill();
     });
@@ -3978,6 +4008,10 @@
         const base = G.v;
         for (let q = 0; q < pos.count; q++) {
           pv.fromBufferAttribute(pos, q).applyMatrix4(mm);
+          // the big street rows lie on the real hills: every vertex is moved
+          // by the ground under it, so the model's street stays on the ground
+          // she walks on and its base sinks into the hill instead of floating
+          if (pl.drape !== undefined) pv.y = worldGroundY(pv.x, pv.z) + (pl.lift || 0) + (pv.y - pl.drape);
           G.p.push(pv.x, pv.y, pv.z);
           if (nor) { nv.fromBufferAttribute(nor, q).applyMatrix3(nm).normalize(); G.n.push(nv.x, nv.y, nv.z); }
           else G.n.push(0, 1, 0);
@@ -4018,6 +4052,7 @@
         const p = src[i];
         const dx = p.x - station.x, dz = p.z - station.z;
         if (dx * dx + dz * dz > s.maxR * s.maxR) continue;
+        if (inModelPlan(p.x, p.z)) continue;
         picks.push(p);
         if (picks.length >= s.cap) break;
       }
@@ -4103,35 +4138,365 @@
     }
     return best;
   }
+  // ---- the approved building models: the big street rows (the brownstone
+  // street and the midtown avenue) are planned before the city is built, so
+  // the real prisms under them are skipped and the models replace the whole
+  // run; the single models (flatiron, city tower, brick apartment, storefront
+  // row) are fitted to the one building each that suits them.
+  function modelPlanLocal(pl, x, z) {
+    const dx = x - pl.x, dz = z - pl.z;
+    return { x: dx * pl.cs - dz * pl.sn, z: dx * pl.sn + dz * pl.cs };
+  }
+  function inModelPlan(x, z, pad) {
+    const L = R.modelPlan;
+    if (!L || !L.length) return null;
+    for (let i = 0; i < L.length; i++) {
+      const pl = L[i];
+      const p = modelPlanLocal(pl, x, z), extra = pad || 0;
+      if (Math.abs(p.x) <= pl.halfW + extra && Math.abs(p.z) <= pl.halfD + extra) return pl;
+    }
+    return null;
+  }
+  function rawBuildingBox(B) {
+    if (!B || !B.ring || B.ring.length < 3) return null;
+    const ring = B.ring, n = ring.length;
+    let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+    for (let i = 0; i < n; i++) {
+      const p = ring[i];
+      if (p[0] < bx0) bx0 = p[0]; if (p[0] > bx1) bx1 = p[0];
+      if (p[1] < bz0) bz0 = p[1]; if (p[1] > bz1) bz1 = p[1];
+    }
+    const ox = (bx0 + bx1) / 2, oz = (bz0 + bz1) / 2;
+    const w = Math.max(2.0, bx1 - bx0), d = Math.max(2.0, bz1 - bz0);
+    const area = B.area || Math.max(1, w * d);
+    const hReal = B.hft > 3 ? B.hft * 0.3048 : 9 + Math.min(36, Math.sqrt(area / GS / GS) * 0.42);
+    return {
+      ox: ox, oz: oz, w: w, d: d, h: clamp(hReal * VS, 3.2, 140),
+      year: B.cy || 0, ring: ring, area: area
+    };
+  }
+  function auxStreetSegs(rawStreets) {
+    const segs = [];
+    for (let si = 0; si < rawStreets.length; si++) {
+      const st = rawStreets[si];
+      if (!st.name) continue;
+      const pts = st.pts;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        if (l < 3) continue;
+        segs.push({ name: st.name, w: st.w, ax: a[0], az: a[1], bx: b[0], bz: b[1], ux: dx / l, uz: dz / l, l: l });
+      }
+    }
+    return segs;
+  }
+  function planBigModels(rawStreets, rawBuildings) {
+    R.modelPlan = []; R.modelDecks = []; R.flatironKey = '';
+    if (!rawStreets || rawStreets.length < 4) return;
+    const segs = auxStreetSegs(rawStreets);
+    function crossAt(px, pz, ux, uz, B, maxS) {
+      if (Math.abs(B.ux * ux + B.uz * uz) > 0.3) return null;
+      const den = ux * B.uz - uz * B.ux;
+      if (Math.abs(den) < 1e-6) return null;
+      const rx = B.ax - px, rz = B.az - pz;
+      const t = (rx * B.uz - rz * B.ux) / den;
+      const u = (rx * uz - rz * ux) / den;
+      if (u < -2 || u > B.l + 2) return null;
+      if (Math.abs(t) > maxS + 2) return null;
+      return { s: t, u: u };
+    }
+    function crossingsAlong(px, pz, ux, uz, skipName, maxS) {
+      const res = [];
+      for (let i = 0; i < segs.length; i++) {
+        const B = segs[i];
+        if (B.name === skipName) continue;
+        const c = crossAt(px, pz, ux, uz, B, maxS);
+        if (!c) continue;
+        res.push({ s: c.s, name: B.name, w: B.w });
+      }
+      res.sort(function (a, b) { return Math.abs(a.s) - Math.abs(b.s); });
+      const out = [];
+      for (let i = 0; i < res.length; i++) {
+        let dup = false;
+        for (let j = 0; j < out.length; j++) if (Math.abs(out[j].s - res[i].s) < 8) { dup = true; break; }
+        if (!dup) out.push(res[i]);
+      }
+      return out;
+    }
+    function coverLine(px, pz, ux, uz, s0, s1) {
+      for (let s = s0; s <= s1; s += 4) {
+        const qx = px + ux * s, qz = pz + uz * s;
+        let ok = false;
+        for (let i = 0; i < segs.length; i++) {
+          const Q = segs[i];
+          if (Math.abs(Q.ux * ux + Q.uz * uz) < 0.985) continue;
+          const dx = Q.bx - Q.ax, dz = Q.bz - Q.az;
+          const tt = clamp(((qx - Q.ax) * dx + (qz - Q.az) * dz) / (dx * dx + dz * dz), 0, 1);
+          if (Math.hypot(qx - (Q.ax + dx * tt), qz - (Q.az + dz * tt)) < 3.0) { ok = true; break; }
+        }
+        if (!ok) return false;
+      }
+      return true;
+    }
+    function rectOnLand(px, pz, ux, uz, hw, hd) {
+      for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
+        const x = px + ux * hd * a - uz * hw * c, z = pz + uz * hd * a + ux * hw * c;
+        if (!inLand(x, z)) return false;
+      }
+      return true;
+    }
+    const targetX = -HALF * 0.35, targetZ = 0;
+    const CR_OFFS = [-160, -80, 0, 80, 160];
+    // 1. the avenue corridor: five cross streets 80 m apart with the avenue
+    // face 29 m wide (3rd Ave at E 125th, right on the station)
+    let best = null, bestScore = 1e9;
+    for (let ai = 0; ai < segs.length; ai++) {
+      const A = segs[ai];
+      if (A.w < 17 || A.w > 26) continue;
+      if (Math.hypot((A.ax + A.bx) / 2 - targetX, (A.az + A.bz) / 2 - targetZ) > 420) continue;
+      for (let bi = 0; bi < segs.length; bi++) {
+        const B = segs[bi];
+        if (B === A) continue;
+        const c = crossAt(A.ax, A.az, A.ux, A.uz, B, A.l);
+        if (!c || c.s < 0 || c.s > A.l) continue;
+        const px = A.ax + A.ux * c.s, pz = A.az + A.uz * c.s;
+        const dist = Math.hypot(px - targetX, pz - targetZ);
+        if (dist > 380) continue;
+        if (!coverLine(px, pz, A.ux, A.uz, -205, 205)) continue;
+        const cr = crossingsAlong(px, pz, A.ux, A.uz, A.name, 225);
+        let err = 0;
+        for (let k = 0; k < CR_OFFS.length; k++) {
+          let bd = 1e9;
+          for (let j = 0; j < cr.length; j++) bd = Math.min(bd, Math.abs(cr[j].s - CR_OFFS[k]));
+          err += bd;
+        }
+        // no real cross street may run through the model's blocks
+        if (err > 60) continue;
+        if (!rectOnLand(px, pz, A.ux, A.uz, 140.8, 200.8)) continue;
+        const score = err + Math.abs(A.w + SW * 2 - 29.0) * 3 + dist * 0.5;
+        if (score < bestScore) {
+          bestScore = score;
+          const yaw = Math.atan2(A.ux, A.uz);
+          best = {
+            name: 'new-york-midtown-avenue', x: px, z: pz, yaw: yaw,
+            cs: Math.cos(yaw), sn: Math.sin(yaw),
+            halfW: 140.8, halfD: 200.8, streetY: 3.71, lift: 0.19
+          };
+        }
+      }
+    }
+    if (best) R.modelPlan.push(best);
+    // 2. the brownstone street: a side street block with rows of old low
+    // buildings on both sides and a cross street in the middle (5th Ave at W 129th)
+    let bestB = null, bestBScore = -1e9;
+    const rawBoxes = [];
+    for (let k = 0; k < (rawBuildings || []).length; k++) {
+      const rb = rawBuildingBox(rawBuildings[k]);
+      if (rb && inLand(rb.ox, rb.oz)) rawBoxes.push(rb);
+    }
+    const seenB = {};
+    for (let ai = 0; ai < segs.length; ai++) {
+      const A = segs[ai];
+      if (A.w < 8 || A.w > 13 || A.l < 30) continue;
+      for (let bi = 0; bi < segs.length; bi++) {
+        const B = segs[bi];
+        if (B === A || B.w < 7) continue;
+        const c = crossAt(A.ax, A.az, A.ux, A.uz, B, A.l);
+        if (!c || c.s < 0 || c.s > A.l) continue;
+        const px = A.ax + A.ux * c.s, pz = A.az + A.uz * c.s;
+        const bk = Math.round(px / 15) + ',' + Math.round(pz / 15) + ',' + A.name;
+        if (seenB[bk]) continue;
+        seenB[bk] = 1;
+        if (!coverLine(px, pz, A.ux, A.uz, 12, 150) || !coverLine(px, pz, A.ux, A.uz, -150, -12)) continue;
+        const cr = crossingsAlong(px, pz, A.ux, A.uz, A.name, 150);
+        let bad = false;
+        for (let j = 0; j < cr.length; j++) if (Math.abs(cr[j].s) > 25 && Math.abs(cr[j].s) < 150) { bad = true; break; }
+        if (bad) continue;
+        if (!coverLine(px, pz, B.ux, B.uz, 5, 45) || !coverLine(px, pz, B.ux, B.uz, -45, -5)) continue;
+        if (!rectOnLand(px, pz, A.ux, A.uz, 42.5, 150)) continue;
+        let overlap = false;
+        for (let k = 0; k < R.modelPlan.length && !overlap; k++) {
+          const m = R.modelPlan[k];
+          for (let a = -150; a <= 150 && !overlap; a += 50) for (let b = -42; b <= 42 && !overlap; b += 21) {
+            const x = px + A.ux * a - A.uz * b, z = pz + A.uz * a + A.ux * b;
+            const lp = modelPlanLocal(m, x, z);
+            if (Math.abs(lp.x) <= m.halfW && Math.abs(lp.z) <= m.halfD) overlap = true;
+          }
+        }
+        if (overlap) continue;
+        let n = 0, brown = 0;
+        for (let k = 0; k < rawBoxes.length; k++) {
+          const rb = rawBoxes[k];
+          const dx = rb.ox - px, dz = rb.oz - pz;
+          const al = dx * A.ux + dz * A.uz, ac = -dx * A.uz + dz * A.ux;
+          if (Math.abs(al) < 150 && Math.abs(ac) < 42) {
+            n++;
+            if (rb.h <= 20 && rb.year > 0 && rb.year < 1935) brown++;
+          }
+        }
+        const wfit = Math.abs(A.w + SW * 2 - 19.2) + Math.abs(B.w + SW * 2 - 21.6);
+        const dist = Math.hypot(px - targetX, pz - targetZ);
+        const score = brown * 3 + n * 0.3 - wfit * 1.5 - dist * 0.004;
+        if (score > bestBScore) {
+          bestBScore = score;
+          const yaw = Math.atan2(-A.uz, A.ux);
+          bestB = {
+            name: 'new-york-brownstone-street', x: px, z: pz, yaw: yaw,
+            cs: Math.cos(yaw), sn: Math.sin(yaw),
+            halfW: 150.0, halfD: 42.5, streetY: 2.20, lift: 0.19
+          };
+        }
+      }
+    }
+    if (bestB) R.modelPlan.push(bestB);
+    // 3. the one building the flatiron model replaces: its upper body is
+    // narrower than its podium, so the building's own prism is dropped
+    let fBest = null, fScore = 1e9;
+    for (let k = 0; k < rawBoxes.length; k++) {
+      const rb = rawBoxes[k];
+      if (rb.w < 8 || rb.d < 8) continue;
+      let cov = inModelPlan(rb.ox, rb.oz) !== null;
+      if (!cov) for (let i = 0; i < rb.ring.length; i++) if (inModelPlan(rb.ring[i][0], rb.ring[i][1])) { cov = true; break; }
+      if (cov) continue;
+      const e1 = Math.abs(Math.log((rb.w / rb.h) / 0.4656)) + Math.abs(Math.log((rb.d / rb.h) / 0.4656));
+      const e2 = Math.abs(Math.log((rb.d / rb.h) / 0.4656)) + Math.abs(Math.log((rb.w / rb.h) / 0.4656));
+      const s = Math.min(e1, e2);
+      if (s > 0.85) continue;
+      const dist = Math.hypot(rb.ox - targetX, rb.oz - targetZ);
+      if (dist > 380) continue;
+      const score = s + dist * 0.001;
+      if (score < fScore) { fScore = score; fBest = rb; }
+    }
+    if (fBest) R.flatironKey = Math.round(fBest.ox * 10) + ',' + Math.round(fBest.oz * 10);
+  }
+  // the model's own walking surface, in model coordinates: a 2 m grid of the
+  // highest ground-level vertex (road, kerb, sidewalk) under the big models,
+  // so she stands on the model's street instead of sinking into it
+  function makeModelDeck(obj, pl) {
+    const cell = 2.0;
+    const nx = Math.ceil((pl.halfW * 2) / cell), nz = Math.ceil((pl.halfD * 2) / cell);
+    const grid = new Float32Array(nx * nz);
+    for (let i = 0; i < grid.length; i++) grid[i] = -9;
+    const v = new THREE.Vector3();
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      // only the street / sidewalk surface node: cars, hydrants, trees and
+      // building stoops are not ground she walks flat on
+      let top = o;
+      while (top.parent && top.parent !== obj) top = top.parent;
+      if (!top.name || top.name !== 'Streets_And_Ground') return;
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        if (v.y < pl.streetY - 0.16 || v.y > pl.streetY + 0.30) continue;
+        const ix = Math.floor((v.x + pl.halfW) / cell), iz = Math.floor((v.z + pl.halfD) / cell);
+        if (ix < 0 || ix >= nx || iz < 0 || iz >= nz) continue;
+        const k = iz * nx + ix, dd = v.y - pl.streetY;
+        if (dd > grid[k]) grid[k] = dd;
+      }
+    });
+    return {
+      x: pl.x, z: pl.z, cs: pl.cs, sn: pl.sn, halfW: pl.halfW, halfD: pl.halfD,
+      cell: cell, nx: nx, nz: nz, grid: grid, lift: pl.lift
+    };
+  }
+  function modelDeckAt(x, z) {
+    const L = R.modelDecks;
+    if (!L || !L.length) return null;
+    for (let i = 0; i < L.length; i++) {
+      const d = L[i];
+      const dx = x - d.x, dz = z - d.z;
+      const lx = dx * d.cs - dz * d.sn, lz = dx * d.sn + dz * d.cs;
+      if (Math.abs(lx) > d.halfW || Math.abs(lz) > d.halfD) continue;
+      const ix = Math.floor((lx + d.halfW) / d.cell), iz = Math.floor((lz + d.halfD) / d.cell);
+      let delta = -9;
+      if (ix >= 0 && ix < d.nx && iz >= 0 && iz < d.nz) delta = d.grid[iz * d.nx + ix];
+      if (delta < -1) {
+        for (let r = 1; r <= 2 && delta < -1; r++) {
+          for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
+            const jx = ix + k, jz = iz + j;
+            if (jx < 0 || jx >= d.nx || jz < 0 || jz >= d.nz) continue;
+            const g = d.grid[jz * d.nx + jx];
+            if (g > delta) delta = g;
+          }
+        }
+      }
+      if (delta < -1) delta = 0;
+      return worldGroundY(x, z) + d.lift + delta;
+    }
+    return null;
+  }
+  // the big model's own buildings are solid: every building/tower node of the
+  // GLB becomes a real collision rectangle (and a footprint on the minimap),
+  // because the real prisms under the model have been dropped
+  function addModelBlocks(obj, pl) {
+    const cs = pl.cs, sn = pl.sn;
+    let id = 900000 + R.buildings.length;
+    obj.updateMatrixWorld(true);
+    const kids = obj.children || [];
+    for (let i = 0; i < kids.length; i++) {
+      const c = kids[i];
+      const nm = c.name || '';
+      if (!/(_Building_\d+|_Tower_\d+|^Row_House_\d+|^Corner_Deli_Building_\d+)$/.test(nm)) continue;
+      if (/^Water_Tower/.test(nm)) continue;
+      const box = new THREE.Box3().setFromObject(c);
+      if (box.isEmpty()) continue;
+      const x0 = box.min.x, x1 = box.max.x, z0 = box.min.z, z1 = box.max.z;
+      if (x1 - x0 < 0.5 || z1 - z0 < 0.5) continue;
+      const corners = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(function (p) {
+        return [pl.x + p[0] * cs + p[1] * sn, pl.z - p[0] * sn + p[1] * cs];
+      });
+      let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+      for (let k = 0; k < 4; k++) {
+        const p = corners[k];
+        if (p[0] < bx0) bx0 = p[0]; if (p[0] > bx1) bx1 = p[0];
+        if (p[1] < bz0) bz0 = p[1]; if (p[1] > bz1) bz1 = p[1];
+      }
+      const ox = (bx0 + bx1) / 2, oz = (bz0 + bz1) / 2;
+      const h = Math.max(3, box.max.y - pl.streetY);
+      R.buildings.push({
+        id: id++, ox: ox, oz: oz, w: bx1 - bx0, d: bz1 - bz0, h: h, yaw: pl.yaw,
+        ground: worldGroundY(ox, oz), fam: 0, year: 0, store: -1,
+        ring: corners, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1,
+        door: null, roomOk: false, modelBlock: true, name: pl.name
+      });
+    }
+  }
   function loadNycBuildingModels(root) {
     if (!THREE.GLTFLoader) return;
     const station = R.station || { x: 0, z: 0 };
     const cands = [];
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
+      if (b.modelBlock || b.hiddenModel) continue;
+      if (b.noVisual && !b.flatironHost) continue;
       const dx = b.ox - station.x, dz = b.oz - station.z;
-      if (dx * dx + dz * dz > 300 * 300) continue;
+      if (dx * dx + dz * dz > 350 * 350) continue;
       if (b.w < 8 || b.d < 8) continue;
       cands.push(b);
     }
     // the approved models' own proportions (width / height and depth / height):
     // a model only goes on a building whose size suits it, so its walls and
     // windows are not stretched into a flat or a pulled-up sheet. Each GLB is
-    // downloaded and parsed once and only light ones are used, so the phone is
-    // never asked to parse the 10 MB models
+    // downloaded and parsed once, one at a time, so the phone is never asked
+    // to hold the 10 MB avenue model in memory beside another one.
     const models = [
+      { name: 'flatiron-building', asp: [0.4656, 0.4656], fams: [0, 1, 2, 3, 4], cap: 1, flatHost: true },
+      { name: 'new-york-city-building', asp: [0.40, 0.46], fams: [0, 1, 2, 3, 4], cap: 2 },
       { name: 'brick-apartment-building', asp: [0.79, 0.61], fams: [1, 2], cap: 4 },
-      { name: 'downtown-storefront-row', asp: [1.9, 1.9], fams: [0, 1, 2, 3, 4], cap: 2 },
-      { name: 'new-york-city-building', asp: [0.40, 0.46], fams: [0, 1, 2, 3, 4], cap: 2 }
+      { name: 'downtown-storefront-row', asp: [1.9, 1.9], fams: [0, 1, 2, 3, 4], cap: 2 }
     ];
     const used = {};
-    const byName = {};
+    const tasks = [];
     for (let m = 0; m < models.length; m++) {
       const md = models[m];
       const list = [];
       for (let i = 0; i < cands.length; i++) {
         const b = cands[i];
-        if (used[b.id] || md.fams.indexOf(b.fam) < 0) continue;
+        if (used[b.id]) continue;
+        if (md.flatHost) { if (b.flatironHost) list.push({ b: b, s: 0 }); continue; }
+        if (b.flatironHost) continue;
+        if (md.fams.indexOf(b.fam) < 0) continue;
         // both ways round: a model can be set turned a quarter on the footprint
         const e1 = Math.abs(Math.log((b.w / b.h) / md.asp[0])) + Math.abs(Math.log((b.d / b.h) / md.asp[1]));
         const e2 = Math.abs(Math.log((b.d / b.h) / md.asp[0])) + Math.abs(Math.log((b.w / b.h) / md.asp[1]));
@@ -4142,86 +4507,138 @@
       list.sort(function (p, q) { return p.s - q.s; });
       const take = list.slice(0, md.cap).map(function (x) { return x.b; });
       take.forEach(function (b) { used[b.id] = 1; });
-      if (take.length) byName[md.name] = take;
+      if (take.length) tasks.push({ name: md.name, bs: take, flatHost: !!md.flatHost, big: null });
+    }
+    for (let i = 0; i < R.modelPlan.length; i++) {
+      tasks.push({ name: R.modelPlan[i].name, bs: null, flatHost: false, big: R.modelPlan[i] });
+    }
+    function onSingleModel(obj, task) {
+      smallModelMaps(obj, 1024);
+      obj.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(obj);
+      const size = new THREE.Vector3(); box.getSize(size);
+      if (size.x < 0.01 || size.z < 0.01 || size.y < 0.01) { freeModelSource(obj); return; }
+      // the wall box below the roofline: rooftop pieces and overhangs stick
+      // out of the bbox, so the footprint fit uses the walls, not the whole box
+      const body = new THREE.Box3();
+      const yLim = box.max.y - size.y * 0.12;
+      const vtmp = new THREE.Vector3();
+      obj.traverse(function (o) {
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+        const p = o.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          vtmp.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+          if (vtmp.y <= yLim) body.expandByPoint(vtmp);
+        }
+      });
+      let bsz = size.clone(), bctr = new THREE.Vector3();
+      if (!body.isEmpty()) { body.getSize(bsz); body.getCenter(bctr); }
+      if (bsz.x < 0.01 || bsz.z < 0.01) { bsz.copy(size); bctr.set(0, 0, 0); }
+      // base centre on the origin, then fit each footprint with its own scale
+      obj.position.set(-bctr.x, -box.min.y, -bctr.z);
+      obj.updateMatrixWorld(true);
+      const placements = task.bs.map(function (b) {
+        const ob = ringOBB(b.ring);
+        if (!ob) return null;
+        // the scale is applied in the model's own axes before the turn, so a
+        // model whose long side is the other way round is turned a quarter
+        let yaw = ob.yaw, w = ob.w, d = ob.d;
+        if ((w >= d) !== (bsz.x >= bsz.z)) { yaw += Math.PI / 2; const t0 = w; w = d; d = t0; }
+        const dn = b.door && typeof b.door.nx === 'number' ? b.door : null;
+        // the model's own door is the middle of its +z face: that face is
+        // turned to the street the real doorway opens onto (the +z face of a
+        // model placed at yaw points (sin yaw, cos yaw) in the world)
+        if (dn && Math.sin(yaw) * dn.nx + Math.cos(yaw) * dn.nz < 0) yaw += Math.PI;
+        const baseG = typeof b.ground === 'number' ? b.ground : worldGroundY(b.ox, b.oz);
+        const dg = b.door && typeof b.door.dg === 'number' ? b.door.dg : baseG;
+        // the foot of the model reaches the lowest ground the prism reaches
+        // and its top sits just over the prism roof, so no prism shows through
+        const gy = Math.min(dg, baseG);
+        const sx = (w * 1.03) / bsz.x, sz = (d * 1.03) / bsz.z;
+        // slide the model along its own facade so its own door stands in the
+        // real doorway hole; a building whose door is far off the middle of
+        // the facade keeps the model centred (the 3 % wider model still covers
+        // the prism), instead of leaving the building without its model
+        let mx = ob.x, mz = ob.z, t = 0;
+        if (dn) {
+          const cs = Math.cos(yaw), sn = Math.sin(yaw);
+          t = (dn.x - ob.x) * cs - (dn.z - ob.z) * sn;
+          if (task.flatHost || Math.abs(t) > w * 0.2) t = 0;
+          mx += t * cs; mz -= t * sn;
+        }
+        return {
+          x: mx, y: gy, z: mz, yaw: yaw,
+          sx: sx,
+          sy: ((baseG + b.h * 1.02) - gy) / size.y,
+          sz: sz
+        };
+      }).filter(function (p) { return !!p; });
+      if (placements.length) {
+        const groups = mergeModelParts(obj, placements);
+        addGroupMeshes(R.root, groups, 'nyc-building-model-' + task.name);
+        // the real door panel sits proud of the model's 3 % larger facade, so
+        // the doorway she walks through is still drawn on the model
+        for (let i = 0; i < task.bs.length; i++) {
+          const b = task.bs[i];
+          if (b.door && !b.flatironHost) {
+            b.door.off = 0.12 + 0.015 * (b.door.el || Math.max(b.w, b.d));
+          }
+        }
+      }
+      freeModelSource(obj);
+    }
+    function onBigModel(obj, pl) {
+      smallModelMaps(obj, 512);
+      obj.updateMatrixWorld(true);
+      pl.cs = Math.cos(pl.yaw); pl.sn = Math.sin(pl.yaw);
+      R.modelDecks.push(makeModelDeck(obj, pl));
+      addModelBlocks(obj, pl);
+      // the minimap cache had the old footprints: redraw it with the model's
+      MM.base = null;
+      const placement = {
+        x: pl.x, y: 0, z: pl.z, yaw: pl.yaw,
+        sx: 1, sy: 1, sz: 1, drape: pl.streetY, lift: pl.lift
+      };
+      const groups = mergeModelParts(obj, [placement]);
+      addGroupMeshes(R.root, groups, 'nyc-building-model-' + pl.name);
+      freeModelSource(obj);
+      // the station stands on the model's new sidewalk: lift the canopy and
+      // steps so the subway entrance sits flush on the model's pavement
+      if (pl.name === 'new-york-midtown-avenue' && R.station) {
+        const sm = R.root.getObjectByName('nyc-train-station');
+        if (sm) {
+          const deckY = modelDeckAt(R.station.x, R.station.z);
+          if (deckY !== null) {
+            const dd = deckY - R.station.y;
+            if (Math.abs(dd) < 2.5) { sm.position.y += dd; R.station.y = deckY; }
+          }
+        }
+      }
     }
     const loader = new THREE.GLTFLoader();
     const base = 'models/nyc/';
-    Object.keys(byName).forEach(function (name) {
-      const bs = byName[name];
+    let qi = 0;
+    function nextTask() {
+      if (qi >= tasks.length) return;
+      if (!R.active || !R.root) return;
+      const task = tasks[qi++];
       const onGltf = function (gltf) {
-        if (!R.active || !R.root) return;
-        const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
-        if (!obj) return;
-        smallModelMaps(obj, 1024);
-        obj.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(obj);
-        const size = new THREE.Vector3(); box.getSize(size);
-        if (size.x < 0.01 || size.z < 0.01 || size.y < 0.01) return;
-        // the wall box below the roofline: rooftop pieces and overhangs stick
-        // out of the bbox, so the footprint fit uses the walls, not the whole box
-        const body = new THREE.Box3();
-        const yLim = box.max.y - size.y * 0.12;
-        const vtmp = new THREE.Vector3();
-        obj.traverse(function (o) {
-          if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
-          const p = o.geometry.attributes.position;
-          for (let i = 0; i < p.count; i++) {
-            vtmp.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
-            if (vtmp.y <= yLim) body.expandByPoint(vtmp);
+        if (R.active && R.root) {
+          const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (obj) {
+            if (task.big) onBigModel(obj, task.big);
+            else onSingleModel(obj, task);
           }
-        });
-        let bsz = size.clone(), bctr = new THREE.Vector3();
-        if (!body.isEmpty()) { body.getSize(bsz); body.getCenter(bctr); }
-        if (bsz.x < 0.01 || bsz.z < 0.01) { bsz.copy(size); bctr.set(0, 0, 0); }
-        // base centre on the origin, then fit each footprint with its own scale
-        obj.position.set(-bctr.x, -box.min.y, -bctr.z);
-        obj.updateMatrixWorld(true);
-        const placements = bs.map(function (b) {
-          const ob = ringOBB(b.ring);
-          if (!ob) return null;
-          // the scale is applied in the model's own axes before the turn, so a
-          // model whose long side is the other way round is turned a quarter
-          let yaw = ob.yaw, w = ob.w, d = ob.d;
-          if ((w >= d) !== (bsz.x >= bsz.z)) { yaw += Math.PI / 2; const t = w; w = d; d = t; }
-          const dn = b.door && typeof b.door.nx === 'number' ? b.door : null;
-          // the model's own door is the middle of its +z face: that face is
-          // turned to the street the real doorway opens onto (the +z face of a
-          // model placed at yaw points (sin yaw, cos yaw) in the world)
-          if (dn && Math.sin(yaw) * dn.nx + Math.cos(yaw) * dn.nz < 0) yaw += Math.PI;
-          const baseG = typeof b.ground === 'number' ? b.ground : worldGroundY(b.ox, b.oz);
-          const dg = b.door && typeof b.door.dg === 'number' ? b.door.dg : baseG;
-          // the foot of the model reaches the lowest ground the prism reaches
-          // and its top sits just over the prism roof, so no prism shows through
-          const gy = Math.min(dg, baseG);
-          const sx = (w * 1.03) / bsz.x, sz = (d * 1.03) / bsz.z;
-          // slide the model along its own facade so its own door stands in the
-          // real doorway hole (the door used to sit on the prism wall at the
-          // middle, not in the hole); a building whose door is too far off the
-          // middle of the facade would leave a strip of prism showing, so it is
-          // left for the next model
-          let mx = ob.x, mz = ob.z, t = 0;
-          if (dn) {
-            const cs = Math.cos(yaw), sn = Math.sin(yaw);
-            t = (dn.x - ob.x) * cs - (dn.z - ob.z) * sn;
-            mx += t * cs; mz -= t * sn;
-            if (Math.abs(t) > w * 0.2) return null;
-          }
-          return {
-            x: mx, y: gy, z: mz, yaw: yaw,
-            sx: sx,
-            sy: ((baseG + b.h * 1.02) - gy) / size.y,
-            sz: sz
-          };
-        }).filter(function (p) { return !!p; });
-        const groups = mergeModelParts(obj, placements);
-        addGroupMeshes(R.root, groups, 'nyc-building-model-' + name);
-        freeModelSource(obj);
+        }
+        setTimeout(nextTask, 90);
       };
+      const onErr = function () { setTimeout(nextTask, 90); };
       // the baked file first (runner-baked dedup/simplify/512 px), original as fallback
-      loader.load(base + 'baked/' + name + '.glb', onGltf, undefined, function () {
-        loader.load(base + name + '.glb', onGltf, undefined, function () {});
+      loader.load(base + 'baked/' + task.name + '.glb', onGltf, undefined, function () {
+        loader.load(base + task.name + '.glb', onGltf, undefined, onErr);
       });
-    });
+    }
+    nextTask();
   }
 
   // ---- the physical doors: one instanced animated wood panel per real door ---
@@ -4248,7 +4665,8 @@
       const d = list[i].door;
       const tx = d.nz, tz = -d.nx;
       const dg = (typeof d.dg === 'number') ? d.dg : worldGroundY(d.x, d.z);
-      dummy.position.set(d.x - d.nx * 0.12 - tx * 0.48, dg + 0.04, d.z - d.nz * 0.12 - tz * 0.48);
+      const off = (typeof d.off === 'number') ? d.off : 0.12;
+      dummy.position.set(d.x - d.nx * off - tx * 0.48, dg + 0.04, d.z - d.nz * off - tz * 0.48);
       dummy.rotation.set(0, Math.atan2(d.nx, d.nz), 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -4266,7 +4684,8 @@
     const d = list[idx].door;
     const tx = d.nz, tz = -d.nx;
     const dg = (typeof d.dg === 'number') ? d.dg : worldGroundY(d.x, d.z);
-    dummy.position.set(d.x - d.nx * 0.12 - tx * 0.48, dg + 0.04, d.z - d.nz * 0.12 - tz * 0.48);
+    const off = (typeof d.off === 'number') ? d.off : 0.12;
+    dummy.position.set(d.x - d.nx * off - tx * 0.48, dg + 0.04, d.z - d.nz * off - tz * 0.48);
     dummy.rotation.set(0, Math.atan2(d.nx, d.nz) + angle, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
@@ -4402,6 +4821,7 @@
     R.tiles = [];
     R.lampSpots = []; R.trashSpots = []; R.benchSpots = []; R.treeSpots = [];
     R.land = []; R.water = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
+    R.modelPlan = []; R.modelDecks = []; R.flatironKey = '';
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
@@ -4637,6 +5057,8 @@
     if (!R.active) return null;
     if (state.activeMode !== 'role-play') return null;
     if (R.interior) return interiorFloor(x, z);
+    const deckY = modelDeckAt(x, z);
+    if (deckY !== null) return deckY;
     const br = bridgeAt(x, z);
     if (br !== null) return br;
     return worldGroundY(x, z) + streetTopAt(x, z);
