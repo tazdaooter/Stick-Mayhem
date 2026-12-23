@@ -252,7 +252,16 @@
     WB.scale = 1; WB.thick = 0; WB.lift = 0;
     scaleIn.value = '1'; thickIn.value = '0'; liftIn.value = '0';
     orbit.yaw = 0; orbit.pitch = 0.04; orbit.dist = 3.55;
-    (model.userData.extras || []).forEach((m) => { delete m.userData.wbBase; });
+    // put every piece back on its own numbers, then let the tweak take the
+    // clean scale as its base again (deleting the base first would keep the
+    // tweaked scale as the new base)
+    (model.userData.extras || []).forEach((m) => {
+      const b = m.userData.wbBase;
+      if (!b) return;
+      m.scale.set(b.sx, b.sy, b.sz);
+      m.position.set(b.x, b.y, b.z);
+      delete m.userData.wbBase;
+    });
     syncKnobs();
     tweak();
   });
