@@ -2606,6 +2606,10 @@
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
     loadStreetModels(root);
+    // the approved building models (models/nyc/*.glb): they replace the clay
+    // prism of the biggest real footprints near the station, fitted to the
+    // building's own footprint and height
+    loadNycBuildingModels(root);
 
     // night lights (street lamps and lit windows), shown after dusk
     const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
@@ -3817,6 +3821,74 @@
         // in the same place, the clay one stays as the far-away fallback
       }, undefined, function () {});
     });
+  }
+
+  function addGroupMeshes(root, groups, name) {
+    groups.forEach(function (g) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3));
+      if (g.u.length === g.v * 2) geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2));
+      geo.setIndex(g.i);
+      geo.computeBoundingSphere();
+      const mat = g.mat.clone ? g.mat.clone() : g.mat;
+      mat.vertexColors = false;
+      mat.fog = true;
+      if (mat.map) mat.map.anisotropy = 2;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = name;
+      root.add(mesh);
+    });
+  }
+  function loadNycBuildingModels(root) {
+    if (!THREE.GLTFLoader) return;
+    const station = R.station || { x: 0, z: 0 };
+    const picks = [];
+    for (let i = 0; i < R.buildings.length; i++) {
+      const b = R.buildings[i];
+      const dx = b.ox - station.x, dz = b.oz - station.z;
+      if (dx * dx + dz * dz > 300 * 300) continue;
+      if (b.w < 8 || b.d < 8) continue;
+      picks.push({ b: b, a: b.w * b.d });
+    }
+    picks.sort(function (p, q) { return q.a - p.a; });
+    picks.length = Math.min(picks.length, 18);
+    if (!picks.length) return;
+    const loader = new THREE.GLTFLoader();
+    const base = 'models/nyc/';
+    for (let i = 0; i < picks.length; i++) {
+      const b = picks[i].b;
+      let name;
+      if (b.h >= 32) name = i % 2 ? 'flatiron-building' : 'new-york-midtown-avenue';
+      else if (b.fam === 4) name = 'new-york-city-building';
+      else if (b.fam === 3) name = 'downtown-storefront-row';
+      else if (b.fam === 0 || b.fam === 2) name = i % 2 ? 'brick-apartment-building' : 'new-york-brownstone-street';
+      else name = i % 2 ? 'new-york-city-building' : 'brick-apartment-building';
+      loader.load(base + name + '.glb', function (gltf) {
+        if (!R.active || !R.root) return;
+        const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (!obj) return;
+        smallModelMaps(obj);
+        obj.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(obj);
+        const size = new THREE.Vector3(); box.getSize(size);
+        if (size.x < 0.01 || size.z < 0.01 || size.y < 0.01) return;
+        const rot = (b.w >= b.d) === (size.x >= size.z) ? 0 : Math.PI / 2;
+        const fx = rot ? size.z : size.x, fz = rot ? size.x : size.z;
+        const sx = (b.w * 1.03) / fx, sz = (b.d * 1.03) / fz, sy = (b.h * 1.02) / size.y;
+        const ctr = new THREE.Vector3(); box.getCenter(ctr);
+        const gy = b.door && typeof b.door.dg === 'number' ? b.door.dg : (b.ground || worldGroundY(b.ox, b.oz));
+        obj.position.set(-ctr.x, -box.min.y, -ctr.z);
+        const wrap = new THREE.Group();
+        wrap.add(obj);
+        wrap.position.set(b.ox, gy, b.oz);
+        wrap.rotation.y = rot;
+        wrap.scale.set(sx, sy, sz);
+        wrap.updateMatrixWorld(true);
+        const groups = mergeModelParts(wrap, [{ x: 0, y: 0, z: 0, yaw: 0, s: 1 }]);
+        addGroupMeshes(R.root, groups, 'nyc-building-model-' + name);
+      }, undefined, function () {});
+    }
   }
 
   // ---- the physical doors: one instanced animated wood panel per real door ---
