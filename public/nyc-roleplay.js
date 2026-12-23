@@ -1535,7 +1535,10 @@
         const ddx = x - d.x, ddz = z - d.z;
         const along = ddx * d.nz - ddz * d.nx;
         const across = ddx * d.nx + ddz * d.nz;
-        if (Math.abs(along) < 0.5 && across < 0.75 && across > -0.5) continue;
+        // the doorway is a real passage through the wall: in to the room
+        // behind it (deep enough to walk straight in and out, never stopped
+        // at the wall line)
+        if (Math.abs(along) < 0.5 && across < 0.75 && across > -1.2) continue;
       }
       const ri = ringInfo(x, z, b.ring);
       if (ri.inside || ri.d < skin) return true;
@@ -1567,8 +1570,10 @@
     const I = R.interior;
     if (!I) return false;
     const lp = kitLocal(I, x, z), lx = lp.x, lz = lp.z;
-    // the open doorway on the street wall: walk straight in or out
-    if (Math.abs(lx) < 0.48 && lz > -1.0 && lz < 0.5) return false;
+    // the open doorway on the street wall: walk straight in or out (the hole
+    // is cut at x = shift, the room may sit off the door)
+    const dsh = (I.kit && typeof I.kit.shift === 'number') ? I.kit.shift : 0;
+    if (Math.abs(lx - dsh) < 0.48 && lz > -1.0 && lz < 0.5) return false;
     const b = I.kit.bounds;
     if (lx < b.minX + r || lx > b.maxX - r || lz < b.minZ + r || lz > b.maxZ - r) return true;
     const list = I.kit.colliders;
@@ -5296,8 +5301,10 @@
       const I = R.interior;
       if (!I.bld) return;
       const p = kitLocal(I, hx, hz);
-      // walked out through the doorway onto the street
-      if (p.z < -0.14 && Math.abs(p.x) < 0.7) {
+      // walked out through the doorway onto the street (the doorway is cut at
+      // x = shift in the room)
+      const osh = (I.kit && typeof I.kit.shift === 'number') ? I.kit.shift : 0;
+      if (p.z < -0.14 && Math.abs(p.x - osh) < 0.7) {
         R.interior = null;
         R.bldName = '';
       }
@@ -5330,8 +5337,10 @@
     const S = R.stream;
     if (S && S.bld === bld) {
       const p = kitLocal(S, hx, hz);
-      // stepped through the doorway: she is inside the building now
-      if (p.z > 0.14 && Math.abs(p.x) < 0.5) {
+      // stepped through the doorway: she is inside the building now (the
+      // doorway sits at x = shift when the room is slid off the door)
+      const ish = (S.kit && typeof S.kit.shift === 'number') ? S.kit.shift : 0;
+      if (p.z > 0.14 && Math.abs(p.x - ish) < 0.5) {
         R.interior = S;
         R.bldName = bld.name || 'NEW YORK';
         // walked in through the doorway: the shop panel from the street closes
