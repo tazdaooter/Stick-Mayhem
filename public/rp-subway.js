@@ -2085,130 +2085,297 @@
       ent._bottom = { x: ent.x + ent.dx * planLen, z: ent.z + ent.dz * planLen, dx: ent.dx, dz: ent.dz };
     }
     // entrance stairs that land outside the hall (3 Av-138 St's real exits sit
-    // far out along the streets) get an enclosed corridor each, so every street
-    // stair is really joined to the mezzanine — floor, walls, ceiling, lights.
-    // Corridors that cross share an open junction: their side walls are cut
-    // away where another corridor passes through.
+    // far out along the streets) get an enclosed corridor each, routed around
+    // the other stair tubes to the mezzanine; floor, walls, ceiling, lights.
+    // Corridors that cross or meet share an open junction: their side walls are
+    // cut away wherever another corridor piece passes through.
     const hallOpenings = { sideP: [], sideN: [], endP: [], endN: [] };
     const connectors = [];
+    const pieces = [];
     function localOf(pt) {
       return { u: (pt.x - hc.x) * st.fx + (pt.z - hc.z) * st.fz, v: (pt.x - hc.x) * st.rx + (pt.z - hc.z) * st.rz };
     }
     function worldOf(u, v) { return { x: hc.x + st.fx * u + st.rx * v, z: hc.z + st.fz * u + st.rz * v }; }
+    const entStairs = [];
     for (let i = 0; i < st.entrances.length; i++) {
       const ent = st.entrances[i];
       if (ent.type !== 'Stair' || !ent._bottom) continue;
+      const topY = NY.surfaceY ? NY.surfaceY(ent.x, ent.z) : st.streetY;
+      const drop = Math.max(0.5, topY - mezzY);
+      const n = Math.ceil(drop / 0.185), planLen = 1.0 + n * 0.29;
       const b = ent._bottom;
       const P0 = { x: b.x + b.dx * 0.62, z: b.z + b.dz * 0.62 };
       const l0 = localOf(P0);
-      if (Math.abs(l0.u) <= halfL - 0.6 && Math.abs(l0.v) <= halfW - 0.6) continue;
-      const tIn = { u: clamp(l0.u, -(halfL - 1.4), halfL - 1.4), v: clamp(l0.v, -(halfW - 1.4), halfW - 1.4) };
-      const P1 = worldOf(tIn.u, tIn.v);
-      const cdx = P1.x - P0.x, cdz = P1.z - P0.z;
-      const clen = Math.hypot(cdx, cdz);
-      if (clen < 0.4) continue;
-      const dir = { x: cdx / clen, z: cdz / clen };
-      // where the centre line enters the hall box (hall-local)
-      let tEnt = 0, face = null, faceCoord = 0;
-      const du = tIn.u - l0.u, dv = tIn.v - l0.v;
-      if (l0.u > halfL && du < -1e-6) { const t = (halfL - l0.u) / du; if (t > tEnt) { tEnt = t; face = 'endP'; faceCoord = halfL; } }
-      else if (l0.u < -halfL && du > 1e-6) { const t = (-halfL - l0.u) / du; if (t > tEnt) { tEnt = t; face = 'endN'; faceCoord = -halfL; } }
-      if (l0.v > halfW && dv < -1e-6) { const t = (halfW - l0.v) / dv; if (t > tEnt) { tEnt = t; face = 'sideP'; faceCoord = halfW; } }
-      else if (l0.v < -halfW && dv > 1e-6) { const t = (-halfW - l0.v) / dv; if (t > tEnt) { tEnt = t; face = 'sideN'; faceCoord = -halfW; } }
-      if (!face) continue;
-      const wallHalf = (face === 'sideP' || face === 'sideN') ? halfL + 0.3 : halfW + 0.3;
-      const cw = 1.3;
-      let a0 = 1e9, a1 = -1e9;
-      for (const sg of [-1, 1]) {
-        const el = localOf({ x: P0.x + (-dir.z) * sg * cw, z: P0.z + dir.x * sg * cw });
-        let along;
-        if (face === 'sideP' || face === 'sideN') {
-          if (Math.abs(dv) < 1e-4) along = el.u;
-          else along = el.u + ((faceCoord - el.v) / dv) * du;
-        } else {
-          if (Math.abs(du) < 1e-4) along = el.v;
-          else along = el.v + ((faceCoord - el.u) / du) * dv;
+      const lM = localOf({ x: ent.x, z: ent.z });
+      const lE = localOf({ x: ent.x + ent.dx * (planLen + 1.1), z: ent.z + ent.dz * (planLen + 1.1) });
+      entStairs.push({
+        ent: ent, P0: P0, l0: l0,
+        stairDir: { x: ent.dx, z: ent.dz },
+        box: {
+          u0: Math.min(lM.u, lE.u) - 3.0, u1: Math.max(lM.u, lE.u) + 3.0,
+          v0: Math.min(lM.v, lE.v) - 1.9, v1: Math.max(lM.v, lE.v) + 1.9
         }
-        if (along < a0) a0 = along;
-        if (along > a1) a1 = along;
-      }
-      const lo = clamp(Math.min(a0, a1) - 0.28, -wallHalf, wallHalf);
-      const hi = clamp(Math.max(a0, a1) + 0.28, -wallHalf, wallHalf);
-      hallOpenings[face].push([lo, hi]);
-      const wallS = clen * tEnt;
-      ent._corr = { P0: P0, dir: dir };
-      connectors.push({ ent: ent, P0: P0, dir: dir, len: clen, wallS: wallS });
+      });
     }
-    for (let ci = 0; ci < connectors.length; ci++) {
-      const cn = connectors[ci];
-      const P0 = cn.P0, dir = cn.dir;
-      const yawC = Math.atan2(dir.x, dir.z);
-      const crx = -dir.z, crz = dir.x;
-      const cwHalf = 1.3, cwW = cwHalf * 2;
-      const s0 = -0.35, s1 = cn.wallS + 0.75;
-      const midS = (s0 + s1) / 2, span = s1 - s0;
-      const mid = { x: P0.x + dir.x * midS, z: P0.z + dir.z * midS };
-      const fl = function (s, v) { return { x: P0.x + dir.x * s + crx * v, z: P0.z + dir.z * s + crz * v }; };
-      const yOff = ci * 0.0012;
-      // floor slab + tiled top + walkable floor (tiny per-corridor height so
-      // crossing floors/slabs never z-fight)
-      Bx(cwW + 0.5, 0.3, span + 0.1, mid.x, mezzY - 0.3, mid.z, yawC, col(0x77736b));
-      const f1 = fl(s0, -cwHalf), f2 = fl(s0, cwHalf), f3 = fl(s1, cwHalf), f4 = fl(s1, -cwHalf);
-      hQuad(K.T, [
-        [f1.x, mezzY + 0.012 + yOff, f1.z], [f2.x, mezzY + 0.012 + yOff, f2.z],
-        [f3.x, mezzY + 0.012 + yOff, f3.z], [f4.x, mezzY + 0.012 + yOff, f4.z]
-      ], [1, 1, 1], 1.6);
-      addFloor(mid.x, mid.z, dir.x, dir.z, cwHalf - 0.04, span / 2, mezzY + yOff, 'corridor');
-      // ceiling slab + lights + ceiling
-      Bx(cwW + 0.5, 0.16, span + 0.1, mid.x, ceilY + 0.02 + yOff, mid.z, yawC, col(0xbdb8aa));
-      addCeil(mid.x, mid.z, dir.x, dir.z, cwHalf, span / 2, ceilY + 0.02 + yOff, 'corridor');
-      for (let s = 2; s < span - 1; s += 6) {
-        const lp = fl(s0 + s, 0);
-        Bx(0.2, 0.05, 1.4, lp.x, ceilY - 0.04, lp.z, yawC, [1, 0.97, 0.86], K.G);
+    function segClearLocal(a, b, ownIdx, finalSeg) {
+      const du = b.u - a.u, dv = b.v - a.v;
+      const len = Math.hypot(du, dv);
+      const nS = Math.max(2, Math.ceil(len / 0.35));
+      let entered = false;
+      for (let s = 1; s < nS; s++) {
+        const t = s / nS;
+        const u = a.u + du * t, v = a.v + dv * t;
+        for (let k = 0; k < entStairs.length; k++) {
+          if (k === ownIdx) continue;
+          const bx = entStairs[k].box;
+          if (u > bx.u0 && u < bx.u1 && v > bx.v0 && v < bx.v1) return false;
+        }
+        const inHall = Math.abs(u) <= halfL - 0.05 && Math.abs(v) <= halfW - 0.05;
+        if (finalSeg) { if (entered && !inHall) return false; if (inHall) entered = true; }
+        else if (inHall) return false;
       }
-      // side walls, segmented around junctions where another corridor crosses
-      const wallEnd = cn.wallS + 0.12;
+      return true;
+    }
+    function routeToHall(idx) {
+      const es = entStairs[idx];
+      const Lw = { x: es.P0.x + es.stairDir.x * 2.0, z: es.P0.z + es.stairDir.z * 2.0 };
+      const lL = localOf(Lw);
+      const lG = { u: clamp(es.l0.u, -(halfL - 1.4), halfL - 1.4), v: clamp(es.l0.v, -(halfW - 1.4), halfW - 1.4) };
+      let minU = Math.min(lL.u, lG.u) - 6, maxU = Math.max(lL.u, lG.u) + 6;
+      let minV = Math.min(lL.v, lG.v) - 6, maxV = Math.max(lL.v, lG.v) + 6;
+      for (let k = 0; k < entStairs.length; k++) {
+        const bx = entStairs[k].box;
+        minU = Math.min(minU, bx.u0 - 2); maxU = Math.max(maxU, bx.u1 + 2);
+        minV = Math.min(minV, bx.v0 - 2); maxV = Math.max(maxV, bx.v1 + 2);
+      }
+      const cell = 1.2;
+      const nu = Math.ceil((maxU - minU) / cell) + 1, nv = Math.ceil((maxV - minV) / cell) + 1;
+      const N = nu * nv;
+      const cIdx = function (ii, jj) { return jj * nu + ii; };
+      const cellOf = function (l) {
+        return {
+          i: clamp(Math.round((l.u - minU) / cell), 0, nu - 1),
+          j: clamp(Math.round((l.v - minV) / cell), 0, nv - 1)
+        };
+      };
+      const centerOf = function (ii, jj) { return { u: minU + ii * cell, v: minV + jj * cell }; };
+      const sC = cellOf(lL), gC = cellOf(lG);
+      const sI = cIdx(sC.i, sC.j), gI = cIdx(gC.i, gC.j);
+      const blockedArr = new Uint8Array(N);
+      for (let jj = 0; jj < nv; jj++) {
+        for (let ii = 0; ii < nu; ii++) {
+          const c = centerOf(ii, jj);
+          let bl = false;
+          for (let k = 0; k < entStairs.length && !bl; k++) {
+            if (k === idx) continue;
+            const bx = entStairs[k].box;
+            if (c.u > bx.u0 && c.u < bx.u1 && c.v > bx.v0 && c.v < bx.v1) bl = true;
+          }
+          blockedArr[cIdx(ii, jj)] = bl ? 1 : 0;
+        }
+      }
+      blockedArr[sI] = 0; blockedArr[gI] = 0;
+      const dist = new Float32Array(N); dist.fill(Infinity);
+      const prev = new Int32Array(N); prev.fill(-1);
+      const heapI = [], heapD = [];
+      function hPush(node, d) {
+        heapI.push(node); heapD.push(d);
+        let k = heapI.length - 1;
+        while (k > 0) {
+          const p = (k - 1) >> 1;
+          if (heapD[p] <= heapD[k]) break;
+          const ti = heapI[p]; heapI[p] = heapI[k]; heapI[k] = ti;
+          const td = heapD[p]; heapD[p] = heapD[k]; heapD[k] = td;
+          k = p;
+        }
+      }
+      function hPop() {
+        const top = heapI[0];
+        const lastI = heapI.pop(), lastD = heapD.pop();
+        if (heapI.length) {
+          heapI[0] = lastI; heapD[0] = lastD;
+          let k = 0;
+          for (;;) {
+            const l = k * 2 + 1, r = l + 1;
+            let m = k;
+            if (l < heapI.length && heapD[l] < heapD[m]) m = l;
+            if (r < heapI.length && heapD[r] < heapD[m]) m = r;
+            if (m === k) break;
+            const ti = heapI[m]; heapI[m] = heapI[k]; heapI[k] = ti;
+            const td = heapD[m]; heapD[m] = heapD[k]; heapD[k] = td;
+            k = m;
+          }
+        }
+        return top;
+      }
+      dist[sI] = 0; hPush(sI, 0);
+      const nb = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
+      let found = false;
+      while (heapI.length) {
+        const cur = hPop();
+        if (cur === gI) { found = true; break; }
+        const ci = cur % nu, cj = (cur - ci) / nu;
+        const cd = dist[cur];
+        for (let q = 0; q < 8; q++) {
+          const ni = ci + nb[q][0], nj = cj + nb[q][1];
+          if (ni < 0 || nj < 0 || ni >= nu || nj >= nv) continue;
+          const nI = cIdx(ni, nj);
+          if (blockedArr[nI] && nI !== gI) continue;
+          if (q >= 4 && (blockedArr[cIdx(ci + nb[q][0], cj)] || blockedArr[cIdx(ci, cj + nb[q][1])])) continue;
+          const nd = cd + nb[q][2] * cell;
+          if (nd < dist[nI] - 1e-4) { dist[nI] = nd; prev[nI] = cur; hPush(nI, nd); }
+        }
+      }
+      const raw = [lL];
+      if (found) {
+        const cells = [];
+        let cur = gI;
+        while (cur !== -1 && cur !== sI) { cells.push(cur); cur = prev[cur]; }
+        cells.reverse();
+        for (let i = 0; i < cells.length; i++) {
+          const ci = cells[i] % nu, cj = (cells[i] - ci) / nu;
+          const c = centerOf(ci, cj);
+          const last = raw[raw.length - 1];
+          if (Math.abs(c.u - last.u) + Math.abs(c.v - last.v) > 0.1) raw.push(c);
+        }
+      }
+      raw.push(lG);
+      const simp = [raw[0]];
+      let ci2 = 0;
+      while (ci2 < raw.length - 1) {
+        let best = ci2 + 1;
+        for (let j = raw.length - 1; j > ci2 + 1; j--) {
+          if (segClearLocal(raw[ci2], raw[j], idx, j === raw.length - 1)) { best = j; break; }
+        }
+        simp.push(raw[best]);
+        ci2 = best;
+      }
+      const wpts = [es.P0, Lw];
+      for (let i = 0; i < simp.length; i++) {
+        const wp = worldOf(simp[i].u, simp[i].v);
+        const last = wpts[wpts.length - 1];
+        if (Math.hypot(wp.x - last.x, wp.z - last.z) > 0.1) wpts.push(wp);
+      }
+      return wpts;
+    }
+    for (let i = 0; i < entStairs.length; i++) {
+      const es = entStairs[i];
+      if (Math.abs(es.l0.u) <= halfL - 0.6 && Math.abs(es.l0.v) <= halfW - 0.6) continue;
+      const wpts = routeToHall(i);
+      es.ent._corr = { P0: es.P0, dir: es.stairDir };
+      connectors.push({ ent: es.ent, wpts: wpts });
+    }
+    // corridor pieces (floors, ceilings, lights) first, walls after so every
+    // piece can cut the walls of every other at junctions
+    let pieceNo = 0;
+    for (let ci = 0; ci < connectors.length; ci++) {
+      const wpts = connectors[ci].wpts;
+      for (let pi = 0; pi < wpts.length - 1; pi++) {
+        const A = wpts[pi], B = wpts[pi + 1];
+        const dx = B.x - A.x, dz = B.z - A.z, flen = Math.hypot(dx, dz);
+        if (flen < 0.2) continue;
+        const pdir = { x: dx / flen, z: dz / flen };
+        const isFirst = pi === 0, isLast = pi === wpts.length - 2;
+        const extA = isFirst ? 0.35 : 1.31;
+        let endS = flen + 1.31;
+        if (isLast) {
+          const lA = localOf(A), lB = localOf(B);
+          const du = lB.u - lA.u, dv = lB.v - lA.v;
+          let tEnt = 0, face = null, faceCoord = 0;
+          if (lA.u > halfL && du < -1e-6) { const t = (halfL - lA.u) / du; if (t > tEnt) { tEnt = t; face = 'endP'; faceCoord = halfL; } }
+          else if (lA.u < -halfL && du > 1e-6) { const t = (-halfL - lA.u) / du; if (t > tEnt) { tEnt = t; face = 'endN'; faceCoord = -halfL; } }
+          if (lA.v > halfW && dv < -1e-6) { const t = (halfW - lA.v) / dv; if (t > tEnt) { tEnt = t; face = 'sideP'; faceCoord = halfW; } }
+          else if (lA.v < -halfW && dv > 1e-6) { const t = (-halfW - lA.v) / dv; if (t > tEnt) { tEnt = t; face = 'sideN'; faceCoord = -halfW; } }
+          if (face) {
+            endS = flen * tEnt + 0.75;
+            const wallHalf = (face === 'sideP' || face === 'sideN') ? halfL + 0.3 : halfW + 0.3;
+            const crx = -pdir.z, crz = pdir.x;
+            let a0 = 1e9, a1 = -1e9;
+            for (const sg of [-1, 1]) {
+              const el = localOf({ x: A.x + crx * sg * 1.3, z: A.z + crz * sg * 1.3 });
+              let along;
+              if (face === 'sideP' || face === 'sideN') {
+                if (Math.abs(dv) < 1e-4) along = el.u;
+                else along = el.u + ((faceCoord - el.v) / dv) * du;
+              } else {
+                if (Math.abs(du) < 1e-4) along = el.v;
+                else along = el.v + ((faceCoord - el.u) / du) * dv;
+              }
+              if (along < a0) a0 = along;
+              if (along > a1) a1 = along;
+            }
+            hallOpenings[face].push([clamp(Math.min(a0, a1) - 0.28, -wallHalf, wallHalf), clamp(Math.max(a0, a1) + 0.28, -wallHalf, wallHalf)]);
+          }
+        }
+        const yOff = (pieceNo++) * 0.0009;
+        const S0 = { x: A.x - pdir.x * extA, z: A.z - pdir.z * extA };
+        const span = endS + extA;
+        const mid = { x: S0.x + pdir.x * span / 2, z: S0.z + pdir.z * span / 2 };
+        const yawC = Math.atan2(pdir.x, pdir.z);
+        const crx = -pdir.z, crz = pdir.x;
+        const cwHalf = 1.3, cwW = cwHalf * 2;
+        const E0 = { x: S0.x + pdir.x * span, z: S0.z + pdir.z * span };
+        Bx(cwW + 0.5, 0.3, span + 0.06, mid.x, mezzY - 0.3, mid.z, yawC, col(0x77736b));
+        const f1 = { x: S0.x + crx * -cwHalf, z: S0.z + crz * -cwHalf };
+        const f2 = { x: S0.x + crx * cwHalf, z: S0.z + crz * cwHalf };
+        const f3 = { x: E0.x + crx * cwHalf, z: E0.z + crz * cwHalf };
+        const f4 = { x: E0.x + crx * -cwHalf, z: E0.z + crz * -cwHalf };
+        hQuad(K.T, [
+          [f1.x, mezzY + 0.012 + yOff, f1.z], [f2.x, mezzY + 0.012 + yOff, f2.z],
+          [f3.x, mezzY + 0.012 + yOff, f3.z], [f4.x, mezzY + 0.012 + yOff, f4.z]
+        ], [1, 1, 1], 1.6);
+        addFloor(mid.x, mid.z, pdir.x, pdir.z, cwHalf - 0.04, span / 2, mezzY + yOff, 'corridor');
+        Bx(cwW + 0.5, 0.16, span + 0.06, mid.x, ceilY + 0.02 + yOff, mid.z, yawC, col(0xbdb8aa));
+        addCeil(mid.x, mid.z, pdir.x, pdir.z, cwHalf, span / 2, ceilY + 0.02 + yOff, 'corridor');
+        for (let s = 1.5; s < span - 1; s += 6) {
+          const lp = { x: S0.x + pdir.x * s, z: S0.z + pdir.z * s };
+          Bx(0.2, 0.05, 1.4, lp.x, ceilY - 0.04, lp.z, yawC, [1, 0.97, 0.86], K.G);
+        }
+        pieces.push({ S: S0, E: E0, dir: pdir, perp: { x: crx, z: crz }, len: span, yaw: yawC });
+        S.corridors.push({ st: st, x: mid.x, z: mid.z, fx: pdir.x, fz: pdir.z, rx: crx, rz: crz, hw: cwHalf, hl: span / 2, y: mezzY });
+      }
+    }
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const pc = pieces[pi];
       for (const side of [-1, 1]) {
-        const lat = side * (cwHalf + 0.12);
+        const lat = side * (1.3 + 0.12);
         const step = 0.25;
         let runA = null;
         const flush = function (a, b) {
           if (b - a < 0.18) return;
-          const wc = fl((a + b) / 2, lat);
-          Bx(0.22, (ceilY - mezzY) + 0.4, b - a, wc.x, mezzY - 0.2, wc.z, yawC, col(0x8d8a82));
-          addBoxCol(wc.x, wc.z, dir.x, dir.z, 0.12, (b - a) / 2, mezzY - 0.2, ceilY + 0.12, 'corridorwall');
-          const i0 = fl(a, side * cwHalf), i1 = fl(b, side * cwHalf);
-          K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, ceilY, 2.0, -crx * side, -crz * side, [1, 1, 1]);
+          const am = (a + b) / 2;
+          const wc = { x: pc.S.x + pc.dir.x * am + pc.perp.x * lat, z: pc.S.z + pc.dir.z * am + pc.perp.z * lat };
+          Bx(0.22, (ceilY - mezzY) + 0.4, b - a, wc.x, mezzY - 0.2, wc.z, pc.yaw, col(0x8d8a82));
+          addBoxCol(wc.x, wc.z, pc.dir.x, pc.dir.z, 0.12, (b - a) / 2, mezzY - 0.2, ceilY + 0.12, 'corridorwall');
+          const i0 = { x: pc.S.x + pc.dir.x * a + pc.perp.x * side * 1.3, z: pc.S.z + pc.dir.z * a + pc.perp.z * side * 1.3 };
+          const i1 = { x: pc.S.x + pc.dir.x * b + pc.perp.x * side * 1.3, z: pc.S.z + pc.dir.z * b + pc.perp.z * side * 1.3 };
+          K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, ceilY, 2.0, -pc.perp.x * side, -pc.perp.z * side, [1, 1, 1]);
         };
-        for (let s = s0; s < wallEnd - 0.01; s += step) {
-          const sm = s + Math.min(step, wallEnd - s) / 2;
-          const pt = fl(sm, lat);
+        for (let s = 0; s < pc.len - 0.01; s += step) {
+          const sm = s + Math.min(step, pc.len - s) / 2;
+          const pt = { x: pc.S.x + pc.dir.x * sm + pc.perp.x * lat, z: pc.S.z + pc.dir.z * sm + pc.perp.z * lat };
           let cut = false;
-          // inside another corridor's strip (junction), or already inside the hall
-          for (let oi = 0; oi < connectors.length && !cut; oi++) {
-            if (oi === ci) continue;
-            const o = connectors[oi];
-            const ox = pt.x - o.P0.x, oz = pt.z - o.P0.z;
+          for (let oi = 0; oi < pieces.length && !cut; oi++) {
+            if (oi === pi) continue;
+            const o = pieces[oi];
+            const ox = pt.x - o.S.x, oz = pt.z - o.S.z;
             const ou = ox * o.dir.x + oz * o.dir.z;
-            const ov = ox * (-o.dir.z) + oz * o.dir.x;
-            if (ou > -0.5 && ou < o.wallS + 0.85 && Math.abs(ov) < 1.3 + 0.3) cut = true;
+            const ov = ox * o.perp.x + oz * o.perp.z;
+            if (ou > -0.5 && ou < o.len + 0.5 && Math.abs(ov) < 1.3 + 0.32) cut = true;
           }
           if (!cut) {
             const hl0 = localOf(pt);
             if (Math.abs(hl0.u) < halfL - 0.02 && Math.abs(hl0.v) < halfW - 0.02) cut = true;
           }
-          const segEnd = Math.min(wallEnd, s + step);
           if (!cut) {
             if (runA === null) runA = s;
           } else if (runA !== null) {
             flush(runA, s);
             runA = null;
           }
-          void segEnd;
         }
-        if (runA !== null) flush(runA, wallEnd);
+        if (runA !== null) flush(runA, pc.len);
       }
-      S.corridors.push({ st: st, x: mid.x, z: mid.z, fx: dir.x, fz: dir.z, rx: crx, rz: crz, hw: cwHalf, hl: span / 2, y: mezzY });
     }
     // grid floor (tile) + solid slabs, skipping the stairwell openings
     const cell = 1.6;
