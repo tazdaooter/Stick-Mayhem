@@ -4260,7 +4260,7 @@
         setTimeout(nextModel, 50);
       };
       // the runner-baked 512 px file first, the original glTF as the fallback
-      loader.load(base + 'baked/' + s.baked + '.glb', onGltf, undefined, function () {
+      loader.load(base + 'baked/' + s.baked + '.glb?v=2', onGltf, undefined, function () {
         loader.load(base + s.file, onGltf, undefined, function () { setTimeout(nextModel, 50); });
       });
     }
@@ -5140,7 +5140,7 @@
       };
       const onErr = function () { setTimeout(nextTask, 90); };
       // the baked file first (runner-baked dedup/simplify/512 px), original as fallback
-      loader.load(base + 'baked/' + task.name + '.glb', onGltf, undefined, function () {
+      loader.load(base + 'baked/' + task.name + '.glb?v=2', onGltf, undefined, function () {
         loader.load(base + task.name + '.glb', onGltf, undefined, onErr);
       });
     }

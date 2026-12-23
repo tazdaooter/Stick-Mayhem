@@ -76,10 +76,12 @@ async function bake(inPath, outPath, ratio, label, size, quality) {
 
 // 1. the approved New York building GLBs: public/models/nyc/<name>.glb
 // (they stand 100 m tall right in front of the player, so their walls keep
-// 1024 px maps while the street furniture drops to 512)
+// 1024 px maps while the street furniture drops to 512; the meshes keep a
+// quarter of their triangles — the row models are the biggest chunk of the
+// Role Play frame, the midtown street row alone was 424k triangles)
 const NYC = 'public/models/nyc';
 for (const file of fs.readdirSync(NYC).filter((f) => f.endsWith('.glb'))) {
-  await bake(path.join(NYC, file), path.join(NYC, 'baked', file), 0.35, file, 1024, 82);
+  await bake(path.join(NYC, file), path.join(NYC, 'baked', file), 0.25, file, 1024, 82);
 }
 
 // 2. the approved street furniture GLTFs: public/assets/city-lights/models/<dir>/<dir>_1k.gltf
