@@ -816,7 +816,7 @@
     // outside, or feet+0.36 under a ceiling): only surfaces at or just above
     // that height can be stood on, and nothing far below it while on the
     // street (so walking over a station never snaps her underground)
-    const streetProbe = !known || feetY < surface - 3.0;
+    const streetProbe = !known || feetY < 0.9;
     const lo = streetProbe ? surface - 0.25 : feetY - 4.5;
     const hi = streetProbe ? surface + 0.45 : feetY + 0.45;
     for (let i = 0; i < S.floors.length; i++) {
@@ -1752,7 +1752,10 @@
     const holes = [];
     // the core stair opening in the mezz floor + ceiling
     let coreA = 0, coreB = 0, coreLat = [];
-    coreA = coreTopA - 2.6; coreB = coreTopA;
+    // the stairwell opening in the concourse floor runs the whole length of
+    // the stairs below it, so the stairs are open to the hall all the way down
+    if (st.id === '125') { coreA = coreTopA - 19.8; coreB = coreTopA; }
+    else { coreA = coreTopA - 8.8; coreB = coreTopA; }
     coreLat = [-1.8, 1.8];
     const coreLatHalf = st.id === '125' ? 1.9 : 3.9;
     holes.push({ x: st.x + st.fx * ((coreA + coreB) / 2), z: st.z + st.fz * ((coreA + coreB) / 2),
