@@ -461,11 +461,54 @@
       pill: makeSoftGeo(4, 8, 0.55, 0.85),
       ball: makeSoftGeo(5, 8, 0.92, 0.92),
       disc: makeSoftGeo(4, 8, 0.85, 0.85),
-      plain: new THREE.BoxGeometry(1, 1, 1)
+      plain: new THREE.BoxGeometry(1, 1, 1),
+      // cheap street-furniture shapes: the same clay silhouette at a third of
+      // the triangles (a street tree was 224 tris, now 80; a cab 432, now 180)
+      slim: makeSoftGeo(2, 6, 0.55, 0.85),
+      round: makeSoftGeo(3, 6, 0.92, 0.92),
+      puff: makeSoftGeo(2, 5, 0.92, 0.92),
+      cup: makeSoftGeo(4, 6, 0.45, 0.45)
     };
     return GEO;
   }
-  function Build() { this.p = []; this.n = []; this.c = []; this.u = []; this.i = []; this.v = 0; }
+  // growable typed number buffers: the city is built straight into Float32Array /
+  // Uint32Array memory instead of JS number arrays (8-byte doubles plus growth
+  // slack). A layer never exists twice while it is built: the old copy from a
+  // JS array into the vertex buffer was half a gigabyte of garbage on the phone
+  // and that is what crashed the tab during the build
+  function NumBuf(Ctor) {
+    this.C = Ctor;
+    this.a = new Ctor(4096);
+    this.n = 0;
+  }
+  NumBuf.prototype.push = function () {
+    const k = arguments.length;
+    if (this.n + k > this.a.length) {
+      let cap = this.a.length * 2;
+      while (cap < this.n + k) cap *= 2;
+      const nb = new this.C(cap);
+      nb.set(this.a.subarray(0, this.n));
+      this.a = nb;
+    }
+    const a = this.a;
+    let n = this.n;
+    for (let i = 0; i < k; i++) a[n++] = arguments[i];
+    this.n = n;
+  };
+  Object.defineProperty(NumBuf.prototype, 'length', { get: function () { return this.n; } });
+  // the exact-size array for the GPU, and the builder's copy let go
+  NumBuf.prototype.take = function () {
+    const out = this.a.slice(0, this.n);
+    this.a = new this.C(0);
+    this.n = 0;
+    return out;
+  };
+  function Build() {
+    this.p = new NumBuf(Float32Array); this.n = new NumBuf(Float32Array);
+    this.c = new NumBuf(Float32Array); this.u = new NumBuf(Float32Array);
+    this.i = new NumBuf(Uint32Array);
+    this.v = 0;
+  }
   Build.prototype.add = function (geo, x, y, z, sx, sy, sz, yaw, color, colorTop) {
     const pos = geo.attributes.position.array, nor = geo.attributes.normal.array, idx = geo.index.array;
     const cs = Math.cos(yaw || 0), sn = Math.sin(yaw || 0);
@@ -624,11 +667,11 @@
   };
   Build.prototype.geo = function () {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    if (this.u.length === this.v * 2) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
-    g.setIndex(this.i);
+    g.setAttribute('position', new THREE.BufferAttribute(this.p.take(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.n.take(), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.c.take(), 3));
+    if (this.u.length === this.v * 2) g.setAttribute('uv', new THREE.BufferAttribute(this.u.take(), 2));
+    g.setIndex(new THREE.BufferAttribute(this.i.take(), 1));
     g.computeBoundingSphere();
     return g;
   };
@@ -1697,9 +1740,9 @@
     }
     const hillGeo = new THREE.BufferGeometry();
     hillGeo.setAttribute('position', new THREE.Float32BufferAttribute(hillPos, 3));
-    hillGeo.setAttribute('color', new THREE.Float32BufferAttribute(hb.c, 3));
-    hillGeo.setAttribute('uv', new THREE.Float32BufferAttribute(hb.u, 2));
-    hillGeo.setIndex(hb.i);
+    hillGeo.setAttribute('color', new THREE.BufferAttribute(hb.c.take(), 3));
+    hillGeo.setAttribute('uv', new THREE.BufferAttribute(hb.u.take(), 2));
+    hillGeo.setIndex(new THREE.BufferAttribute(hb.i.take(), 1));
     hillGeo.computeVertexNormals();
     hillGeo.computeBoundingSphere();
     addTiled(root, hillGeo, groundMat, 'nyc-hills', 300);
@@ -2090,7 +2133,7 @@
         db.box(G2.plain, doorX + nx * 0.03, sy - 0.06, doorZ + nz * 0.03, sw + 0.16, sh + 0.12, 0.1, doorYaw, rgb(PAL.trim));
         signB.uvQuad(doorX + nx * 0.085, sy, doorZ + nz * 0.085, sw, sh, doorYaw, [1, 1, 1], suv[0], suv[1], suv[2], suv[3]);
         if (SHOP_NAMES[shopIdx].style === 'awning') {
-          db.box(G2.low, doorX + nx * 0.78, sy - 0.5, doorZ + nz * 0.78, sw - 0.1, 0.18, 1.3, doorYaw, rgb(PAL.awning[shopIdx % PAL.awning.length]));
+          db.box(G2.plain, doorX + nx * 0.78, sy - 0.5, doorZ + nz * 0.78, sw - 0.1, 0.18, 1.3, doorYaw, rgb(PAL.awning[shopIdx % PAL.awning.length]));
         }
       }
       const bld = {
@@ -2110,7 +2153,7 @@
       db.box(G2.plain, doorX + nx * 0.34, dG - 0.08, doorZ + nz * 0.34, 1.5, 0.14, 0.7, doorYaw, rgb(PAL.sidewalk));
       if (h < 10 && brng() < 0.42) {
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
-        db.box(G2.low, doorX + nx * 0.5, dG + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
+        db.box(G2.plain, doorX + nx * 0.5, dG + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
       }
       // windows on every wall that faces a street (party walls stay blank;
       // glass towers carry their panes in the curtain-wall texture)
@@ -2188,15 +2231,15 @@
         const sp = roofSpot(1.0);
         if (sp) {
           const tx = sp[0], tz = sp[1], ty = gy + h, r = 0.55 + brng() * 0.25;
-          db.box(G2.pill, tx, ty + 0.5, tz, r * 2, 1.8, r * 2, 0, rgb(PAL.wood));
-          db.box(G2.low, tx, ty + 2.3, tz, r * 2.2, 0.55, r * 2.2, 0, rgb(PAL.roof));
+          db.box(G2.slim, tx, ty + 0.5, tz, r * 2, 1.8, r * 2, 0, rgb(PAL.wood));
+          db.box(G2.puff, tx, ty + 2.3, tz, r * 2.2, 0.55, r * 2.2, 0, rgb(PAL.roof));
           for (let lg = 0; lg < 4; lg++) {
-            db.box(G2.low, tx + (lg % 2 ? 0.32 : -0.32) * r, ty, tz + (lg < 2 ? 0.32 : -0.32) * r, 0.13, 0.6, 0.13, 0, trim);
+            db.box(G2.slim, tx + (lg % 2 ? 0.32 : -0.32) * r, ty, tz + (lg < 2 ? 0.32 : -0.32) * r, 0.13, 0.6, 0.13, 0, trim);
           }
         }
       } else if (h > 9 && brng() < 0.5) {
         const sp = roofSpot(0.8);
-        if (sp) db.box(G2.low, sp[0], gy + h, sp[1], 1.4, 0.9, 1.3, 0, mixc(col, trim, 0.35));
+        if (sp) db.box(G2.cup, sp[0], gy + h, sp[1], 1.4, 0.9, 1.3, 0, mixc(col, trim, 0.35));
       }
       R.doorList.push(bld);
     });
@@ -2237,27 +2280,27 @@
     function addTree(x, z, s) {
       const gy = worldGroundY(x, z) + 0.18;
       R.treeSpots.push({ x: x, z: z });
-      pb.box(G2.pill, x, gy - 0.1, z, 0.42 * s, 3.1 * s, 0.42 * s, 0, trunkCol);
+      pb.box(G2.slim, x, gy - 0.1, z, 0.42 * s, 3.1 * s, 0.42 * s, 0, trunkCol);
       const c1 = treeCols[(Math.abs(Math.round(x * 7 + z * 3)) % treeCols.length)] || treeCols[0];
-      pb.add(G2.ball, x, gy + 4.0 * s, z, 1.75 * s, 1.9 * s, 1.75 * s, 0, c1);
-      pb.add(G2.ball, x + 0.6 * s, gy + 5.2 * s, z + 0.25 * s, 1.1 * s, 1.15 * s, 1.1 * s, 0, c1);
+      pb.add(G2.round, x, gy + 4.0 * s, z, 1.75 * s, 1.9 * s, 1.75 * s, 0, c1);
+      pb.add(G2.puff, x + 0.6 * s, gy + 5.2 * s, z + 0.25 * s, 1.1 * s, 1.15 * s, 1.1 * s, 0, c1);
       R.props.push({ x: x, z: z, r: 0.55 * s });
     }
     function addHydrant(x, z) {
       const gy = worldGroundY(x, z) + 0.18, rc = rgb(PAL.hydrant);
-      pb.box(G2.pill, x, gy - 0.05, z, 0.4, 0.85, 0.4, 0, rc);
-      pb.box(G2.pill, x, gy + 0.78, z, 0.52, 0.24, 0.52, 0, rc);
-      pb.box(G2.pill, x, gy + 0.36, z, 0.84, 0.2, 0.26, 0, rc);
+      pb.box(G2.slim, x, gy - 0.05, z, 0.4, 0.85, 0.4, 0, rc);
+      pb.box(G2.slim, x, gy + 0.78, z, 0.52, 0.24, 0.52, 0, rc);
+      pb.box(G2.slim, x, gy + 0.36, z, 0.84, 0.2, 0.26, 0, rc);
       R.props.push({ x: x, z: z, r: 0.3 });
     }
     function addLamp(x, z, yaw) {
       const gy = worldGroundY(x, z) + 0.18, lc = rgb(PAL.lamp);
       R.lampSpots.push({ x: x, z: z, yaw: yaw });
-      pb.box(G2.pill, x, gy - 0.05, z, 0.26, 6.2, 0.26, 0, lc);
-      pb.box(G2.pill, x + Math.sin(yaw) * 1.05, gy + 6.0, z + Math.cos(yaw) * 1.05, 0.22, 0.18, 2.0, yaw, lc);
-      pb.box(G2.disc, x + Math.sin(yaw) * 1.75, gy + 5.86, z + Math.cos(yaw) * 1.75, 0.62, 0.22, 0.62, yaw, rgb(PAL.lampWarm));
+      pb.box(G2.slim, x, gy - 0.05, z, 0.26, 6.2, 0.26, 0, lc);
+      pb.box(G2.slim, x + Math.sin(yaw) * 1.05, gy + 6.0, z + Math.cos(yaw) * 1.05, 0.22, 0.18, 2.0, yaw, lc);
+      pb.box(G2.puff, x + Math.sin(yaw) * 1.75, gy + 5.86, z + Math.cos(yaw) * 1.75, 0.62, 0.22, 0.62, yaw, rgb(PAL.lampWarm));
       // the lamp glows at night (a soft warm bulb under the head)
-      glowB.add(G2.ball, x + Math.sin(yaw) * 1.75, gy + 5.8, z + Math.cos(yaw) * 1.75, 0.52, 0.34, 0.52, 0, [1.0, 0.82, 0.5]);
+      glowB.add(G2.puff, x + Math.sin(yaw) * 1.75, gy + 5.8, z + Math.cos(yaw) * 1.75, 0.52, 0.34, 0.52, 0, [1.0, 0.82, 0.5]);
       R.props.push({ x: x, z: z, r: 0.28 });
     }
     function addCab(x, z, yaw, roadW) {
@@ -2265,15 +2308,15 @@
       const lat = roadW ? Math.max(0, 1 - 2.7 / roadW) : 0;
       const gy = worldGroundY(x, z) + 0.04 + roadProfileH(lat);
       const body = rgb(PAL.cab), dark = rgb(PAL.dark), glass = rgb(PAL.glass);
-      pb.box(G2.box, x, gy + 0.4, z, 1.9, 0.86, 4.5, yaw, body);
-      pb.box(G2.low, x, gy + 1.26, z - Math.cos(yaw) * 0.15, 1.72, 0.68, 2.3, yaw, glass);
-      pb.box(G2.low, x, gy + 1.94, z - Math.cos(yaw) * 0.15, 1.5, 0.16, 1.8, yaw, body);
-      pb.box(G2.low, x, gy + 2.18, z - Math.cos(yaw) * 0.15, 0.8, 0.26, 0.4, yaw, rgb(PAL.lampWarm));
+      pb.box(G2.cup, x, gy + 0.4, z, 1.9, 0.86, 4.5, yaw, body);
+      pb.box(G2.puff, x, gy + 1.26, z - Math.cos(yaw) * 0.15, 1.72, 0.68, 2.3, yaw, glass);
+      pb.box(G2.puff, x, gy + 1.94, z - Math.cos(yaw) * 0.15, 1.5, 0.16, 1.8, yaw, body);
+      pb.box(G2.plain, x, gy + 2.18, z - Math.cos(yaw) * 0.15, 0.8, 0.26, 0.4, yaw, rgb(PAL.lampWarm));
       for (let q = 0; q < 4; q++) {
         const sx = (q % 2 ? 0.9 : -0.9), sz = (q < 2 ? 1.45 : -1.45);
         const wx = x + Math.cos(yaw) * sx + Math.sin(yaw) * sz;
         const wz = z - Math.sin(yaw) * sx + Math.cos(yaw) * sz;
-        pb.box(G2.low, wx, gy - 0.01, wz, 0.68, 0.68, 0.68, yaw, dark);
+        pb.box(G2.puff, wx, gy - 0.01, wz, 0.68, 0.68, 0.68, yaw, dark);
       }
       R.props.push({ x: x, z: z, hw: 1.05, hd: 2.35, yaw: yaw });
     }
@@ -2522,8 +2565,8 @@
             const sp = sideSpot(t, false);
             if (sp) {
               const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
-              pb.box(G2.pill, sp[0], gy, sp[1], 0.52, 0.88, 0.52, 0, stC);
-              pb.box(G2.disc, sp[0], gy + 0.88, sp[1], 0.6, 0.12, 0.6, 0, dk);
+              pb.box(G2.slim, sp[0], gy, sp[1], 0.52, 0.88, 0.52, 0, stC);
+              pb.box(G2.puff, sp[0], gy + 0.88, sp[1], 0.6, 0.12, 0.6, 0, dk);
               R.props.push({ x: sp[0], z: sp[1], r: 0.3 });
               R.trashSpots.push({ x: sp[0], z: sp[1], yaw: Math.atan2(ux, uz) });
               trashN++;
@@ -2536,8 +2579,8 @@
             const sp = sideSpot(tm, false);
             if (sp) {
               const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
-              pb.box(G2.box, sp[0], gy, sp[1], 0.56, 1.0, 0.5, 0, bluC);
-              pb.box(G2.disc, sp[0], gy + 0.52, sp[1], 0.5, 0.2, 0.44, 0, dk);
+              pb.box(G2.cup, sp[0], gy, sp[1], 0.56, 1.0, 0.5, 0, bluC);
+              pb.box(G2.puff, sp[0], gy + 0.52, sp[1], 0.5, 0.2, 0.44, 0, dk);
               R.props.push({ x: sp[0], z: sp[1], r: 0.3 });
               mailN++;
             }
@@ -2551,14 +2594,14 @@
               const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
               const yawN = Math.atan2(ux, uz);
               const sgn = sp[2];
-              pb.box(G2.pill, sp[0], gy, sp[1], 0.07, 3.2, 0.07, 0, stC);
-              pb.box(G2.box, sp[0], gy + 3.1, sp[1], 0.6, 0.44, 0.06, yawN, bluC);
+              pb.box(G2.slim, sp[0], gy, sp[1], 0.07, 3.2, 0.07, 0, stC);
+              pb.box(G2.plain, sp[0], gy + 3.1, sp[1], 0.6, 0.44, 0.06, yawN, bluC);
               // a small bench beside the stop
               const bx2 = sp[0] + nx * sgn * 1.5, bz2 = sp[1] + nz * sgn * 1.5;
               if (inLand(bx2, bz2) && !insideObstacle(bx2, bz2, 0.5) && !onAnyRoad(bx2, bz2, 0.3)) {
                 const bgy = worldGroundY(bx2, bz2) + streetTopAt(bx2, bz2);
-                pb.box(G2.low, bx2, bgy + 0.4, bz2, 0.46, 0.08, 1.6, Math.atan2(ux, uz), trC);
-                pb.box(G2.low, bx2, bgy, bz2, 0.36, 0.42, 0.16, Math.atan2(ux, uz), stC);
+                pb.box(G2.plain, bx2, bgy + 0.4, bz2, 0.46, 0.08, 1.6, Math.atan2(ux, uz), trC);
+                pb.box(G2.plain, bx2, bgy, bz2, 0.36, 0.42, 0.16, Math.atan2(ux, uz), stC);
                 R.props.push({ x: bx2, z: bz2, hw: 0.33, hd: 0.9, yaw: Math.atan2(ux, uz) });
                 R.benchSpots.push({ x: bx2, z: bz2, yaw: Math.atan2(ux, uz) });
               }
@@ -2573,8 +2616,8 @@
             const sp = sideSpot(tn, false);
             if (sp) {
               const gy = worldGroundY(sp[0], sp[1]) + streetTopAt(sp[0], sp[1]);
-              pb.box(G2.box, sp[0], gy, sp[1], 0.44, 0.9, 0.42, 0, redC);
-              pb.box(G2.box, sp[0], gy, sp[1], 0.46, 0.3, 0.44, 0, whC);
+              pb.box(G2.plain, sp[0], gy, sp[1], 0.44, 0.9, 0.42, 0, redC);
+              pb.box(G2.plain, sp[0], gy, sp[1], 0.46, 0.3, 0.44, 0, whC);
               R.props.push({ x: sp[0], z: sp[1], r: 0.26 });
               newsN++;
             }
@@ -2587,8 +2630,8 @@
             if (sp) {
               // on the crown of the asphalt under it, flush with the road
               const gy = worldGroundY(sp[0], sp[1]) + 0.04 + roadProfileH(1 - 2.6 / st.w);
-              pb.box(G2.disc, sp[0], gy - 0.008, sp[1], 0.72, 0.018, 0.72, 0, dk);
-              pb.box(G2.disc, sp[0], gy + 0.002, sp[1], 0.5, 0.014, 0.5, 0, stC);
+              pb.box(G2.puff, sp[0], gy - 0.008, sp[1], 0.72, 0.018, 0.72, 0, dk);
+              pb.box(G2.puff, sp[0], gy + 0.002, sp[1], 0.5, 0.014, 0.5, 0, stC);
               manN++;
             }
             nextMn += 34 + (si % 3) * 8;
@@ -2621,7 +2664,7 @@
             const seg = l / pieces + 0.25;
             // a low clay bulkhead along the water: same clay as the banks,
             // no railing clutter, and it blocks her body from the water
-            pb.box(G2.low, wx, gy - 0.08, wz, seg, 0.42, 0.5, yaw, seaC);
+            pb.box(G2.plain, wx, gy - 0.08, wz, seg, 0.42, 0.5, yaw, seaC);
             R.props.push({ x: wx, z: wz, hw: seg * 0.5, hd: 0.32, yaw: yaw });
             wallN++;
           }
@@ -3814,7 +3857,7 @@
       if (!mat) return;
       const key = mat.uuid;
       let G = groups.get(key);
-      if (!G) { G = { mat: mat, p: [], n: [], u: [], i: [], v: 0 }; groups.set(key, G); }
+      if (!G) { G = { mat: mat, p: new NumBuf(Float32Array), n: new NumBuf(Float32Array), u: new NumBuf(Float32Array), i: new NumBuf(Uint32Array), v: 0 }; groups.set(key, G); }
       const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index;
       for (let k = 0; k < placements.length; k++) {
         const pl = placements[k];
@@ -3906,10 +3949,10 @@
   function addGroupMeshes(root, groups, name) {
     groups.forEach(function (g) {
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
-      geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3));
-      if (g.u.length === g.v * 2) geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2));
-      geo.setIndex(g.i);
+      geo.setAttribute('position', new THREE.BufferAttribute(g.p.take(), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(g.n.take(), 3));
+      if (g.u.length === g.v * 2) geo.setAttribute('uv', new THREE.BufferAttribute(g.u.take(), 2));
+      geo.setIndex(new THREE.BufferAttribute(g.i.take(), 1));
       geo.computeBoundingSphere();
       const mat = g.mat.clone ? g.mat.clone() : g.mat;
       mat.vertexColors = false;
@@ -4413,6 +4456,37 @@
         prevPt = p;
       }
     }
+    const runs = [];
+    for (let i = 0; i < out.length; i++) {
+      const r = straightRun(out[i]);
+      if (r.length >= 2) runs.push(r);
+    }
+    return runs;
+  }
+  // the junction test samples a street every 1.5 m; once a run is cut, every
+  // sample that lies on a straight, flat stretch is dropped again, so a sidewalk
+  // is built on the same ~10 m vertices as its road instead of 1.5 m ones (that
+  // sampling was 43,000 kerb segments and 600,000 triangles for 56 km of street)
+  function straightRun(pts) {
+    if (!pts || pts.length < 3) return pts || [];
+    const out = [pts[0]];
+    let last = pts[0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i], nx = pts[i + 1];
+      const ax = p[0] - last[0], az = p[1] - last[1];
+      const bx = nx[0] - p[0], bz = nx[1] - p[1];
+      const ex = nx[0] - last[0], ez = nx[1] - last[1];
+      const le = Math.hypot(ex, ez);
+      if (le < 1e-4) continue;
+      // the sideways bend off the straight chord last -> nx (m) and the extra length
+      const dev = Math.abs(ax * ez - az * ex) / le;
+      const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+      if (dev > 0.05 || la + lb - le > 0.04) { out.push(p); last = p; continue; }
+      // and only where the ground under it is flat too (the ribbon follows the hills)
+      const yl = worldGroundY(last[0], last[1]), yp = worldGroundY(p[0], p[1]), yn = worldGroundY(nx[0], nx[1]);
+      if (Math.abs(yp - (yl + (yn - yl) * (la / (la + lb)))) > 0.02) { out.push(p); last = p; }
+    }
+    out.push(pts[pts.length - 1]);
     return out;
   }
   function propBlocked(x, z, rr) {
