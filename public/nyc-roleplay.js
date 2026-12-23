@@ -533,6 +533,26 @@
   Build.prototype.box = function (geo, cx, yBase, cz, w, h, d, yaw, color, colorTop) {
     this.add(geo || geos().box, cx, yBase + h / 2, cz, w / 2, h / 2, d / 2, yaw || 0, color, colorTop);
   };
+  // a flat vertical panel facing (nx, nz): a window pane is a 2-triangle quad,
+  // never a 12-triangle box — 40,000 windows were 490,000 triangles and their
+  // back and side faces were never seen from the street
+  Build.prototype.panel = function (cx, yBase, cz, w, h, nx, nz, color) {
+    const nl = Math.hypot(nx, nz) || 1;
+    const ux = nx / nl, uz = nz / nl;
+    const tx = uz, tz = -ux, hw = w / 2;
+    const P = [
+      [cx - tx * hw, yBase, cz - tz * hw], [cx + tx * hw, yBase, cz + tz * hw],
+      [cx + tx * hw, yBase + h, cz + tz * hw], [cx - tx * hw, yBase + h, cz - tz * hw]
+    ];
+    const ord = [0, 1, 2, 0, 2, 3];
+    for (let k = 0; k < 6; k++) {
+      const p = P[ord[k]];
+      this.p.push(p[0], p[1], p[2]);
+      this.n.push(ux, 0, uz);
+      this.c.push(color[0], color[1], color[2]);
+    }
+    const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
+  };
   // a vertical textured panel (a shop sign) facing local +z rotated by yaw;
   // u0,v0 is the bottom-left of its atlas cell and u1,v1 the top-right
   Build.prototype.uvQuad = function (cx, yBase, cz, w, h, yaw, col, u0, v0, u1, v1) {
@@ -2176,7 +2196,7 @@
             for (let s = 1.4; s <= el - 1.4; s += 4.4) {
               const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
               if (Math.hypot(wx - doorX, wz - doorZ) < 1.8) continue;
-              db.box(G2.plain, wx, gy + 0.85, wz, 2.6, 2.1, 0.07, wyaw, shopC);
+              db.panel(wx + enx * 0.05, gy - 0.2, wz + enz * 0.05, 2.6, 2.1, enx, enz, shopC);
             }
           }
           for (let fl = 1; fl < maxFl; fl++) {
@@ -2184,11 +2204,11 @@
             for (let s = 1.8; s <= el - 1.8; s += stepW) {
               if (brng() < 0.3) continue;
               const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
-              db.box(G2.plain, wx, yy, wz, 1.15, 1.6, 0.08, wyaw, gc);
+              db.panel(wx + enx * 0.05, yy - 0.8, wz + enz * 0.05, 1.15, 1.6, enx, enz, gc);
               // some windows show a light at night
               if (brng() < 0.16) {
                 const lc = brng() < 0.7 ? [1.0, 0.84, 0.54] : [0.74, 0.88, 1.0];
-                glowB.box(G2.plain, wx + enx * 0.05, yy + 0.08, wz + enz * 0.05, 1.0, 1.44, 0.05, wyaw, lc);
+                glowB.panel(wx + enx * 0.11, yy - 0.64, wz + enz * 0.11, 1.0, 1.44, enx, enz, lc);
               }
             }
           }

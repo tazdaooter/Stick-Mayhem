@@ -83,11 +83,14 @@ for (const file of fs.readdirSync(NYC).filter((f) => f.endsWith('.glb'))) {
 }
 
 // 2. the approved street furniture GLTFs: public/assets/city-lights/models/<dir>/<dir>_1k.gltf
-// (1K textures + full meshes are too heavy to decode on the phone several times)
+// (1K textures + full meshes are too heavy to decode on the phone several times).
+// The furniture is small on screen, so it is cut to 12 % of its triangles: a
+// street lamp was 18,453 tris (10 of them 184,000 — the most drawn geometry in
+// the Role Play frame), now ~3,700; a trash can 8,632, now ~1,700.
 const STREET = 'public/assets/city-lights/models';
 for (const d of fs.readdirSync(STREET, { withFileTypes: true })) {
   if (!d.isDirectory() || d.name === 'baked') continue;
   const gltf = path.join(STREET, d.name, d.name + '_1k.gltf');
   if (!fs.existsSync(gltf)) continue;
-  await bake(gltf, path.join(STREET, 'baked', d.name + '.glb'), 0.6, 'street/' + d.name + '.gltf', 512, 78);
+  await bake(gltf, path.join(STREET, 'baked', d.name + '.glb'), 0.12, 'street/' + d.name + '.gltf', 512, 78);
 }
