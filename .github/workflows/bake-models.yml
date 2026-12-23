@@ -1,0 +1,29 @@
+name: Bake the building models for the phone
+
+# Runs the glTF post-processing (dedup, prune, weld, simplify, 512 px textures)
+# on a GitHub runner so the phone never has to parse the full-size GLBs.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'public/models/nyc/*.glb'
+      - 'scripts/bake-models.mjs'
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install bake tools (not added to the game's package.json)
+        run: npm install --no-save --no-audit --no-fund @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions sharp meshoptimizer
+      - name: Bake the models
+        run: node scripts/bake-models.mjs
+      - name: Upload the baked models
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyc-baked-models
+          path: public/models/nyc/baked/*.glb
+          if-no-files-found: error
