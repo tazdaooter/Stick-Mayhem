@@ -805,8 +805,8 @@
   }
 
   // ---- walkable surfaces / collision -------------------------------------
-  function feetCandidate(x, z, feetY) {
-    const known = typeof feetY === 'number' && isFinite(feetY) && feetY < 500;
+  function feetCandidate(x, z, feetY, strict) {
+    const known = strict || (typeof feetY === 'number' && isFinite(feetY) && feetY < 500);
     let best = null;
     function consider(y) {
       if (best === null || y > best) best = y;
@@ -815,10 +815,11 @@
     // the game's support probe passes currentFeetY (feet, or eye height when
     // outside, or feet+0.36 under a ceiling): only surfaces at or just above
     // that height can be stood on, and nothing far below it while on the
-    // street (so walking over a station never snaps her underground)
-    const streetProbe = !known || feetY < 0.9;
-    const lo = streetProbe ? surface - 0.25 : feetY - 4.5;
-    const hi = streetProbe ? surface + 0.45 : feetY + 0.45;
+    // street (so walking over a station never snaps her underground).
+    // 0.05-style placement probes count as a street probe too.
+    const streetProbe = !strict && (!known || (feetY >= 0 && feetY < 0.25 && surface - feetY > 2.0));
+    const lo = streetProbe ? surface - 0.25 : feetY - (strict ? 1.5 : 4.5);
+    const hi = streetProbe ? surface + 0.45 : feetY + (strict ? 1.1 : 0.45);
     for (let i = 0; i < S.floors.length; i++) {
       const f = S.floors[i];
       const dx = x - f.x, dz = z - f.z;
@@ -859,12 +860,11 @@
   function inSubwaySpace(x, z, feetY) {
     if (!S.built) return false;
     if (S.riding) return true;
-    const y = feetCandidate(x, z, feetY);
+    const y = feetCandidate(x, z, feetY, true);
     if (y === null) return false;
     const surface = (NY && NY.surfaceY) ? NY.surfaceY(x, z) : 0.45;
     if (typeof feetY === 'number' && feetY < 500) {
-      if (Math.abs(y - feetY) < 1.1 && y < surface - 0.7) return true;
-      // stairs and entrance landings at street level are part of the system too
+      if (Math.abs(y - feetY) < 1.2 && y < surface - 0.7) return true;
       if (inHole(x, z, 1.6, 2.2)) return true;
       if (S.floors.some(function (f) {
         const dx = x - f.x, dz = z - f.z;
