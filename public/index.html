@@ -301,6 +301,9 @@
     border-radius: 50%; background: #00933c; color: #fff; font-size: 12px; font-weight: bold;
     margin-right: 2px; vertical-align: middle;
   }
+  @media (orientation: landscape) {
+    #nyc-subway-hud { left: calc(160px + env(safe-area-inset-left, 0px)); top: calc(92px + env(safe-area-inset-top, 0px)); }
+  }
   /* Role Play: the GTA-style minimap (tap it to open the full map) and the
      full map overlay (drag to pan, pinch or + / - to zoom, tap for a
      checkpoint) */
@@ -2095,14 +2098,14 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=114"></script>
+<script src="nyc-roleplay.js?v=115"></script>
 <script src="rp-world.js?v=3"></script>
 <script src="rp-inventory.js?v=23"></script>
 <script src="rp-shops.js?v=5"></script>
 <script src="rp-phone.js?v=18"></script>
 <script src="rp-cars.js?v=9"></script>
 <script src="rp-life.js?v=6"></script>
-<script src="rp-subway.js?v=13"></script>
+<script src="rp-subway.js?v=14"></script>
 <script>
 
 let audioCtx = null;

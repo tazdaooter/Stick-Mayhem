@@ -3163,6 +3163,10 @@
     // 6. visibility: stations near / underground, tunnels only underground, trains near
     const surfaceHere = NY.surfaceY ? NY.surfaceY(head.position.x, head.position.z) : 0.45;
     const underground = feetY < surfaceHere - 1.0 || !!riding || (sctx && (sctx.how === 'platform' || sctx.how === 'mezz' || sctx.how === 'stair'));
+    // the city's sea-level water plane crosses the underground levels (the
+    // stations are below sea level in this slice): hide it while she is in the
+    // subway so no water ever shows through the tunnel or train windows
+    if (S.R && S.R.waterMesh) S.R.waterMesh.visible = !underground;
     for (let i = 0; i < S.groups.length; i++) {
       const g = S.groups[i];
       const dx = head.position.x - g.cx, dz = head.position.z - g.cz;

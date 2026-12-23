@@ -1700,6 +1700,7 @@
     water.position.y = -0.02;
     root.add(water);
     R.waterMat = water.material;
+    R.waterMesh = water;
 
     // the map floor: one solid slab over the whole square, cut only where the
     // real water (Harlem River, Bronx Kill) actually is, with sloped clay
@@ -5450,7 +5451,7 @@
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
-    R.signMat = null; R.nameMat = null; R.sigMat = null; R.waterMat = null;
+    R.signMat = null; R.nameMat = null; R.sigMat = null; R.waterMat = null; R.waterMesh = null;
     R.bldName = '';
     ensurePrompt();
     // the minimap and the full map start again from the new map
