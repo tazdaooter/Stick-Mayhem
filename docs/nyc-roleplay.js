@@ -161,6 +161,14 @@
       return out;
     } catch (e) { return tex; }
   }
+  function freeModelSource(obj) {
+    // after merging, the parsed GLB's own geometry is released so nothing
+    // keeps a second copy of the model's vertex memory beside the merged mesh
+    obj.traverse(function (o) {
+      if (!o.isMesh) return;
+      if (o.geometry && o.geometry.dispose) { try { o.geometry.dispose(); } catch (e) {} }
+    });
+  }
   function smallModelMaps(obj) {
     const seen = new Set();
     obj.traverse(function (o) {
@@ -3802,23 +3810,8 @@
           };
         });
         const groups = mergeModelParts(obj, placements);
-        groups.forEach(function (g) {
-          const geo = new THREE.BufferGeometry();
-          geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
-          geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3));
-          if (g.u.length === g.v * 2) geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2));
-          geo.setIndex(g.i);
-          geo.computeBoundingSphere();
-          const mat = g.mat.clone ? g.mat.clone() : g.mat;
-          mat.vertexColors = false;
-          mat.fog = true;
-          if (mat.map) mat.map.anisotropy = 4;
-          const mesh = new THREE.Mesh(geo, mat);
-          mesh.name = 'nyc-model-' + s.name;
-          R.root.add(mesh);
-        });
-        // the models replace the clay placeholder at their own spots: they sit
-        // in the same place, the clay one stays as the far-away fallback
+        addGroupMeshes(R.root, groups, 'nyc-model-' + s.name);
+        freeModelSource(obj);
       }, undefined, function () {});
     });
   }
@@ -3893,6 +3886,7 @@
         });
         const groups = mergeModelParts(obj, placements);
         addGroupMeshes(R.root, groups, 'nyc-building-model-' + name);
+        freeModelSource(obj);
       }, undefined, function () {});
     });
   }
