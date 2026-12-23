@@ -2316,6 +2316,17 @@
         const crx = -pdir.z, crz = pdir.x;
         const cwHalf = 1.3, cwW = cwHalf * 2;
         const E0 = { x: S0.x + pdir.x * span, z: S0.z + pdir.z * span };
+        // keep the corridor roof under the street above it: the terrain slopes,
+        // so each piece's ceiling follows the lowest street over its footprint
+        let minSurf = 999;
+        for (let ss = 0; ss <= span + 0.1; ss += 1.4) {
+          for (const lv of [-1.75, 0, 1.75]) {
+            const qx = S0.x + pdir.x * ss + crx * lv, qz = S0.z + pdir.z * ss + crz * lv;
+            const sy = NY.surfaceY ? NY.surfaceY(qx, qz) : st.streetY;
+            if (sy < minSurf) minSurf = sy;
+          }
+        }
+        const cY = Math.max(mezzY + 2.15, Math.min(ceilY, minSurf - 0.34));
         Bx(cwW + 0.5, 0.3, span + 0.06, mid.x, mezzY - 0.3, mid.z, yawC, col(0x77736b));
         const f1 = { x: S0.x + crx * -cwHalf, z: S0.z + crz * -cwHalf };
         const f2 = { x: S0.x + crx * cwHalf, z: S0.z + crz * cwHalf };
@@ -2326,13 +2337,13 @@
           [f3.x, mezzY + 0.012 + yOff, f3.z], [f4.x, mezzY + 0.012 + yOff, f4.z]
         ], [1, 1, 1], 1.6);
         addFloor(mid.x, mid.z, pdir.x, pdir.z, cwHalf - 0.04, span / 2, mezzY + yOff, 'corridor');
-        Bx(cwW + 0.5, 0.16, span + 0.06, mid.x, ceilY + 0.02 + yOff, mid.z, yawC, col(0xbdb8aa));
-        addCeil(mid.x, mid.z, pdir.x, pdir.z, cwHalf, span / 2, ceilY + 0.02 + yOff, 'corridor');
+        Bx(cwW + 0.5, 0.16, span + 0.06, mid.x, cY, mid.z, yawC, col(0xbdb8aa));
+        addCeil(mid.x, mid.z, pdir.x, pdir.z, cwHalf, span / 2, cY, 'corridor');
         for (let s = 1.5; s < span - 1; s += 6) {
           const lp = { x: S0.x + pdir.x * s, z: S0.z + pdir.z * s };
-          Bx(0.2, 0.05, 1.4, lp.x, ceilY - 0.04, lp.z, yawC, [1, 0.97, 0.86], K.G);
+          Bx(0.2, 0.05, 1.4, lp.x, cY - 0.05, lp.z, yawC, [1, 0.97, 0.86], K.G);
         }
-        pieces.push({ S: S0, E: E0, dir: pdir, perp: { x: crx, z: crz }, len: span, yaw: yawC });
+        pieces.push({ S: S0, E: E0, dir: pdir, perp: { x: crx, z: crz }, len: span, yaw: yawC, cY: cY });
         S.corridors.push({ st: st, x: mid.x, z: mid.z, fx: pdir.x, fz: pdir.z, rx: crx, rz: crz, hw: cwHalf, hl: span / 2, y: mezzY });
       }
     }
@@ -2346,11 +2357,11 @@
           if (b - a < 0.18) return;
           const am = (a + b) / 2;
           const wc = { x: pc.S.x + pc.dir.x * am + pc.perp.x * lat, z: pc.S.z + pc.dir.z * am + pc.perp.z * lat };
-          Bx(0.22, (ceilY - mezzY) + 0.4, b - a, wc.x, mezzY - 0.2, wc.z, pc.yaw, col(0x8d8a82));
-          addBoxCol(wc.x, wc.z, pc.dir.x, pc.dir.z, 0.12, (b - a) / 2, mezzY - 0.2, ceilY + 0.12, 'corridorwall');
+          Bx(0.22, (pc.cY - mezzY) + 0.4, b - a, wc.x, mezzY - 0.2, wc.z, pc.yaw, col(0x8d8a82));
+          addBoxCol(wc.x, wc.z, pc.dir.x, pc.dir.z, 0.12, (b - a) / 2, mezzY - 0.2, pc.cY + 0.12, 'corridorwall');
           const i0 = { x: pc.S.x + pc.dir.x * a + pc.perp.x * side * 1.3, z: pc.S.z + pc.dir.z * a + pc.perp.z * side * 1.3 };
           const i1 = { x: pc.S.x + pc.dir.x * b + pc.perp.x * side * 1.3, z: pc.S.z + pc.dir.z * b + pc.perp.z * side * 1.3 };
-          K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, ceilY, 2.0, -pc.perp.x * side, -pc.perp.z * side, [1, 1, 1]);
+          K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, pc.cY, 2.0, -pc.perp.x * side, -pc.perp.z * side, [1, 1, 1]);
         };
         for (let s = 0; s < pc.len - 0.01; s += step) {
           const sm = s + Math.min(step, pc.len - s) / 2;
