@@ -2041,13 +2041,23 @@
       const u = dx * r.fx + dz * r.fz, v = dx * r.rx + dz * r.rz;
       return Math.abs(u) <= r.hl && Math.abs(v) <= r.hw;
     }
-    const ceilingHoles = [];
+    const ceilingHoles = [], mezzCeilHoles = [];
     for (let i = 0; i < st.entrances.length; i++) {
       const ent = st.entrances[i];
       if (ent.type !== 'Stair') continue;
       // the stair's footprint at the mezz ceiling is near its mouth (hole)
       const tx = ent.x + ent.dx * 2.4, tz = ent.z + ent.dz * 2.4;
       ceilingHoles.push({ x: tx, z: tz, fx: ent.dx, fz: ent.dz, rx: -ent.dz, rz: ent.dx, hl: 4.4, hw: 2.3 });
+      // the same opening in the hall's own frame for the analytic ceiling
+      let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+      for (const du of [-4.4, 4.4]) for (const dv of [-2.3, 2.3]) {
+        const qx = tx + ent.dx * du + (-ent.dz) * dv, qz = tz + ent.dz * du + ent.dx * dv;
+        const qu = (qx - hc.x) * st.fx + (qz - hc.z) * st.fz;
+        const qv = (qx - hc.x) * st.rx + (qz - hc.z) * st.rz;
+        if (qu < a0) a0 = qu; if (qu > a1) a1 = qu;
+        if (qv < b0) b0 = qv; if (qv > b1) b1 = qv;
+      }
+      mezzCeilHoles.push({ u0: a0, u1: a1, v0: b0, v1: b1 });
       // record stair bottom for the turnstile row (computed for real drop)
       const topY = NY.surfaceY ? NY.surfaceY(ent.x, ent.z) : st.streetY;
       const drop = Math.max(0.5, topY - mezzY);
@@ -2083,7 +2093,7 @@
         }
       }
     }
-    addCeil(hc.x, hc.z, st.fx, st.fz, halfW, halfL, ceilY, 'mezz');
+    addCeilWithHoles(hc.x, hc.z, st.fx, st.fz, halfW, halfL, ceilY, mezzCeilHoles, 'mezz');
     S.halls.push({ x: hc.x, z: hc.z, fx: st.fx, fz: st.fz, rx: st.rx, rz: st.rz,
       hw: halfW, hl: halfL, y: mezzY, holes: floorHoles });
     // hall perimeter with tile inner faces

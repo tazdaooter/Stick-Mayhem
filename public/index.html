@@ -2105,7 +2105,7 @@
 <script src="rp-phone.js?v=18"></script>
 <script src="rp-cars.js?v=9"></script>
 <script src="rp-life.js?v=6"></script>
-<script src="rp-subway.js?v=20"></script>
+<script src="rp-subway.js?v=21"></script>
 <script>
 
 let audioCtx = null;
@@ -29488,8 +29488,8 @@ function updatePerspectiveCamera(dt) {
     }
     if (!found) {
       const shortSides = [0, -wantSide * 0.5, wantSide * 0.5];
-      for (let k = 0; k < 12 && seatDist > 0.32; k++) {
-        seatDist = Math.max(0.32, seatDist - 0.28);
+      for (let k = 0; k < 16 && seatDist > 0.2; k++) {
+        seatDist = Math.max(0.2, seatDist - 0.26);
         for (let i = 0; i < shortSides.length; i++) {
           if (clearAt(seatDist, shortSides[i])) { seatSide = shortSides[i]; found = true; break; }
         }
