@@ -1611,7 +1611,7 @@
         const ya = a >= 0 ? ys[a] : BASE, yb = b < n ? ys[b] : BASE;
         for (let k = i; k < b; k++) {
           const t = (k - a) / (b - a);
-          ys[k] = lerp(ya, yb, t) + Math.sin(t * Math.PI) * (lift || 1.1);
+          ys[k] = lerp(ya, yb, t) + Math.sin(t * Math.PI) * (typeof lift === 'number' ? lift : 1.1);
         }
         i = b;
       }
@@ -1717,14 +1717,15 @@
             dx3 /= l3; dz3 /= l3;
             const nx3 = dz3, nz3 = -dx3;
             const t3 = (k3 - aI + 0.5) / spanB;
-            const yc3 = lerp(yA2, yB2, t3) + Math.sin(t3 * Math.PI) * 1.4;
+            const yc3 = lerp(yA2, yB2, t3);
             const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
             const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
             for (let s3 = -1; s3 <= 1; s3 += 2) {
               const ex3 = mx3 + nx3 * halfB * s3, ez3 = mz3 + nz3 * halfB * s3;
               sbEdge.box(G.plain, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
               sbEdge.box(G.plain, ex3, yc3 - 0.06, ez3, l3 + 0.12, 1.0, 0.22, yaw3, parapetC);
-              R.props.push({ x: ex3, z: ez3, hw: l3 / 2, hd: 0.16, yaw: yaw3 });
+              // the parapets are the bridge's own edge: no collider boxes, so
+              // she walks the whole deck and the street under the ends freely
             }
           }
           bI = bJ > bI ? bJ : bI + 1;
@@ -1733,7 +1734,9 @@
       // every real street is drawn: a piece whose centreline lies over the
       // water is a real bridge span (3rd Ave, Willis Ave, RFK, the Harlem
       // River Drive ramp), and the ribbon lifts it into a walkable deck
-      ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 1.4, 7.0);
+      // a bridge span is flat smooth pavement from bank to bank (no hump):
+      // the deck is the street's own surface carried straight over the water
+      ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 0, 7.0);
       // the street's own parts that are not inside another street's road:
       // sidewalks and paint stop at every junction (no kerb strip across a
       // crossing street), and end with a kerb ramp down to the asphalt
@@ -1744,7 +1747,7 @@
       const walkProfSt = [[-0.5, -0.06], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.02],
         [rr, 0.02], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, -0.06]];
       for (let ri = 0; ri < runs.length; ri++) {
-        if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 1.4, 3.0, true);
+        if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 0, 3.0, true);
       }
       // painted road markings: yellow centre line on every street, white
       // parking-lane lines on the avenues. Each line sits on the crown of the
@@ -3339,8 +3342,8 @@
         const n = br.n || 1;
         const f = Math.min(n - 1e-6, Math.max(0, t * n));
         const k0 = Math.floor(f), kf = f - k0;
-        const h0 = lerp(br.yA, br.yB, k0 / n) + Math.sin((k0 / n) * Math.PI) * 1.4;
-        const h1 = lerp(br.yA, br.yB, (k0 + 1) / n) + Math.sin(((k0 + 1) / n) * Math.PI) * 1.4;
+        const h0 = lerp(br.yA, br.yB, k0 / n);
+        const h1 = lerp(br.yA, br.yB, (k0 + 1) / n);
         const ys = lerp(h0, h1, kf);
         // the deck's road and sidewalk exactly as the two ribbons draw them
         const top = off <= br.rh ? 0.04 + roadProfileH(off / br.rh)
