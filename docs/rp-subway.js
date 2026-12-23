@@ -817,7 +817,7 @@
     // that height can be stood on, and nothing far below it while on the
     // street (so walking over a station never snaps her underground).
     // 0.05-style placement probes count as a street probe too.
-    const streetProbe = !strict && (!known || (feetY >= 0 && feetY < 0.25 && surface - feetY > 2.0));
+    const streetProbe = !strict && (!known || feetY === 0.05 || feetY === 0.8);
     const lo = streetProbe ? surface - 0.25 : feetY - (strict ? 1.5 : 4.5);
     const hi = streetProbe ? surface + 0.45 : feetY + (strict ? 1.1 : 0.45);
     for (let i = 0; i < S.floors.length; i++) {
@@ -1293,7 +1293,9 @@
       if (st.id === '125') alongC = clamp(alongC, 14, 34);
       else if (st.id === '3av138') alongC = clamp(alongC, -12, 12);
       st.hallAlong = alongC;
-      st.coreTopA = st.id === '125' ? alongC + 16.4 : alongC + 11.2;
+      if (st.id === '125') { st.coreTopA = alongC + 16.4; st.coreDnA = alongC - 6.0; }
+      else if (st.id === '3av138') { st.coreTopA = alongC + 11.2; }
+      else st.coreTopA = alongC;
     });
     S.tailLen = tailLen;
     // station groups + geometry
@@ -1476,28 +1478,26 @@
       }
     }
   }
-  function stationCeilingWithHole(st, y, halfW, alongLen, holeA, holeB, holeLat) {
+  function stationCeilingWithHoles(st, y, halfW, alongLen, holes) {
     const yaw = Math.atan2(st.fx, st.fz);
-    const c = W(st, 0, 0);
     const colC = col(0x5e5d58);
-    const hl = holeLat === undefined ? 1.9 : holeLat;
-    const a0 = -alongLen / 2, a1 = alongLen / 2;
-    const segs = [[a0, Math.max(a0, holeA)], [Math.min(a1, holeB), a1]];
-    for (let i = 0; i < segs.length; i++) {
-      const s0 = segs[i][0], s1 = segs[i][1];
-      if (s1 - s0 < 0.2) continue;
-      const p = W(st, 0, (s0 + s1) / 2);
-      Bx(halfW * 2, 0.28, s1 - s0, p.x, y, p.z, yaw, colC);
+    const cell = 2.6;
+    const nx = Math.ceil(alongLen / cell), nv = Math.ceil(halfW * 2 / cell);
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iv = 0; iv < nv; iv++) {
+        const u = -alongLen / 2 + (ix + 0.5) * cell;
+        const v = -halfW + (iv + 0.5) * cell;
+        let skip = false;
+        for (let h = 0; h < holes.length; h++) {
+          const hh = holes[h];
+          if (u >= hh.u0 && u <= hh.u1 && v >= hh.v0 && v <= hh.v1) { skip = true; break; }
+        }
+        if (skip) continue;
+        const p = W(st, v, u);
+        Bx(Math.min(cell, halfW * 2 - (iv * cell)), 0.28, Math.min(cell, alongLen - ix * cell), p.x, y, p.z, yaw, colC);
+      }
     }
-    // side strips beside the opening
-    for (const side of [-1, 1]) {
-      const w = halfW - hl;
-      if (w < 0.1) continue;
-      const p = W(st, side * (hl + w / 2), (Math.max(a0, holeA) + Math.min(a1, holeB)) / 2);
-      const len = Math.min(a1, holeB) - Math.max(a0, holeA);
-      if (len < 0.2) continue;
-      Bx(w, 0.28, len, p.x, y, p.z, yaw, colC);
-    }
+    const c = W(st, 0, 0);
     addCeil(c.x, c.z, st.fx, st.fz, halfW, alongLen / 2, y, 'station');
   }
   function stationCeiling(st, y, halfW, alongLen, color) {
@@ -1616,9 +1616,42 @@
     Bx(halfW * 2, 0.3, alongLen, c0.x, floorY - 0.3, c0.z, yaw, col(0x2a2c2e));
     // upper-level track slab (also the lower-level ceiling)
     Bx(halfW * 2 - 0.4, 0.32, alongLen, c0.x, ceilL, c0.z, yaw, col(0x55534d));
-    // island platform slabs on both levels
-    platformSlab(st, 0, 3.6, platU, st.platLen, [1, 1, 1],
-      [{ lat: -1.8, openDir: 'nb' }, { lat: 1.8, openDir: null }]);
+    // island platforms: upper level has the stairwell opening for the lower
+    // core stair, so the two levels stay stacked and both stairs really work
+    const lowerDrop = st.mezzY - platL;
+    const lowerPlan = 1.0 + Math.max(2, Math.ceil(lowerDrop / 0.185)) * 0.29;
+    const hu0 = st.coreDnA - lowerPlan - 0.35, hu1 = st.coreDnA + 0.15;
+    const hv0 = 0.03, hv1 = 1.56;
+    function upPiece(u0, u1, v0, v1, edge0, edge1) {
+      const len = u1 - u0, wid = v1 - v0;
+      if (len < 0.15 || wid < 0.15) return;
+      const latC = (v0 + v1) / 2, uC = (u0 + u1) / 2;
+      const c = W(st, latC, uC);
+      addFloor(c.x, c.z, st.fx, st.fz, wid / 2 - 0.02, len / 2 - 0.02, platU, 'platform');
+      Bx(wid, 0.36, len, c.x, platU - 0.36, c.z, yaw, col(0x77736b));
+      const p1 = W(st, v0, u0), p2 = W(st, v1, u0), p3 = W(st, v1, u1), p4 = W(st, v0, u1);
+      hQuad(K.T, [[p1.x, platU + 0.007, p1.z], [p2.x, platU + 0.007, p2.z],
+        [p3.x, platU + 0.007, p3.z], [p4.x, platU + 0.007, p4.z]], [1, 1, 1], 1.5);
+      if (edge0) {
+        const ep = W(st, -1.8 + 0.24, uC);
+        Bx(0.46, 0.03, len - 0.1, ep.x, platU + 0.008, ep.z, yaw, col(0xd9aa2c));
+      }
+      if (edge1) {
+        const ep = W(st, 1.8 - 0.24, uC);
+        Bx(0.46, 0.03, len - 0.1, ep.x, platU + 0.008, ep.z, yaw, col(0xd9aa2c));
+      }
+    }
+    upPiece(-st.platLen / 2, hu0, -1.8, 1.8, true, true);
+    upPiece(hu1, st.platLen / 2, -1.8, 1.8, true, true);
+    upPiece(hu0, hu1, -1.8, hv0, true, false);
+    upPiece(hu0, hu1, hv1, 1.8, false, false);
+    {
+      const e0 = W(st, -1.8, 0), e1 = W(st, 1.8, 0);
+      S.edges.push({ x: e0.x, z: e0.z, fx: st.fx, fz: st.fz, rx: -st.fz, rz: st.fx,
+        hl: st.platLen / 2 - 0.3, y: platU, stId: st.id, dir: 'nb' });
+      S.edges.push({ x: e1.x, z: e1.z, fx: st.fx, fz: st.fz, rx: -st.fz, rz: st.fx,
+        hl: st.platLen / 2 - 0.3, y: platU, stId: st.id, dir: 'none' });
+    }
     platformSlab(st, 0, 3.6, platL, st.platLen, [1, 1, 1],
       [{ lat: 1.8, openDir: 'sb' }, { lat: -1.8, openDir: null }]);
     // four tracks: upper local -3.3 (nb), upper express +3.3; lower local +3.3 (sb), lower express -3.3
@@ -1626,9 +1659,11 @@
     trackStraight(st, 3.3, railU, -alongLen / 2, alongLen / 2, 4.55);
     trackStraight(st, 3.3, railL, -alongLen / 2, alongLen / 2, 4.55);
     trackStraight(st, -3.3, railL, -alongLen / 2, alongLen / 2, -4.55);
-    // upper ceiling (with the stair core opening through it), lights on both levels
-    stationCeilingWithHole(st, ceilU, halfW, alongLen,
-      st.coreTopA - 6.0, st.coreTopA + 0.7, 1.95);
+    // upper ceiling (with openings where the stair cores pass through it)
+    stationCeilingWithHoles(st, ceilU, halfW, alongLen, [
+      { u0: st.coreTopA - 8.0, u1: st.coreTopA - 1.0, v0: -2.15, v1: 0.45 },
+      { u0: st.coreDnA - 8.0, u1: st.coreDnA - 1.0, v0: -0.35, v1: 2.25 }
+    ]);
     addCeil(c0.x, c0.z, st.fx, st.fz, halfW, alongLen / 2, ceilL, 'station-lower');
     lightsAlong(st, [0], ceilU - 0.18, 8, [1, 0.97, 0.86]);
     // lower level lights hanging from the upper slab
@@ -1639,20 +1674,28 @@
     // station name mosaics and direction signs
     stationNames(st, 1, [1, -1], platU, ceilU, [-60, -36, -12, 12, 36, 60]);
     stationNames(st, 1, [1, -1], platL, ceilL, [-60, -36, -12, 12, 36, 60]);
-    hangingSigns(st, 'nb', 6, 0, platU, [-48, -6, 46]);
-    hangingSigns(st, 'sb', 7, 0, platL, [-48, -6, 46]);
-    // columns along both platforms
-    for (let a = -66; a <= 66; a += 12) {
-      if (a > 20 && a < 44) continue;   // the stair core
-      columnAt(st, -1.1, a, platU, ceilU);
-      columnAt(st, 1.1, a, platU, ceilU);
-      columnAt(st, -1.1, a, platL, ceilL);
-      columnAt(st, 1.1, a, platL, ceilL);
+    hangingSigns(st, 'nb', 6, 0, platU, [-48, -10, 58]);
+    hangingSigns(st, 'sb', 7, 0, platL, [-48, -10, 58]);
+    // columns along both platforms, clear of the stairwell openings
+    function inCoreZone(a, lat, level) {
+      if (level === 0) {
+        if (a > st.coreTopA - 11.5 && a < st.coreTopA + 0.3 && lat > -1.9 && lat < 0.05) return true;
+        if (a > hu0 - 0.2 && a < hu1 + 0.2 && lat > 0.0 && lat < 1.85) return true;
+      } else {
+        if (a > hu0 - 0.2 && a < hu1 + 0.2 && lat > -0.05 && lat < 1.85) return true;
+      }
+      return false;
     }
-    benchAt(st, -1.2, -20, platU, 0);
-    benchAt(st, 1.2, 8, platU, 0);
-    benchAt(st, -1.2, -20, platL, 0);
-    benchAt(st, 1.2, 8, platL, 0);
+    for (let a = -66; a <= 66; a += 12) {
+      if (!inCoreZone(a, -1.1, 0)) columnAt(st, -1.1, a, platU, ceilU);
+      if (!inCoreZone(a, 1.1, 0)) columnAt(st, 1.1, a, platU, ceilU);
+      if (!inCoreZone(a, -1.1, 1)) columnAt(st, -1.1, a, platL, ceilL);
+      if (!inCoreZone(a, 1.1, 1)) columnAt(st, 1.1, a, platL, ceilL);
+    }
+    benchAt(st, -1.2, -30, platU, 0);
+    benchAt(st, 1.2, -12, platU, 0);
+    benchAt(st, -1.2, -18, platL, 0);
+    benchAt(st, 1.2, -42, platL, 0);
     // help point kiosks
     for (const lv of [[platU, -1.3], [platL, 1.3]]) {
       const hp = W(st, lv[1], -2);
@@ -1692,9 +1735,10 @@
     const buf = W(st, 0, -20.6);
     Bx(2.0, 1.1, 0.4, buf.x, railY - 0.1, buf.z, yaw, col(0x2c2e30));
     Bx(2.2, 0.2, 0.2, buf.x, railY + 0.8, buf.z, yaw, col(0xd8b43c));
-    // ceiling (with the stair core opening), beams, lights
-    stationCeilingWithHole(st, ceilY, halfW, alongLen,
-      st.coreTopA - 6.0, st.coreTopA + 0.7, 3.85);
+    // ceiling (with openings where the stair cores pass through it), beams, lights
+    stationCeilingWithHoles(st, ceilY, halfW, alongLen, [
+      { u0: st.coreTopA - 7.5, u1: st.coreTopA - 0.5, v0: -4.0, v1: 4.0 }
+    ]);
     for (let a = -70; a <= 70; a += 8) {
       const p = W(st, 0, a);
       Bx(halfW * 2 - 1.0, 0.22, 0.3, p.x, ceilY - 0.22, p.z, yaw, col(0x4c4b47));
@@ -1749,24 +1793,36 @@
     const yaw = Math.atan2(st.fx, st.fz);
     const ceilY = mezzY + mh;
     // floor + ceiling grids with holes for the stair shafts
-    const holes = [];
-    // the core stair opening in the mezz floor + ceiling
-    let coreA = 0, coreB = 0, coreLat = [];
-    // the stairwell opening in the concourse floor runs the whole length of
-    // the stairs below it, so the stairs are open to the hall all the way down
-    if (st.id === '125') { coreA = coreTopA - 19.8; coreB = coreTopA; }
-    else { coreA = coreTopA - 8.8; coreB = coreTopA; }
-    coreLat = [-1.8, 1.8];
-    const coreLatHalf = st.id === '125' ? 1.9 : 3.9;
-    holes.push({ x: st.x + st.fx * ((coreA + coreB) / 2), z: st.z + st.fz * ((coreA + coreB) / 2),
-      fx: st.fx, fz: st.fz, rx: st.rx, rz: st.rz, hl: (coreB - coreA) / 2, hw: coreLatHalf, tag: 'core' });
+    const floorHoles = [];
+    function addFloorHole(topA, drop, latC, halfWid) {
+      const n = Math.max(2, Math.ceil(drop / 0.185));
+      const plan = 1.0 + n * 0.29;
+      const u0 = topA - plan - 0.3, u1 = topA + 0.15;
+      const cAlong = (u0 + u1) / 2, hLen = (u1 - u0) / 2;
+      const p = W(st, latC, cAlong);
+      floorHoles.push({ x: p.x, z: p.z, fx: st.fx, fz: st.fz, rx: st.rx, rz: st.rz, hl: hLen, hw: halfWid });
+      // guard colliders round the opening, the top mouth stays open
+      for (const side of [-1, 1]) {
+        const q = W(st, latC + side * halfWid, cAlong);
+        addBoxCol(q.x, q.z, st.fx, st.fz, 0.1, hLen + 0.1, mezzY, mezzY + 1.05, 'stairhole');
+      }
+      const back = W(st, latC, topA - plan - 0.15);
+      addBoxCol(back.x, back.z, st.rx, st.rz, halfWid, 0.12, mezzY, mezzY + 1.05, 'stairhole');
+    }
+    if (st.id === '125') {
+      addFloorHole(st.coreTopA, mezzY - st.platU, -0.88, 1.05);
+      addFloorHole(st.coreDnA, mezzY - st.platL, 0.88, 1.05);
+    } else {
+      addFloorHole(st.coreTopA, mezzY - st.platY, -2.85, 0.9);
+      addFloorHole(st.coreTopA, mezzY - st.platY, 2.85, 0.9);
+    }
     // entrance stair shaft holes in the mezz ceiling around each mouth
     function holeInRect(x, z, r) {
       const dx = x - r.x, dz = z - r.z;
       const u = dx * r.fx + dz * r.fz, v = dx * r.rx + dz * r.rz;
       return Math.abs(u) <= r.hl && Math.abs(v) <= r.hw;
     }
-    const ceilingHoles = holes.slice();
+    const ceilingHoles = [];
     for (let i = 0; i < st.entrances.length; i++) {
       const ent = st.entrances[i];
       if (ent.type !== 'Stair') continue;
@@ -1779,8 +1835,8 @@
       const n = Math.ceil(drop / 0.185), planLen = 1.0 + n * 0.29;
       ent._bottom = { x: ent.x + ent.dx * planLen, z: ent.z + ent.dz * planLen, dx: ent.dx, dz: ent.dz };
     }
-    // grid floor (tile) + solid slabs, skipping the core stair hole
-    const cell = 2.3;
+    // grid floor (tile) + solid slabs, skipping the stairwell openings
+    const cell = 1.6;
     const nx = Math.ceil(hallLen / cell), nz = Math.ceil(hallLen / cell);
     const colW = Math.ceil(halfW * 2 / cell);
     const x0 = -halfL, z0 = -halfW;
@@ -1789,10 +1845,12 @@
         const lu = x0 + (ix + 0.5) * cell, lv = z0 + (iz + 0.5) * cell;
         const px = hc.x + st.fx * lu + st.rx * lv, pz = hc.z + st.fz * lu + st.rz * lv;
         let skipF = false, skipC = false;
-        for (let h = 0; h < holes.length; h++) if (holeInRect(px, pz, holes[h])) skipF = true;
+        for (let h = 0; h < floorHoles.length; h++) if (holeInRect(px, pz, floorHoles[h])) skipF = true;
         for (let h = 0; h < ceilingHoles.length; h++) if (holeInRect(px, pz, ceilingHoles[h])) skipC = true;
         if (!skipF) {
+          const cw = Math.min(cell, halfW - (iz + 0.5) * cell + cell / 2);
           Bx(cell, 0.3, cell, px, mezzY - 0.3, pz, yaw, col(0x77736b));
+          addFloor(px, pz, st.fx, st.fz, cell / 2 - 0.03, cell / 2 - 0.03, mezzY, 'mezz');
           // tiled floor cell
           const p1 = { x: px - st.fx * cell / 2 - st.rx * cell / 2, z: pz - st.fz * cell / 2 - st.rz * cell / 2 };
           const p2 = { x: px - st.fx * cell / 2 + st.rx * cell / 2, z: pz - st.fz * cell / 2 + st.rz * cell / 2 };
@@ -1806,22 +1864,6 @@
           if ((ix + iz) % 4 === 0) Bx(0.2, 0.05, 1.4, px, ceilY - 0.05, pz, yaw, [1, 0.97, 0.86], K.G);
         }
       }
-    }
-    // floor support around the core stair opening (the opening itself has no
-    // mezzanine floor, so the stairs really descend through it)
-    {
-      const hu0 = coreA - alongC, hu1 = coreB - alongC;
-      function mezzFloorPiece(u0, u1, v0, v1) {
-        const len = u1 - u0, wid = v1 - v0;
-        if (len < 0.15 || wid < 0.15) return;
-        const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
-        const p = { x: hc.x + st.fx * cu + st.rx * cv, z: hc.z + st.fz * cu + st.rz * cv };
-        addFloor(p.x, p.z, st.fx, st.fz, wid / 2 - 0.03, len / 2 - 0.03, mezzY, 'mezz');
-      }
-      mezzFloorPiece(-halfL, hu0, -halfW, halfW);
-      mezzFloorPiece(hu1, halfL, -halfW, halfW);
-      mezzFloorPiece(hu0, hu1, -halfW, -coreLatHalf);
-      mezzFloorPiece(hu0, hu1, coreLatHalf, halfW);
     }
     addCeil(hc.x, hc.z, st.fx, st.fz, halfW, halfL, ceilY, 'mezz');
     // hall perimeter with tile inner faces
@@ -1867,13 +1909,12 @@
     }
     // stairs down to the platforms (and the 125 St escalator core)
     if (st.id === '125') {
-      const topA = coreTopA;
+      const upA = st.coreTopA, dnA = st.coreDnA;
       const upperDrop = mezzY - st.platU, lowerDrop = mezzY - st.platL;
-      buildCoreStair(st, -0.88, topA, upperDrop, st.platU, 1.4, -1);
-      buildCoreStair(st, 0.88, topA, lowerDrop, st.platL, 1.4, -1);
-      // escalator visual alongside the upper stair? keep the two stairs
+      buildCoreStair(st, -0.88, upA, upperDrop, st.platU, 1.5, -1);
+      buildCoreStair(st, 0.88, dnA, lowerDrop, st.platL, 1.5, -1);
       // signs over the stair core mouths (facing the concourse)
-      const su = W(st, -0.88, topA + 0.45), sd = W(st, 0.88, topA + 0.45);
+      const su = W(st, -0.88, upA + 0.45), sd = W(st, 0.88, dnA + 0.45);
       signQuad(K.SG, su.x, mezzY + 2.35, su.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 6);
       signQuad(K.SG, sd.x, mezzY + 2.35, sd.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 7);
       // transfer + exit + elevator signs on the hall
@@ -1887,8 +1928,8 @@
     } else {
       const topA = coreTopA;
       const drop = mezzY - st.platY;
-      buildCoreStair(st, -2.85, topA, drop, st.platY, 1.3, -1);
-      buildCoreStair(st, 2.85, topA, drop, st.platY, 1.3, -1);
+      buildCoreStair(st, -2.85, topA, drop, st.platY, 1.1, -1);
+      buildCoreStair(st, 2.85, topA, drop, st.platY, 1.1, -1);
       const su = W(st, -2.85, topA + 0.45), sd = W(st, 2.85, topA + 0.45);
       signQuad(K.SG, su.x, mezzY + 2.35, su.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 4);
       signQuad(K.SG, sd.x, mezzY + 2.35, sd.z, 1.35, 0.4, Math.atan2(st.fx, st.fz), 5);
