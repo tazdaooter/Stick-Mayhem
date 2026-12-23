@@ -4620,10 +4620,10 @@
     let qi = 0;
     function nextTask() {
       if (qi >= tasks.length) return;
-      if (!R.active || !R.root) return;
+      if (!R.root) return;
       const task = tasks[qi++];
       const onGltf = function (gltf) {
-        if (R.active && R.root) {
+        if (R.root) {
           const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
           if (obj) {
             if (task.big) onBigModel(obj, task.big);
