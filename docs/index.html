@@ -2105,7 +2105,7 @@
 <script src="rp-phone.js?v=18"></script>
 <script src="rp-cars.js?v=9"></script>
 <script src="rp-life.js?v=6"></script>
-<script src="rp-subway.js?v=17"></script>
+<script src="rp-subway.js?v=18"></script>
 <script>
 
 let audioCtx = null;
@@ -29449,13 +29449,15 @@ function updatePerspectiveCamera(dt) {
   // the arm: step back from her head to the seat and stop at the first wall
   let dist = wantDist;
   const steps = 8;
+  const subwayCamBlocked = function (cx, cy, cz) {
+    return typeof RPSubway !== 'undefined' && RPSubway.cameraBlocked ? RPSubway.cameraBlocked(cx, cz, cy) : false;
+  };
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     tpsPoint.lerpVectors(head.position, tpsDesired, t);
     const feet = tpsPoint.y - 0.9;
-    if (blocksPointAt(tpsPoint.x, tpsPoint.z, feet, tpsPoint.y + 0.25, 0.26) ||
-        (typeof RPSubway !== 'undefined' && RPSubway.cameraBlocked &&
-          RPSubway.cameraBlocked(tpsPoint.x, tpsPoint.z, tpsPoint.y))) {
+    if (subwayCamBlocked(tpsPoint.x, tpsPoint.y, tpsPoint.z) ||
+        (!seatUnderground && blocksPointAt(tpsPoint.x, tpsPoint.z, feet, tpsPoint.y + 0.25, 0.26))) {
       dist = Math.max(0.35, wantDist * ((i - 1) / steps));
       break;
     }
@@ -29475,8 +29477,8 @@ function updatePerspectiveCamera(dt) {
     const clearAt = function (dd, ss) {
       const cx = px + sy * dd + cy * ss;
       const cz = pz + cy * dd - sy * ss;
-      if (blocksPointAt(cx, cz, seatY - 0.9, seatY + 0.25, 0.3)) return false;
       if (RPSubway.cameraBlocked && RPSubway.cameraBlocked(cx, cz, seatY)) return false;
+      if (!seatUnderground && blocksPointAt(cx, cz, seatY - 0.9, seatY + 0.25, 0.3)) return false;
       return true;
     };
     let found = false;
