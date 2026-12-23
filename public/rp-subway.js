@@ -2086,7 +2086,9 @@
     }
     // entrance stairs that land outside the hall (3 Av-138 St's real exits sit
     // far out along the streets) get an enclosed corridor each, so every street
-    // stair is really joined to the mezzanine — floor, walls, ceiling, lights
+    // stair is really joined to the mezzanine — floor, walls, ceiling, lights.
+    // Corridors that cross share an open junction: their side walls are cut
+    // away where another corridor passes through.
     const hallOpenings = { sideP: [], sideN: [], endP: [], endN: [] };
     const connectors = [];
     function localOf(pt) {
@@ -2133,44 +2135,80 @@
       const lo = clamp(Math.min(a0, a1) - 0.28, -wallHalf, wallHalf);
       const hi = clamp(Math.max(a0, a1) + 0.28, -wallHalf, wallHalf);
       hallOpenings[face].push([lo, hi]);
-      connectors.push({ ent: ent, P0: P0, dir: dir, len: clen, tEnt: tEnt });
+      const wallS = clen * tEnt;
+      ent._corr = { P0: P0, dir: dir };
+      connectors.push({ ent: ent, P0: P0, dir: dir, len: clen, wallS: wallS });
     }
     for (let ci = 0; ci < connectors.length; ci++) {
       const cn = connectors[ci];
-      const P0 = cn.P0, dir = cn.dir, len = cn.len;
+      const P0 = cn.P0, dir = cn.dir;
       const yawC = Math.atan2(dir.x, dir.z);
       const crx = -dir.z, crz = dir.x;
       const cwHalf = 1.3, cwW = cwHalf * 2;
-      const s0 = -0.35, s1 = len + 0.1;
-      const midS = (s0 + s1) / 2, clen = s1 - s0;
+      const s0 = -0.35, s1 = cn.wallS + 0.75;
+      const midS = (s0 + s1) / 2, span = s1 - s0;
       const mid = { x: P0.x + dir.x * midS, z: P0.z + dir.z * midS };
       const fl = function (s, v) { return { x: P0.x + dir.x * s + crx * v, z: P0.z + dir.z * s + crz * v }; };
-      // floor slab + tiled top + walkable floor
-      Bx(cwW + 0.5, 0.3, clen + 0.1, mid.x, mezzY - 0.3, mid.z, yawC, col(0x77736b));
+      const yOff = ci * 0.0012;
+      // floor slab + tiled top + walkable floor (tiny per-corridor height so
+      // crossing floors/slabs never z-fight)
+      Bx(cwW + 0.5, 0.3, span + 0.1, mid.x, mezzY - 0.3, mid.z, yawC, col(0x77736b));
       const f1 = fl(s0, -cwHalf), f2 = fl(s0, cwHalf), f3 = fl(s1, cwHalf), f4 = fl(s1, -cwHalf);
       hQuad(K.T, [
-        [f1.x, mezzY + 0.011, f1.z], [f2.x, mezzY + 0.011, f2.z],
-        [f3.x, mezzY + 0.011, f3.z], [f4.x, mezzY + 0.011, f4.z]
+        [f1.x, mezzY + 0.012 + yOff, f1.z], [f2.x, mezzY + 0.012 + yOff, f2.z],
+        [f3.x, mezzY + 0.012 + yOff, f3.z], [f4.x, mezzY + 0.012 + yOff, f4.z]
       ], [1, 1, 1], 1.6);
-      addFloor(mid.x, mid.z, dir.x, dir.z, cwHalf - 0.04, clen / 2, mezzY, 'corridor');
+      addFloor(mid.x, mid.z, dir.x, dir.z, cwHalf - 0.04, span / 2, mezzY + yOff, 'corridor');
       // ceiling slab + lights + ceiling
-      Bx(cwW + 0.5, 0.16, clen + 0.1, mid.x, ceilY + 0.02, mid.z, yawC, col(0xbdb8aa));
-      addCeil(mid.x, mid.z, dir.x, dir.z, cwHalf, clen / 2, ceilY + 0.02, 'corridor');
-      for (let s = 2; s < clen - 1; s += 6) {
+      Bx(cwW + 0.5, 0.16, span + 0.1, mid.x, ceilY + 0.02 + yOff, mid.z, yawC, col(0xbdb8aa));
+      addCeil(mid.x, mid.z, dir.x, dir.z, cwHalf, span / 2, ceilY + 0.02 + yOff, 'corridor');
+      for (let s = 2; s < span - 1; s += 6) {
         const lp = fl(s0 + s, 0);
         Bx(0.2, 0.05, 1.4, lp.x, ceilY - 0.04, lp.z, yawC, [1, 0.97, 0.86], K.G);
       }
-      // side walls to just past the hall opening
-      const wallEnd = len * cn.tEnt + 0.35;
-      const wl = wallEnd - s0;
+      // side walls, segmented around junctions where another corridor crosses
+      const wallEnd = cn.wallS + 0.12;
       for (const side of [-1, 1]) {
-        const wc = fl((s0 + wallEnd) / 2, side * (cwHalf + 0.12));
-        Bx(0.22, (ceilY - mezzY) + 0.4, wl, wc.x, mezzY - 0.2, wc.z, yawC, col(0x8d8a82));
-        addBoxCol(wc.x, wc.z, dir.x, dir.z, 0.12, wl / 2, mezzY - 0.2, ceilY + 0.12, 'corridorwall');
-        const i0 = fl(s0, side * cwHalf), i1 = fl(wallEnd, side * cwHalf);
-        K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, ceilY, 2.0, -crx * side, -crz * side, [1, 1, 1]);
+        const lat = side * (cwHalf + 0.12);
+        const step = 0.25;
+        let runA = null;
+        const flush = function (a, b) {
+          if (b - a < 0.18) return;
+          const wc = fl((a + b) / 2, lat);
+          Bx(0.22, (ceilY - mezzY) + 0.4, b - a, wc.x, mezzY - 0.2, wc.z, yawC, col(0x8d8a82));
+          addBoxCol(wc.x, wc.z, dir.x, dir.z, 0.12, (b - a) / 2, mezzY - 0.2, ceilY + 0.12, 'corridorwall');
+          const i0 = fl(a, side * cwHalf), i1 = fl(b, side * cwHalf);
+          K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, ceilY, 2.0, -crx * side, -crz * side, [1, 1, 1]);
+        };
+        for (let s = s0; s < wallEnd - 0.01; s += step) {
+          const sm = s + Math.min(step, wallEnd - s) / 2;
+          const pt = fl(sm, lat);
+          let cut = false;
+          // inside another corridor's strip (junction), or already inside the hall
+          for (let oi = 0; oi < connectors.length && !cut; oi++) {
+            if (oi === ci) continue;
+            const o = connectors[oi];
+            const ox = pt.x - o.P0.x, oz = pt.z - o.P0.z;
+            const ou = ox * o.dir.x + oz * o.dir.z;
+            const ov = ox * (-o.dir.z) + oz * o.dir.x;
+            if (ou > -0.5 && ou < o.wallS + 0.85 && Math.abs(ov) < 1.3 + 0.3) cut = true;
+          }
+          if (!cut) {
+            const hl0 = localOf(pt);
+            if (Math.abs(hl0.u) < halfL - 0.02 && Math.abs(hl0.v) < halfW - 0.02) cut = true;
+          }
+          const segEnd = Math.min(wallEnd, s + step);
+          if (!cut) {
+            if (runA === null) runA = s;
+          } else if (runA !== null) {
+            flush(runA, s);
+            runA = null;
+          }
+          void segEnd;
+        }
+        if (runA !== null) flush(runA, wallEnd);
       }
-      S.corridors.push({ st: st, x: mid.x, z: mid.z, fx: dir.x, fz: dir.z, rx: crx, rz: crz, hw: cwHalf, hl: clen / 2, y: mezzY });
+      S.corridors.push({ st: st, x: mid.x, z: mid.z, fx: dir.x, fz: dir.z, rx: crx, rz: crz, hw: cwHalf, hl: span / 2, y: mezzY });
     }
     // grid floor (tile) + solid slabs, skipping the stairwell openings
     const cell = 1.6;
@@ -2259,23 +2297,27 @@
           st.id === '125' ? 1 : 2);
       }
     }
-    // turnstile rows at each entrance stair bottom
+    // turnstile rows at each entrance stair bottom (in the corridor's own frame
+    // where the stair joins a corridor, so the row never blocks the turning)
     for (let i = 0; i < st.entrances.length; i++) {
       const ent = st.entrances[i];
       if (!ent._bottom) continue;
       const b = ent._bottom;
-      const bx = b.x + b.dx * 0.8, bz = b.z + b.dz * 0.8;
-      const rx = -b.dz, rz = b.dx;
+      const cr = ent._corr;
+      const rdx = cr ? cr.dir.x : b.dx, rdz = cr ? cr.dir.z : b.dz;
+      const bx = cr ? cr.P0.x + rdx * 1.15 : b.x + b.dx * 0.8;
+      const bz = cr ? cr.P0.z + rdz * 1.15 : b.z + b.dz * 0.8;
+      const rx = -rdz, rz = rdx;
       for (const side of [-1, 1]) {
         const cx2 = bx + rx * side * 0.92, cz2 = bz + rz * side * 0.92;
-        Bx(0.32, 1.05, 0.86, cx2, mezzY, cz2, Math.atan2(b.dx, b.dz), col(0x9a9d9f));
-        Bx(0.28, 0.1, 0.78, cx2, mezzY + 1.05, cz2, Math.atan2(b.dx, b.dz), col(0x2f6b4b));
-        addBoxCol(cx2, cz2, b.dx, b.dz, 0.18, 0.48, mezzY, mezzY + 1.2, 'turnstile');
+        Bx(0.32, 1.05, 0.86, cx2, mezzY, cz2, Math.atan2(rdx, rdz), col(0x9a9d9f));
+        Bx(0.28, 0.1, 0.78, cx2, mezzY + 1.05, cz2, Math.atan2(rdx, rdz), col(0x2f6b4b));
+        addBoxCol(cx2, cz2, rdx, rdz, 0.18, 0.48, mezzY, mezzY + 1.2, 'turnstile');
         // little green gate lamp
         Bx(0.08, 0.08, 0.08, cx2, mezzY + 1.15, cz2, 0, [0.3, 0.95, 0.5]);
       }
       // an open gate bar (swung back) across the gap
-      Bx(0.05, 0.9, 0.9, bx + rx * 0.35, mezzY + 0.1, bz + rz * 0.35, Math.atan2(b.dx, b.dz) + 1.1, col(0x8c9094));
+      Bx(0.05, 0.9, 0.9, bx + rx * 0.35, mezzY + 0.1, bz + rz * 0.35, Math.atan2(rdx, rdz) + 1.1, col(0x8c9094));
     }
     // stairs down to the platforms (and the 125 St escalator core)
     if (st.id === '125') {
