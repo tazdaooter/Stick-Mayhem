@@ -1823,12 +1823,12 @@
       const a = { x: hc.x - st.fx * halfL + st.rx * side * halfW, z: hc.z - st.fz * halfL + st.rz * side * halfW };
       const b = { x: hc.x + st.fx * halfL + st.rx * side * halfW, z: hc.z + st.fz * halfL + st.rz * side * halfW };
       K.T.uvWall(a.x, a.z, b.x, b.z, mezzY, ceilY, 2.0, -st.rx * side, -st.rz * side, [1, 1, 1]);
-      addBoxCol(wx, wz, st.fx, st.fz, 0.15, halfL + 0.3, mezzY - 0.2, ceilY + 1.2, 'mezzwall');
+      addBoxCol(wx, wz, st.fx, st.fz, 0.15, halfL + 0.3, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
     }
     for (const end of [-1, 1]) {
       const ex = hc.x + st.fx * end * (halfL + 0.15), ez = hc.z + st.fz * end * (halfL + 0.15);
       Bx(halfW * 2 + 0.6, mh + 0.3, 0.3, ex, mezzY - 0.3, ez, yaw, col(0x77736b));
-      addBoxCol(ex, ez, st.rx, st.rz, halfW + 0.3, 0.15, mezzY - 0.2, ceilY + 1.2, 'mezzwall');
+      addBoxCol(ex, ez, st.rx, st.rz, halfW + 0.3, 0.15, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
     }
     // station name mosaics on the mezzanine walls
     for (const side of [-1, 1]) {
