@@ -14,6 +14,9 @@
  * Shrunk to a Stick Mayhem sized map, sculpted smooth as clay. Every building
  * has a door: step into a generated hallway and a furnished apartment.
  * Loaded by index.html as window.NYCRolePlay.
+ * Surfaces use the repo's CC0 Poly Haven PBR sets (diffuse + normal + roughness),
+ * every building has a real doorway with an animated door and a room in place
+ * behind it, and street furniture uses the repo's Poly Haven models.
  */
 (function (global) {
   'use strict';
