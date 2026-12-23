@@ -2789,18 +2789,63 @@
     const halfW = W / 2 - T;
 
     if (kind === 'hall') {
-      // the shared hallway: mailboxes on the left wall, a radiator by the door
-      // and the apartment door at the back
-      if (D >= 2.2) {
-        const mz = Math.min(D * 0.45, 1.5);
-        for (let i = 0; i < 3; i++) furn(-halfW + 0.09, 0.85 + i * 0.26, mz, 0.12, 0.24, 0.62, steel, false);
-        kit.colliders.push({ x: -halfW + 0.09, z: mz, hw: 0.07, hd: 0.33, yaw: 0 });
+      const twoRoom = D >= 5.4 && W >= 2.0;
+      if (twoRoom) {
+        // a real two-room flat behind the street door: the front hallway and a
+        // furnished apartment at the back, joined by a physical doorway in the
+        // partition wall — you walk from one room into the other
+        const D1 = Math.min(2.8, D - 2.4);
+        const dz = D1;
+        kit.wallSeg(-W / 2, dz, W / 2, dz, T, H, wallC, W / 2 - 0.48, W / 2 + 0.48, 2.2);
+        // the painted door frame round the interior doorway
+        furn(-0.56, 0, dz, 0.12, 2.24, 0.22, trim, false);
+        furn(0.56, 0, dz, 0.12, 2.24, 0.22, trim, false);
+        furn(0, 2.2, dz, 1.36, 0.12, 0.24, trim, false);
+        // front hallway: mailboxes on the left, a radiator by the door
+        if (D1 >= 2.2) {
+          const mz = Math.min(D1 * 0.5, 1.4);
+          for (let i = 0; i < 3; i++) furn(-halfW + 0.09, 0.85 + i * 0.26, mz, 0.12, 0.24, 0.62, steel, false);
+          kit.colliders.push({ x: -halfW + 0.09, z: mz, hw: 0.07, hd: 0.33, yaw: 0 });
+        }
+        if (W >= 2.2) furn(halfW - 0.14, 0.18, Math.min(D1 * 0.5, 1.3), 0.2, 0.55, 0.7, steel, true);
+        // the apartment at the back: sofa, TV, rug, a bed and a kitchenette
+        const z0b = dz + T / 2 + 0.1, D2 = D - z0b - T / 2;
+        const sofaC = rgb(PAL.sofa[seed % PAL.sofa.length]);
+        const rugC = rgb(PAL.rug[seed % PAL.rug.length]);
+        const c0 = z0b + Math.min(D2 * 0.3, 1.2);
+        furn(-halfW + 0.44, 0, c0, 0.8, 0.42, Math.min(1.4, D2 * 0.4), sofaC, true);
+        furn(-halfW + 0.44, 0.42, c0 - Math.min(0.5, D2 * 0.14), 0.8, 0.34, 0.22, sofaC, false);
+        furn(halfW - 0.24, 0.5, c0, 0.1, 0.72, Math.min(1.0, W * 0.45), dark, false);
+        kit.colliders.push({ x: halfW - 0.24, z: c0, hw: 0.1, hd: Math.min(0.5, W * 0.225), yaw: 0 });
+        b.box(G.low, 0, 0.006, c0, Math.min(1.4, W - 0.9), 0.02, Math.min(1.3, D2 * 0.36), 0, rugC);
+        if (D2 >= 3.0) {
+          const bz = D - T / 2 - 0.95;
+          furn(-halfW + 0.66, 0, bz, 1.2, 0.4, 1.75, wood, true);
+          furn(-halfW + 0.66, 0.4, bz - 0.5, 1.1, 0.14, 0.4, white, false);
+          furn(-halfW + 0.66, 0.4, bz + 0.25, 1.12, 0.16, 0.9, rgb(PAL.fabric[seed % PAL.fabric.length]), false);
+        }
+        if (W >= 2.4 && D2 >= 2.6) {
+          const kz = D - T - 0.5;
+          furn(halfW - 0.28, 0, kz, 0.5, 0.9, Math.min(1.2, D2 * 0.4), rgb(PAL.woodDark), true);
+          furn(halfW - 0.28, 0.9, kz, 0.55, 0.06, Math.min(1.3, D2 * 0.4) + 0.1, white, false);
+        }
+        kit.light(0, H - 0.07, Math.min(1.2, D1 * 0.5), 0.34);
+        kit.light(0, H - 0.07, z0b + D2 * 0.5, 0.34);
+        kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+      } else {
+        // the shared hallway: mailboxes on the left wall, a radiator by the door
+        // and the apartment door at the back
+        if (D >= 2.2) {
+          const mz = Math.min(D * 0.45, 1.5);
+          for (let i = 0; i < 3; i++) furn(-halfW + 0.09, 0.85 + i * 0.26, mz, 0.12, 0.24, 0.62, steel, false);
+          kit.colliders.push({ x: -halfW + 0.09, z: mz, hw: 0.07, hd: 0.33, yaw: 0 });
+        }
+        if (D >= 2.2 && W >= 2.2) furn(halfW - 0.14, 0.18, Math.min(D * 0.45, 1.4), 0.2, 0.55, 0.7, steel, true);
+        if (D >= 3.4 && W >= 1.9) {
+          kit.door(0, D - T - 0.08, Math.PI, 'APARTMENT ' + (1 + (seed % 4)) + 'A', 'apt', PAL.door);
+        }
+        kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
       }
-      if (D >= 2.2 && W >= 2.2) furn(halfW - 0.14, 0.18, Math.min(D * 0.45, 1.4), 0.2, 0.55, 0.7, steel, true);
-      if (D >= 3.4 && W >= 1.9) {
-        kit.door(0, D - T - 0.08, Math.PI, 'APARTMENT ' + (1 + (seed % 4)) + 'A', 'apt', PAL.door);
-      }
-      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
     } else if (kind === 'apt') {
       // a furnished flat: sofa and TV facing each other, a bed at the back and
       // a kitchenette on the street side
