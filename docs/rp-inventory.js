@@ -1244,6 +1244,17 @@
       const x = a[0] + nx * off * side, z = a[1] + nz * off * side;
       try {
         if (typeof NYCRolePlay.blocksAt === 'function' && NYCRolePlay.blocksAt(x, z, 0, 0.25)) continue;
+        // a dumpster stands on a sidewalk, never on a bridge deck
+        const brs = st.bridges || [];
+        let onBr = false;
+        for (let bi2 = 0; bi2 < brs.length && !onBr; bi2++) {
+          const br = brs[bi2];
+          const bdx = br.bx - br.ax, bdz = br.bz - br.az, bl2 = bdx * bdx + bdz * bdz;
+          if (bl2 < 1e-6) continue;
+          const bt = Math.max(0, Math.min(1, ((x - br.ax) * bdx + (z - br.az) * bdz) / bl2));
+          if (Math.hypot(x - (br.ax + bdx * bt), z - (br.az + bdz * bt)) < ((br.w || 10) / 2) + 1.0) onBr = true;
+        }
+        if (onBr) continue;
       } catch (_) { continue; }
       const y = (typeof NYCRolePlay.supportY === 'function' && NYCRolePlay.supportY(x, z)) || 0;
       const m = new THREE.Mesh(geo, mat);

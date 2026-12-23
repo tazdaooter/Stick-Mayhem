@@ -1710,7 +1710,7 @@
           // concrete parapet on top of it, so a bridge is never a thin
           // floating sheet and its ends meet the street at the bank
           const halfB = st.w / 2 + SW, spanB = Math.max(1, bJ - aI);
-          const shortB = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]) < 24;
+          const shortB = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]) < 100;
           for (let k3 = Math.max(0, aI); k3 < Math.min(nP - 1, bJ); k3++) {
             const p3 = pts[k3], q3 = pts[k3 + 1];
             let dx3 = q3[0] - p3[0], dz3 = q3[1] - p3[1];
@@ -1721,13 +1721,10 @@
             const yc3 = lerp(yA2, yB2, t3);
             const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
             const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
-            // a small crossing (under 24 m) is a solid stone embankment from the
-            // water up to the deck: it reads as a smooth short pavement bridge
-            // and never as a pair of tall walls on a tiny span
-            if (shortB) {
-              sbEdge.box(G.plain, mx3, -0.06, mz3, l3 + 0.3, Math.max(0.15, yc3 + 0.06), st.w + SW * 2 + 0.4, yaw3, parapetC);
-              continue;
-            }
+            // a short crossing (under 100 m) is only its own flat smooth
+            // pavement: the road, sidewalk and paint ribbons carried level over
+            // the water, with nothing boxed in at the sides
+            if (shortB) continue;
             for (let s3 = -1; s3 <= 1; s3 += 2) {
               const ex3 = mx3 + nx3 * halfB * s3, ez3 = mz3 + nz3 * halfB * s3;
               sbEdge.box(G.plain, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
