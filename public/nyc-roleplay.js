@@ -482,7 +482,11 @@
   // softly shaded walls, so streets and sidewalks are never swallowed by a
   // bounding box around a diagonal or L-shaped building. Walls and roof get
   // world-scale UVs so the brick and roof detail textures tile them properly.
-  Build.prototype.prism = function (ring, yBase, h, col, roofCol, roofB, us) {
+  // optional `gap`: a real doorway cut out of one wall edge (the wall faces the
+  // street), from gap.y0 to gap.y1 between t0 and t1 of that edge, with the wall
+  // carried over it as a lintel and under it as a sill. The interior room sits
+  // behind this hole, so the player walks through the wall, not a teleport.
+  Build.prototype.prism = function (ring, yBase, h, col, roofCol, roofB, us, gap) {
     const n = ring.length;
     if (n < 3) return;
     const rb = roofB || this;
@@ -508,7 +512,31 @@
     const bot = [col[0] * 0.86, col[1] * 0.86, col[2] * 0.86];
     const top = [col[0], col[1], col[2]];
     const y0 = yBase, y1 = yBase + h;
-    const v0 = y0 / US, v1 = y1 / US;
+    const B = this;
+    function colAt(yy) {
+      const t = clamp((yy - y0) / ((y1 - y0) || 1), 0, 1);
+      return [lerp(bot[0], top[0], t), lerp(bot[1], top[1], t), lerp(bot[2], top[2], t)];
+    }
+    function wallPart(p, dx, dz, nx, nz, u1, ta, tb, ya, yb) {
+      if (tb - ta < 1e-4 || yb - ya < 1e-3) return;
+      const apx = p[0] + dx * ta, apz = p[1] + dz * ta;
+      const bqx = p[0] + dx * tb, bqz = p[1] + dz * tb;
+      const ua = ta * u1, ub = tb * u1, va = ya / US, vb = yb / US;
+      const cB = colAt(ya), cT = colAt(yb);
+      const P = A > 0
+        ? [[apx, ya, apz, cB, ua, va], [apx, yb, apz, cT, ua, vb], [bqx, yb, bqz, cT, ub, vb],
+           [apx, ya, apz, cB, ua, va], [bqx, yb, bqz, cT, ub, vb], [bqx, ya, bqz, cB, ub, va]]
+        : [[apx, ya, apz, cB, ua, va], [bqx, ya, bqz, cB, ub, va], [bqx, yb, bqz, cT, ub, vb],
+           [apx, ya, apz, cB, ua, va], [bqx, yb, bqz, cT, ub, vb], [apx, yb, apz, cT, ua, vb]];
+      for (let k = 0; k < 6; k++) {
+        const v = P[k];
+        B.p.push(v[0], v[1], v[2]);
+        B.n.push(nx, 0, nz);
+        B.c.push(v[3][0], v[3][1], v[3][2]);
+        B.u.push(v[4], v[5]);
+      }
+      const base = B.v; B.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); B.v += 6;
+    }
     for (let e = 0; e < n; e++) {
       const p = ring[e], q = ring[(e + 1) % n];
       const dx = q[0] - p[0], dz = q[1] - p[1];
@@ -516,19 +544,15 @@
       if (l < 1e-4) continue;
       const nx = dz / l * A, nz = -dx / l * A;
       const u1 = l / US;
-      const P = A > 0
-        ? [[p[0], y0, p[1], bot, 0, v0], [p[0], y1, p[1], top, 0, v1], [q[0], y1, q[1], top, u1, v1],
-           [p[0], y0, p[1], bot, 0, v0], [q[0], y1, q[1], top, u1, v1], [q[0], y0, q[1], bot, u1, v0]]
-        : [[p[0], y0, p[1], bot, 0, v0], [q[0], y0, q[1], bot, u1, v0], [q[0], y1, q[1], top, u1, v1],
-           [p[0], y0, p[1], bot, 0, v0], [q[0], y1, q[1], top, u1, v1], [p[0], y1, p[1], top, 0, v1]];
-      for (let k = 0; k < 6; k++) {
-        const v = P[k];
-        this.p.push(v[0], v[1], v[2]);
-        this.n.push(nx, 0, nz);
-        this.c.push(v[3][0], v[3][1], v[3][2]);
-        this.u.push(v[4], v[5]);
+      if (gap && e === gap.edge && gap.y1 > gap.y0) {
+        const t0 = clamp(gap.t0, 0, 1), t1 = clamp(gap.t1, 0, 1);
+        if (t0 > 0.001) wallPart(p, dx, dz, nx, nz, u1, 0, t0, y0, y1);
+        if (t1 < 0.999) wallPart(p, dx, dz, nx, nz, u1, t1, 1, y0, y1);
+        if (gap.y0 > y0 + 0.001) wallPart(p, dx, dz, nx, nz, u1, t0, t1, y0, Math.min(gap.y0, y1));
+        if (gap.y1 < y1 - 0.001) wallPart(p, dx, dz, nx, nz, u1, t0, t1, gap.y1, y1);
+      } else {
+        wallPart(p, dx, dz, nx, nz, u1, 0, 1, y0, y1);
       }
-      const base = this.v; this.i.push(base, base + 1, base + 2, base + 3, base + 4, base + 5); this.v += 6;
     }
   };
   Build.prototype.geo = function () {
@@ -1321,6 +1345,15 @@
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
       if (x < b.bx0 - skin || x > b.bx1 + skin || z < b.bz0 - skin || z > b.bz1 + skin) continue;
+      // the real doorway: the one gap through the wall, where she walks in and
+      // out of the building instead of being stopped by the footprint ring
+      const d = b.door;
+      if (d && b.roomOk !== false) {
+        const ddx = x - d.x, ddz = z - d.z;
+        const along = ddx * d.nz - ddz * d.nx;
+        const across = ddx * d.nx + ddz * d.nz;
+        if (Math.abs(along) < 0.5 && across < 0.75 && across > -0.5) continue;
+      }
       const ri = ringInfo(x, z, b.ring);
       if (ri.inside || ri.d < skin) return true;
     }
@@ -1329,27 +1362,30 @@
   function interiorFloor(x, z) {
     const I = R.interior;
     if (!I) return 0;
-    const lx = x - I.ox, lz = z - I.oz;
+    const lp = kitLocal(I, x, z), lx = lp.x, lz = lp.z;
+    const base = I.oy || 0;
     if (I.kit.ramps) {
       for (let i = 0; i < I.kit.ramps.length; i++) {
         const rp = I.kit.ramps[i];
         if (lx >= rp.minX && lx <= rp.maxX && lz >= rp.minZ && lz <= rp.maxZ) {
-          return rp.y0 + (rp.y1 - rp.y0) * ((lz - rp.minZ) / (rp.maxZ - rp.minZ));
+          return base + rp.y0 + (rp.y1 - rp.y0) * ((lz - rp.minZ) / (rp.maxZ - rp.minZ));
         }
       }
     }
     if (I.kit.flats) {
       for (let i = 0; i < I.kit.flats.length; i++) {
         const fl = I.kit.flats[i];
-        if (lx >= fl.minX && lx <= fl.maxX && lz >= fl.minZ && lz <= fl.maxZ) return fl.y;
+        if (lx >= fl.minX && lx <= fl.maxX && lz >= fl.minZ && lz <= fl.maxZ) return base + fl.y;
       }
     }
-    return 0;
+    return base;
   }
   function insideHitObstacle(x, z, r) {
     const I = R.interior;
     if (!I) return false;
-    const lx = x - I.ox, lz = z - I.oz;
+    const lp = kitLocal(I, x, z), lx = lp.x, lz = lp.z;
+    // the open doorway on the street wall: walk straight in or out
+    if (Math.abs(lx) < 0.48 && lz > -1.0 && lz < 0.5) return false;
     const b = I.kit.bounds;
     if (lx < b.minX + r || lx > b.maxX - r || lz < b.minZ + r || lz > b.maxZ - r) return true;
     const list = I.kit.colliders;
@@ -1366,14 +1402,16 @@
   function interiorCeilingY(x, z, feetY) {
     const I = R.interior;
     if (!I || !I.kit.ceilings) return null;
-    const lx = x - I.ox, lz = z - I.oz;
+    const lp = kitLocal(I, x, z), lx = lp.x, lz = lp.z;
+    const base = I.oy || 0;
     let best = null;
     const list = I.kit.ceilings;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       if (lx < c.minX || lx > c.maxX || lz < c.minZ || lz > c.maxZ) continue;
-      if (c.y < (feetY || 0) + 1.2) continue;   // the ceiling of the floor we stand on
-      if (best === null || c.y < best) best = c.y;
+      const cy = base + c.y;
+      if (cy < (feetY || 0) + 1.2) continue;   // the ceiling of the floor we stand on
+      if (best === null || cy < best) best = cy;
     }
     return best;
   }
@@ -1920,12 +1958,9 @@
       const col = [tv, tv, tv];
       const rv = 0.82 + brng() * 0.16;
       const roofCol = [rv, rv, rv];
-      // the walls are the real footprint: an extruded prism textured with the
-      // brick / concrete / glass that belongs on this street
-      gbList[fam].prism(ring, gyMin - 0.5, gy + h - (gyMin - 0.5), col, roofCol, gbRoof, wallUs);
-
       // door on the wall that faces the nearest street
       let doorX = cx, doorZ = cz, nx = 0, nz = 0, doorYaw = 0, winEdge = -1, doorT = 0.5;
+      let doorEdgeLen = 0, doorG = gy, gap = null;
       if (ns) {
         let best = 1e9;
         for (let i = 0; i < n; i++) {
@@ -1945,8 +1980,22 @@
           doorX = a[0] + ex * doorT; doorZ = a[1] + ez * doorT;
           nx = enx; nz = enz;
           doorYaw = Math.atan2(nx, nz);
+          doorEdgeLen = el;
+          // the door hole fits inside the wall edge it sits on; a building whose
+          // doorway edge is too narrow keeps a closed door
+          if (el >= 1.35) {
+            const ht = 0.5 / el;
+            doorT = clamp(doorT, ht + 0.03, 1 - ht - 0.03);
+            doorX = a[0] + ex * doorT; doorZ = a[1] + ez * doorT;
+            doorG = Math.min(worldGroundY(doorX, doorZ), worldGroundY(doorX + nx * 0.7, doorZ + nz * 0.7));
+            gap = { edge: winEdge, t0: doorT - ht, t1: doorT + ht, y0: doorG, y1: doorG + 2.25 };
+          }
         }
       }
+      // the walls are the real footprint: an extruded prism textured with the
+      // brick / concrete / glass that belongs on this street, with the doorway
+      // cut out of the street wall so the player walks through the real door
+      gbList[fam].prism(ring, gyMin - 0.5, gy + h - (gyMin - 0.5), col, roofCol, gbRoof, wallUs, gap);
       // ground-floor shop: a storefront on 125th St or an avenue (or a corner
       // deli on a side street) gets an invented sign and a deli inside
       const isShop = fam !== 4 && h >= 10 && area >= 150 && ns &&
@@ -1973,22 +2022,18 @@
       const bld = {
         id: bi, ox: ox, oz: oz, w: w, d: d, h: h, yaw: 0, ground: gy, fam: fam, year: year, store: shopIdx,
         ring: ring, bx0: bx0, bx1: bx1, bz0: bz0, bz1: bz1,
-        door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy },
+        door: { x: doorX + nx * 0.12, z: doorZ + nz * 0.12, nx: nx, nz: nz, y: gy, dg: doorG, el: doorEdgeLen, gap: !!gap, idx: bi },
         name: (ns && ns.name) ? ns.name : '', seed: seed,
         floors: Math.min(32, Math.max(1, Math.round(h / 3.1)))
       };
       R.buildings.push(bld);
       // building collision is the exact ring test in insideObstacle
 
-      // door slab, stoop, awning — seated on the sidewalk at the door, so the
-      // door never floats or sinks when the ground slopes along the wall
-      const dcol = rgb(PAL.door), trim = rgb(PAL.trim);
-      const dG = Math.min(worldGroundY(doorX, doorZ), worldGroundY(doorX + nx * 0.7, doorZ + nz * 0.7));
-      db.box(G2.plain, doorX + nx * 0.06, dG + 0.08, doorZ + nz * 0.06, 1.25, 2.25, 0.24, doorYaw, dcol);
-      // textured paneled wood on the street face of the door (CC0 photo, same
-      // dark wood as the interior doors)
-      doorFaceB.uvQuad(doorX + nx * 0.19, dG + 0.1, doorZ + nz * 0.19, 1.16, 2.2, doorYaw, [1.0, 0.98, 0.94], 0.1, 0.08, 0.43, 0.75);
-      db.box(G2.plain, doorX + nx * 0.34, dG - 0.1, doorZ + nz * 0.34, 1.5, 0.3, 0.85, doorYaw, rgb(PAL.sidewalk));
+      // low threshold step at the doorway (the door panel itself is the
+      // animated instanced door built after the buildings)
+      const trim = rgb(PAL.trim);
+      const dG = doorG;
+      db.box(G2.plain, doorX + nx * 0.34, dG - 0.08, doorZ + nz * 0.34, 1.5, 0.14, 0.7, doorYaw, rgb(PAL.sidewalk));
       if (h < 10 && brng() < 0.42) {
         const ac = rgb(PAL.awning[seed % PAL.awning.length]);
         db.box(G2.low, doorX + nx * 0.5, dG + 2.35, doorZ + nz * 0.5, 2.3, 0.28, 1.05, doorYaw, ac);
@@ -2089,9 +2134,14 @@
     const doorMesh = new THREE.Mesh(db.geo(), clayMat);
     doorMesh.name = 'nyc-doors';
     root.add(doorMesh);
-    const doorFaceMesh = new THREE.Mesh(doorFaceB.geo(), R.doorMat || clayMat);
-    doorFaceMesh.name = 'nyc-door-faces';
-    root.add(doorFaceMesh);
+    if (doorFaceB.v > 0) {
+      const doorFaceMesh = new THREE.Mesh(doorFaceB.geo(), R.doorMat || clayMat);
+      doorFaceMesh.name = 'nyc-door-faces';
+      root.add(doorFaceMesh);
+    }
+    // every real building door is an animated wood panel in its doorway hole:
+    // one instanced mesh for the whole city, the one you walk through swings in
+    buildDoorPanels(root);
 
     // street life: trees, hydrants, lamps, yellow cabs
     const pb = new Build();
@@ -2590,29 +2640,211 @@
     return out;
   }
 
-  // ---- interiors in the game (hallway / apartment)
+  // ---- interiors in the game: built in place behind the real doors
   function disposeInterior() {
-    const I = R.interior;
+    const I = R.stream || R.interior;
+    R.interior = null;
+    R.stream = null;
     if (!I) return;
     if (I.group && I.group.parent) I.group.parent.remove(I.group);
     if (I.group) I.group.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
-    R.interior = null;
   }
-  // every interior gets its own spot far off the map, keyed by the building
-  // and the room: two players in the same room stand in the same room, while
-  // players in other rooms are 40 m apart and never stand in each other's room
-  function interiorSpot(bld, kind, label) {
-    const h = hashStr((bld && bld.seed ? bld.seed : '') + '|' + kind + '|' + (label || ''));
-    return {
-      ox: INT_X + (h % 16) * 40,
-      oz: INT_Z + (Math.floor(h / 16) % 16) * 40
-    };
+  // local coordinates of an in-place room (the room group is placed at the
+  // building's door and turned to face into the building)
+  function kitLocal(I, x, z) {
+    const dx = x - I.ox, dz = z - I.oz;
+    const cs = I.cos || 1, sn = I.sin || 0;
+    return { x: dx * cs - dz * sn, z: dx * sn + dz * cs };
   }
+  function kitWorld(I, lx, lz) {
+    const cs = I.cos || 1, sn = I.sin || 0;
+    return { x: I.ox + lx * cs + lz * sn, z: I.oz - lx * sn + lz * cs };
+  }
+  // the largest room that fits inside the real footprint behind the doorway
+  function fitRoom(ring, door, maxW, maxD) {
+    const tx = door.nz, tz = -door.nx;       // local +x: along the wall
+    const ix = -door.nx, iz = -door.nz;      // local +z: into the building
+    const wx = door.x - door.nx * 0.12, wz = door.z - door.nz * 0.12;   // the wall line
+    function ok(W, D) {
+      const pts = [[-W / 2, 0.1], [W / 2, 0.1], [-W / 2, D], [W / 2, D], [0, D], [-W / 2, D / 2], [W / 2, D / 2], [0, 0.1]];
+      for (let i = 0; i < pts.length; i++) {
+        const u = pts[i][0], v = pts[i][1];
+        const x = wx + tx * u + ix * v, z = wz + tz * u + iz * v;
+        const ri = ringInfo(x, z, ring);
+        if (!ri.inside || ri.d < 0.18) return false;
+      }
+      return true;
+    }
+    for (let D = maxD; D >= 1.8; D -= 0.5) {
+      for (let W = maxW; W >= 1.35; W -= 0.35) {
+        if (ok(W, D)) return { W: W, D: D };
+      }
+    }
+    return null;
+  }
+  function roomKindFor(bld) {
+    if (isHospital(bld)) return 'hospital';
+    if (bld && bld.store >= 0) return 'deli';
+    return 'hall';
+  }
+  function roomLabelFor(bld, kind) {
+    if (kind === 'hospital') return 'HOSPITAL · EMERGENCY ROOM';
+    if (kind === 'deli') {
+      const shop = SHOP_NAMES[(bld && bld.store >= 0 ? bld.store : 0) % SHOP_NAMES.length];
+      return shop.name;
+    }
+    return 'HALLWAY · FLOOR 1';
+  }
+  // a real room sized to the footprint: floor, ceiling, painted walls, the
+  // doorway on the street wall and furniture that belongs in that kind of room
+  function makePlaceKit(kind, bld, label) {
+    const door = bld && bld.door;
+    if (!door || !door.gap) return null;
+    const maxW = Math.min(9.0, Math.max(1.35, (door.el || 3) - 1.1));
+    const fit = fitRoom(bld.ring, door, maxW, 10.0);
+    if (!fit) return null;
+    const kit = new InteriorKit();
+    const G = geos(), b = kit.b;
+    const W = fit.W, D = fit.D, H = 2.66, T = 0.18;
+    const seed = bld.seed || 0;
+    const wallC = rgb(PAL.wall[seed % PAL.wall.length]);
+    const accent = rgb(PAL.wallAccent[seed % PAL.wallAccent.length]);
+    const trim = rgb(PAL.trim), wood = rgb(PAL.woodMid), woodDark = rgb(PAL.woodDark), dark = rgb(PAL.dark);
+    const tile = rgb(PAL.floorTile), steel = rgb(PAL.steel), white = rgb(PAL.white);
+    const isApt = kind === 'apt';
+    const z0 = -0.12, z1 = D + T;
+    // floor slab and ceiling slab (they reach the doorway so it never floats)
+    b.box(G.low, 0, -0.1, (z0 + z1) / 2, W + T * 2, 0.1, z1 - z0, 0, tile);
+    b.box(G.low, 0, H, (z0 + z1) / 2, W + T * 2, 0.12, z1 - z0, 0, rgb(PAL.ceil));
+    kit.tex.floor.uvFloor(-W / 2, z0, W / 2, D, 0.004, 1.8, isApt ? [0.86, 0.78, 0.66] : [0.94, 0.92, 0.88]);
+    if (isApt) kit.tex.wood.uvFloor(-W / 2, z0, W / 2, D, 0.008, 2.6, [0.9, 0.8, 0.66]);
+    kit.tex.ceil.uvFloor(-W / 2, z0, W / 2, z1, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
+    // the four walls: the street wall keeps the 0.96 m doorway with a lintel
+    kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, D, T, H, wallC);
+    kit.wallSeg(W / 2 - T / 2, 0, W / 2 - T / 2, D, T, H, wallC);
+    kit.wallSeg(-W / 2, D, W / 2, D, T, H, wallC);
+    kit.wallSeg(-W / 2, 0, W / 2, 0, T, H, wallC, W / 2 - 0.48, W / 2 + 0.48, 2.2);
+    // skirting along the side walls
+    b.box(G.low, -W / 2 + T + 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
+    b.box(G.low, W / 2 - T - 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
+    kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: D, y: H });
+    kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: D - T, y: 0 });
+    kit.bounds = { minX: -W / 2 + T / 2, maxX: W / 2 - T / 2, minZ: -0.06, maxZ: D - T / 2 };
+    kit.spawn = { x: 0, z: Math.min(1.25, D * 0.4), yaw: 0 };
+    const nl = D > 6 ? 2 : 1;
+    for (let i = 0; i < nl; i++) kit.light(0, H - 0.07, D * (nl === 1 ? 0.5 : (0.3 + i * 0.4)), nl === 1 ? 0.42 : 0.32);
+
+    function furn(cx, cy, cz, w, h, d, col, hit) {
+      b.box(G.low, cx, cy, cz, w, h, d, 0, col);
+      if (hit) kit.colliders.push({ x: cx, z: cz, hw: w / 2, hd: d / 2, yaw: 0 });
+    }
+    const halfW = W / 2 - T;
+
+    if (kind === 'hall') {
+      // the shared hallway: mailboxes on the left wall, a radiator by the door
+      // and the apartment door at the back
+      if (D >= 2.2) {
+        const mz = Math.min(D * 0.45, 1.5);
+        for (let i = 0; i < 3; i++) furn(-halfW + 0.09, 0.85 + i * 0.26, mz, 0.12, 0.24, 0.62, steel, false);
+        kit.colliders.push({ x: -halfW + 0.09, z: mz, hw: 0.07, hd: 0.33, yaw: 0 });
+      }
+      if (D >= 2.2 && W >= 2.2) furn(halfW - 0.14, 0.18, Math.min(D * 0.45, 1.4), 0.2, 0.55, 0.7, steel, true);
+      if (D >= 3.4 && W >= 1.9) {
+        kit.door(0, D - T - 0.08, Math.PI, 'APARTMENT ' + (1 + (seed % 4)) + 'A', 'apt', PAL.door);
+      }
+      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+    } else if (kind === 'apt') {
+      // a furnished flat: sofa and TV facing each other, a bed at the back and
+      // a kitchenette on the street side
+      const sofaC = rgb(PAL.sofa[seed % PAL.sofa.length]);
+      const rugC = rgb(PAL.rug[seed % PAL.rug.length]);
+      if (D >= 2.4 && W >= 2.0) {
+        const cz = Math.min(D * 0.45, 1.9);
+        furn(-halfW + 0.46, 0, cz, 0.82, 0.42, Math.min(1.5, D * 0.45), sofaC, true);
+        furn(-halfW + 0.46, 0.42, cz - Math.min(0.6, D * 0.19), 0.82, 0.34, 0.22, sofaC, false);
+        furn(halfW - 0.24, 0.5, cz, 0.1, 0.72, Math.min(1.15, W * 0.5), dark, false);
+        kit.colliders.push({ x: halfW - 0.24, z: cz, hw: 0.1, hd: Math.min(0.575, W * 0.25), yaw: 0 });
+        b.box(G.low, 0, 0.006, cz, Math.min(1.5, W - 0.8), 0.02, Math.min(1.5, D * 0.42), 0, rugC);
+      }
+      if (D >= 4.2 && W >= 2.2) {
+        const bz = D - 1.3;
+        furn(-halfW + 0.68, 0, bz, 1.25, 0.4, Math.min(1.9, D * 0.35), wood, true);
+        furn(-halfW + 0.68, 0.4, bz - Math.min(0.55, D * 0.12), 1.15, 0.14, 0.42, white, false);
+        furn(-halfW + 0.68, 0.4, bz + Math.min(0.25, D * 0.08), 1.18, 0.16, Math.min(1.0, D * 0.2), rgb(PAL.fabric[seed % PAL.fabric.length]), false);
+      }
+      if (W >= 2.4) {
+        // kitchenette counter on the right near the street wall
+        const kz = Math.max(1.4, Math.min(D - 2.6, D * 0.25));
+        if (kz < D - 1.0) {
+          furn(halfW - 0.3, 0, kz, 0.55, 0.9, Math.min(1.6, D * 0.35), rgb(PAL.woodDark), true);
+          furn(halfW - 0.3, 0.9, kz, 0.6, 0.06, Math.min(1.7, D * 0.36), white, false);
+        }
+      }
+      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO HALLWAY', kind: 'exitApt' });
+    } else if (kind === 'deli') {
+      // the shop: counter on the right, stocked shelves at the back, a cooler
+      if (W >= 2.2) {
+        const cz = Math.min(D * 0.45, 1.8);
+        furn(halfW - 0.42, 0, cz, 0.65, 0.98, Math.min(2.2, D * 0.6), woodDark, true);
+        furn(halfW - 0.42, 0.98, cz, 0.72, 0.06, Math.min(2.3, D * 0.6) + 0.08, white, false);
+        furn(halfW - 0.42, 1.32, cz, 0.2, 0.34, 0.5, dark, false);
+      }
+      if (D >= 2.6) {
+        const sz = D - T - 0.24, sw = Math.min(2.6, W - 1.3);
+        furn(-halfW + 0.3 + sw / 2, 0, sz, sw, 1.95, 0.42, steel, true);
+        const cols = PAL.cushion, wrapC = [0xa84b3c, 0x3f7a56, 0xc08a34, 0x395f83, 0xd6a65f];
+        for (let i = 0; i < 6; i++) {
+          const gx = -halfW + 0.5 + (i % 3) * (sw / 3.4), gy2 = 0.5 + Math.floor(i / 3) * 0.62;
+          furn(gx, gy2, sz - 0.2, 0.22, 0.34, 0.1, rgb(wrapC[i % wrapC.length] || cols[0]), false);
+        }
+      }
+      if (W >= 2.2 && D >= 3.6) furn(-halfW + 0.34, 0, Math.min(D - 1.2, 1.4), 0.46, 1.9, 0.7, rgb(0xd8e6ea), true);
+      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+    } else if (kind === 'hospital') {
+      // the emergency room: reception desk, waiting chairs and treatment beds
+      if (D >= 2.4) {
+        const rz = Math.min(1.7, D * 0.35), rw = Math.min(2.4, W - 1.2);
+        furn(0, 0, rz, rw, 0.96, 0.55, rgb(0xd8e0e4), true);
+        furn(0, 0.96, rz, rw + 0.06, 0.06, 0.6, rgb(PAL.woodDark), false);
+        furn(0, 1.2, rz + 0.1, 0.5, 0.34, 0.4, dark, false);
+      }
+      const beds = Math.max(0, Math.min(3, Math.floor((D - 2.6) / 1.9)));
+      for (let i = 0; i < beds; i++) {
+        const bz = 2.4 + i * 1.85;
+        furn(-halfW + 0.62, 0.34, bz, 0.92, 0.12, 1.75, white, true);
+        furn(-halfW + 0.62, 0, bz, 1.0, 0.34, 0.12, steel, false);
+        furn(-halfW + 0.62, 0.46, bz - 0.5, 0.42, 0.12, 0.32, rgb(PAL.paper), false);
+        furn(-halfW + 0.15, 2.45, bz, 0.05, 2.1, 1.6, rgb(0x9ab8c8), false);
+        furn(-halfW + 0.92, 0.9, bz + 0.78, 0.2, 0.2, 0.06, rgb(0xe8f4fa), false);
+        furn(-halfW + 0.92, 0, bz + 0.78, 0.05, 1.4, 0.05, steel, false);
+      }
+      if (W >= 2.4 && D >= 3.0) {
+        const nch = Math.min(4, Math.floor((W - 1.6) / 0.62));
+        for (let i = 0; i < nch; i++) {
+          furn(halfW - 0.5 - i * 0.62, 0, 2.4, 0.5, 0.44, 0.5, rgb(0x2f6a8a), false);
+          furn(halfW - 0.5 - i * 0.62, 0.44, 2.2, 0.5, 0.46, 0.08, steel, false);
+        }
+      }
+      kit.doors.push({ x: 0, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
+    }
+    return kit;
+  }
+  // mount an in-place room behind the building's door (the room group is at the
+  // door, turned into the building); the player is not moved by this
   function openKit(kit, kind, bld, label) {
     disposeInterior();
-    const spot = interiorSpot(bld, kind, label);
+    const d = bld && bld.door ? bld.door : null;
     const g = new THREE.Group();
-    g.position.set(spot.ox, 0, spot.oz);
+    let ox = 0, oy = 0, oz = 0, yaw = 0;
+    if (d) {
+      ox = d.x - d.nx * 0.03;
+      oz = d.z - d.nz * 0.03;
+      oy = (typeof d.dg === 'number') ? d.dg : worldGroundY(d.x, d.z);
+      yaw = Math.atan2(-d.nx, -d.nz);
+      g.position.set(ox, oy, oz);
+      g.rotation.y = yaw;
+    }
+    g.name = 'nyc-interior-' + kind;
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     g.add(new THREE.Mesh(kit.b.geo(), mat));
     if (kit.tex) {
@@ -2624,7 +2856,20 @@
     }
     if (kit.lights.p.length) g.add(new THREE.Mesh(kit.lights.geo(), new THREE.MeshBasicMaterial({ vertexColors: true })));
     mapWorldGroup.add(g);
-    R.interior = { kind: kind, kit: kit, group: g, ox: spot.ox, oz: spot.oz, bld: bld, label: label };
+    const obj = {
+      kind: kind, kit: kit, group: g, ox: ox, oy: oy, oz: oz, yaw: yaw,
+      cos: Math.cos(yaw), sin: Math.sin(yaw), bld: bld, label: label
+    };
+    R.stream = obj;
+    return obj;
+  }
+  function placeAtSpawn(obj) {
+    const sp = obj.kit.spawn || { x: 0, z: 1, yaw: 0 };
+    const w = kitWorld(obj, sp.x, sp.z);
+    head.position.set(w.x, obj.oy + EYE, w.z);
+    const y = obj.yaw + (sp.yaw || 0);
+    state.yaw = y; state.bodyYaw = y;
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
   }
   // ---- a real hospital interior: the emergency room every hospital building
   // gets — tiled corridor, reception desk, waiting chairs, treatment beds with
@@ -2708,15 +2953,6 @@
     kit.spawn = { x: 1.2, z: 1.9, yaw: Math.PI };
     return kit;
   }
-  function enterHospital(bld) {
-    const kit = makeHospital(bld);
-    openKit(kit, 'hospital', bld, 'HOSPITAL · EMERGENCY ROOM');
-    const sp = kit.spawn, I = R.interior;
-    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
-    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
-    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
-    R.bldName = bld.name || 'HOSPITAL';
-  }
   // the nearest hospital's door (who you wake up beside after going down)
   function hospitalAt(x, z, maxD) {
     let best = null, bd = (maxD || 1e9) * (maxD || 1e9);
@@ -2738,54 +2974,50 @@
     return { x: dx, z: dz, y: worldGroundY(dx, dz), yaw: Math.atan2(-best.door.nx, -best.door.nz), name: best.name || 'HOSPITAL', bld: best };
   }
 
-  function enterStore(bld) {
-    const shopIdx = bld && bld.store >= 0 ? bld.store : 0;
-    const shop = SHOP_NAMES[shopIdx % SHOP_NAMES.length];
-    const kit = makeBodega(bld, shop.name, shopIdx);
-    openKit(kit, 'deli', bld, shop.name);
-    const sp = kit.spawn;
-    const I = R.interior;
-    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
-    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
-    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+  function enterRoom(bld, kind, label) {
+    if (!bld || !bld.door) return null;
+    if (label === undefined || label === null) label = roomLabelFor(bld, kind);
+    const kit = makePlaceKit(kind, bld, label);
+    if (!kit) { bld.roomOk = false; return null; }
+    bld.roomOk = true;
+    const obj = openKit(kit, kind, bld, label);
+    R.interior = obj;
     R.bldName = bld.name || 'NEW YORK';
+    return obj;
+  }
+  function enterStore(bld) {
+    const obj = enterRoom(bld, 'deli');
+    if (!obj) return;
+    placeAtSpawn(obj);
     // the store's own shelf: the shop panel opens as you walk in
     if (global.RPShops) { try { global.RPShops.openShop(bld); } catch (_) {} }
   }
   function enterHall(bld, floorNo) {
     if (bld && isHospital(bld)) { enterHospital(bld); return; }
     if (bld && bld.store >= 0 && !(floorNo || 0)) { enterStore(bld); return; }
-    const kit = makeHall(bld, floorNo || 0);
-    openKit(kit, 'hall', bld, 'HALLWAY · FLOOR 1');
-    const sp = kit.spawn;
-    const I = R.interior;
-    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
-    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
-    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
-    R.bldName = bld.name || 'NEW YORK';
+    const obj = enterRoom(bld, 'hall', 'HALLWAY · FLOOR 1');
+    if (obj) placeAtSpawn(obj);
   }
   function enterApt(bld, label) {
-    const kit = makeApartment(bld, label);
-    openKit(kit, 'apt', bld, label + ' · FURNISHED APARTMENT');
-    const sp = kit.spawn;
-    const I = R.interior;
-    head.position.set(I.ox + sp.x, 0 + EYE, I.oz + sp.z);
-    state.yaw = sp.yaw; state.bodyYaw = sp.yaw;
-    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+    const obj = enterRoom(bld, 'apt', label + ' · FURNISHED APARTMENT');
+    if (obj) placeAtSpawn(obj);
+  }
+  function enterHospital(bld) {
+    const obj = enterRoom(bld, 'hospital', 'HOSPITAL · EMERGENCY ROOM');
+    if (obj) placeAtSpawn(obj);
   }
   function exitToStreet() {
-    const I = R.interior;
+    const I = R.interior || R.stream;
     const bld = I && I.bld ? I.bld : null;
-    disposeInterior();
+    R.interior = null;
     R.bldName = '';
-    if (bld) {
-      const dx = bld.door.x + bld.door.nx * 1.6, dz = bld.door.z + bld.door.nz * 1.6;
-      const gy = worldGroundY(dx, dz);
-      head.position.set(dx, gy + EYE, dz);
-      state.yaw = Math.atan2(-bld.door.nx, -bld.door.nz);
-      state.bodyYaw = state.yaw;
-      state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
-    }
+    if (!bld) return;
+    const dx = bld.door.x + bld.door.nx * 1.4, dz = bld.door.z + bld.door.nz * 1.4;
+    const gy = worldGroundY(dx, dz);
+    head.position.set(dx, gy + EYE, dz);
+    state.yaw = Math.atan2(-bld.door.nx, -bld.door.nz);
+    state.bodyYaw = state.yaw;
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
   }
   // back into the room she left (a saved hallway, apartment or store): the
   // server keeps the room, the building and her spot inside it, so joining the
@@ -2813,10 +3045,13 @@
     const I = R.interior;
     if (!I) return false;
     const sp = I.kit.spawn || { x: 0, z: 1 };
-    const lx = typeof saved.lx === 'number' ? saved.lx : sp.x;
-    const lz = typeof saved.lz === 'number' ? saved.lz : sp.z;
-    head.position.set(I.ox + lx, EYE, I.oz + lz);
-    if (typeof saved.yaw === 'number') { state.yaw = saved.yaw; state.bodyYaw = saved.yaw; }
+    let lx = typeof saved.lx === 'number' ? saved.lx : sp.x;
+    let lz = typeof saved.lz === 'number' ? saved.lz : sp.z;
+    const b = I.kit.bounds;
+    if (lx < b.minX || lx > b.maxX || lz < b.minZ || lz > b.maxZ) { lx = sp.x; lz = sp.z; }
+    const w = kitWorld(I, lx, lz);
+    head.position.set(w.x, I.oy + EYE, w.z);
+    state.yaw = I.yaw + (sp.yaw || 0); state.bodyYaw = state.yaw;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
     return true;
   }
@@ -2825,7 +3060,8 @@
   function nearestPrompt() {
     const I = R.interior;
     if (I) {
-      const lx = head.position.x - I.ox, lz = head.position.z - I.oz;
+      const lp = kitLocal(I, head.position.x, head.position.z);
+      const lx = lp.x, lz = lp.z;
       let best = null, bd = 1.7 * 1.7;
       const doors = I.kit.doors;
       for (let i = 0; i < doors.length; i++) {
@@ -3278,8 +3514,143 @@
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     window.addEventListener('resize', function () { if (MM.open) drawBigMap(); });
   }
+  // ---- the physical doors: one instanced animated wood panel per real door ---
+  function buildDoorPanels(root) {
+    const list = R.doorList;
+    if (!list || !list.length || typeof THREE.InstancedMesh !== 'function') return;
+    const base = R.doorMat && R.doorMat.map ? R.doorMat.map : null;
+    const tex = base ? base.clone() : null;
+    if (tex) {
+      tex.needsUpdate = true;
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.offset.set(0.1, 0.08);
+      tex.repeat.set(0.33, 0.67);
+    }
+    const geo = new THREE.BoxGeometry(0.96, 2.2, 0.07);
+    geo.translate(0.48, 1.1, 0);
+    const mat = new THREE.MeshLambertMaterial({ map: tex || null, color: tex ? 0xffffff : 0x6a523c });
+    const inst = new THREE.InstancedMesh(geo, mat, list.length);
+    inst.name = 'nyc-door-panels';
+    inst.frustumCulled = false;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < list.length; i++) {
+      list[i].door.idx = i;
+      const d = list[i].door;
+      const tx = d.nz, tz = -d.nx;
+      const dg = (typeof d.dg === 'number') ? d.dg : worldGroundY(d.x, d.z);
+      dummy.position.set(d.x - d.nx * 0.12 - tx * 0.48, dg + 0.04, d.z - d.nz * 0.12 - tz * 0.48);
+      dummy.rotation.set(0, Math.atan2(d.nx, d.nz), 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    R.doorMesh = inst;
+    R.doorDummy = dummy;
+    R.doorAnim = { idx: -1, angle: 0 };
+    root.add(inst);
+  }
+  function setDoorAngle(idx, angle) {
+    const inst = R.doorMesh, dummy = R.doorDummy, list = R.doorList;
+    if (!inst || !dummy || !list || idx < 0 || idx >= list.length) return;
+    const d = list[idx].door;
+    const tx = d.nz, tz = -d.nx;
+    const dg = (typeof d.dg === 'number') ? d.dg : worldGroundY(d.x, d.z);
+    dummy.position.set(d.x - d.nx * 0.12 - tx * 0.48, dg + 0.04, d.z - d.nz * 0.12 - tz * 0.48);
+    dummy.rotation.set(0, Math.atan2(d.nx, d.nz) + angle, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    inst.setMatrixAt(idx, dummy.matrix);
+    inst.instanceMatrix.needsUpdate = true;
+  }
+  function updateDoor(dt) {
+    const inst = R.doorMesh;
+    if (!inst || !R.doorList || !R.doorList.length) return;
+    let want = -1;
+    if (R.interior && R.interior.bld && R.interior.bld.door) want = R.interior.bld.door.idx;
+    if (want < 0) {
+      let bd = 2.3 * 2.3;
+      const hx = head.position.x, hz = head.position.z;
+      for (let i = 0; i < R.doorList.length; i++) {
+        const b = R.doorList[i];
+        if (b.roomOk === false) continue;
+        const d = b.door, dx = d.x - hx, dz = d.z - hz, dd = dx * dx + dz * dz;
+        if (dd < bd) { bd = dd; want = i; }
+      }
+    }
+    const cur = R.doorAnim || (R.doorAnim = { idx: -1, angle: 0 });
+    if (want >= 0 && want !== cur.idx) {
+      if (cur.idx >= 0 && cur.angle > 0) setDoorAngle(cur.idx, 0);
+      cur.idx = want; cur.angle = 0;
+      setDoorAngle(cur.idx, 0);
+    }
+    if (cur.idx < 0) return;
+    const target = want >= 0 ? 1.72 : 0;
+    if (cur.angle < target) {
+      cur.angle = Math.min(target, cur.angle + dt * 7.5);
+      setDoorAngle(cur.idx, cur.angle);
+    } else if (cur.angle > target) {
+      cur.angle = Math.max(target, cur.angle - dt * 7.5);
+      setDoorAngle(cur.idx, cur.angle);
+      if (cur.angle <= 0 && want < 0) cur.idx = -1;
+    }
+  }
+  // ---- streaming and the physical walk-in / walk-out ---------------------------
+  // The room behind the nearest real door is built as she comes near it; she
+  // steps through the doorway hole to be inside and steps back out to the
+  // street. The room is dropped once she has walked away from the door.
+  function updateRoom(dt) {
+    const hx = head.position.x, hz = head.position.z;
+    if (R.interior) {
+      const I = R.interior;
+      if (!I.bld) return;
+      const p = kitLocal(I, hx, hz);
+      // walked out through the doorway onto the street
+      if (p.z < -0.14 && Math.abs(p.x) < 0.7) {
+        R.interior = null;
+        R.bldName = '';
+      }
+      return;
+    }
+    let bld = null, bd = 8.0 * 8.0;
+    for (let i = 0; i < R.doorList.length; i++) {
+      const b = R.doorList[i], dx = b.door.x - hx, dz = b.door.z - hz, d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; bld = b; }
+    }
+    if (!bld) {
+      if (R.stream && R.stream.bld) {
+        const d = R.stream.bld.door;
+        if (Math.hypot(d.x - hx, d.z - hz) > 16) { disposeInterior(); R.triedBld = null; }
+      }
+      return;
+    }
+    if (R.triedBld !== bld) {
+      R.triedBld = bld;
+      const kind = roomKindFor(bld), label = roomLabelFor(bld, kind);
+      const kit = makePlaceKit(kind, bld, label);
+      if (kit) {
+        bld.roomOk = true;
+        openKit(kit, kind, bld, label);
+      } else {
+        bld.roomOk = false;
+        if (R.stream) disposeInterior();
+      }
+    }
+    const S = R.stream;
+    if (S && S.bld === bld) {
+      const p = kitLocal(S, hx, hz);
+      // stepped through the doorway: she is inside the building now
+      if (p.z > 0.14 && Math.abs(p.x) < 0.5) {
+        R.interior = S;
+        R.bldName = bld.name || 'NEW YORK';
+        if (S.kind === 'deli' && global.RPShops) { try { global.RPShops.openShop(bld); } catch (_) {} }
+      }
+    }
+  }
   function update(dt) {
     if (!R.active || state.activeMode !== 'role-play') return;
+    updateRoom(dt);
+    updateDoor(dt);
     // the sky dome stays centred on her, so the sky is the sky anywhere in the
     // bigger city and never a giant dome sitting off to one side
     if (R.skyMesh && head) { R.skyMesh.position.x = head.position.x; R.skyMesh.position.z = head.position.z; }
@@ -3312,6 +3683,8 @@
   }
   function reset() {
     disposeInterior();
+    R.triedBld = null;
+    R.doorMesh = null; R.doorDummy = null; R.doorAnim = null;
     R.active = false; R.ready = false;
     R.land = []; R.water = []; R.buildings = []; R.streets = []; R.doorList = []; R.bridges = []; R.props = [];
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
