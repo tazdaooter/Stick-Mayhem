@@ -34,8 +34,8 @@
   const GAME = Math.max(REALW, REALH);
   const VS = 1.0;               // vertical scale: real building + hill heights
   const BASE = 0.25;
-  const BRIDGE_LIFT = 3.0;   // how high a bridge deck rises over the water (m)
-  const BRIDGE_TOP = 0.10;   // the top of the asphalt slab laid over the deck
+  const BRIDGE_LIFT = 0;     // the bridge deck stays at street level (no hump in the air)
+  const BRIDGE_TOP = 0.08;   // the top of the asphalt slab laid over the deck
   const HALF = GAME / 2;
   // the city does not stop at the 1.25 km slice: the real streets, buildings,
   // water and hills are fetched 260 m further past it on every side, so the
@@ -1795,7 +1795,10 @@
     for (let j = 0; j < cw; j++) {
       for (let i = 0; i < cw; i++) {
         const k = j * hCount + i;
-        cellIn[j * cw + i] = (hillIn[k] && hillIn[k + 1] && hillIn[k + hCount] && hillIn[k + hCount + 1]) ? 1 : 0;
+        // a shoreline cell (even one corner on land) is drawn too: the terrain
+        // runs down into the water instead of leaving a bare strip of the base
+        // sheet along every bank
+        cellIn[j * cw + i] = (hillIn[k] || hillIn[k + 1] || hillIn[k + hCount] || hillIn[k + hCount + 1]) ? 1 : 0;
       }
     }
     const flat = new Float32Array(hillH);
@@ -1804,7 +1807,8 @@
         const ci = i - 1, cj = j - 1;
         function cin(ii, jj) { return (ii >= 0 && jj >= 0 && ii < cw && jj < cw && cellIn[jj * cw + ii]) ? 1 : 0; }
         if (cin(ci, cj) && cin(ci + 1, cj) && cin(ci, cj + 1) && cin(ci + 1, cj + 1)) continue;
-        flat[j * hCount + i] = 0;
+        // a corner in the river drops below the water plane: the bank slopes in
+        flat[j * hCount + i] = hillIn[j * hCount + i] ? 0 : -0.32;
       }
     }
     R.cellIn = cellIn; R.flat = flat;
@@ -2008,7 +2012,7 @@
             const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
             const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
             // the slab's own body under the asphalt (its edge shows from the banks and the water)
-            sbEdge.box(G.plain, mx3, yc3 - 0.55, mz3, l3 + 0.2, 0.63, halfB * 2 - 0.02, yaw3, bridgeSlabC);
+            sbEdge.box(G.plain, mx3, yc3 - 0.55, mz3, l3 + 0.2, 0.61, halfB * 2 - 0.02, yaw3, bridgeSlabC);
             // low concrete parapets along both edges, flush on the deck
             for (let s3 = -1; s3 <= 1; s3 += 2) {
               const ex3 = mx3 + nx3 * (halfB - 0.16) * s3, ez3 = mz3 + nz3 * (halfB - 0.16) * s3;
