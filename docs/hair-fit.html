@@ -73,7 +73,7 @@ ch.bones.head.add(hairRoot);
 function hairCapGeometry(R, thick) {
   const AZ = 40, NV = 12;
   const pos = [], uvs = [], idx = [];
-  const vmax = (u) => (74 + 56 * (1 - Math.cos(u)) / 2) * Math.PI / 180;
+  const vmax = (u) => (62 + 68 * (1 - Math.cos(u)) / 2) * Math.PI / 180;
   for (let j = 0; j <= AZ; j++) {
     const u = (j / AZ) * Math.PI * 2;
     const vm = vmax(u);
