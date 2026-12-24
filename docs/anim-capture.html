@@ -172,9 +172,9 @@ async function captureAll() {
 (async function () {
   try {
     await waitFor(() => W().enterMatchLocal, 90000);
+    inGame(HELPER);
     W().enterMatchLocal('shooting-range', 'shooting-range');
     await waitFor(() => inGame('window.__cap && window.__cap.ready()'), 90000);
-    inGame(HELPER);
     log('game ready — character rig found. Press capture.');
     document.getElementById('b-all').disabled = false;
     document.getElementById('b-all').addEventListener('click', captureAll);
