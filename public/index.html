@@ -1416,6 +1416,7 @@
           <button id="btn-wear-pants" class="mode-opt-btn" type="button">BOTTOMS</button>
           <button id="btn-wear-shoes" class="mode-opt-btn" type="button">SHOES</button>
           <button id="btn-wear-hat" class="mode-opt-btn" type="button">HEAD</button>
+          <button id="btn-wear-hair" class="mode-opt-btn" type="button">HAIR</button>
           <button id="btn-wear-back" class="mode-opt-btn" type="button">BACK</button>
           <button id="btn-wear-face" class="mode-opt-btn" type="button">FACE</button>
         </div>
@@ -23197,7 +23198,10 @@ const CLOTHES_SLOTS = {
     'courtsidebag', 'starbag', 'monobag',
     'blackpack', 'techsling', 'blackduffel', 'waistbag', 'shoulderbag',
     'purplepack'],
-  face: ['mask', 'sneakmask', 'bandana', 'blackgaiter']
+  face: ['mask', 'sneakmask', 'bandana', 'blackgaiter'],
+  // HAIR: fitted hair caps. The pieces are model files in models/hair/, listed
+  // in models/hair/hair.json, and hairCatalogLoad() fills this slot from it.
+  hair: []
 };
 const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap', back: 'schoolpack', face: 'mask' };
 const CLOTHES_LABELS = {
@@ -23290,7 +23294,7 @@ function characterColorInt(hex) {
 // look into { shirt, pants, shoes, hat, back, skin, color } with a variant
 // name, a skin name, a color hex, or null.
 function normalizeLook(look) {
-  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
+  const out = { shirt: null, pants: null, shoes: null, hat: null, hair: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
   if (!look) return out;
   if (look.gender === 'girl') out.gender = 'girl';
   if (look.skin === 'magma') {
@@ -23323,10 +23327,10 @@ function encodeLookCode(look) {
   const skin = L.skin === 'magma' ? '1' : '0';
   const col = L.color ? L.color.slice(1) : '0';
   return 'w' + two('shirt') + two('pants') + two('shoes') + two('hat') + two('back') +
-    skin + two('face') + (L.gender === 'girl' ? '1' : '0') + ':' + col;
+    skin + two('face') + (L.gender === 'girl' ? '1' : '0') + two('hair') + ':' + col;
 }
 function decodeLookCode(code) {
-  const out = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
+  const out = { shirt: null, pants: null, shoes: null, hat: null, hair: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
   const s = String(code || '');
   const bits = s.split(':')[0] || '';
   const col = s.split(':')[1] || '0';
@@ -23341,6 +23345,10 @@ function decodeLookCode(code) {
     const f = parseInt(bits.substr(12, 2), 36);
     if (f > 0 && CLOTHES_SLOTS.face[f - 1]) out.face = CLOTHES_SLOTS.face[f - 1];
     if (bits.charAt(14) === '1') out.gender = 'girl';
+    // hair rides after the gender digit (codes from before the HAIR slot have
+    // nothing there and read back with no hair, the same as they did)
+    const hr = parseInt(bits.substr(15, 2), 36);
+    if (hr > 0 && CLOTHES_SLOTS.hair[hr - 1]) out.hair = CLOTHES_SLOTS.hair[hr - 1];
     if (col && col !== '0' && /^[0-9a-f]{6}$/.test(col)) out.color = characterColorHex('#' + col) || null;
     return out;
   }
@@ -23366,7 +23374,7 @@ function clothMat(hex) {
   return clothMatCache[hex];
 }
 const MAGMA = { rock: 0x2a201d, rockDark: 0x17110f, glow: 0xff6a00, hot: 0xffc233 };
-const equippedLook = { shirt: null, pants: null, shoes: null, hat: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
+const equippedLook = { shirt: null, pants: null, shoes: null, hat: null, hair: null, back: null, face: null, skin: null, color: null, gender: 'boy' };
 try {
   Object.assign(equippedLook, normalizeLook(JSON.parse(localStorage.getItem('sketchFpsLook') || '{}')));
 } catch (_) {}
@@ -23374,11 +23382,119 @@ try {
 const glowMat = new THREE.MeshBasicMaterial({ color: MAGMA.glow });
 const hotMat = new THREE.MeshBasicMaterial({ color: MAGMA.hot });
 
+// ---- HAIR: fitted hair caps -------------------------------------------------
+// Every hair piece is a real model dropped into models/hair/ and named in
+// models/hair/hair.json:
+//   [{ "id": "dreads", "name": "DREADS", "file": "dreads.glb",
+//      "fit": { "scale": 1, "x": 0, "y": 0, "z": 0, "yaw": 0 } }]
+// The fit numbers are optional. Without them the piece is scaled to the width
+// of the head and its crown is sat just over the head's crown, with the model's
+// own front (+Z) facing the face. A piece that needs more than that gets its
+// numbers in hair.json — no code change.
+const HAIR_DIRS = [SM_ASSETS_BASE + 'models/hair/', 'models/hair/'];
+const HAIR_DEFS = {};        // id -> { id, name, file, fit }
+const HAIR_TEMPLATES = {};   // id -> the loaded model, cloned for each wearer
+const HAIR_LOADING = {};     // id -> Promise
+let hairCatalogLoaded = false;
+let hairRev = 0;             // bumped as models land, so worn hair shows up
+
+async function hairCatalogLoad() {
+  if (hairCatalogLoaded) return;
+  hairCatalogLoaded = true;
+  let list = null;
+  for (let i = 0; i < HAIR_DIRS.length && !list; i++) {
+    try {
+      const r = await fetch(HAIR_DIRS[i] + 'hair.json', { cache: 'no-cache' });
+      if (r.ok) list = await r.json();
+    } catch (_) {}
+  }
+  if (!Array.isArray(list)) return;
+  list.forEach((p) => {
+    if (!p || typeof p !== 'object') return;
+    const id = String(p.id || '').trim();
+    const file = String(p.file || '').trim();
+    if (!id || !file) return;
+    HAIR_DEFS[id] = {
+      id: id, name: String(p.name || id).toUpperCase(), file: file,
+      fit: (p.fit && typeof p.fit === 'object') ? p.fit : {}
+    };
+    CLOTHES_LABELS[id] = HAIR_DEFS[id].name;
+    if (CLOTHES_SLOTS.hair.indexOf(id) < 0) CLOTHES_SLOTS.hair.push(id);
+  });
+  try { applyEquippedLook(); } catch (_) {}
+}
+
+function hairPreload(id) {
+  const def = HAIR_DEFS[id];
+  if (!def) return Promise.resolve(null);
+  if (HAIR_TEMPLATES[id]) return Promise.resolve(HAIR_TEMPLATES[id]);
+  if (HAIR_LOADING[id]) return HAIR_LOADING[id];
+  HAIR_LOADING[id] = new Promise((resolve) => {
+    const loader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
+    if (!loader) { resolve(null); return; }
+    const tryAt = (i) => {
+      if (i >= HAIR_DIRS.length) { resolve(null); return; }
+      loader.load(HAIR_DIRS[i] + def.file, (gltf) => {
+        const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (!root) { resolve(null); return; }
+        root.traverse((o) => {
+          if (!o.isMesh) return;
+          o.frustumCulled = false;
+          o.castShadow = false;
+          o.receiveShadow = false;
+          if (o.material) {
+            o.material.side = THREE.DoubleSide;
+            o.material.needsUpdate = true;
+          }
+        });
+        HAIR_TEMPLATES[id] = root;
+        hairRev++;
+        try { applyEquippedLook(); } catch (_) {}
+        resolve(root);
+      }, undefined, () => tryAt(i + 1));
+    };
+    tryAt(0);
+  });
+  return HAIR_LOADING[id];
+}
+
+// Puts one hair piece on a character's head, fitted so it sits on the head
+// with no gap: scaled to the head's width, its crown just over the head's
+// crown and its own front facing the way the face looks.
+function hairAttach(headMesh, id, d) {
+  const def = HAIR_DEFS[id];
+  if (!def) return null;
+  const tpl = HAIR_TEMPLATES[id];
+  if (!tpl) { hairPreload(id); return null; }
+  const S = CHARACTER_SPEC;
+  const obj = tpl.clone(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const mid = box.getCenter(new THREE.Vector3());
+  const fit = def.fit || {};
+  const span = Math.max(size.x, size.z) || 1;
+  const k = ((2 * S.headRadius) / span) * (fit.scale || 1);
+  const wrap = new THREE.Group();
+  obj.position.set(-mid.x, -mid.y, -mid.z);
+  wrap.add(obj);
+  wrap.scale.setScalar(k);
+  wrap.rotation.y = ((fit.yaw || 0) * Math.PI) / 180;
+  // the crown of the hair sits just over the top of the head; the fit numbers
+  // nudge it from there
+  const halfH = (size.y * k) / 2;
+  wrap.position.set(fit.x || 0, S.headRadius * 1.06 - halfH + (fit.y || 0), fit.z || 0);
+  headMesh.add(wrap);
+  d.extras.push(wrap);
+  return wrap;
+}
+
 // Puts clothes or a skin on a full character (yours, a preview, or an online player).
 function dressCharacter(character, look) {
   const d = character.userData;
   const L = normalizeLook(look);
-  const key = JSON.stringify(L);
+  // hairRev is in the key so a hair model that finishes loading re-dresses the
+  // character wearing it
+  const key = JSON.stringify(L) + '|h' + hairRev;
   if (d.lookKey === key) return;
   d.lookKey = key;
   (d.extras || []).forEach((m) => m.parent && m.parent.remove(m));
@@ -26274,6 +26390,10 @@ function dressCharacter(character, look) {
       add(d.headMesh, new THREE.BoxGeometry(0.036, 0.024, 0.012), clothMat(CD.red), 0, cuffY + 0.01, hatR * Math.sin(1.2) + 0.036);
     }
 
+    // HAIR: a fitted hair cap model (models/hair/), sat on the head so it
+    // wraps it with no gap
+    if (L.hair) hairAttach(d.headMesh, L.hair, d);
+
     if (L.back === 'purplepack') {
       // PURPLE BACKPACK: purple backpack with a cream front pocket, dark
       // padded straps down the chest, a grab handle and a pale zip.
@@ -26670,13 +26790,13 @@ function applyEquippedLook() {
   if (skinPreview) dressCharacter(skinPreview.model, equippedLook);
   if (lobbyPreview) dressCharacter(lobbyPreview.model, equippedLook);
   const magma = equippedLook.skin === 'magma';
-  ['shirt', 'pants', 'shoes', 'hat', 'back', 'face'].forEach((id) => {
+  ['shirt', 'pants', 'shoes', 'hat', 'hair', 'back', 'face'].forEach((id) => {
     const btn = document.getElementById(`btn-wear-${id}`);
     const worn = !magma && !!equippedLook[id];
     btn.classList.toggle('active', worn);
     btn.textContent = worn ? CLOTHES_LABELS[equippedLook[id]]
       : id === 'shirt' ? 'TOP' : id === 'pants' ? 'BOTTOMS' : id === 'shoes' ? 'SHOES'
-      : id === 'hat' ? 'HEAD' : id === 'face' ? 'FACE' : 'BACK';
+      : id === 'hat' ? 'HEAD' : id === 'hair' ? 'HAIR' : id === 'face' ? 'FACE' : 'BACK';
   });
   const skinBtn = document.getElementById('btn-skin-magma');
   skinBtn.classList.toggle('active', magma);
@@ -26745,15 +26865,18 @@ function closeSkinsMenu() {
   document.getElementById('skins-screen').classList.remove('open');
 }
 
-['shirt', 'pants', 'shoes', 'hat', 'back', 'face'].forEach((id) => {
+['shirt', 'pants', 'shoes', 'hat', 'hair', 'back', 'face'].forEach((id) => {
   bindAction(document.getElementById(`btn-wear-${id}`), () => {
     if (equippedLook.skin) return;
     const list = CLOTHES_SLOTS[id];
+    if (!list.length) return;   // a slot with no pieces yet (no hair installed)
     const next = list.indexOf(equippedLook[id]) + 1;
     equippedLook[id] = next >= list.length ? null : list[next];
     applyEquippedLook();
   });
 });
+// the hair catalog (models/hair/hair.json) fills the HAIR slot when it loads
+hairCatalogLoad();
 bindAction(document.getElementById('btn-skin-magma'), () => {
   equippedLook.skin = equippedLook.skin ? null : 'magma';
   applyEquippedLook();
