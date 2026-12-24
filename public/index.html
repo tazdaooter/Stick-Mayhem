@@ -22522,10 +22522,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     // ROLE PLAY: the clay New York map (real Manhattan + Bronx data); a few
     // bots walk around at the train station and there is no kill objective
     const rp = await buildRolePlayMap();
-    // Role Play's street bots are the city's own, local to this phone: they
-    // walk and shoot in the city offline and online alike (they are not
-    // networked players, so the room never has to fill bots for Role Play)
-    spawnFreeForAllBots('roleplay');
+    // offline only: online the city is real players, never bots
+    if (!(net && net.online)) spawnFreeForAllBots('roleplay');
     const rpGy = getSupportHeightAtPoint(rp.spawn.x, rp.spawn.z, 999);
     head.position.set(rp.spawn.x, rpGy + 1.65, rp.spawn.z);
     state.yaw = 0;
