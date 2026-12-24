@@ -2034,7 +2034,7 @@
       if (st.w >= 8.5) {
         const yLine = 0.04 + roadProfileH(0) + 0.008;
         for (let ri = 0; ri < runs.length; ri++) {
-          if (runs[ri].length >= 2) ribbon(sbMark, runs[ri], 0.2, markProf, lineY, yLine, 1.4, 0);
+          if (runs[ri].length >= 2) ribbon(sbMark, runs[ri], 0.2, markProf, lineY, yLine, 0, 0);
         }
       }
       if (st.w >= 13) {
@@ -2053,7 +2053,7 @@
               const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
               op.push([p[0] + dz * off, p[1] - dx * off]);
             }
-            ribbon(sbMark, op, 0.13, markProf, lineW, pY, 1.4, 0);
+            ribbon(sbMark, op, 0.13, markProf, lineW, pY, 0, 0);
           }
         }
       }
