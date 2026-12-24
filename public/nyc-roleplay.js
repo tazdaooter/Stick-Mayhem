@@ -34,6 +34,8 @@
   const GAME = Math.max(REALW, REALH);
   const VS = 1.0;               // vertical scale: real building + hill heights
   const BASE = 0.25;
+  const BRIDGE_LIFT = 3.0;   // how high a bridge deck rises over the water (m)
+  const BRIDGE_TOP = 0.10;   // the top of the asphalt slab laid over the deck
   const HALF = GAME / 2;
   // the city does not stop at the 1.25 km slice: the real streets, buildings,
   // water and hills are fetched 260 m further past it on every side, so the
@@ -1857,7 +1859,8 @@
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
-    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv, caps, cut) {
+    const bridgeSlabC = rgb(0x8b8b85), bridgePierC = rgb(0x6f6f6a);
+    function ribbon(bld, pts, width, prof, col, yOff, lift, uvDiv, caps, cut, noWater) {
       if (cut && global.RPSubway && global.RPSubway.subdivideForHoles) {
         const holes = global.RPSubway.sidewalkHoles ? global.RPSubway.sidewalkHoles() : null;
         if (holes && holes.length) {
@@ -1886,6 +1889,9 @@
       }
       for (let k = 0; k < n - 1; k++) {
         const p0 = pts[k], p1 = pts[k + 1];
+        // the street ribbons stop at the water's edge: the bridge carries its
+        // own asphalt slab across the span (drawn in the bridge pass)
+        if (noWater && !inLand((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5)) continue;
         let dx = p1[0] - p0[0], dz = p1[1] - p0[1];
         const l = Math.hypot(dx, dz); if (l < 1e-4) continue;
         dx /= l; dz /= l;
@@ -1978,13 +1984,19 @@
           R.bridges.push({
             ax: pA[0], az: pA[1], bx: pB[0], bz: pB[1],
             yA: yA2, yB: yB2, w: st.w + SW * 2 + 0.4, rh: st.w / 2,
-            n: Math.max(1, bJ - aI)
+            n: Math.max(1, bJ - aI), lift: BRIDGE_LIFT
           });
-          // the bridge's sides: a steel girder under each deck edge and a
-          // concrete parapet on top of it, so a bridge is never a thin
-          // floating sheet and its ends meet the street at the bank
+          // the bridge is one solid asphalt slab from bank to bank: the deck
+          // ribbon rises over the water on the same hump she walks on, and the
+          // concrete skirt under it, the parapets on its edges and a pier wall
+          // every ~24 m hold it up — never a paper sheet floating on the river
           const halfB = st.w / 2 + SW, spanB = Math.max(1, bJ - aI);
-          const shortB = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]) < 100;
+          const spanPts = [];
+          for (let k3 = Math.max(0, aI); k3 <= bJ && k3 < nP; k3++) spanPts.push(pts[k3]);
+          if (spanPts.length >= 2) {
+            ribbon(sbRoad, spanPts, st.w + SW * 2, [[-0.5, 0], [0.5, 0]], roadCol, BRIDGE_TOP, BRIDGE_LIFT, 7.0);
+          }
+          let pierAcc = 0;
           for (let k3 = Math.max(0, aI); k3 < Math.min(nP - 1, bJ); k3++) {
             const p3 = pts[k3], q3 = pts[k3 + 1];
             let dx3 = q3[0] - p3[0], dz3 = q3[1] - p3[1];
@@ -1992,19 +2004,22 @@
             dx3 /= l3; dz3 /= l3;
             const nx3 = dz3, nz3 = -dx3;
             const t3 = (k3 - aI + 0.5) / spanB;
-            const yc3 = lerp(yA2, yB2, t3);
+            const yc3 = lerp(yA2, yB2, t3) + Math.sin(Math.PI * t3) * BRIDGE_LIFT;
             const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
             const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
-            // a short crossing (under 100 m) is only its own flat smooth
-            // pavement: the road, sidewalk and paint ribbons carried level over
-            // the water, with nothing boxed in at the sides
-            if (shortB) continue;
+            // the slab's own body under the asphalt (its edge shows from the banks and the water)
+            sbEdge.box(G.plain, mx3, yc3 - 0.55, mz3, l3 + 0.2, 0.63, halfB * 2 - 0.02, yaw3, bridgeSlabC);
+            // low concrete parapets along both edges, flush on the deck
             for (let s3 = -1; s3 <= 1; s3 += 2) {
-              const ex3 = mx3 + nx3 * halfB * s3, ez3 = mz3 + nz3 * halfB * s3;
-              sbEdge.box(G.plain, ex3, yc3 - 0.95, ez3, l3 + 0.22, 0.9, 0.3, yaw3, steelC);
-              sbEdge.box(G.plain, ex3, yc3 - 0.06, ez3, l3 + 0.12, 1.0, 0.22, yaw3, parapetC);
-              // the parapets are the bridge's own edge: no collider boxes, so
-              // she walks the whole deck and the street under the ends freely
+              const ex3 = mx3 + nx3 * (halfB - 0.16) * s3, ez3 = mz3 + nz3 * (halfB - 0.16) * s3;
+              sbEdge.box(G.plain, ex3, yc3 + 0.06, ez3, l3 + 0.12, 0.82, 0.28, yaw3, parapetC);
+            }
+            // a solid pier wall down into the river every ~24 m
+            pierAcc += l3;
+            if (pierAcc > 24) {
+              pierAcc = 0;
+              const pierTop = yc3 - 0.55;
+              sbEdge.box(G.plain, mx3, -1.5, mz3, 1.5, pierTop + 1.5, halfB * 2 - 1.8, yaw3, bridgePierC);
             }
           }
           bI = bJ > bI ? bJ : bI + 1;
@@ -2015,7 +2030,7 @@
       // River Drive ramp), and the ribbon lifts it into a walkable deck
       // a bridge span is flat smooth pavement from bank to bank (no hump):
       // the deck is the street's own surface carried straight over the water
-      ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 0, 7.0);
+      ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 0, 7.0, false, false, true);
       // the street's own parts that are not inside another street's road:
       // sidewalks and paint stop at every junction (no kerb strip across a
       // crossing street), and end with a kerb ramp down to the asphalt
@@ -2026,7 +2041,7 @@
       const walkProfSt = [[-0.5, -0.06], [-0.46, 0.12], [-rr - 0.015, 0.16], [-rr, 0.02],
         [rr, 0.02], [rr + 0.015, 0.16], [0.46, 0.12], [0.5, -0.06]];
       for (let ri = 0; ri < runs.length; ri++) {
-        if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 0, 3.0, true, true);
+        if (runs[ri].length >= 2) ribbon(sbWalk, runs[ri], Wtot, walkProfSt, walkCol, 0.02, 0, 3.0, true, true, true);
       }
       // painted road markings: yellow centre line on every street, white
       // parking-lane lines on the avenues. Each line sits on the crown of the
@@ -2034,7 +2049,7 @@
       if (st.w >= 8.5) {
         const yLine = 0.04 + roadProfileH(0) + 0.008;
         for (let ri = 0; ri < runs.length; ri++) {
-          if (runs[ri].length >= 2) ribbon(sbMark, runs[ri], 0.2, markProf, lineY, yLine, 0, 0);
+          if (runs[ri].length >= 2) ribbon(sbMark, runs[ri], 0.2, markProf, lineY, yLine, 0, 0, false, false, true);
         }
       }
       if (st.w >= 13) {
@@ -2053,7 +2068,7 @@
               const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
               op.push([p[0] + dz * off, p[1] - dx * off]);
             }
-            ribbon(sbMark, op, 0.13, markProf, lineW, pY, 0, 0);
+            ribbon(sbMark, op, 0.13, markProf, lineW, pY, 0, 0, false, false, true);
           }
         }
       }
@@ -5536,16 +5551,14 @@
         // the deck hump sampled at the same vertices the road ribbon is drawn
         // on, straight between them: the deck she walks on is exactly the deck
         // she sees, never above or below it between two samples
-        const n = br.n || 1;
+        const n = br.n || 1, lift = br.lift || 0;
         const f = Math.min(n - 1e-6, Math.max(0, t * n));
         const k0 = Math.floor(f), kf = f - k0;
-        const h0 = lerp(br.yA, br.yB, k0 / n);
-        const h1 = lerp(br.yA, br.yB, (k0 + 1) / n);
+        const h0 = lerp(br.yA, br.yB, k0 / n) + Math.sin(Math.PI * k0 / n) * lift;
+        const h1 = lerp(br.yA, br.yB, (k0 + 1) / n) + Math.sin(Math.PI * (k0 + 1) / n) * lift;
         const ys = lerp(h0, h1, kf);
-        // the deck's road and sidewalk exactly as the two ribbons draw them
-        const top = off <= br.rh ? 0.04 + roadProfileH(off / br.rh)
-          : 0.02 + walkProfileH(off / (br.w - 0.4), { w: br.rh * 2 });
-        return ys + top;
+        // the flat asphalt slab laid over the deck is what she stands on
+        return ys + BRIDGE_TOP;
       }
     }
     return null;
