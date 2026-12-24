@@ -51,8 +51,8 @@ function waitFor(fn, ms) {
       let v = false;
       try { v = fn(); } catch (_) {}
       if (v) return res(v);
-      if (performance.now() - t0 > (ms || 25000)) return rej(new Error('timeout'));
-      setTimeout(tick, 120);
+      if (ms && performance.now() - t0 > ms) return rej(new Error('timeout'));
+      setTimeout(tick, 150);
     };
     tick();
   });
@@ -171,10 +171,12 @@ async function captureAll() {
 
 (async function () {
   try {
-    await waitFor(() => W().enterMatchLocal, 90000);
+    log('loading the game…');
+    frame.addEventListener('load', () => log('game page loaded, starting a match…'));
+    await waitFor(() => W() && W().enterMatchLocal, 0);
     inGame(HELPER);
     W().enterMatchLocal('shooting-range', 'shooting-range');
-    await waitFor(() => inGame('window.__cap && window.__cap.ready()'), 90000);
+    await waitFor(() => { try { return inGame('window.__cap && window.__cap.ready()'); } catch (_) { return false; } }, 0);
     log('game ready — character rig found. Press capture.');
     document.getElementById('b-all').disabled = false;
     document.getElementById('b-all').addEventListener('click', captureAll);
