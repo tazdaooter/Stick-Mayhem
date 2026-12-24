@@ -71,16 +71,30 @@ ch.bones.head.add(hairRoot);
 // on the forehead, down over the ears and the nape), so the head is covered in
 // hair everywhere the face is not
 function hairCapGeometry(R, thick) {
-  const AZ = 40, NV = 12;
+  const AZ = 48, NV = 12;
   const pos = [], uvs = [], idx = [];
   const vmax = (u) => (62 + 68 * (1 - Math.cos(u)) / 2) * Math.PI / 180;
+  const yLine = R * 0.52;                      // a straight line-up over the brows
   for (let j = 0; j <= AZ; j++) {
     const u = (j / AZ) * Math.PI * 2;
     const vm = vmax(u);
     const r = R + thick;
+    const front = Math.abs(Math.atan2(Math.sin(u), Math.cos(u))) < 1.35;  // the face side
     for (let i = 0; i <= NV; i++) {
       const v = (i / NV) * vm;
-      pos.push(Math.sin(v) * Math.sin(u) * r, Math.cos(v) * r, Math.sin(v) * Math.cos(u) * r);
+      let x = Math.sin(v) * Math.sin(u) * r;
+      let y = Math.cos(v) * r;
+      let z = Math.sin(v) * Math.cos(u) * r;
+      if (front && y < yLine) {
+        // cut flat across the forehead: the same height all the way over, so
+        // the hairline is a clean edge instead of a curve down onto the eyes
+        y = yLine;
+        const need = Math.sqrt(Math.max(0, r * r - y * y));
+        const rad = Math.hypot(x, z) || 1;
+        x = x / rad * need;
+        z = z / rad * need;
+      }
+      pos.push(x, y, z);
       // the hair's own texture, laid round the head: strands run from the
       // crown down, the same way they do on the model
       uvs.push((j / AZ) * 3, 1 - (i / NV) * 2);
@@ -278,15 +292,16 @@ function addGapLocs(root, g, ref) {
       const a = idx ? idx.getX(t) : t;
       const b = idx ? idx.getX(t + 1) : t + 1;
       const c = idx ? idx.getX(t + 2) : t + 2;
-      let keep = false;
+      // everything the piece has is kept (the fringe over the forehead too);
+      // the fuller side's strands are copied over to the other side mirrored
       tri[0] = a; tri[1] = b; tri[2] = c;
+      push(tri, false);
+      let sideHit = false;
       for (let k = 0; k < 3; k++) {
         vp.fromBufferAttribute(pos, tri[k]);
-        if (vp.x * sx >= 0) { keep = true; break; }
+        if (vp.x * sx > 0.005) { sideHit = true; break; }
       }
-      if (!keep) continue;
-      push(tri, false);
-      push(tri, true);
+      if (sideHit) push(tri, true);
     }
     const ng = new THREE.BufferGeometry();
     ng.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
