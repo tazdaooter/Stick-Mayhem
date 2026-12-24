@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Stick Mayhem · Hair Fit</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14161a; color: #f2efe6; overflow: hidden;
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 10px 12px; z-index: 2;
+    background: rgba(12, 14, 18, 0.86); border-top: 1px solid rgba(255,255,255,0.12); }
+  .row { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-size: 12px; }
+  .row label { width: 52px; flex: none; letter-spacing: 0.5px; color: #c9c3b4; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row output { width: 54px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+  select { width: 100%; padding: 7px 8px; font-size: 13px; border-radius: 6px; border: 1px solid #3a3f48;
+    background: #1c2027; color: #f2efe6; margin-bottom: 4px; }
+  #out { margin: 6px 0 0; padding: 6px 8px; font-size: 11px; line-height: 1.35; white-space: pre-wrap;
+    background: #0e1116; border: 1px solid #2a2f37; border-radius: 6px; color: #9fe08a; }
+  #hint { position: fixed; top: 8px; left: 0; right: 0; text-align: center; font-size: 11px; color: #9aa0a8; z-index: 2; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">drag to turn the character · sliders move the hair</div>
+<div id="ui">
+  <select id="piece"></select>
+  <div class="row"><label>SCALE</label><input id="s-scale" type="range" min="0.3" max="4" step="0.01" value="1"><output id="o-scale"></output></div>
+  <div class="row"><label>Y</label><input id="s-y" type="range" min="-0.35" max="0.35" step="0.002" value="0"><output id="o-y"></output></div>
+  <div class="row"><label>Z</label><input id="s-z" type="range" min="-0.35" max="0.35" step="0.002" value="0"><output id="o-z"></output></div>
+  <div class="row"><label>X</label><input id="s-x" type="range" min="-0.35" max="0.35" step="0.002" value="0"><output id="o-x"></output></div>
+  <div class="row"><label>YAW</label><input id="s-yaw" type="range" min="-180" max="180" step="1" value="0"><output id="o-yaw"></output></div>
+  <pre id="out"></pre>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="character.js"></script>
+<script>
+// A fitting preview of the game's own character rig with the hair pieces on it.
+// Nothing here touches the game: it is the canvas to find the numbers that go
+// into models/hair/hair.json.
+const R = 0.205;                        // the rig's head radius (CHARACTER_SPEC)
+const HEAD_Y = 0.90 + 0.82;             // where the rig's head bone sits
+const HAIR_DIR = 'models/hair/';
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14161a);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 20);
+camera.position.set(0, HEAD_Y + 0.02, 1.05);
+camera.lookAt(0, HEAD_Y - 0.06, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2d33, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 0.85); key.position.set(0.6, 2.4, 1.4); scene.add(key);
+
+// the whole character turns together with the hair
+const rigPivot = new THREE.Group();
+scene.add(rigPivot);
+const ch = StickCharacter.build({ color: 0x9aa0a6, face: true });
+ch.pose();
+rigPivot.add(ch.root);
+
+// the hair hangs on the head bone, in the very same head space the game's
+// clothes use (its origin is the centre of the head)
+const hairRoot = new THREE.Group();
+ch.bones.head.add(hairRoot);
+
+const pieces = {};
+let fitBase = null;
+let fitCur = { scale: 1, x: 0, y: 0, z: 0, yaw: 0 };
+let curId = '';
+
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = Math.max(0.2, r.width / Math.max(1, r.height));
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+// turn the character with a drag
+(function () {
+  let down = false, px = 0, py = 0, yaw = 0, pitch = 0;
+  const start = (x, y) => { down = true; px = x; py = y; };
+  const move = (x, y) => {
+    if (!down) return;
+    yaw += (x - px) * 0.01;
+    pitch = Math.max(-0.7, Math.min(0.7, pitch + (y - py) * 0.006));
+    px = x; py = y;
+    rigPivot.rotation.set(0, yaw, 0);
+    ch.bones.head.rotation.x = pitch;
+  };
+  canvas.addEventListener('pointerdown', (e) => start(e.clientX, e.clientY));
+  canvas.addEventListener('pointermove', (e) => move(e.clientX, e.clientY));
+  window.addEventListener('pointerup', () => { down = false; });
+  window.addEventListener('pointercancel', () => { down = false; });
+})();
+
+// How the game fits a piece: the head mesh in the file is the head it was made
+// for, so that head gives the scale and where the crown sits on the rig's head.
+function measureRef(root) {
+  const ref = { w: 0, top: 0 };
+  const drop = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const nm = ((o.name || '') + ' ' + (o.material && o.material.name ? o.material.name : '')).toLowerCase();
+    if (/hair|braid|dread|afro|cornrow|loc/.test(nm)) return;
+    if (/head/.test(nm)) {
+      const hb = new THREE.Box3().setFromObject(o);
+      const hs = hb.getSize(new THREE.Vector3());
+      ref.w = Math.max(ref.w, hs.x, hs.z);
+      ref.top = Math.max(ref.top, hb.max.y);
+    }
+    drop.push(o);
+  });
+  drop.forEach((o) => { if (o.parent) o.parent.remove(o); });
+  return ref;
+}
+
+function applyFit() {
+  const g = pieces[curId];
+  if (!g || !fitBase) return;
+  const k = fitBase.k * fitCur.scale;
+  g.scale.setScalar(k);
+  g.rotation.y = (fitCur.yaw || 0) * Math.PI / 180;
+  g.position.set(fitCur.x || 0, fitBase.want - fitBase.topY * k + (fitCur.y || 0), fitCur.z || 0);
+  document.getElementById('o-scale').textContent = fitCur.scale.toFixed(2);
+  document.getElementById('o-x').textContent = fitCur.x.toFixed(3);
+  document.getElementById('o-y').textContent = fitCur.y.toFixed(3);
+  document.getElementById('o-z').textContent = fitCur.z.toFixed(3);
+  document.getElementById('o-yaw').textContent = fitCur.yaw + '°';
+  document.getElementById('out').textContent =
+    '"fit": { "scale": ' + fitCur.scale.toFixed(2) +
+    ', "x": ' + fitCur.x.toFixed(3) + ', "y": ' + fitCur.y.toFixed(3) +
+    ', "z": ' + fitCur.z.toFixed(3) + ', "yaw": ' + fitCur.yaw + ' }   // k=' + k.toFixed(3);
+}
+
+function showPiece(id) {
+  curId = id;
+  Object.keys(pieces).forEach((k) => { pieces[k].visible = k === id; });
+  if (pieces[id]) { fitBase = pieces[id].userData.fitBase; applyFit(); }
+}
+
+const loader = new THREE.GLTFLoader();
+function loadPiece(entry) {
+  return new Promise((resolve) => {
+    loader.load(HAIR_DIR + entry.file, (gltf) => {
+      const root = gltf.scene || gltf.scenes[0];
+      const ref = measureRef(root);
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.frustumCulled = false;
+        if (o.material) { o.material.side = THREE.DoubleSide; o.material.needsUpdate = true; }
+      });
+      const g = new THREE.Group();
+      g.add(root);
+      g.userData.fitBase = { k: ref.w > 1e-4 ? (2 * R) / ref.w : 1, topY: ref.top || 0, want: R };
+      g.visible = false;
+      hairRoot.add(g);
+      pieces[entry.id] = g;
+      resolve();
+    }, undefined, () => resolve());
+  });
+}
+
+(async function () {
+  resize();
+  (function loop() { requestAnimationFrame(loop); renderer.render(scene, camera); })();
+  let list = [];
+  try {
+    const r = await fetch(HAIR_DIR + 'hair.json', { cache: 'no-cache' });
+    if (r.ok) list = await r.json();
+  } catch (_) {}
+  const sel = document.getElementById('piece');
+  list.forEach((e) => {
+    const o = document.createElement('option');
+    o.value = e.id; o.textContent = e.name || e.id;
+    sel.appendChild(o);
+  });
+  for (const e of list) await loadPiece(e);
+  const setSliders = () => {
+    ['scale', 'x', 'y', 'z', 'yaw'].forEach((f) => {
+      document.getElementById('s-' + f).value = fitCur[f];
+    });
+  };
+  sel.addEventListener('change', () => {
+    fitCur = { scale: 1, x: 0, y: 0, z: 0, yaw: 0 };
+    const e = list.find((x) => x.id === sel.value);
+    if (e && e.fit) Object.assign(fitCur, e.fit);
+    setSliders();
+    showPiece(sel.value);
+  });
+  ['scale', 'x', 'y', 'z', 'yaw'].forEach((f) => {
+    const el = document.getElementById('s-' + f);
+    el.addEventListener('input', () => { fitCur[f] = Number(el.value); applyFit(); });
+  });
+  if (list.length) {
+    const e = list[0];
+    if (e.fit) Object.assign(fitCur, e.fit);
+    setSliders();
+    showPiece(e.id);
+  }
+})();
+</script>
+</body>
+</html>
