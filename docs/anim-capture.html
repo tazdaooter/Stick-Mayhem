@@ -40,6 +40,10 @@ const clips = {};
 function log(s) { logEl.textContent = s; }
 const W = () => frame.contentWindow;
 
+// the game's things (state, playerCharacter, the rig) are const/let inside its
+// own page, so they are read through code run in that page, never from outside
+function inGame(code) { return W().eval(code); }
+
 function waitFor(fn, ms) {
   return new Promise((res, rej) => {
     const t0 = performance.now();
@@ -48,41 +52,40 @@ function waitFor(fn, ms) {
       try { v = fn(); } catch (_) {}
       if (v) return res(v);
       if (performance.now() - t0 > (ms || 25000)) return rej(new Error('timeout'));
-      setTimeout(tick, 100);
+      setTimeout(tick, 120);
     };
     tick();
   });
 }
 
-function bonesOf() {
-  const c = W().playerCharacter && W().playerCharacter.userData
-    && W().playerCharacter.userData.skinnedRig && W().playerCharacter.userData.skinnedRig.char;
-  return c && c.bones;
-}
+const HELPER = `window.__cap = {
+  ready: function () {
+    try {
+      return !!(playerCharacter && playerCharacter.userData && playerCharacter.userData.skinnedRig
+        && typeof state !== 'undefined' && state.activeMode && !state.isPaused);
+    } catch (e) { return false; }
+  },
+  bones: function () {
+    var c = playerCharacter.userData.skinnedRig.char.bones, o = {};
+    for (var n in c) {
+      var b = c[n];
+      o[n] = [b.position.x, b.position.y, b.position.z,
+              b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w];
+    }
+    return o;
+  },
+  key: function (t, code) {
+    window.dispatchEvent(new KeyboardEvent(t, { code: code, bubbles: true }));
+  },
+  crouching: function () { try { return !!state.isCrouching; } catch (e) { return false; } }
+}; 'ok'`;
 
-function key(type, code) {
-  const w = W();
-  w.dispatchEvent(new w.KeyboardEvent(type, { code: code, bubbles: true }));
-}
-
-function sample(names, bones) {
-  const b = {};
-  for (const n of names) {
-    const bn = bones[n];
-    b[n] = {
-      p: [bn.position.x, bn.position.y, bn.position.z],
-      q: [bn.quaternion.x, bn.quaternion.y, bn.quaternion.z, bn.quaternion.w]
-    };
-  }
-  return b;
-}
+function key(type, code) { inGame('window.__cap.key(' + JSON.stringify(type) + ',' + JSON.stringify(code) + ')'); }
 
 // Runs one action: the keys are pressed and released on the game while every
 // frame of its rig is sampled.
 function record(name, downKeys, taps, durationMs) {
   return new Promise((resolve) => {
-    const bones = bonesOf();
-    const names = Object.keys(bones);
     const frames = [];
     const t0 = performance.now();
     downKeys.forEach((k) => key('keydown', k));
@@ -92,7 +95,7 @@ function record(name, downKeys, taps, durationMs) {
     }, t.at));
     const step = () => {
       const now = performance.now();
-      frames.push({ t: (now - t0) / 1000, b: sample(names, bones) });
+      frames.push({ t: (now - t0) / 1000, b: inGame('window.__cap.bones()') });
       if (now - t0 < durationMs) requestAnimationFrame(step);
       else {
         downKeys.forEach((k) => key('keyup', k));
@@ -104,15 +107,16 @@ function record(name, downKeys, taps, durationMs) {
 }
 
 function toClip(name, frames) {
-  const times = frames.map((f) => Math.min(f.t, frames[frames.length - 1].t));
+  const times = frames.map((f) => f.t);
   const duration = times[times.length - 1] || 0.01;
   const tracks = [];
   const bones = Object.keys(frames[0].b);
   for (const bn of bones) {
     const q = [], p = [];
     for (const f of frames) {
-      q.push(...f.b[bn].q);
-      p.push(...f.b[bn].p);
+      const v = f.b[bn];
+      q.push(v[3], v[4], v[5], v[6]);
+      p.push(v[0], v[1], v[2]);
     }
     tracks.push({ name: bn + '.quaternion', type: 'quaternion', times: times, values: q });
     tracks.push({ name: bn + '.position', type: 'vector', times: times, values: p });
@@ -130,8 +134,7 @@ function offer(name, clip) {
     ok = parsed.tracks.length + ' tracks read back';
   } catch (e) { ok = 'parse failed: ' + e.message; }
   a.textContent = 'download ' + name + '.json (' + clip.duration.toFixed(2) + 's, ' + clip.tracks.length + ' tracks, ' + ok + ')';
-  const blob = new Blob([JSON.stringify(clip)], { type: 'application/json' });
-  a.href = URL.createObjectURL(blob);
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(clip)], { type: 'application/json' }));
   a.download = name + '.json';
   linksEl.appendChild(a);
   window.__clips = clips;
@@ -154,11 +157,7 @@ async function captureAll() {
     log('done ' + a.name + ': ' + frames.length + ' frames, ' + clip.duration.toFixed(2) + 's');
     await new Promise((r) => setTimeout(r, 500));
   }
-  // leave the character standing again if the crouch toggle is still on
-  try {
-    if (W().state && W().state.isCrouching) { key('keydown', 'KeyC'); key('keyup', 'KeyC'); }
-  } catch (_) {}
-  // one file with every clip in it
+  try { if (inGame('window.__cap.crouching()')) { key('keydown', 'KeyC'); key('keyup', 'KeyC'); } } catch (_) {}
   const all = { clips: Object.keys(clips).map((k) => clips[k]) };
   const a = document.createElement('a');
   a.className = 'dl';
@@ -172,10 +171,11 @@ async function captureAll() {
 
 (async function () {
   try {
-    await waitFor(() => W().enterMatchLocal);
+    await waitFor(() => W().enterMatchLocal, 90000);
     W().enterMatchLocal('shooting-range', 'shooting-range');
-    await waitFor(() => bonesOf() && W().state && !W().state.isPaused);
-    log('game ready — character rig found (' + Object.keys(bonesOf()).length + ' bones). Press capture.');
+    await waitFor(() => inGame('window.__cap && window.__cap.ready()'), 90000);
+    inGame(HELPER);
+    log('game ready — character rig found. Press capture.');
     document.getElementById('b-all').disabled = false;
     document.getElementById('b-all').addEventListener('click', captureAll);
   } catch (e) {
