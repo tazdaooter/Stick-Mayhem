@@ -3009,9 +3009,9 @@
     S.trainMinS = halfConsist + 1.5;
     S.trainMaxS = total - halfConsist - 1.5;
     const defs = [
-      { dir: 'nb', s: clamp(S.stations[0].stopS, S.trainMinS, S.trainMaxS), mode: 'stop', stopStation: S.stations[0], dwell: 4.0, doors: 1 },
+      { dir: 'nb', s: clamp(S.stations[0].stopS, S.trainMinS, S.trainMaxS), mode: 'stop', stopStation: S.stations[0], dwell: 10.0, doors: 1 },
       { dir: 'nb', s: clamp(S.stations[2].stopS - 140, S.trainMinS, S.trainMaxS), mode: 'run' },
-      { dir: 'sb', s: clamp(S.stations[2].stopS, S.trainMinS, S.trainMaxS), mode: 'stop', stopStation: S.stations[2], dwell: 5.0, doors: 1 },
+      { dir: 'sb', s: clamp(S.stations[2].stopS, S.trainMinS, S.trainMaxS), mode: 'stop', stopStation: S.stations[2], dwell: 10.0, doors: 1 },
       { dir: 'sb', s: clamp(S.stations[0].stopS + 150, S.trainMinS, S.trainMaxS), mode: 'run' }
     ];
     for (let ti = 0; ti < defs.length; ti++) {
@@ -3022,7 +3022,7 @@
         cars: [], lastIdx: -1, nextIdx: 0, annNext: '', annArrive: '', annClose: '',
         dest: d.dir === 'nb' ? 'Pelham Bay Park' : 'Brooklyn Bridge-City Hall',
         dirText: d.dir === 'nb' ? 'Uptown & The Bronx' : 'Downtown & Brooklyn',
-        lastStation: d.stopStation ? d.stopStation.id : '',
+        lastStation: d.stopStation ? d.stopStation.id : '', servedId: '',
         needArrive: !!d.stopStation, stripCv: null, stripCtx: null, stripTex: null,
         destCv: null, destCtx: null, destTex: null, stripMesh: null, destMesh: null,
         stripQuads: [], destQuads: [], dispText: '', lastDoorAmt: d.doors || 0, tailWait: 0
@@ -3233,7 +3233,12 @@
     for (let i = 0; i < S.stations.length; i++) {
       const st = S.stations[i];
       const d = (st.stopS - tr.s) * ds;
-      if (d > 0.6 && d < bd) { bd = d; best = st; }
+      // a station stays ahead until the train is well past it, so the last
+      // half metre of the approach can never lose the stop; the stop the
+      // train has just left is skipped until it is clear of it
+      if (d < -0.5 || d >= bd) continue;
+      if (tr.servedId && tr.servedId === st.id && d < 1.2) continue;
+      bd = d; best = st;
     }
     return best ? { st: best, d: bd } : null;
   }
@@ -3264,7 +3269,7 @@
         if (tr.doorsOpen < 0.02) {
           const dep = tr.stopStation;
           tr.lastIdx = (tr.dir === 'nb' ? NB_LIST : SB_LIST).indexOf(dep.data.name);
-          tr.mode = 'run'; tr.stopStation = null; tr.v = 0.2;
+          tr.mode = 'run'; tr.stopStation = null; tr.v = 0.2; tr.servedId = dep.id;
           tr.annNext = ''; tr.annArrive = ''; tr.annClose = '';
           tr.lastStation = dep.id;
           // next display index
@@ -3283,7 +3288,7 @@
           tr.dirText = tr.dir === 'nb' ? 'Uptown & The Bronx' : 'Downtown & Brooklyn';
           tr.lastIdx = -1;
           tr.nextIdx = tr.dir === 'nb' ? 0 : 0;
-          tr.mode = 'run'; tr.v = 0.2; tr.stopStation = null; tr.dwell = 0;
+          tr.mode = 'run'; tr.v = 0.2; tr.stopStation = null; tr.dwell = 0; tr.servedId = '';
           tr.annNext = ''; tr.annArrive = ''; tr.annClose = ''; tr.needArrive = false;
         }
       }
@@ -3296,20 +3301,24 @@
         // reached the target
         tr.s = targetS; tr.v = 0;
         if (targetSt) {
-          tr.mode = 'stop'; tr.stopStation = targetSt; tr.dwell = 8.5; tr.doorTarget = 1;
-          tr.needArrive = true; tr.lastStation = targetSt.id;
+          tr.mode = 'stop'; tr.stopStation = targetSt; tr.dwell = 10.0; tr.doorTarget = 1;
+          tr.needArrive = true; tr.lastStation = targetSt.id; tr.servedId = '';
           tr.annNext = ''; tr.annClose = '';
           tr.lastIdx = (tr.dir === 'nb' ? NB_LIST : SB_LIST).indexOf(targetSt.data.name);
         } else {
           tr.mode = 'stop'; tr.stopStation = null; tr.dwell = 2.4; tr.doorTarget = 0;
+          tr.servedId = '';
           tr.annNext = '';
         }
       } else {
-        if (tr.v < maxV) tr.v = Math.min(maxV, tr.v + acc * dt);
-        const stopDist = tr.v * tr.v / (2 * dec) + 0.4;
-        if (dist <= stopDist) tr.v = Math.max(0.15, tr.v - dec * dt);
+        // brake for the stop ahead: once braking starts it never accelerates
+        // again on the way in (an old order that re-accelerated every frame made
+        // the train roll through the last metres of the platform)
+        const stopDist = tr.v * tr.v / (2 * dec) + 0.35;
+        if (dist <= stopDist) tr.v = Math.max(0.35, tr.v - dec * dt);
+        else if (tr.v < maxV) tr.v = Math.min(maxV, tr.v + acc * dt);
         const stepS = tr.v * dt;
-        if (stepS >= dist - 0.02) { tr.s = targetS; tr.v = 0; }
+        if (stepS >= dist - 0.02 || dist <= 0.35) { tr.s = targetS; tr.v = 0; }
         else tr.s += ds * stepS;
         // approaching announcement + station PA
         if (targetSt && dist < 150 && !tr.annNext) {
