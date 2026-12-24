@@ -227,14 +227,14 @@ function showPiece(id) {
   } else scalpCap.visible = false;
 }
 
-// Where a hair piece has no strands at all on one side, hang a few more there
-// so it reads as a full head of locs. They are hung in the model's own space
-// (they ride the piece's sliders) and in the piece's own colour.
+// One side of a hair piece can be thinner than the other. Count the strands on
+// each side and hang a few more on the thin one so the two sides match. The
+// extra locs ride the piece's sliders (they are in its own space) and wear its
+// own colour.
 function addGapLocs(root, g, ref) {
   const Rm = Math.max(0.02, ref.w / 2);
-  const bins = 36;
-  const hits = new Array(bins).fill(0);
   const v = new THREE.Vector3();
+  let left = 0, right = 0;
   root.traverse((o) => {
     if (!o.isMesh || !o.geometry) return;
     const pos = o.geometry.attributes.position;
@@ -245,24 +245,21 @@ function addGapLocs(root, g, ref) {
       const a = Math.atan2(v.x, v.z);
       const deg = Math.abs(a * 180 / Math.PI);
       if (deg < 45 || deg > 150) continue;               // sides only (not face or nape)
-      hits[Math.floor(((a + Math.PI) / (Math.PI * 2)) * bins) % bins]++;
+      if (v.x < 0) left++; else right++;
     }
   });
-  let gap = -1, least = 1e9;
-  for (let i = 0; i < bins; i++) {
-    const a = ((i + 0.5) / bins) * Math.PI * 2 - Math.PI;
-    const deg = Math.abs(a * 180 / Math.PI);
-    if (deg < 45 || deg > 150) continue;
-    if (hits[i] < least) { least = hits[i]; gap = i; }
-  }
-  if (gap < 0) return;
-  const gapAng = ((gap + 0.5) / bins) * Math.PI * 2 - Math.PI;
+  if (!left && !right) return;
+  const thinLeft = left < right;
+  const thin = thinLeft ? left : right, thick = thinLeft ? right : left;
+  if (thick > 0 && thin > thick * 0.75) return;          // already even enough
+  const side = thinLeft ? -1 : 1;
+  const count = thick > 0 ? Math.max(2, Math.min(5, Math.round(3 * (thick - thin) / thick))) : 3;
   const mat = new THREE.MeshLambertMaterial({
     color: g.userData.color != null ? g.userData.color : 0x1b1512
   });
-  for (let i = 0; i < 3; i++) {
-    const a = gapAng + (i - 1) * 0.20;
-    const th = 1.02 + (i % 2) * 0.20;
+  for (let i = 0; i < count; i++) {
+    const a = side * Math.PI * 0.5 + (i - (count - 1) / 2) * 0.22;
+    const th = 0.95 + (i % 3) * 0.15;
     const nx = Math.sin(th) * Math.sin(a), ny = Math.cos(th), nz = Math.sin(th) * Math.cos(a);
     const r0 = Rm + 0.004;
     const pts = [
