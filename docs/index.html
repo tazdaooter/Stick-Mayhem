@@ -23396,6 +23396,7 @@ const HAIR_DEFS = {};        // id -> { id, name, file, fit }
 const HAIR_TEMPLATES = {};   // id -> the loaded model, cloned for each wearer
 const HAIR_FIT = {};         // id -> { k, topY, want } its head-fit
 const HAIR_REF = {};         // id -> the head mesh the piece was modelled on
+const HAIR_COLOR = {};       // id -> the piece's own hair colour (for the scalp cap)
 const HAIR_LOADING = {};     // id -> Promise
 let hairCatalogLoaded = false;
 let hairRev = 0;             // bumped as models land, so worn hair shows up
@@ -23469,6 +23470,7 @@ function hairPreload(id) {
           }
         });
         HAIR_TEMPLATES[id] = root;
+        HAIR_COLOR[id] = hairAverageColor(root);
         hairRev++;
         try { applyEquippedLook(); } catch (_) {}
         resolve(root);
@@ -23522,6 +23524,43 @@ function hairFitScale(obj, ref) {
   return { k: k, topY: topY, want: want };        // topY: where the piece's own crown is
 }
 
+// The average colour of a hair piece's own texture: the scalp cap worn under
+// the locs is painted with it, so the gaps between them show hair, not head.
+function hairAverageColor(root) {
+  let r = 0, g = 0, b = 0, n = 0;
+  let fallback = 0x1b1512;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    if (o.material.color) fallback = o.material.color.getHex();
+    const img = o.material.map && o.material.map.image;
+    if (!img || !img.width) return;
+    try {
+      const s = 24;
+      const cv = document.createElement('canvas');
+      cv.width = s; cv.height = s;
+      const cx = cv.getContext('2d');
+      cx.drawImage(img, 0, 0, s, s);
+      const d = cx.getImageData(0, 0, s, s).data;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    } catch (_) {}
+  });
+  if (!n) return fallback;
+  return ((Math.round(r / n) & 255) << 16) | ((Math.round(g / n) & 255) << 8) | (Math.round(b / n) & 255);
+}
+
+const hairCapMatCache = {};
+let hairCapGeo = null;
+function hairScalpCap(headMesh, id, d) {
+  const S = CHARACTER_SPEC;
+  const col = HAIR_COLOR[id] != null ? HAIR_COLOR[id] : 0x1b1512;
+  if (!hairCapGeo) hairCapGeo = new THREE.SphereGeometry(S.headRadius + 0.005, 30, 18, 0, Math.PI * 2, 0, 1.42);
+  const mat = hairCapMatCache[col] || (hairCapMatCache[col] = new THREE.MeshLambertMaterial({ color: col }));
+  const cap = new THREE.Mesh(hairCapGeo, mat);
+  headMesh.add(cap);
+  d.extras.push(cap);
+  return cap;
+}
+
 // Puts one hair piece on a character's head, fitted so it sits on the head
 // with no gap: its widest hair is scaled to just over the head's ball, its
 // crown rests on the head's crown and its own front faces the way the face looks.
@@ -23538,10 +23577,13 @@ function hairAttach(headMesh, id, d) {
   const wrap = new THREE.Group();
   wrap.add(obj);
   wrap.scale.setScalar(k);
-  wrap.rotation.y = ((fit.yaw || 0) * Math.PI) / 180;
+  wrap.rotation.y = ((fit.yaw || 0) * Math.PI / 180);
   wrap.position.set((fit.x || 0), base.want - base.topY * k + (fit.y || 0), (fit.z || 0));
   headMesh.add(wrap);
   d.extras.push(wrap);
+  // the scalp under the strands, in the piece's own colour, so the head never
+  // shows through between the locs
+  hairScalpCap(headMesh, id, d);
   return wrap;
 }
 
