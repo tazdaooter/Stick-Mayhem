@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stick Mayhem · Animation Capture</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14161a; color: #f2efe6;
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  #wrap { display: flex; height: 100%; }
+  #game { flex: 1 1 55%; border: 0; background: #000; }
+  #ui { flex: 1 1 45%; padding: 10px 12px; overflow: auto; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  p { font-size: 12px; color: #9aa0a8; margin: 4px 0 10px; line-height: 1.4; }
+  button { display: block; width: 100%; margin: 6px 0; padding: 10px; font-size: 13px;
+    border-radius: 8px; border: 1px solid #3a3f48; background: #1c2027; color: #f2efe6; }
+  button:disabled { opacity: 0.45; }
+  #log { font-size: 11px; white-space: pre-wrap; color: #9fe08a; background: #0e1116;
+    border: 1px solid #2a2f37; border-radius: 6px; padding: 8px; min-height: 60px; }
+  a.dl { display: block; margin: 4px 0; color: #8fd3ff; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <iframe id="game" src="index.html"></iframe>
+  <div id="ui">
+    <h1>Animation capture</h1>
+    <p>Drives the real game in the frame and records the rig's bones frame by frame into
+      real AnimationClips (baked keyframes). The game itself is untouched.</p>
+    <button id="b-all" disabled>Capture all (idle, run, jump, crouch)</button>
+    <div id="links"></div>
+    <div id="log">loading the game…</div>
+  </div>
+</div>
+<script>
+const frame = document.getElementById('game');
+const logEl = document.getElementById('log');
+const linksEl = document.getElementById('links');
+const clips = {};
+function log(s) { logEl.textContent = s; }
+const W = () => frame.contentWindow;
+
+function waitFor(fn, ms) {
+  return new Promise((res, rej) => {
+    const t0 = performance.now();
+    const tick = () => {
+      let v = false;
+      try { v = fn(); } catch (_) {}
+      if (v) return res(v);
+      if (performance.now() - t0 > (ms || 25000)) return rej(new Error('timeout'));
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+}
+
+function bonesOf() {
+  const c = W().playerCharacter && W().playerCharacter.userData
+    && W().playerCharacter.userData.skinnedRig && W().playerCharacter.userData.skinnedRig.char;
+  return c && c.bones;
+}
+
+function key(type, code) {
+  const w = W();
+  w.dispatchEvent(new w.KeyboardEvent(type, { code: code, bubbles: true }));
+}
+
+function sample(names, bones) {
+  const b = {};
+  for (const n of names) {
+    const bn = bones[n];
+    b[n] = {
+      p: [bn.position.x, bn.position.y, bn.position.z],
+      q: [bn.quaternion.x, bn.quaternion.y, bn.quaternion.z, bn.quaternion.w]
+    };
+  }
+  return b;
+}
+
+// Runs one action: the keys are pressed and released on the game while every
+// frame of its rig is sampled.
+function record(name, downKeys, taps, durationMs) {
+  return new Promise((resolve) => {
+    const bones = bonesOf();
+    const names = Object.keys(bones);
+    const frames = [];
+    const t0 = performance.now();
+    downKeys.forEach((k) => key('keydown', k));
+    taps.forEach((t) => setTimeout(() => {
+      key('keydown', t.code);
+      setTimeout(() => key('keyup', t.code), 120);
+    }, t.at));
+    const step = () => {
+      const now = performance.now();
+      frames.push({ t: (now - t0) / 1000, b: sample(names, bones) });
+      if (now - t0 < durationMs) requestAnimationFrame(step);
+      else {
+        downKeys.forEach((k) => key('keyup', k));
+        resolve(frames);
+      }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function toClip(name, frames) {
+  const times = frames.map((f) => Math.min(f.t, frames[frames.length - 1].t));
+  const duration = times[times.length - 1] || 0.01;
+  const tracks = [];
+  const bones = Object.keys(frames[0].b);
+  for (const bn of bones) {
+    const q = [], p = [];
+    for (const f of frames) {
+      q.push(...f.b[bn].q);
+      p.push(...f.b[bn].p);
+    }
+    tracks.push({ name: bn + '.quaternion', type: 'quaternion', times: times, values: q });
+    tracks.push({ name: bn + '.position', type: 'vector', times: times, values: p });
+  }
+  return { name: name, duration: duration, tracks: tracks };
+}
+
+function offer(name, clip) {
+  clips[name] = clip;
+  const a = document.createElement('a');
+  a.className = 'dl';
+  let ok = '?';
+  try {
+    const parsed = W().THREE.AnimationClip.parse(JSON.parse(JSON.stringify(clip)));
+    ok = parsed.tracks.length + ' tracks read back';
+  } catch (e) { ok = 'parse failed: ' + e.message; }
+  a.textContent = 'download ' + name + '.json (' + clip.duration.toFixed(2) + 's, ' + clip.tracks.length + ' tracks, ' + ok + ')';
+  const blob = new Blob([JSON.stringify(clip)], { type: 'application/json' });
+  a.href = URL.createObjectURL(blob);
+  a.download = name + '.json';
+  linksEl.appendChild(a);
+  window.__clips = clips;
+}
+
+async function captureAll() {
+  const btn = document.getElementById('b-all');
+  btn.disabled = true;
+  const actions = [
+    { name: 'idle', down: [], taps: [], ms: 2500 },
+    { name: 'run', down: ['KeyW'], taps: [], ms: 2000 },
+    { name: 'jump', down: [], taps: [{ at: 200, code: 'Space' }], ms: 1200 },
+    { name: 'crouch', down: ['KeyC'], taps: [], ms: 1800 }
+  ];
+  for (const a of actions) {
+    log('recording ' + a.name + '…');
+    const frames = await record(a.name, a.down, a.taps, a.ms);
+    const clip = toClip(a.name, frames);
+    offer(a.name, clip);
+    log('done ' + a.name + ': ' + frames.length + ' frames, ' + clip.duration.toFixed(2) + 's');
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  // leave the character standing again if the crouch toggle is still on
+  try {
+    if (W().state && W().state.isCrouching) { key('keydown', 'KeyC'); key('keyup', 'KeyC'); }
+  } catch (_) {}
+  // one file with every clip in it
+  const all = { clips: Object.keys(clips).map((k) => clips[k]) };
+  const a = document.createElement('a');
+  a.className = 'dl';
+  a.textContent = 'download stickmayhem-animations.json (all clips)';
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(all)], { type: 'application/json' }));
+  a.download = 'stickmayhem-animations.json';
+  linksEl.appendChild(a);
+  btn.disabled = false;
+  log('all clips captured');
+}
+
+(async function () {
+  try {
+    await waitFor(() => W().enterMatchLocal);
+    W().enterMatchLocal('shooting-range', 'shooting-range');
+    await waitFor(() => bonesOf() && W().state && !W().state.isPaused);
+    log('game ready — character rig found (' + Object.keys(bonesOf()).length + ' bones). Press capture.');
+    document.getElementById('b-all').disabled = false;
+    document.getElementById('b-all').addEventListener('click', captureAll);
+  } catch (e) {
+    log('could not start: ' + e.message);
+  }
+})();
+</script>
+</body>
+</html>
