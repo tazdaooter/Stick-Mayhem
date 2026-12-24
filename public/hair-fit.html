@@ -67,9 +67,39 @@ const hairRoot = new THREE.Group();
 ch.bones.head.add(hairRoot);
 // the scalp cap that fills the gaps between the strands: it sits on the rig's
 // head, painted with the hair's own average colour, so no head shows through
+// the full hair mass under the strands: a cap that follows the hairline (high
+// on the forehead, down over the ears and the nape), so the head is covered in
+// hair everywhere the face is not
+function hairCapGeometry(R, thick) {
+  const AZ = 40, NV = 12;
+  const pos = [], idx = [];
+  const vmax = (u) => (62 + 66 * (1 - Math.cos(u)) / 2) * Math.PI / 180;
+  for (let j = 0; j <= AZ; j++) {
+    const u = (j / AZ) * Math.PI * 2;
+    const vm = vmax(u);
+    const r = R + thick;
+    for (let i = 0; i <= NV; i++) {
+      const v = (i / NV) * vm;
+      pos.push(Math.sin(v) * Math.sin(u) * r, Math.cos(v) * r, Math.sin(v) * Math.cos(u) * r);
+    }
+  }
+  const W = NV + 1;
+  for (let j = 0; j < AZ; j++) {
+    for (let i = 0; i < NV; i++) {
+      const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 const scalpCap = new THREE.Mesh(
-  new THREE.SphereGeometry(R + 0.005, 30, 18, 0, Math.PI * 2, 0, 1.42),
-  new THREE.MeshLambertMaterial({ color: 0x1b1512 })
+  hairCapGeometry(R, 0.004),
+  new THREE.MeshLambertMaterial({ color: 0x1b1512, side: THREE.DoubleSide })
 );
 scalpCap.visible = false;
 hairRoot.add(scalpCap);
