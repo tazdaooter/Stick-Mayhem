@@ -23396,6 +23396,8 @@ const HAIR_DEFS = {};        // id -> { id, name, file, fit }
 const HAIR_TEMPLATES = {};   // id -> the loaded model, cloned for each wearer
 const HAIR_FIT = {};         // id -> { k, topY, want } its head-fit
 const HAIR_REF = {};         // id -> the head mesh the piece was modelled on
+const HAIR_COLOR = {};       // id -> the piece's own hair colour
+const HAIR_CAPMAT = {};      // id -> the piece's hair texture, worn on the hair cap
 const HAIR_LOADING = {};     // id -> Promise
 let hairCatalogLoaded = false;
 let hairRev = 0;             // bumped as models land, so worn hair shows up
@@ -23424,6 +23426,202 @@ async function hairCatalogLoad() {
     if (CLOTHES_SLOTS.hair.indexOf(id) < 0) CLOTHES_SLOTS.hair.push(id);
   });
   try { applyEquippedLook(); } catch (_) {}
+}
+
+// ---- dressing a hair piece for wearing (the same as the fit preview) --------
+// The fuller side of the hair is mirrored over the thin one (so both sides
+// match), long braids get a few more strands at the front corners and behind
+// the head, and a hair cap in the piece's own texture fills what is left under
+// the strands, cut straight over the forehead like a line-up.
+function hairAverageColor(root) {
+  let r = 0, g = 0, b = 0, n = 0;
+  let fallback = 0x1b1512;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    if (o.material.color) fallback = o.material.color.getHex();
+    const img = o.material.map && o.material.map.image;
+    if (!img || !img.width) return;
+    try {
+      const s = 24;
+      const cv = document.createElement('canvas');
+      cv.width = s; cv.height = s;
+      const cx = cv.getContext('2d');
+      cx.drawImage(img, 0, 0, s, s);
+      const d = cx.getImageData(0, 0, s, s).data;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    } catch (_) {}
+  });
+  if (!n) return fallback;
+  return ((Math.round(r / n) & 255) << 16) | ((Math.round(g / n) & 255) << 8) | (Math.round(b / n) & 255);
+}
+
+function hairCapGeometry(R, thick) {
+  const AZ = 48, NV = 12;
+  const pos = [], uvs = [], idx = [];
+  const vmax = (u) => (62 + 68 * (1 - Math.cos(u)) / 2) * Math.PI / 180;
+  const yLine = R * 0.52;                      // a straight line-up over the brows
+  for (let j = 0; j <= AZ; j++) {
+    const u = (j / AZ) * Math.PI * 2;
+    const vm = vmax(u);
+    const r = R + thick;
+    const front = Math.abs(Math.atan2(Math.sin(u), Math.cos(u))) < 0.9;   // the face side only
+    for (let i = 0; i <= NV; i++) {
+      const v = (i / NV) * vm;
+      let x = Math.sin(v) * Math.sin(u) * r;
+      let y = Math.cos(v) * r;
+      let z = Math.sin(v) * Math.cos(u) * r;
+      if (front && y < yLine) {
+        y = yLine;
+        const need = Math.sqrt(Math.max(0, r * r - y * y));
+        const rad = Math.hypot(x, z) || 1;
+        x = x / rad * need;
+        z = z / rad * need;
+      }
+      pos.push(x, y, z);
+      uvs.push((j / AZ) * 3, 1 - (i / NV) * 2);
+    }
+  }
+  const W = NV + 1;
+  for (let j = 0; j < AZ; j++) {
+    for (let i = 0; i < NV; i++) {
+      const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+let hairCapGeo = null;
+function hairCapFor() {
+  if (!hairCapGeo) hairCapGeo = hairCapGeometry(CHARACTER_SPEC.headRadius, 0.008);
+  return hairCapGeo;
+}
+
+function hairDressPiece(root, ref, id) {
+  const Rm = Math.max(0.02, ref.w / 2);
+  const v = new THREE.Vector3();
+  let left = 0, right = 0;
+  root.updateMatrixWorld(true);
+  const hairMeshes = [];
+  root.traverse((o) => { if (o.isMesh && o.geometry) hairMeshes.push(o); });
+  hairMeshes.forEach((o) => {
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 3) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const r = Math.hypot(v.x, v.z);
+      if (r < Rm * 1.2 || v.y > 0.04) continue;          // the hanging strands only
+      const a = Math.atan2(v.x, v.z);
+      const deg = Math.abs(a * 180 / Math.PI);
+      if (deg < 45 || deg > 150) continue;               // sides only (not face or nape)
+      if (v.x < 0) left++; else right++;
+    }
+  });
+  if (left || right) {
+    const side = right >= left ? 1 : -1;                 // the fuller side to copy
+    hairMeshes.forEach((mesh) => {
+      const geo = mesh.geometry;
+      const pos = geo.attributes.position;
+      const nor = geo.attributes.normal;
+      const uv = geo.attributes.uv;
+      const idx = geo.index;
+      const P = [], N = [], U = [], I = [];
+      const vp = new THREE.Vector3();
+      const sx = side;
+      const push = (iii, mirror) => {
+        const base = P.length / 3;
+        for (let k = 0; k < 3; k++) {
+          const i = iii[k];
+          vp.fromBufferAttribute(pos, i);
+          P.push(vp.x * (mirror ? -1 : 1), vp.y, vp.z);
+          if (nor) N.push(nor.getX(i) * (mirror ? -1 : 1), nor.getY(i), nor.getZ(i));
+          if (uv) U.push(uv.getX(i), uv.getY(i));
+        }
+        if (mirror) I.push(base, base + 2, base + 1);
+        else I.push(base, base + 1, base + 2);
+      };
+      const tri = [0, 0, 0];
+      const count = idx ? idx.count : pos.count;
+      for (let t = 0; t < count; t += 3) {
+        const a = idx ? idx.getX(t) : t;
+        const b = idx ? idx.getX(t + 1) : t + 1;
+        const c = idx ? idx.getX(t + 2) : t + 2;
+        tri[0] = a; tri[1] = b; tri[2] = c;
+        push(tri, false);
+        let sideHit = false;
+        for (let k = 0; k < 3; k++) {
+          vp.fromBufferAttribute(pos, tri[k]);
+          if (vp.x * sx > 0.005) { sideHit = true; break; }
+        }
+        if (sideHit) push(tri, true);
+      }
+      const ng = new THREE.BufferGeometry();
+      ng.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+      if (N.length) ng.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+      if (U.length) ng.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+      ng.setIndex(I);
+      if (!N.length) ng.computeVertexNormals();
+      mesh.geometry = ng;
+
+      // the long hanging braids: let them fall at the front corners and behind
+      // the head too, a little longer, starting at the hairline
+      if (id === 'boxbraids') {
+        const S = [], SI = [];
+        for (let t = 0; t < count; t += 3) {
+          const a = idx ? idx.getX(t) : t;
+          const b = idx ? idx.getX(t + 1) : t + 1;
+          const c = idx ? idx.getX(t + 2) : t + 2;
+          tri[0] = a; tri[1] = b; tri[2] = c;
+          let low = true;
+          for (let k = 0; k < 3; k++) {
+            vp.fromBufferAttribute(pos, tri[k]);
+            if (vp.y > 0.06) { low = false; break; }
+          }
+          if (!low) continue;
+          const base = S.length / 3;
+          for (let k = 0; k < 3; k++) {
+            vp.fromBufferAttribute(pos, tri[k]);
+            S.push(vp.x, vp.y, vp.z);
+          }
+          SI.push(base, base + 1, base + 2);
+        }
+        if (S.length) {
+          const sg = new THREE.BufferGeometry();
+          sg.setAttribute('position', new THREE.Float32BufferAttribute(S, 3));
+          sg.setIndex(SI);
+          sg.computeVertexNormals();
+          [0.55, -0.55].forEach((ang) => {
+            const m2 = new THREE.Mesh(sg, mesh.material);
+            m2.position.copy(mesh.position);
+            m2.quaternion.copy(mesh.quaternion);
+            m2.rotateY(ang);
+            m2.scale.copy(mesh.scale).multiply(new THREE.Vector3(1, 1.18, 1));
+            m2.frustumCulled = false;
+            mesh.parent.add(m2);
+          });
+        }
+      }
+    });
+  }
+  HAIR_COLOR[id] = hairAverageColor(root);
+  // the cap wears the piece's own hair texture
+  let capMat = null;
+  root.traverse((o) => {
+    if (capMat || !o.isMesh || !o.material) return;
+    const m = o.material.clone();
+    m.side = THREE.DoubleSide;
+    if (m.map) {
+      m.map = m.map.clone();
+      m.map.wrapS = THREE.RepeatWrapping;
+      m.map.wrapT = THREE.RepeatWrapping;
+      m.map.needsUpdate = true;
+    }
+    capMat = m;
+  });
+  HAIR_CAPMAT[id] = capMat;
 }
 
 function hairPreload(id) {
@@ -23468,6 +23666,7 @@ function hairPreload(id) {
             o.material.needsUpdate = true;
           }
         });
+        hairDressPiece(root, ref, id);
         HAIR_TEMPLATES[id] = root;
         hairRev++;
         try { applyEquippedLook(); } catch (_) {}
@@ -23542,6 +23741,14 @@ function hairAttach(headMesh, id, d) {
   wrap.position.set((fit.x || 0), base.want - base.topY * k + (fit.y || 0), (fit.z || 0));
   headMesh.add(wrap);
   d.extras.push(wrap);
+  // the hair cap under the strands, in the piece's own texture, cut straight
+  // over the forehead — the head is covered in hair everywhere the face is not
+  const capMat = HAIR_CAPMAT[id] || new THREE.MeshLambertMaterial({
+    color: HAIR_COLOR[id] != null ? HAIR_COLOR[id] : 0x1b1512
+  });
+  const cap = new THREE.Mesh(hairCapFor(), capMat);
+  headMesh.add(cap);
+  d.extras.push(cap);
   return wrap;
 }
 
