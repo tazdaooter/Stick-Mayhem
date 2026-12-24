@@ -2726,10 +2726,18 @@ function menuMusicLoad() {
         if (typeof f === 'string' && f) list.push('music/' + f.replace(/^music\//, ''));
       }
     }
-    if (list.length && list.length !== menuMusicTracks().length) {
-      menuMusic.tracks = list;
-      menuMusic.order = [];
-      menuMusic.at = 0;
+    if (list.length) {
+      // take the file's whole playlist whenever it differs from the one in this
+      // page (a song added or swapped), so a cached page can never keep playing
+      // an old list, then shuffle it again from the start
+      const cur = menuMusicTracks();
+      let same = list.length === cur.length;
+      for (let i = 0; same && i < list.length; i++) if (list[i] !== cur[i]) same = false;
+      if (!same) {
+        menuMusic.tracks = list;
+        menuMusic.order = [];
+        menuMusic.at = 0;
+      }
     }
   }).catch(() => {});
 }
@@ -2755,7 +2763,7 @@ function menuMusicEl() {
   el.volume = menuMusic.volume;
   el.addEventListener('ended', () => { menuMusicNext(); });
   el.addEventListener('error', () => {
-    if (menuMusic.on) setTimeout(() => { menuMusicNext(); }, 800);
+    if (menuMusicShouldPlay()) setTimeout(() => { menuMusicNext(); }, 800);
   });
   menuMusic.el = el;
   return el;
@@ -2930,6 +2938,20 @@ function placeArenaSpeaker(mapKey) {
 // heard through the whole arena (it never fades out), with just a tiny bit
 // of hall echo and only a little dulling with the distance
 function arenaMusicFrame() {
+  // the shuffled songs belong to the menu, every arena match (duels included)
+  // and Role Play's STICKPODS: if the song ever stopped (a blocked start, an
+  // interruption from the phone) it is started again by itself
+  if (menuMusicShouldPlay()) {
+    const mel = menuMusic.el;
+    if (mel && mel.src && mel.paused && !mel.ended) {
+      const tNow = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      if (tNow - (menuMusic.lastKick || 0) > 1200) {
+        menuMusic.lastKick = tNow;
+        const p = mel.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    }
+  }
   if (!menuMusic.gain) return;
   const a = arenaMusic;
   const ctx = audioCtx || ensureAudio();
@@ -2995,9 +3017,19 @@ function menuMusicResume() {
     const p = el.play();
     if (p && p.catch) p.catch(() => {});
   }
-  // the context may come back a beat after the tap: route the song once it does
-  setTimeout(menuMusicRoute, 400);
-  setTimeout(menuMusicRoute, 1200);
+  // the context may come back a beat after the tap: route the song once it does,
+  // and start it again if the browser had not allowed it to play yet
+  setTimeout(menuMusicKick, 400);
+  setTimeout(menuMusicKick, 1200);
+}
+function menuMusicKick() {
+  menuMusicRoute();
+  if (!menuMusicShouldPlay()) return;
+  const el = menuMusic.el;
+  if (el && el.src && el.paused && !el.ended) {
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {});
+  }
 }
 function menuMusicPause() {
   const el = menuMusic.el;
