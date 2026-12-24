@@ -340,7 +340,7 @@ function addGapLocs(root, g, ref, id) {
         sg.setAttribute('position', new THREE.Float32BufferAttribute(S, 3));
         sg.setIndex(SI);
         sg.computeVertexNormals();
-        [1.75, -1.75].forEach((ang) => {
+        [0.55, -0.55].forEach((ang) => {
           const m2 = new THREE.Mesh(sg, mesh.material);
           m2.position.copy(mesh.position);
           m2.quaternion.copy(mesh.quaternion);
