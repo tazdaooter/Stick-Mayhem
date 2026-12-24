@@ -1359,6 +1359,9 @@
         const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0);
         const chx = Math.abs(cs) * c.hw + Math.abs(sn) * c.hd;
         const chz = Math.abs(sn) * c.hw + Math.abs(cs) * c.hd;
+        // the room's own walls are colliders too: only furniture inside counts
+        if (c.x - chx <= b.minX + 0.02 || c.x + chx >= b.maxX - 0.02 ||
+            c.z - chz <= b.minZ + 0.02 || c.z + chz >= b.maxZ - 0.02) continue;
         if (Math.abs(cx - c.x) < hw + chx + 0.06 && Math.abs(cz - c.z) < hd + chz + 0.06) return false;
       }
       // the doorway (and the path in front of it) stays clear
