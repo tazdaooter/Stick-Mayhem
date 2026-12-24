@@ -1,5 +1,5 @@
 [
-  { "id": "dreads", "name": "SHORT DREADS", "file": "mens-short-dreadlocks-hairstyle.glb", "fit": { "scale": 1.18, "x": 0.018, "y": 0.036, "z": -0.008, "yaw": 3 } },
+  { "id": "dreads", "name": "SHORT DREADS", "file": "mens-short-dreadlocks-hairstyle.glb" },
   { "id": "afro", "name": "AFRO", "file": "afro-hairstyle.glb" },
   { "id": "afropuffs", "name": "AFRO PUFFS", "file": "afro-puffs-hairstyle.glb" },
   { "id": "boxbraids", "name": "BOX BRAIDS", "file": "box-braids-hairstyle.glb" },

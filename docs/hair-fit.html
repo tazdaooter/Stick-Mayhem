@@ -65,6 +65,36 @@ rigPivot.add(ch.root);
 // clothes use (its origin is the centre of the head)
 const hairRoot = new THREE.Group();
 ch.bones.head.add(hairRoot);
+// the scalp cap that fills the gaps between the strands: it sits on the rig's
+// head, painted with the hair's own average colour, so no head shows through
+const scalpCap = new THREE.Mesh(
+  new THREE.SphereGeometry(R + 0.005, 30, 18, 0, Math.PI * 2, 0, 1.42),
+  new THREE.MeshLambertMaterial({ color: 0x1b1512 })
+);
+scalpCap.visible = false;
+hairRoot.add(scalpCap);
+
+function hairAverageColor(root) {
+  let r = 0, g = 0, b = 0, n = 0;
+  let fallback = 0x1b1512;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    if (o.material.color) fallback = o.material.color.getHex();
+    const img = o.material.map && o.material.map.image;
+    if (!img || !img.width) return;
+    try {
+      const s = 24;
+      const cv = document.createElement('canvas');
+      cv.width = s; cv.height = s;
+      const cx = cv.getContext('2d');
+      cx.drawImage(img, 0, 0, s, s);
+      const d = cx.getImageData(0, 0, s, s).data;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    } catch (_) {}
+  });
+  if (!n) return fallback;
+  return ((Math.round(r / n) & 255) << 16) | ((Math.round(g / n) & 255) << 8) | (Math.round(b / n) & 255);
+}
 
 const pieces = {};
 let fitBase = null;
@@ -139,7 +169,13 @@ function applyFit() {
 function showPiece(id) {
   curId = id;
   Object.keys(pieces).forEach((k) => { pieces[k].visible = k === id; });
-  if (pieces[id]) { fitBase = pieces[id].userData.fitBase; applyFit(); }
+  const g = pieces[id];
+  if (g) {
+    fitBase = g.userData.fitBase;
+    scalpCap.material.color.setHex(g.userData.color != null ? g.userData.color : 0x1b1512);
+    scalpCap.visible = true;
+    applyFit();
+  } else scalpCap.visible = false;
 }
 
 const loader = new THREE.GLTFLoader();
@@ -156,6 +192,7 @@ function loadPiece(entry) {
       const g = new THREE.Group();
       g.add(root);
       g.userData.fitBase = { k: ref.w > 1e-4 ? (2 * R) / ref.w : 1, topY: ref.top || 0, want: R };
+      g.userData.color = hairAverageColor(root);
       g.visible = false;
       hairRoot.add(g);
       pieces[entry.id] = g;
