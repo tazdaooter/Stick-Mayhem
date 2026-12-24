@@ -1537,8 +1537,8 @@
         const across = ddx * d.nx + ddz * d.nz;
         // the doorway is a real passage through the wall: in to the room
         // behind it (deep enough to walk straight in and out, never stopped
-        // at the wall line)
-        if (Math.abs(along) < 0.5 && across < 0.75 && across > -1.2) continue;
+        // at the wall line, with a little slack so no edge can wedge her)
+        if (Math.abs(along) < 0.58 && across < 0.8 && across > -1.25) continue;
       }
       const ri = ringInfo(x, z, b.ring);
       if (ri.inside || ri.d < skin) return true;
@@ -1571,9 +1571,10 @@
     if (!I) return false;
     const lp = kitLocal(I, x, z), lx = lp.x, lz = lp.z;
     // the open doorway on the street wall: walk straight in or out (the hole
-    // is cut at x = shift, the room may sit off the door)
+    // is cut at x = shift, the room may sit off the door; a little slack at
+    // the jambs so the edges never trap her)
     const dsh = (I.kit && typeof I.kit.shift === 'number') ? I.kit.shift : 0;
-    if (Math.abs(lx - dsh) < 0.48 && lz > -1.0 && lz < 0.5) return false;
+    if (Math.abs(lx - dsh) < 0.52 && lz > -1.1 && lz < 0.6) return false;
     const b = I.kit.bounds;
     if (lx < b.minX + r || lx > b.maxX - r || lz < b.minZ + r || lz > b.maxZ - r) return true;
     const list = I.kit.colliders;
@@ -3152,6 +3153,13 @@
     kit.wallSeg(W / 2 - T / 2, 0, W / 2 - T / 2, D, T, H, wallC);
     kit.wallSeg(-W / 2, D, W / 2, D, T, H, wallC);
     kit.wallSeg(-W / 2, 0, W / 2, 0, T, H, wallC, W / 2 + sh - 0.48, W / 2 + sh + 0.48, 2.2);
+    // the painted doorway casing on the room's street wall: the jambs and the
+    // head close the sliver between the room's doorway opening and the street
+    // wall's own door hole, so no street shows through the edges of the door
+    for (const sd of [-1, 1]) {
+      b.box(G.low, sh + sd * 0.515, 0, 0, 0.07, 2.3, T + 0.06, 0, trim);
+    }
+    b.box(G.low, sh, 2.2, 0, 1.16, 0.1, T + 0.06, 0, trim);
     // skirting along the side walls
     b.box(G.low, -W / 2 + T + 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
     b.box(G.low, W / 2 - T - 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
@@ -4175,16 +4183,24 @@
       const cr = mat.color ? mat.color.r : 1, cg = mat.color ? mat.color.g : 1, cb = mat.color ? mat.color.b : 1;
       if (cr < 0.999 || cg < 0.999 || cb < 0.999) G.mul = true;
       curCr = cr; curCg = cg; curCb = cb;
-      let cut = null;
+      let top = null;
       if (cutMap.size) {
-        let top = o;
+        top = o;
         while (top.parent && top.parent !== obj) top = top.parent;
-        cut = cutMap.get(top) || null;
       }
       const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index;
       for (let k = 0; k < placements.length; k++) {
         const pl = placements[k];
-        if (cut && cut.skip && cut.skip.test(mname) && pl.cuts && pl.cuts.indexOf(cut) >= 0) continue;
+        // a cut belongs to this placement: either its own building node or, a
+        // model whose walls have no per-building nodes, the whole model (node 0)
+        let cut = null;
+        if (top && pl.cuts) {
+          for (let ci = 0; ci < pl.cuts.length; ci++) {
+            const cc = pl.cuts[ci];
+            if (!cc.node || cc.node === top) { cut = cc; break; }
+          }
+        }
+        if (cut && cut.skip && cut.skip.test(mname)) continue;
         const m = new THREE.Matrix4().compose(
           new THREE.Vector3(pl.x, pl.y, pl.z),
           new THREE.Quaternion().setFromEuler(new THREE.Euler(0, pl.yaw || 0, 0)),
@@ -5124,11 +5140,26 @@
           if (task.flatHost || Math.abs(t) > w * 0.2) t = 0;
           mx += t * cs; mz -= t * sn;
         }
+        // the model's own wall is cut open at the real doorway: a model with no
+        // per-building nodes gets its hole cut across the whole model, so no
+        // bricks stand in the doorway behind the door panel
+        let cuts = null;
+        if (dn && dn.gap) {
+          const wyx = dn.x - dn.nx * 0.12, wyz = dn.z - dn.nz * 0.12;
+          cuts = [{
+            node: null, dx: wyx, dz: wyz, nx: dn.nx, nz: dn.nz, tx: dn.nz, tz: -dn.nx,
+            tMin: -0.48, tMax: 0.48,
+            yMin: (typeof dn.dg === 'number' ? dn.dg : gy) + 0.04,
+            yMax: (typeof dn.dg === 'number' ? dn.dg : gy) + 0.04 + 2.2,
+            nMin: -0.1, nMax: 0.55
+          }];
+        }
         return {
           x: mx, y: gy, z: mz, yaw: yaw,
           sx: sx,
           sy: ((baseG + b.h * 1.02) - gy) / size.y,
-          sz: sz
+          sz: sz,
+          cuts: cuts
         };
       }).filter(function (p) { return !!p; });
       if (placements.length) {
@@ -5386,7 +5417,7 @@
       // stepped through the doorway: she is inside the building now (the
       // doorway sits at x = shift when the room is slid off the door)
       const ish = (S.kit && typeof S.kit.shift === 'number') ? S.kit.shift : 0;
-      if (p.z > 0.14 && Math.abs(p.x - ish) < 0.5) {
+      if (p.z > 0.14 && Math.abs(p.x - ish) < 0.55) {
         R.interior = S;
         R.bldName = bld.name || 'NEW YORK';
         // walked in through the doorway: the shop panel from the street closes
