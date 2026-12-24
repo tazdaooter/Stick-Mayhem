@@ -227,6 +227,58 @@ function showPiece(id) {
   } else scalpCap.visible = false;
 }
 
+// Where a hair piece has no strands at all on one side, hang a few more there
+// so it reads as a full head of locs. They are hung in the model's own space
+// (they ride the piece's sliders) and in the piece's own colour.
+function addGapLocs(root, g, ref) {
+  const Rm = Math.max(0.02, ref.w / 2);
+  const bins = 36;
+  const hits = new Array(bins).fill(0);
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 3) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const r = Math.hypot(v.x, v.z);
+      if (r < Rm * 1.2 || v.y > 0.04) continue;          // the hanging strands only
+      const a = Math.atan2(v.x, v.z);
+      const deg = Math.abs(a * 180 / Math.PI);
+      if (deg < 45 || deg > 150) continue;               // sides only (not face or nape)
+      hits[Math.floor(((a + Math.PI) / (Math.PI * 2)) * bins) % bins]++;
+    }
+  });
+  let gap = -1, least = 1e9;
+  for (let i = 0; i < bins; i++) {
+    const a = ((i + 0.5) / bins) * Math.PI * 2 - Math.PI;
+    const deg = Math.abs(a * 180 / Math.PI);
+    if (deg < 45 || deg > 150) continue;
+    if (hits[i] < least) { least = hits[i]; gap = i; }
+  }
+  if (gap < 0) return;
+  const gapAng = ((gap + 0.5) / bins) * Math.PI * 2 - Math.PI;
+  const mat = new THREE.MeshLambertMaterial({
+    color: g.userData.color != null ? g.userData.color : 0x1b1512
+  });
+  for (let i = 0; i < 3; i++) {
+    const a = gapAng + (i - 1) * 0.20;
+    const th = 1.02 + (i % 2) * 0.20;
+    const nx = Math.sin(th) * Math.sin(a), ny = Math.cos(th), nz = Math.sin(th) * Math.cos(a);
+    const r0 = Rm + 0.004;
+    const pts = [
+      new THREE.Vector3(nx * r0, ny * r0, nz * r0),
+      new THREE.Vector3(nx * (r0 + 0.014), ny * (r0 + 0.014) - 0.012, nz * (r0 + 0.014)),
+      new THREE.Vector3(nx * (r0 + 0.020), ny * (r0 + 0.020) - 0.070, nz * (r0 + 0.020)),
+      new THREE.Vector3(nx * (r0 + 0.022), ny * (r0 + 0.022) - 0.130, nz * (r0 + 0.022)),
+      new THREE.Vector3(nx * (r0 + 0.018), ny * (r0 + 0.018) - 0.185, nz * (r0 + 0.018))
+    ];
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const loc = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.013, 6, false), mat);
+    loc.frustumCulled = false;
+    g.add(loc);
+  }
+}
+
 const loader = new THREE.GLTFLoader();
 function loadPiece(entry) {
   return new Promise((resolve) => {
@@ -258,6 +310,8 @@ function loadPiece(entry) {
         capMat = m;
       });
       g.userData.capMat = capMat;
+      // hang a few more locs on the thin side so the hair reads as full
+      addGapLocs(root, g, ref);
       g.visible = false;
       hairRoot.add(g);
       pieces[entry.id] = g;
