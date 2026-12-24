@@ -2117,8 +2117,14 @@ function ensureAudio() {
     if (!AudioContextClass) return null;
     audioCtx = new AudioContextClass();
   }
-  if (audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
+  // iOS can leave the audio context 'suspended' or 'interrupted' (another app,
+  // a call, the screen locking): wake it again from any state but 'running'
+  if (audioCtx.state !== 'running' && audioCtx.resume) {
+    const tNow = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (tNow - (ensureAudio.lastResume || 0) > 400) {
+      ensureAudio.lastResume = tNow;
+      try { audioCtx.resume().catch(() => {}); } catch (_) {}
+    }
   }
   if (!noiseBuffer && audioCtx) {
     const len = audioCtx.sampleRate * 0.4;
@@ -2830,58 +2836,13 @@ function hallImpulse(ctx, seconds, decay) {
   return buf;
 }
 function menuMusicRoute() {
-  if (menuMusic.gain || !menuMusic.el) return;
-  const ctx = audioCtx || ensureAudio();
-  if (!ctx || ctx.state !== 'running' || !ctx.createMediaElementSource) return;
-  try {
-    const src = ctx.createMediaElementSource(menuMusic.el);
-    const g = ctx.createGain();
-    g.gain.value = menuMusic.volume;
-    src.connect(g);
-    menuMusic.gain = g;
-    // the speaker chain: gain -> distance gain -> dull low-pass when far
-    // -> panner (which side of you the speaker is on) -> speakers. The menu
-    // and STICKPODS leave it straight and clear (gain 1, 20 kHz, pan 0); in
-    // an arena match the speaker on the map sets them every frame
-    let tail = g;
-    const dg = ctx.createGain();
-    dg.gain.value = 1;
-    tail.connect(dg);
-    arenaMusic.distGain = dg;
-    tail = dg;
-    if (ctx.createBiquadFilter) {
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 20000;
-      lp.Q.value = 0.7;
-      tail.connect(lp);
-      arenaMusic.lowpass = lp;
-      tail = lp;
-    }
-    let out = ctx.destination;
-    if (ctx.createStereoPanner) {
-      const pn = ctx.createStereoPanner();
-      pn.pan.value = 0;
-      pn.connect(ctx.destination);
-      arenaMusic.panner = pn;
-      out = pn;
-    }
-    tail.connect(out);
-    // just a tiny bit of echo, as if the music is playing in a hall
-    if (ctx.createConvolver) {
-      try {
-        const wet = ctx.createGain();
-        wet.gain.value = 0;
-        const conv = ctx.createConvolver();
-        conv.buffer = hallImpulse(ctx, 1.2, 3.4);
-        tail.connect(wet);
-        wet.connect(conv);
-        conv.connect(out);
-        arenaMusic.wet = wet;
-        arenaMusic.conv = conv;
-      } catch (_) {}
-    }
-  } catch (_) {}
+  // the songs play straight from the <audio> element itself. A song routed
+  // through the audio context goes silent whenever the phone parks the context
+  // ('suspended' or 'interrupted'), while the element keeps sounding: the
+  // volume is simply the element's own (the arena speaker's distance sets it)
+  if (!menuMusic.el) return;
+  const v = menuMusic.volume * (menuMusic.fall || 1);
+  menuMusic.el.volume = v < 0 ? 0 : (v > 1 ? 1 : v);
 }
 // the speaker on the map: a loudspeaker on a pole at the middle of the
 // arena — the music is heard from there, never in her ear
@@ -2935,12 +2896,13 @@ function placeArenaSpeaker(mapKey) {
   } catch (_) {}
 }
 // every frame: the arena music comes from the speaker on the map and is
-// heard through the whole arena (it never fades out), with just a tiny bit
-// of hall echo and only a little dulling with the distance
+// heard through the whole arena (it never fades out), only a little softer
+// with the distance
 function arenaMusicFrame() {
-  // the shuffled songs belong to the menu, every arena match (duels included)
-  // and Role Play's STICKPODS: if the song ever stopped (a blocked start, an
-  // interruption from the phone) it is started again by itself
+  // the shuffled songs belong to the menu, every arena match (online and
+  // offline, duels included) and Role Play's STICKPODS: if the song ever
+  // stopped (a blocked start, an interruption from the phone) it is started
+  // again by itself
   if (menuMusicShouldPlay()) {
     const mel = menuMusic.el;
     if (mel && mel.src && mel.paused && !mel.ended) {
@@ -2952,44 +2914,31 @@ function arenaMusicFrame() {
       }
     }
   }
-  if (!menuMusic.gain) return;
-  const a = arenaMusic;
-  const ctx = audioCtx || ensureAudio();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  if (!arenaOn() || !a.speaker) {
-    // the menu and Role Play's Stickpods: straight and clear, no echo
-    if (a.distGain) a.distGain.gain.setTargetAtTime(1, now, 0.06);
-    if (a.lowpass) a.lowpass.frequency.setTargetAtTime(20000, now, 0.06);
-    if (a.panner) a.panner.pan.setTargetAtTime(0, now, 0.06);
-    if (a.wet) a.wet.gain.setTargetAtTime(0, now, 0.06);
-    return;
+  // the game's own sounds run on the audio context: keep it awake as well
+  if (audioCtx && audioCtx.state !== 'running' && audioCtx.resume) {
+    const tR = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (tR - (arenaMusic.lastCtxResume || 0) > 800) {
+      arenaMusic.lastCtxResume = tR;
+      try { audioCtx.resume().catch(() => {}); } catch (_) {}
+    }
   }
-  const hx = (typeof head !== 'undefined' && head) ? head.position.x : 0;
-  const hz = (typeof head !== 'undefined' && head) ? head.position.z : 0;
-  const dx = a.speaker.x - hx;
-  const dz = a.speaker.z - hz;
-  const dist = Math.hypot(dx, dz);
+  const a = arenaMusic;
+  const el = menuMusic.el;
+  if (!el) return;
   // heard through the whole arena: loud beside the speaker and only a little
   // softer across the map, never gone
-  const fall = 0.62 + 0.38 / (1 + (dist / 20) * (dist / 20));
-  if (a.distGain) a.distGain.gain.setTargetAtTime(fall, now, 0.12);
-  // only a little dull with the distance, like a big hall
-  if (a.lowpass) {
-    const f = Math.max(1200, 16000 / (1 + Math.max(0, dist - 10) / 70));
-    a.lowpass.frequency.setTargetAtTime(f, now, 0.12);
+  let fall = 1;
+  if (arenaOn() && a.speaker) {
+    const hx = (typeof head !== 'undefined' && head) ? head.position.x : 0;
+    const hz = (typeof head !== 'undefined' && head) ? head.position.z : 0;
+    const dist = Math.hypot(a.speaker.x - hx, a.speaker.z - hz);
+    fall = 0.62 + 0.38 / (1 + (dist / 20) * (dist / 20));
   }
-  // which side of you the speaker stands on
-  if (a.panner) {
-    let pan = 0;
-    if (dist > 0.01) {
-      const yaw = (typeof head !== 'undefined' && head && head.rotation) ? head.rotation.y : 0;
-      pan = Math.max(-0.85, Math.min(0.85, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(dist, 6)));
-    }
-    a.panner.pan.setTargetAtTime(pan, now, 0.12);
+  if (fall !== menuMusic.fall) {
+    menuMusic.fall = fall;
+    const v = menuMusic.volume * fall;
+    el.volume = v < 0 ? 0 : (v > 1 ? 1 : v);
   }
-  // just a tiny bit of echo (the hall)
-  if (a.wet) a.wet.gain.setTargetAtTime(0.2, now, 0.12);
 }
 function menuMusicNext() {
   const tracks = menuMusicTracks();
@@ -3000,7 +2949,7 @@ function menuMusicNext() {
   const el = menuMusicEl();
   el.src = tracks[idx] || tracks[0];
   el.currentTime = 0;
-  el.volume = menuMusic.volume;
+  el.volume = Math.max(0, Math.min(1, menuMusic.volume * (menuMusic.fall || 1)));
   if (menuMusic.gain) menuMusic.gain.gain.value = menuMusic.volume;
   if (!menuMusicShouldPlay()) return;
   const p = el.play();
