@@ -23438,6 +23438,15 @@ function hairPreload(id) {
       loader.load(HAIR_DIRS[i] + def.file, (gltf) => {
         const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
         if (!root) { resolve(null); return; }
+        // these files come with a head mesh wearing the hair: the rig already
+        // has its own head, so only the hair itself is kept
+        const drop = [];
+        root.traverse((o) => {
+          if (!o.isMesh) return;
+          const nm = ((o.name || '') + ' ' + (o.material && o.material.name ? o.material.name : '')).toLowerCase();
+          if (!/hair|braid|dread|afro|cornrow|loc/.test(nm)) drop.push(o);
+        });
+        drop.forEach((o) => { if (o.parent) o.parent.remove(o); });
         root.traverse((o) => {
           if (!o.isMesh) return;
           o.frustumCulled = false;
