@@ -1,7 +1,7 @@
 [
   { "id": "dreads", "name": "SHORT DREADS", "file": "mens-short-dreadlocks-hairstyle.glb", "fit": { "scale": 1.32 } },
   { "id": "afro", "name": "AFRO", "file": "afro-hairstyle.glb", "fit": { "scale": 1.4 } },
-  { "id": "afropuffs", "name": "AFRO PUFFS", "file": "afro-puffs-hairstyle.glb", "fit": { "scale": 1.95 } },
+  { "id": "afropuffs", "name": "AFRO PUFFS", "file": "afro-puffs-hairstyle.glb", "fit": { "scale": 1.45, "y": 0.11 } },
   { "id": "boxbraids", "name": "BOX BRAIDS", "file": "box-braids-hairstyle.glb", "fit": { "scale": 1.85 } },
   { "id": "cornrows", "name": "CORNROWS", "file": "cornrows-hairstyle.glb", "fit": { "scale": 1.62 } },
   { "id": "longbraid", "name": "LONG BRAID", "file": "long-braid-hairstyle.glb", "fit": { "scale": 1.85 } }
