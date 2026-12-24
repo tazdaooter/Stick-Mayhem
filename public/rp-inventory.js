@@ -1562,9 +1562,22 @@
       if (!d || typeof d !== 'object') return;
       const from = String(d.from || '');
       if (!from) return;
-      if (d.on) remoteSmoke[from] = 1;
-      else delete remoteSmoke[from];
+      if (d.on) {
+        // every client runs the lit player's own puff cycle for them, so you
+        // watch them raise the blunt and breathe the smoke too
+        if (!remoteSmoke[from]) remoteSmoke[from] = { ph: 0, t: Math.random() * 4, ex: 0 };
+      } else delete remoteSmoke[from];
     });
+  }
+  function remoteSmokePos(sid) {
+    try {
+      const list = (typeof RPWorld !== 'undefined' && RPWorld.players) ? RPWorld.players() : null;
+      if (!list) return null;
+      for (let i = 0; i < list.length; i++) {
+        if (String(list[i].sid) === String(sid)) return { x: list[i].x || 0, y: list[i].y || 0, z: list[i].z || 0 };
+      }
+    } catch (_) {}
+    return null;
   }
   SMOKE.light = function (it) {
     SMOKE.on = true; SMOKE.uid = it.uid; SMOKE.lit = 0; SMOKE.timer = 0; SMOKE.puffT = 0;
@@ -1618,7 +1631,8 @@
     if (!d || typeof THREE === 'undefined') return;
     const isMe = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
     const netId = String(d.netId || '');
-    const active = isMe ? SMOKE.on : !!(netId && remoteSmoke[netId]);
+    const rs = (!isMe && netId && remoteSmoke[netId]) ? remoteSmoke[netId] : null;
+    const active = isMe ? SMOKE.on : !!rs;
     const rate = 1 - Math.exp(-13 * (dt || 0.016));
     if (isMe) d.gtaBluntW = THREE.MathUtils.clamp((d.gtaBluntW || 0) + (active ? 1 : -1) * rate, 0, 1);
     else d.rpBluntW = THREE.MathUtils.clamp((d.rpBluntW || 0) + (active ? 1 : -1) * rate, 0, 1);
@@ -1638,7 +1652,7 @@
     if (!mine) return;
     mine.visible = active || w > 0.1;
     // the puff: raise the blunt up to her mouth for a beat, then lower it
-    const puff = isMe ? SMOKE.puffPhase : 0;
+    const puff = isMe ? SMOKE.puffPhase : (rs ? rs.ph : 0);
     const up = puff > 0 ? Math.min(1, puff / 0.25) * (1 - Math.max(0, Math.min(1, (puff - 1.15) / 0.35))) : 0;
     const b = (typeof gtaSmooth01 === 'function') ? gtaSmooth01(up) : up;
     const ra = d.rightArm;
@@ -1769,6 +1783,28 @@
       }
     }
     if (SMOKE.puffPhase < 0.02) SMOKE.exhale = 0;
+    // online: the other lit players puff too — raise the blunt to their mouth
+    // every few seconds and breathe out a cloud, with wisps rising from the
+    // lit end in their hand
+    for (const k in remoteSmoke) {
+      const rr = remoteSmoke[k];
+      rr.t = (rr.t || 0) + dt;
+      if (rr.ph <= 0 && rr.t > 5.5) { rr.ph = 0.001; rr.t = 0; }
+      if (rr.ph > 0) {
+        rr.ph += dt;
+        if (rr.ph > 1.5) rr.ph = 0;
+        if (rr.ph > 1.0 && (rr.ex || 0) < rr.ph) {
+          rr.ex = rr.ph;
+          const w = remoteSmokePos(k);
+          if (w) spawnPuff(w.x, w.y - 0.05, w.z, true);
+        }
+        if (rr.ph < 0.02) rr.ex = 0;
+      }
+      if (Math.random() < dt * 2.5) {
+        const w = remoteSmokePos(k);
+        if (w) spawnPuff(w.x + (Math.random() - 0.5) * 0.12, w.y - 0.38, w.z + (Math.random() - 0.5) * 0.12, false);
+      }
+    }
     if (SMOKE.lit >= 1) {
       // burned out: one blunt leaves the inventory
       const at = findSlot(RP.inv, SMOKE.uid);
