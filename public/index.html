@@ -23459,10 +23459,12 @@ function hairPreload(id) {
   return HAIR_LOADING[id];
 }
 
-// How a hair piece has to be scaled to sit on the head: the piece was modelled
-// around a head of its own, so its scalp is measured band by band down from the
-// crown and the scale is chosen that makes that scalp lie on our head's ball
-// (the crown on the crown, the scalp flush round the sides).
+// How a hair piece has to sit on the head. The pieces are modelled around a
+// head of their own (their origin at its middle), so the widest hair radius is
+// measured and scaled to just over our head's radius, and the piece is dropped
+// so its own crown rests just above the crown of the head. Nothing is measured
+// against "where the model's top is": a hairstyle's crown is volume above the
+// skull, so anchoring the model's top on the head's top buries the hair.
 function hairFitScale(obj) {
   const S = CHARACTER_SPEC;
   const R = S.headRadius;
@@ -23486,57 +23488,31 @@ function hairFitScale(obj) {
       if (r > prof[b]) prof[b] = r;
     }
   });
-  // only the scalp (crown down to about the equator) is fitted: the locs and
-  // braids below it hang free, so they are not part of the measurement
-  // the scalp has to clear the head everywhere above the equator: the smallest
-  // scale that keeps the piece a few millimetres proud of the ball all the way
-  // round, so the head never pokes through it (that is what buried the hair)
-  let best = 0, bestClear = -1e9;
-  for (let k = 0.2; k <= 4.0; k += 0.005) {
-    let clear = 1e9, n = 0;
-    for (let b = 0; b < BANDS; b++) {
-      if (!prof[b]) continue;
-      const y = R - (b + 0.5) * (span / BANDS) * k;
-      if (y < 0) continue;
-      const need = Math.sqrt(Math.max(0, R * R - y * y));
-      const have = prof[b] * k;
-      if (have - need < clear) clear = have - need;
-      n++;
-    }
-    if (!n) continue;
-    if (clear >= 0.008) { best = k; break; }
-    if (clear > bestClear) { bestClear = clear; best = k; }
-  }
-  return best || ((2 * R) / Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 1e-4));
+  let widest = 0;
+  for (let b = 0; b < BANDS; b++) if (prof[b] > widest) widest = prof[b];
+  const want = R * 1.05;                          // the hair stands just off the head
+  const k = widest > 1e-4 ? want / widest : 1;
+  return { k: k, topY: topY, want: want };        // topY: where the piece's own crown is
 }
 
 // Puts one hair piece on a character's head, fitted so it sits on the head
-// with no gap: its scalp is scaled onto the head's ball, its crown sits on the
-// head's crown and its own front faces the way the face looks.
+// with no gap: its widest hair is scaled to just over the head's ball, its
+// crown rests on the head's crown and its own front faces the way the face looks.
 function hairAttach(headMesh, id, d) {
   const def = HAIR_DEFS[id];
   if (!def) return null;
   const tpl = HAIR_TEMPLATES[id];
   if (!tpl) { hairPreload(id); return null; }
-  const S = CHARACTER_SPEC;
   const obj = tpl.clone(true);
   const fit = def.fit || {};
-  const box = new THREE.Box3().setFromObject(obj);
-  const size = box.getSize(new THREE.Vector3());
-  const mid = box.getCenter(new THREE.Vector3());
   if (!HAIR_FIT[id]) HAIR_FIT[id] = hairFitScale(tpl);
-  // the fit lands the scalp a hair proud of the head; hair.json can still
-  // nudge any single piece from there
-  const k = HAIR_FIT[id] * (fit.scale || 1);
+  const base = HAIR_FIT[id];
+  const k = base.k * (fit.scale || 1);
   const wrap = new THREE.Group();
-  obj.position.set(-mid.x, -mid.y, -mid.z);
   wrap.add(obj);
   wrap.scale.setScalar(k);
   wrap.rotation.y = ((fit.yaw || 0) * Math.PI) / 180;
-  // the piece's crown sits on the head's crown (the bbox centre is half the
-  // piece's height below it), and the fit numbers nudge it from there
-  const halfH = (size.y * k) / 2;
-  wrap.position.set((fit.x || 0), S.headRadius * 1.005 - halfH + (fit.y || 0), (fit.z || 0));
+  wrap.position.set((fit.x || 0), base.want - base.topY * k + (fit.y || 0), (fit.z || 0));
   headMesh.add(wrap);
   d.extras.push(wrap);
   return wrap;
