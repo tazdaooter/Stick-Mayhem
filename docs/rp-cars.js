@@ -26,52 +26,11 @@
   const PARKED_MAX = 26;
   const ENTER_DIST = 2.6;
 
-  // ---- the catalogue: hood favourites, brand-inspired, no badges --------------
-  // style shapes the body; cls sets the handling; top is mph
-  const CARS = [
-    { id: 'hellcat', name: 'CHALLENGER SRT', style: 'muscle', len: 5.02, wid: 1.94, hgt: 1.42, wheelR: 0.35, top: 168, accel: 8.6, brake: 15, grip: 7.2, cls: 'muscle',
-      colors: ['#1a1a1e', '#f2f2f2', '#b2232a', '#2f4a7a', '#e0b32a'] },
-    { id: 'challenger', name: 'CHALLENGER', style: 'muscle', len: 5.02, wid: 1.92, hgt: 1.44, wheelR: 0.34, top: 154, accel: 7.4, brake: 14, grip: 7.0, cls: 'muscle',
-      colors: ['#1a1a1e', '#e0b32a', '#3a6a4a', '#7a2a2a'] },
-    { id: 'charger', name: 'CHARGER', style: 'muscle', len: 5.04, wid: 1.90, hgt: 1.48, wheelR: 0.34, top: 150, accel: 7.2, brake: 14, grip: 6.8, cls: 'muscle',
-      colors: ['#1c1c20', '#f2f2f2', '#1f3a6a', '#6a1a1a'] },
-    { id: '300', name: '300', style: 'sedan', len: 5.04, wid: 1.92, hgt: 1.50, wheelR: 0.34, top: 142, accel: 6.6, brake: 14, grip: 6.6, cls: 'sedan',
-      colors: ['#1a1a1e', '#d8d8dc', '#2a3a4a', '#5a2a2a'] },
-    { id: 'impala', name: 'IMPALA', style: 'sedan', len: 5.10, wid: 1.86, hgt: 1.48, wheelR: 0.33, top: 134, accel: 5.8, brake: 13, grip: 6.4, cls: 'sedan',
-      colors: ['#1a1a1e', '#e8e8ec', '#3a5a8a', '#7a2a2a'] },
-    { id: 'camaro', name: 'CAMARO', style: 'coupe', len: 4.78, wid: 1.90, hgt: 1.36, wheelR: 0.34, top: 162, accel: 8.2, brake: 15, grip: 7.4, cls: 'sports',
-      colors: ['#d8b32a', '#1a1a1e', '#b2232a', '#2f4a7a'] },
-    { id: 'mustang', name: 'MUSTANG', style: 'coupe', len: 4.79, wid: 1.92, hgt: 1.38, wheelR: 0.34, top: 160, accel: 8.0, brake: 15, grip: 7.2, cls: 'sports',
-      colors: ['#1a1a1e', '#2f6a4a', '#b2232a', '#e8e8ec'] },
-    { id: 'corvette', name: 'CORVETTE', style: 'coupe', len: 4.63, wid: 1.92, hgt: 1.22, wheelR: 0.34, top: 176, accel: 9.2, brake: 16, grip: 7.8, cls: 'sports',
-      colors: ['#e0b32a', '#b2232a', '#1a1a1e', '#3a7ac8'] },
-    { id: 'crownvic', name: 'CROWN VIC', style: 'sedan', len: 5.38, wid: 1.90, hgt: 1.50, wheelR: 0.34, top: 124, accel: 5.2, brake: 13, grip: 6.2, cls: 'sedan',
-      colors: ['#1a1a1e', '#e8e8ec', '#2f4a7a', '#5a5a62'] },
-    { id: 'tahoe', name: 'TAHOE', style: 'suv', len: 5.18, wid: 2.04, hgt: 1.90, wheelR: 0.40, top: 118, accel: 5.0, brake: 12, grip: 6.0, cls: 'suv',
-      colors: ['#1a1a1e', '#e8e8ec', '#2f4a5a', '#6a5a2a'] },
-    { id: 'escalade', name: 'ESCALADE', style: 'suv', len: 5.38, wid: 2.06, hgt: 1.94, wheelR: 0.42, top: 120, accel: 5.2, brake: 12, grip: 6.0, cls: 'suv',
-      colors: ['#1a1a1e', '#f2f2f2', '#c8c8cc', '#3a2a4a'] },
-    { id: 'durango', name: 'DURANGO TRACKHAWK', style: 'suv', len: 5.10, wid: 2.00, hgt: 1.82, wheelR: 0.39, top: 150, accel: 7.6, brake: 14, grip: 6.8, cls: 'suv',
-      colors: ['#1a1a1e', '#3a3d48', '#b2232a', '#e8e8ec'] },
-    { id: 'jeep', name: 'JEEP', style: 'suv', len: 4.82, wid: 1.92, hgt: 1.86, wheelR: 0.42, top: 104, accel: 4.8, brake: 12, grip: 6.4, cls: 'suv',
-      colors: ['#3a6a4a', '#1a1a1e', '#e8e8ec', '#c84a2a'] },
-    { id: 'altima', name: 'ALTIMA', style: 'sedan', len: 4.88, wid: 1.84, hgt: 1.44, wheelR: 0.32, top: 112, accel: 5.0, brake: 13, grip: 6.4, cls: 'city',
-      colors: ['#1a1a1e', '#e8e8ec', '#8a8a92', '#2f4a7a'] },
-    { id: 'civic', name: 'CIVIC', style: 'sedan', len: 4.65, wid: 1.80, hgt: 1.40, wheelR: 0.31, top: 116, accel: 5.2, brake: 13, grip: 6.6, cls: 'city',
-      colors: ['#1a1a1e', '#e8e8ec', '#b2232a', '#3a7a9a'] },
-    { id: 'infiniti', name: 'INFINITI', style: 'sedan', len: 4.86, wid: 1.84, hgt: 1.46, wheelR: 0.33, top: 124, accel: 5.8, brake: 13, grip: 6.6, cls: 'city',
-      colors: ['#1a1a1e', '#e8e8ec', '#4a4a52', '#2f4a7a'] },
-    { id: 'bmw', name: 'SEDAN 3', style: 'sedan', len: 4.71, wid: 1.82, hgt: 1.43, wheelR: 0.33, top: 130, accel: 6.2, brake: 14, grip: 6.8, cls: 'city',
-      colors: ['#1a1a1e', '#e8e8ec', '#3a3d48', '#1f4a8a'] },
-    { id: 'benz', name: 'SEDAN C', style: 'sedan', len: 4.75, wid: 1.82, hgt: 1.44, wheelR: 0.33, top: 130, accel: 6.2, brake: 14, grip: 6.8, cls: 'city',
-      colors: ['#1a1a1e', '#d8d8dc', '#4a4a52', '#7a2a2a'] },
-    { id: 'taxi', name: 'YELLOW CAB', style: 'cab', len: 5.04, wid: 1.86, hgt: 1.48, wheelR: 0.33, top: 112, accel: 5.0, brake: 13, grip: 6.0, cls: 'city',
-      colors: ['#e8b820'] },
-    { id: 'van', name: 'VAN', style: 'van', len: 5.40, wid: 2.02, hgt: 2.20, wheelR: 0.36, top: 100, accel: 4.2, brake: 11, grip: 5.6, cls: 'van',
-      colors: ['#e8e8ec', '#1a1a1e', '#8a8a92', '#3a5a8a'] },
-    { id: 'boxtruck', name: 'BOX TRUCK', style: 'truck', len: 6.60, wid: 2.30, hgt: 2.90, wheelR: 0.46, top: 88, accel: 3.4, brake: 10, grip: 5.0, cls: 'truck',
-      colors: ['#e8e8ec', '#2f6a4a', '#b2232a', '#2f4a5a'] }
-  ];
+  // ---- the catalogue ------------------------------------------------------------
+  // WIPED: no Role Play cars for now — the parked props are gone off the streets
+  // and nothing spawns from this list until the new vehicle system replaces it.
+  // Every car path below tolerates the empty catalogue (no model, no car).
+  const CARS = [];
   const CAR_BY_ID = {};
   CARS.forEach((c) => { CAR_BY_ID[c.id] = c; });
   const CLASS_NAMES = { muscle: 'MUSCLE', sports: 'SPORTS', sedan: 'SEDAN', suv: 'SUV', city: 'CITY', van: 'VAN', truck: 'TRUCK' };
@@ -417,6 +376,7 @@
   }
   function makeCarRecord(o) {
     const def = CAR_BY_ID[o.model] || CARS[0];
+    if (!def) return null;
     return {
       id: o.id, model: def.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw || 0,
       color: o.color || def.colors[0], fuel: o.fuel === undefined ? 1 : o.fuel, dmg: o.dmg || 0,
@@ -428,6 +388,7 @@
   function addCarMesh(car) {
     if (typeof THREE === 'undefined' || typeof mapWorldGroup === 'undefined' || !mapWorldGroup) return null;
     const def = CAR_BY_ID[car.model] || CARS[0];
+    if (!def) return null;
     const col = parseInt(String(car.color || def.colors[0]).replace('#', ''), 16) || 0x1a1a1e;
     const mesh = buildCarMesh(def, col);
     mesh.position.set(car.x, car.y, car.z);
@@ -485,6 +446,7 @@
     const st = NYCRolePlay.state;
     if (!st || !st.streets || !st.streets.length || typeof mapWorldGroup === 'undefined' || !mapWorldGroup) return;
     if (C.parkCars.length) return;
+    if (!CARS.length) return;   // the car catalogue is wiped: no parked props on the streets
     let placed = 0;
     const skip = CARS.filter((c) => ['tahoe', 'escalade', 'jeep', 'boxtruck', 'corvette', 'camaro', 'mustang', 'hellcat', 'durango'].indexOf(c.id) >= 0);
     for (let i = 0; i < st.streets.length && placed < PARKED_MAX; i++) {
@@ -730,6 +692,7 @@
   }
   function driveCar(car, dt) {
     const def = car.def || CAR_BY_ID[car.model] || CARS[0];
+    if (!def) return;
     const iv = readInput();
     const handbrake = !!((typeof state !== 'undefined' && state && (state.isCrouching || state.isSliding)) || (typeof keys !== 'undefined' && keys && keys['Space']));
     // hotwire: a moment at the wires before the engine turns over
@@ -869,7 +832,8 @@
     const car = C.inCar;
     el.classList.toggle('on', !!car);
     if (!car) return;
-    const def = car.def || CARS[0];
+    const def = car.def || CAR_BY_ID[car.model] || CARS[0];
+    if (!def) return;
     el.querySelector('.rc-speed b').textContent = Math.round(C.speedMph || 0);
     el.querySelector('.rc-name').textContent = (car.hotwire > 0 && C.hotwireCar === car) ? 'HOTWIRING…' : def.name;
     const fuel = Math.max(0, Math.min(1, car.fuel));
@@ -949,6 +913,7 @@
         const s = list[i];
         if (!s || !s.id || C.cars[s.id]) continue;
         const car = makeCarRecord(s);
+        if (!car) continue;
         car.host = s.host || ''; car.owner = s.owner || '';
         if (addCarMesh(car)) { C.order.push(car.id); C.cars[car.id] = car; }
       }
@@ -958,6 +923,7 @@
       const s = d.car;
       if (!s || !s.id || C.cars[s.id]) return;
       const car = makeCarRecord(s);
+      if (!car) return;
       car.host = s.host || ''; car.owner = s.owner || '';
       if (addCarMesh(car)) { C.order.push(car.id); C.cars[car.id] = car; }
       return;
@@ -1084,6 +1050,7 @@
   // spawn any car model from the app: it is yours (owner), right in front of you
   function spawnOwnCar(modelId, colorHex) {
     const def = CAR_BY_ID[modelId] || CARS[0];
+    if (!def) { toast('THE CARS ARE BEING REPLACED · NONE YET'); return null; }
     const p = frontSpot(3.6);
     const y = carY(p.x, p.z) + 0.02;
     const color = colorHex || def.colors[0];

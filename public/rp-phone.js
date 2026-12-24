@@ -1215,8 +1215,8 @@
     if (d.on) {
       if (d.jpg) {
         P.liveFrames[from] = { jpg: d.jpg, name: String(d.name || 'NEW YORKER'), at: Date.now() };
-        if (P.open && P.screen === 'app' && P.app === 'instagram') {
-          if (P.instaLive) livePaint(); else render();
+        if (P.open && P.screen === 'app' && (P.app === 'live' || (P.app === 'instagram'))) {
+          if (P.instaLive || P.app === 'live') livePaint(); else render();
         }
       }
     } else if (d.on !== undefined) {
@@ -1295,10 +1295,10 @@
     if (vid) vid.style.display = 'none';
     const keys = Object.keys(P.liveFrames);
     if (!keys.length) { paintLiveComments(); return; }
-    let best = null;
+    let best = null, bestKey = '';
     for (let i = 0; i < keys.length; i++) {
       const f = P.liveFrames[keys[i]];
-      if (!best || f.at > best.at) best = f;
+      if (!best || f.at > best.at) { best = f; bestKey = keys[i]; }
     }
     if (best) {
       if (img) {
@@ -1306,7 +1306,7 @@
         if (img.getAttribute('src') !== best.jpg) img.src = best.jpg;
       }
       // hear the live: connect to the broadcaster's video + microphone
-      const who = keys[keys.length - 1];
+      const who = bestKey;
       if (who) liveWatchAudio(who);
     }
     paintLiveComments();
@@ -1811,7 +1811,7 @@
         ${selDef ? `<div class="ph-sub" style="padding:6px 0 3px">COLOUR · ${esc(selDef.name)}</div>
           <div class="ph-carcols">${sw}</div>
           <div class="ph-bar" style="padding:6px 0 2px"><span class="ph-sub ph-grow">${esc(selDef.name)} · ${esc(cls)} · ${selDef.top} MPH</span>
-            <button class="ph-btn hot" data-car-spawn="1">SPAWN</button></div>` : '<div class="ph-empty">NO CARS ON THIS PHONE</div>'}
+            <button class="ph-btn hot" data-car-spawn="1">SPAWN</button></div>` : (models.length ? '<div class="ph-empty">NO CARS ON THIS PHONE</div>' : '<div class="ph-empty">THE CARS ARE BEING REPLACED · BACK SOON</div>')}
       </div></div>`;
   }
   function appBody() {
@@ -2149,7 +2149,7 @@
     if (P.liveOn) {
       liveDraw(dt);
       P.liveAcc += dt || 0.016;
-      if (P.liveAcc > 0.85) { P.liveAcc = 0; liveFrame(); }
+      if (P.liveAcc > 0.35) { P.liveAcc = 0; liveFrame(); }
     }
     if (P.screen === 'app' && P.app === 'map') {
       P.mapAcc += dt || 0.016;

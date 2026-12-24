@@ -1332,20 +1332,100 @@
       delete dropMeshes[uid];
     });
   }
+  let wardrobeTarget = null;
+  function dropWardrobeTarget() {
+    if (!wardrobeTarget) return;
+    const at = RP_TARGETS.indexOf(wardrobeTarget);
+    if (at >= 0) RP_TARGETS.splice(at, 1);
+    wardrobeTarget = null;
+  }
+  // the wardrobe: a real cabinet standing against a free stretch of wall in the
+  // apartment (in the room's own coordinates, never on top of furniture, never
+  // in the doorway), opening the whole catalog with the ENTER button
   function ensureWardrobe() {
     if (typeof NYCRolePlay === 'undefined' || typeof THREE === 'undefined') return;
     const I = NYCRolePlay.state && NYCRolePlay.state.interior;
-    if (!I || I.kind !== 'apt') { lastWardrobe = ''; return; }
-    const key = I.ox + ':' + I.oz;
-    if (key === lastWardrobe) return;
-    lastWardrobe = key;
-    // the wardrobe stands against the bedroom wall; it opens with the ENTER button
-    const lx = 2.0, lz = 6.6;
-    const x = I.ox + lx, z = I.oz + lz;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.1, 0.6), new THREE.MeshLambertMaterial({ color: 0x5a3f28 }));
-    m.position.set(x, 1.05, z);
-    I.group.add(m);
-    addBoxTarget(x, z, 'WARDROBE', function () {
+    if (!I || I.kind !== 'apt' || !I.kit || !I.kit.bounds) { lastWardrobe = ''; dropWardrobeTarget(); return; }
+    if (I.wardrobeDone) return;
+    I.wardrobeDone = true;
+    const b = I.kit.bounds;
+    const doors = I.kit.doors || [];
+    const cols = I.kit.colliders || [];
+    function rectFree(cx, cz, hw, hd) {
+      if (cx - hw < b.minX + 0.03 || cx + hw > b.maxX - 0.03) return false;
+      if (cz - hd < b.minZ + 0.4 || cz + hd > b.maxZ - 0.03) return false;
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0);
+        const chx = Math.abs(cs) * c.hw + Math.abs(sn) * c.hd;
+        const chz = Math.abs(sn) * c.hw + Math.abs(cs) * c.hd;
+        if (Math.abs(cx - c.x) < hw + chx + 0.06 && Math.abs(cz - c.z) < hd + chz + 0.06) return false;
+      }
+      // the doorway (and the path in front of it) stays clear
+      for (let i = 0; i < doors.length; i++) {
+        const d = doors[i];
+        if (Math.abs(cx - d.x) < hw + 0.75 && cz < 2.3) return false;
+      }
+      return true;
+    }
+    const depth = 0.55;
+    const widths = [1.5, 1.3, 1.1, 0.95, 0.8];
+    let spot = null;
+    // back wall first (its face looks into the room), then the two side walls
+    for (let wi = 0; wi < widths.length && !spot; wi++) {
+      const w = widths[wi];
+      for (let x = b.minX + w / 2 + 0.03; x <= b.maxX - w / 2 - 0.03 + 1e-6; x += 0.08) {
+        const z = b.maxZ - depth / 2 - 0.02;
+        if (rectFree(x, z, w / 2, depth / 2)) { spot = { x: x, z: z, w: w, yaw: 0 }; break; }
+      }
+    }
+    for (let wi = 0; wi < widths.length && !spot; wi++) {
+      const w = widths[wi];
+      for (const side of [-1, 1]) {
+        const x = side < 0 ? b.minX + depth / 2 + 0.02 : b.maxX - depth / 2 - 0.02;
+        for (let z = 1.0 + w / 2; z <= b.maxZ - w / 2 - 0.03 + 1e-6; z += 0.08) {
+          if (rectFree(x, z, depth / 2, w / 2)) {
+            spot = { x: x, z: z, w: w, yaw: side < 0 ? -Math.PI / 2 : Math.PI / 2 };
+            break;
+          }
+        }
+        if (spot) break;
+      }
+    }
+    if (!spot) return;
+    const w = spot.w, h = 2.05;
+    // the cabinet: wooden body, two doors, brass pulls and a top cornice
+    const g = new THREE.Group();
+    const wood = new THREE.MeshLambertMaterial({ color: 0x5a3f28 });
+    const woodDark = new THREE.MeshLambertMaterial({ color: 0x3f2c1b });
+    const brass = new THREE.MeshLambertMaterial({ color: 0xb8a26a });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), wood);
+    body.position.y = h / 2;
+    g.add(body);
+    const dw = (w - 0.07) / 2;
+    for (const s of [-1, 1]) {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(dw, h - 0.14, 0.035), woodDark);
+      door.position.set(s * (dw / 2 + 0.02), h / 2, -depth / 2 - 0.018);
+      g.add(door);
+      const knob = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.18, 0.035), brass);
+      knob.position.set(s * 0.05, h * 0.52, -depth / 2 - 0.05);
+      g.add(knob);
+    }
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.07, depth + 0.05), woodDark);
+    cornice.position.y = h + 0.035;
+    g.add(cornice);
+    g.position.set(spot.x, 0, spot.z);
+    g.rotation.y = spot.yaw;
+    g.name = 'rp-apt-wardrobe';
+    I.group.add(g);
+    cols.push({ x: spot.x, z: spot.z, hw: w / 2, hd: depth / 2, yaw: spot.yaw });
+    lastWardrobe = I.ox + ':' + I.oz;
+    // its ENTER target sits at the real world spot of the room's wardrobe
+    const cs = I.cos || 1, sn = I.sin || 0;
+    const wx = I.ox + spot.x * cs + spot.z * sn;
+    const wz = I.oz - spot.x * sn + spot.z * cs;
+    dropWardrobeTarget();
+    addBoxTarget(wx, wz, 'WARDROBE', function () {
       // every wardrobe holds ALL the clothes: every piece in every catalog
       // (shirts, pants, shoes, hats, bags, face), ready to wear — the whole
       // wardrobe, online and offline, never a few pieces and never just colours
@@ -1362,6 +1442,7 @@
       API.openBox('WARDROBE', 'EVERY PIECE · TAP ONE TO WEAR IT · THE PANEL CLOSES TO SHOW YOU',
         slots, 'wardrobe');
     });
+    wardrobeTarget = RP_TARGETS[RP_TARGETS.length - 1];
   }
   function worldFrame() {
     buildDumpsters();
