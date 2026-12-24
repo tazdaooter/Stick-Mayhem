@@ -23488,21 +23488,24 @@ function hairFitScale(obj) {
   });
   // only the scalp (crown down to about the equator) is fitted: the locs and
   // braids below it hang free, so they are not part of the measurement
-  let best = 0, bestErr = 1e9;
-  for (let k = 0.2; k <= 4.0; k += 0.01) {
-    let err = 0, n = 0;
+  // the scalp has to clear the head everywhere above the equator: the smallest
+  // scale that keeps the piece a few millimetres proud of the ball all the way
+  // round, so the head never pokes through it (that is what buried the hair)
+  let best = 0, bestClear = -1e9;
+  for (let k = 0.2; k <= 4.0; k += 0.005) {
+    let clear = 1e9, n = 0;
     for (let b = 0; b < BANDS; b++) {
       if (!prof[b]) continue;
       const y = R - (b + 0.5) * (span / BANDS) * k;
-      if (y < -0.05 * R) continue;
-      const need = Math.sqrt(Math.max(0, R * R - y * y)) + 0.004;
+      if (y < 0) continue;
+      const need = Math.sqrt(Math.max(0, R * R - y * y));
       const have = prof[b] * k;
-      const diff = have - need;
-      err += diff * diff; n++;
+      if (have - need < clear) clear = have - need;
+      n++;
     }
     if (!n) continue;
-    err /= n;
-    if (err < bestErr) { bestErr = err; best = k; }
+    if (clear >= 0.008) { best = k; break; }
+    if (clear > bestClear) { bestClear = clear; best = k; }
   }
   return best || ((2 * R) / Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 1e-4));
 }
@@ -23522,10 +23525,9 @@ function hairAttach(headMesh, id, d) {
   const size = box.getSize(new THREE.Vector3());
   const mid = box.getCenter(new THREE.Vector3());
   if (!HAIR_FIT[id]) HAIR_FIT[id] = hairFitScale(tpl);
-  // the solver lands on the piece's inner scalp: the hair itself sits a little
-  // proud of the head, so every piece gets the same 1.22 on top of it and the
-  // fit numbers in hair.json take it from there
-  const k = HAIR_FIT[id] * 1.22 * (fit.scale || 1);
+  // the fit lands the scalp a hair proud of the head; hair.json can still
+  // nudge any single piece from there
+  const k = HAIR_FIT[id] * (fit.scale || 1);
   const wrap = new THREE.Group();
   obj.position.set(-mid.x, -mid.y, -mid.z);
   wrap.add(obj);
