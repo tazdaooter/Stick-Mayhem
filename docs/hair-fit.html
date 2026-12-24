@@ -103,7 +103,7 @@ let curId = '';
 
 // the numbers stay put across reloads: every piece's last fit is kept on the
 // phone and comes back when the page opens again
-const FIT_KEY = 'sm-hair-fit-v1';
+const FIT_KEY = 'sm-hair-fit-v2';
 let fitSaved = {};
 try { fitSaved = JSON.parse(localStorage.getItem(FIT_KEY) || '{}') || {}; } catch (_) { fitSaved = {}; }
 // the fits found so far on this canvas (a piece with no saved numbers starts here)
