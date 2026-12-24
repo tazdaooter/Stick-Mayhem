@@ -227,16 +227,17 @@ function showPiece(id) {
   } else scalpCap.visible = false;
 }
 
-// One side of a hair piece can be thinner than the other. Count the strands on
-// each side and, if one is short, lay a mirrored copy of the hair over it: the
-// same locs, the same size and the same texture, just turned to the thin side.
+// One side of a hair piece can be thinner than the other. Find the fuller side
+// and rebuild the hair from it and its mirror image: both sides then have
+// exactly the same locs, the same size and the same texture.
 function addGapLocs(root, g, ref) {
   const Rm = Math.max(0.02, ref.w / 2);
   const v = new THREE.Vector3();
   let left = 0, right = 0;
   root.updateMatrixWorld(true);
-  root.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
+  const hairMeshes = [];
+  root.traverse((o) => { if (o.isMesh && o.geometry) hairMeshes.push(o); });
+  hairMeshes.forEach((o) => {
     const pos = o.geometry.attributes.position;
     for (let i = 0; i < pos.count; i += 3) {
       v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
@@ -249,17 +250,51 @@ function addGapLocs(root, g, ref) {
     }
   });
   if (!left && !right) return;
-  const thin = Math.min(left, right), thick = Math.max(left, right);
-  if (thick > 0 && thin > thick * 0.8) return;           // already even enough
-  const meshes = [];
-  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
-  meshes.forEach((m) => {
-    const c = new THREE.Mesh(m.geometry, m.material);
-    c.position.copy(m.position);
-    c.quaternion.copy(m.quaternion);
-    c.scale.copy(m.scale).multiply(new THREE.Vector3(-1, 1, 1));
-    c.frustumCulled = false;
-    m.parent.add(c);
+  const side = right >= left ? 1 : -1;                   // the fuller side to copy
+  hairMeshes.forEach((mesh) => {
+    const geo = mesh.geometry;
+    const pos = geo.attributes.position;
+    const nor = geo.attributes.normal;
+    const uv = geo.attributes.uv;
+    const idx = geo.index;
+    const P = [], N = [], U = [], I = [];
+    const vp = new THREE.Vector3();
+    const sx = side;
+    function push(iii, mirror) {
+      const base = P.length / 3;
+      for (let k = 0; k < 3; k++) {
+        const i = iii[k];
+        vp.fromBufferAttribute(pos, i);
+        P.push(vp.x * (mirror ? -1 : 1), vp.y, vp.z);
+        if (nor) N.push(nor.getX(i) * (mirror ? -1 : 1), nor.getY(i), nor.getZ(i));
+        if (uv) U.push(uv.getX(i), uv.getY(i));
+      }
+      if (mirror) I.push(base, base + 2, base + 1);
+      else I.push(base, base + 1, base + 2);
+    }
+    const tri = [0, 0, 0];
+    const count = idx ? idx.count : pos.count;
+    for (let t = 0; t < count; t += 3) {
+      const a = idx ? idx.getX(t) : t;
+      const b = idx ? idx.getX(t + 1) : t + 1;
+      const c = idx ? idx.getX(t + 2) : t + 2;
+      let keep = false;
+      tri[0] = a; tri[1] = b; tri[2] = c;
+      for (let k = 0; k < 3; k++) {
+        vp.fromBufferAttribute(pos, tri[k]);
+        if (vp.x * sx >= 0) { keep = true; break; }
+      }
+      if (!keep) continue;
+      push(tri, false);
+      push(tri, true);
+    }
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    if (N.length) ng.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    if (U.length) ng.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    ng.setIndex(I);
+    if (!N.length) ng.computeVertexNormals();
+    mesh.geometry = ng;
   });
 }
 
