@@ -3243,12 +3243,24 @@
       const sofaC = rgb(PAL.sofa[seed % PAL.sofa.length]);
       const rugC = rgb(PAL.rug[seed % PAL.rug.length]);
       if (D >= 2.4 && W >= 2.0) {
-        const cz = Math.min(D * 0.45, 1.9);
-        furn(-halfW + 0.46, 0, cz, 0.82, 0.42, Math.min(1.5, D * 0.45), sofaC, true);
-        furn(-halfW + 0.46, 0.42, cz - Math.min(0.6, D * 0.19), 0.82, 0.34, 0.22, sofaC, false);
-        furn(halfW - 0.24, 0.5, cz, 0.1, 0.72, Math.min(1.15, W * 0.5), dark, false);
-        kit.colliders.push({ x: halfW - 0.24, z: cz, hw: 0.1, hd: Math.min(0.575, W * 0.25), yaw: 0 });
-        b.box(G.low, 0, 0.006, cz, Math.min(1.5, W - 0.8), 0.02, Math.min(1.5, D * 0.42), 0, rugC);
+        // a clear strip in front of the doorway (|x - sh| < 1) stays empty, so
+        // the sofa and the telly never crowd the way in or out of the flat
+        const soD = Math.min(1.5, D * 0.45);
+        const soX = -halfW + 0.46;
+        let cz = Math.min(D * 0.45, 1.9);
+        if (sh > soX - 0.41 - 1.0 && sh < soX + 0.41 + 1.0) cz = Math.max(cz, 1.9 + soD / 2);
+        if (cz + soD / 2 < D - 0.8) {
+          furn(soX, 0, cz, 0.82, 0.42, soD, sofaC, true);
+          furn(soX, 0.42, cz - Math.min(0.6, D * 0.19), 0.82, 0.34, 0.22, sofaC, false);
+        }
+        const tvX = halfW - 0.24, tvD = Math.min(1.15, W * 0.5), tvHd = Math.min(0.575, W * 0.25);
+        let tz = Math.min(D * 0.45, 1.9);
+        if (sh > tvX - 1.1 && sh < tvX + 1.1) tz = Math.max(tz, 1.9 + tvHd);
+        if (tz + tvHd < D - 0.8) {
+          furn(tvX, 0.5, tz, 0.1, 0.72, tvD, dark, false);
+          kit.colliders.push({ x: tvX, z: tz, hw: 0.1, hd: tvHd, yaw: 0 });
+        }
+        b.box(G.low, 0, 0.006, Math.min(cz, D * 0.45), Math.min(1.5, W - 0.8), 0.02, Math.min(1.5, D * 0.42), 0, rugC);
       }
       if (D >= 4.2 && W >= 2.2) {
         const bz = D - 1.3;
@@ -3257,11 +3269,15 @@
         furn(-halfW + 0.68, 0.4, bz + Math.min(0.25, D * 0.08), 1.18, 0.16, Math.min(1.0, D * 0.2), rgb(PAL.fabric[seed % PAL.fabric.length]), false);
       }
       if (W >= 2.4) {
-        // kitchenette counter on the right near the street wall
-        const kz = Math.max(1.4, Math.min(D - 2.6, D * 0.25));
-        if (kz < D - 1.0) {
-          furn(halfW - 0.3, 0, kz, 0.55, 0.9, Math.min(1.6, D * 0.35), rgb(PAL.woodDark), true);
-          furn(halfW - 0.3, 0.9, kz, 0.6, 0.06, Math.min(1.7, D * 0.36), white, false);
+        // kitchenette counter on the right near the street wall (pushed back
+        // out of the doorway strip when the door is on that side)
+        const kd = Math.min(1.6, D * 0.35);
+        let kz = Math.max(1.4, Math.min(D - 2.6, D * 0.25));
+        const kx = halfW - 0.3;
+        if (sh > kx - 1.3 && sh < kx + 1.3) kz = Math.max(kz, 1.9 + kd / 2);
+        if (kz < D - 0.8) {
+          furn(kx, 0, kz, 0.55, 0.9, kd, rgb(PAL.woodDark), true);
+          furn(kx, 0.9, kz, 0.6, 0.06, kd + 0.1, white, false);
         }
       }
       kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO HALLWAY', kind: 'exitApt' });
@@ -3647,8 +3663,8 @@
       sun.position.set(Math.cos(sa) * 320, Math.max(14, sh * 420), Math.sin(sa) * 180);
     }
     if (scene.fog) {
-      scene.fog.near = lerp(70, 95, day);
-      scene.fog.far = lerp(620, 1050, day);
+      scene.fog.near = lerp(60, 85, day);
+      scene.fog.far = lerp(560, 900, day);
       scene.fog.color.setRGB(hor[0], hor[1], hor[2]);
     }
     if (scene.background && scene.background.isColor) scene.background.setRGB(hor[0], hor[1], hor[2]);
@@ -4074,7 +4090,7 @@
       // or a tree is a pixel past ~340 m while the wall texture still reads,
       // and those layers are 4 of the 5 heaviest tile sets in the frame
       const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life|street-signs|door-faces)$/.test(name);
-      m.userData.cull = { x: cx, z: cz, r: r, far: small ? 340 : 0 };
+      m.userData.cull = { x: cx, z: cz, r: r, far: small ? 280 : 0 };
       root.add(m);
       R.tiles.push(m);
     });
@@ -4083,7 +4099,7 @@
     const list = R.tiles;
     if (!list || !list.length) return;
     const px = head.position.x, pz = head.position.z;
-    const far = (typeof scene !== 'undefined' && scene.fog && scene.fog.far ? scene.fog.far : 760) + 90;
+    const far = (typeof scene !== 'undefined' && scene.fog && scene.fog.far ? scene.fog.far : 760) + 55;
     const hideLand = !!R.hideLand;
     for (let i = 0; i < list.length; i++) {
       const m = list[i], c = m.userData.cull;
