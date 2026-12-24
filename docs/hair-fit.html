@@ -106,6 +106,10 @@ let curId = '';
 const FIT_KEY = 'sm-hair-fit-v1';
 let fitSaved = {};
 try { fitSaved = JSON.parse(localStorage.getItem(FIT_KEY) || '{}') || {}; } catch (_) { fitSaved = {}; }
+// the fits found so far on this canvas (a piece with no saved numbers starts here)
+const FIT_DEFAULTS = {
+  dreads: { scale: 1.18, x: 0.018, y: 0.036, z: -0.008, yaw: 3 }
+};
 function saveFit(id) {
   fitSaved[id] = { scale: fitCur.scale, x: fitCur.x, y: fitCur.y, z: fitCur.z, yaw: fitCur.yaw };
   try { localStorage.setItem(FIT_KEY, JSON.stringify(fitSaved)); } catch (_) {}
@@ -235,6 +239,7 @@ function loadPiece(entry) {
     fitCur = { scale: 1, x: 0, y: 0, z: 0, yaw: 0 };
     const e = list.find((x) => x.id === sel.value);
     if (e && e.fit) Object.assign(fitCur, e.fit);
+    if (FIT_DEFAULTS[sel.value]) Object.assign(fitCur, FIT_DEFAULTS[sel.value]);
     if (fitSaved[sel.value]) Object.assign(fitCur, fitSaved[sel.value]);
     setSliders();
     showPiece(sel.value);
@@ -250,6 +255,7 @@ function loadPiece(entry) {
   if (list.length) {
     const e = list[0];
     if (e.fit) Object.assign(fitCur, e.fit);
+    if (FIT_DEFAULTS[e.id]) Object.assign(fitCur, FIT_DEFAULTS[e.id]);
     if (fitSaved[e.id]) Object.assign(fitCur, fitSaved[e.id]);
     setSliders();
     showPiece(e.id);
