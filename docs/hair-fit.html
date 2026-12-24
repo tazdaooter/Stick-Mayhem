@@ -101,6 +101,16 @@ let fitBase = null;
 let fitCur = { scale: 1, x: 0, y: 0, z: 0, yaw: 0 };
 let curId = '';
 
+// the numbers stay put across reloads: every piece's last fit is kept on the
+// phone and comes back when the page opens again
+const FIT_KEY = 'sm-hair-fit-v1';
+let fitSaved = {};
+try { fitSaved = JSON.parse(localStorage.getItem(FIT_KEY) || '{}') || {}; } catch (_) { fitSaved = {}; }
+function saveFit(id) {
+  fitSaved[id] = { scale: fitCur.scale, x: fitCur.x, y: fitCur.y, z: fitCur.z, yaw: fitCur.yaw };
+  try { localStorage.setItem(FIT_KEY, JSON.stringify(fitSaved)); } catch (_) {}
+}
+
 function resize() {
   const r = canvas.getBoundingClientRect();
   renderer.setSize(r.width, r.height, false);
@@ -225,16 +235,22 @@ function loadPiece(entry) {
     fitCur = { scale: 1, x: 0, y: 0, z: 0, yaw: 0 };
     const e = list.find((x) => x.id === sel.value);
     if (e && e.fit) Object.assign(fitCur, e.fit);
+    if (fitSaved[sel.value]) Object.assign(fitCur, fitSaved[sel.value]);
     setSliders();
     showPiece(sel.value);
   });
   ['scale', 'x', 'y', 'z', 'yaw'].forEach((f) => {
     const el = document.getElementById('s-' + f);
-    el.addEventListener('input', () => { fitCur[f] = Number(el.value); applyFit(); });
+    el.addEventListener('input', () => {
+      fitCur[f] = Number(el.value);
+      if (curId) saveFit(curId);
+      applyFit();
+    });
   });
   if (list.length) {
     const e = list[0];
     if (e.fit) Object.assign(fitCur, e.fit);
+    if (fitSaved[e.id]) Object.assign(fitCur, fitSaved[e.id]);
     setSliders();
     showPiece(e.id);
   }
