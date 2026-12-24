@@ -79,7 +79,7 @@ function hairCapGeometry(R, thick) {
     const u = (j / AZ) * Math.PI * 2;
     const vm = vmax(u);
     const r = R + thick;
-    const front = Math.abs(Math.atan2(Math.sin(u), Math.cos(u))) < 1.35;  // the face side
+    const front = Math.abs(Math.atan2(Math.sin(u), Math.cos(u))) < 0.9;   // the face side only
     for (let i = 0; i <= NV; i++) {
       const v = (i / NV) * vm;
       let x = Math.sin(v) * Math.sin(u) * r;
