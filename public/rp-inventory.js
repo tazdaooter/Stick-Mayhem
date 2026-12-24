@@ -1753,6 +1753,28 @@
       p.sp.material.opacity = Math.max(0, 0.34 * (1 - t));
       if (p.life <= 0) p.sp.visible = false;
     }
+    // online: the other lit players puff too — raise the blunt to their mouth
+    // every few seconds and breathe out a cloud, with wisps rising from the
+    // lit end in their hand (runs whether or not she is smoking herself)
+    for (const k in remoteSmoke) {
+      const rr = remoteSmoke[k];
+      rr.t = (rr.t || 0) + dt;
+      if (rr.ph <= 0 && rr.t > 5.5) { rr.ph = 0.001; rr.t = 0; }
+      if (rr.ph > 0) {
+        rr.ph += dt;
+        if (rr.ph > 1.5) rr.ph = 0;
+        if (rr.ph > 1.0 && (rr.ex || 0) < rr.ph) {
+          rr.ex = rr.ph;
+          const w = remoteSmokePos(k);
+          if (w) spawnPuff(w.x, w.y - 0.05, w.z, true);
+        }
+        if (rr.ph < 0.02) rr.ex = 0;
+      }
+      if (Math.random() < dt * 2.5) {
+        const w = remoteSmokePos(k);
+        if (w) spawnPuff(w.x + (Math.random() - 0.5) * 0.12, w.y - 0.38, w.z + (Math.random() - 0.5) * 0.12, false);
+      }
+    }
     if (!active) {
       if (SMOKE.model && !(d && (d.gtaBluntW || 0) > 0.05)) SMOKE.model.visible = false;
       return;
@@ -1783,28 +1805,6 @@
       }
     }
     if (SMOKE.puffPhase < 0.02) SMOKE.exhale = 0;
-    // online: the other lit players puff too — raise the blunt to their mouth
-    // every few seconds and breathe out a cloud, with wisps rising from the
-    // lit end in their hand
-    for (const k in remoteSmoke) {
-      const rr = remoteSmoke[k];
-      rr.t = (rr.t || 0) + dt;
-      if (rr.ph <= 0 && rr.t > 5.5) { rr.ph = 0.001; rr.t = 0; }
-      if (rr.ph > 0) {
-        rr.ph += dt;
-        if (rr.ph > 1.5) rr.ph = 0;
-        if (rr.ph > 1.0 && (rr.ex || 0) < rr.ph) {
-          rr.ex = rr.ph;
-          const w = remoteSmokePos(k);
-          if (w) spawnPuff(w.x, w.y - 0.05, w.z, true);
-        }
-        if (rr.ph < 0.02) rr.ex = 0;
-      }
-      if (Math.random() < dt * 2.5) {
-        const w = remoteSmokePos(k);
-        if (w) spawnPuff(w.x + (Math.random() - 0.5) * 0.12, w.y - 0.38, w.z + (Math.random() - 0.5) * 0.12, false);
-      }
-    }
     if (SMOKE.lit >= 1) {
       // burned out: one blunt leaves the inventory
       const at = findSlot(RP.inv, SMOKE.uid);
