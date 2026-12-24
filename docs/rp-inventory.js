@@ -1353,7 +1353,7 @@
     const cols = I.kit.colliders || [];
     function rectFree(cx, cz, hw, hd) {
       if (cx - hw < b.minX + 0.03 || cx + hw > b.maxX - 0.03) return false;
-      if (cz - hd < b.minZ + 0.4 || cz + hd > b.maxZ - 0.03) return false;
+      if (cz - hd < b.minZ + 0.4 || cz + hd > b.maxZ - 0.005) return false;
       for (let i = 0; i < cols.length; i++) {
         const c = cols[i];
         const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0);
@@ -1379,7 +1379,7 @@
     for (let wi = 0; wi < widths.length && !spot; wi++) {
       const w = widths[wi];
       for (let x = b.minX + w / 2 + 0.03; x <= b.maxX - w / 2 - 0.03 + 1e-6; x += 0.08) {
-        const z = b.maxZ - depth / 2 - 0.02;
+        const z = b.maxZ - depth / 2 - 0.01;
         if (rectFree(x, z, w / 2, depth / 2)) { spot = { x: x, z: z, w: w, yaw: 0 }; break; }
       }
     }
