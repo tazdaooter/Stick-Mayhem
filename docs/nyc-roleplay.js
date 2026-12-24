@@ -2012,18 +2012,18 @@
             const yaw3 = Math.atan2(dx3, dz3) + Math.PI / 2;
             const mx3 = (p3[0] + q3[0]) / 2, mz3 = (p3[1] + q3[1]) / 2;
             // the slab's own body under the asphalt (its edge shows from the banks and the water)
-            sbEdge.box(G.plain, mx3, yc3 - 0.55, mz3, l3 + 0.2, 0.61, halfB * 2 - 0.02, yaw3, bridgeSlabC);
+            sbEdge.box(G.box, mx3, yc3 - 0.55, mz3, l3 + 0.2, 0.61, halfB * 2 - 0.02, yaw3, bridgeSlabC);
             // low concrete parapets along both edges, flush on the deck
             for (let s3 = -1; s3 <= 1; s3 += 2) {
               const ex3 = mx3 + nx3 * (halfB - 0.16) * s3, ez3 = mz3 + nz3 * (halfB - 0.16) * s3;
-              sbEdge.box(G.plain, ex3, yc3 + 0.06, ez3, l3 + 0.12, 0.82, 0.28, yaw3, parapetC);
+              sbEdge.box(G.box, ex3, yc3 + 0.06, ez3, l3 + 0.12, 0.82, 0.28, yaw3, parapetC);
             }
             // a solid pier wall down into the river every ~24 m
             pierAcc += l3;
             if (pierAcc > 24) {
               pierAcc = 0;
               const pierTop = yc3 - 0.55;
-              sbEdge.box(G.plain, mx3, -1.5, mz3, 1.5, pierTop + 1.5, halfB * 2 - 1.8, yaw3, bridgePierC);
+              sbEdge.box(G.box, mx3, -1.5, mz3, 1.5, pierTop + 1.5, halfB * 2 - 1.8, yaw3, bridgePierC);
             }
           }
           bI = bJ > bI ? bJ : bI + 1;
