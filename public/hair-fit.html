@@ -228,13 +228,13 @@ function showPiece(id) {
 }
 
 // One side of a hair piece can be thinner than the other. Count the strands on
-// each side and hang a few more on the thin one so the two sides match. The
-// extra locs ride the piece's sliders (they are in its own space) and wear its
-// own colour.
+// each side and, if one is short, lay a mirrored copy of the hair over it: the
+// same locs, the same size and the same texture, just turned to the thin side.
 function addGapLocs(root, g, ref) {
   const Rm = Math.max(0.02, ref.w / 2);
   const v = new THREE.Vector3();
   let left = 0, right = 0;
+  root.updateMatrixWorld(true);
   root.traverse((o) => {
     if (!o.isMesh || !o.geometry) return;
     const pos = o.geometry.attributes.position;
@@ -249,31 +249,18 @@ function addGapLocs(root, g, ref) {
     }
   });
   if (!left && !right) return;
-  const thinLeft = left < right;
-  const thin = thinLeft ? left : right, thick = thinLeft ? right : left;
-  if (thick > 0 && thin > thick * 0.75) return;          // already even enough
-  const side = thinLeft ? -1 : 1;
-  const count = thick > 0 ? Math.max(2, Math.min(5, Math.round(3 * (thick - thin) / thick))) : 3;
-  const mat = new THREE.MeshLambertMaterial({
-    color: g.userData.color != null ? g.userData.color : 0x1b1512
+  const thin = Math.min(left, right), thick = Math.max(left, right);
+  if (thick > 0 && thin > thick * 0.8) return;           // already even enough
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  meshes.forEach((m) => {
+    const c = new THREE.Mesh(m.geometry, m.material);
+    c.position.copy(m.position);
+    c.quaternion.copy(m.quaternion);
+    c.scale.copy(m.scale).multiply(new THREE.Vector3(-1, 1, 1));
+    c.frustumCulled = false;
+    m.parent.add(c);
   });
-  for (let i = 0; i < count; i++) {
-    const a = side * Math.PI * 0.5 + (i - (count - 1) / 2) * 0.22;
-    const th = 0.95 + (i % 3) * 0.15;
-    const nx = Math.sin(th) * Math.sin(a), ny = Math.cos(th), nz = Math.sin(th) * Math.cos(a);
-    const r0 = Rm + 0.004;
-    const pts = [
-      new THREE.Vector3(nx * r0, ny * r0, nz * r0),
-      new THREE.Vector3(nx * (r0 + 0.014), ny * (r0 + 0.014) - 0.012, nz * (r0 + 0.014)),
-      new THREE.Vector3(nx * (r0 + 0.020), ny * (r0 + 0.020) - 0.070, nz * (r0 + 0.020)),
-      new THREE.Vector3(nx * (r0 + 0.022), ny * (r0 + 0.022) - 0.130, nz * (r0 + 0.022)),
-      new THREE.Vector3(nx * (r0 + 0.018), ny * (r0 + 0.018) - 0.185, nz * (r0 + 0.018))
-    ];
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const loc = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.013, 6, false), mat);
-    loc.frustumCulled = false;
-    g.add(loc);
-  }
 }
 
 const loader = new THREE.GLTFLoader();
