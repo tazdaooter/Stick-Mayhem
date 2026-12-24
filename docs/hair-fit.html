@@ -72,7 +72,7 @@ ch.bones.head.add(hairRoot);
 // hair everywhere the face is not
 function hairCapGeometry(R, thick) {
   const AZ = 40, NV = 12;
-  const pos = [], idx = [];
+  const pos = [], uvs = [], idx = [];
   const vmax = (u) => (62 + 66 * (1 - Math.cos(u)) / 2) * Math.PI / 180;
   for (let j = 0; j <= AZ; j++) {
     const u = (j / AZ) * Math.PI * 2;
@@ -81,6 +81,9 @@ function hairCapGeometry(R, thick) {
     for (let i = 0; i <= NV; i++) {
       const v = (i / NV) * vm;
       pos.push(Math.sin(v) * Math.sin(u) * r, Math.cos(v) * r, Math.sin(v) * Math.cos(u) * r);
+      // the hair's own texture, laid round the head: strands run from the
+      // crown down, the same way they do on the model
+      uvs.push((j / AZ) * 3, 1 - (i / NV) * 2);
     }
   }
   const W = NV + 1;
@@ -92,6 +95,7 @@ function hairCapGeometry(R, thick) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -216,7 +220,8 @@ function showPiece(id) {
   const g = pieces[id];
   if (g) {
     fitBase = g.userData.fitBase;
-    scalpCap.material.color.setHex(g.userData.color != null ? g.userData.color : 0x1b1512);
+    if (g.userData.capMat) scalpCap.material = g.userData.capMat;
+    else scalpCap.material.color.setHex(g.userData.color != null ? g.userData.color : 0x1b1512);
     scalpCap.visible = true;
     applyFit();
   } else scalpCap.visible = false;
@@ -237,6 +242,22 @@ function loadPiece(entry) {
       g.add(root);
       g.userData.fitBase = { k: ref.w > 1e-4 ? (2 * R) / ref.w : 1, topY: ref.top || 0, want: R };
       g.userData.color = hairAverageColor(root);
+      // the cap wears the piece's own hair texture, so the hair under the locs
+      // looks like hair and not a flat colour
+      let capMat = null;
+      root.traverse((o) => {
+        if (capMat || !o.isMesh || !o.material) return;
+        const m = o.material.clone();
+        m.side = THREE.DoubleSide;
+        if (m.map) {
+          m.map = m.map.clone();
+          m.map.wrapS = THREE.RepeatWrapping;
+          m.map.wrapT = THREE.RepeatWrapping;
+          m.map.needsUpdate = true;
+        }
+        capMat = m;
+      });
+      g.userData.capMat = capMat;
       g.visible = false;
       hairRoot.add(g);
       pieces[entry.id] = g;
