@@ -23394,7 +23394,8 @@ const hotMat = new THREE.MeshBasicMaterial({ color: MAGMA.hot });
 const HAIR_DIRS = [SM_ASSETS_BASE + 'models/hair/', 'models/hair/'];
 const HAIR_DEFS = {};        // id -> { id, name, file, fit }
 const HAIR_TEMPLATES = {};   // id -> the loaded model, cloned for each wearer
-const HAIR_FIT = {};         // id -> the scale its scalp fits the head at
+const HAIR_FIT = {};         // id -> { k, topY, want } its head-fit
+const HAIR_REF = {};         // id -> the head mesh the piece was modelled on
 const HAIR_LOADING = {};     // id -> Promise
 let hairCatalogLoaded = false;
 let hairRev = 0;             // bumped as models land, so worn hair shows up
@@ -23438,15 +23439,25 @@ function hairPreload(id) {
       loader.load(HAIR_DIRS[i] + def.file, (gltf) => {
         const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
         if (!root) { resolve(null); return; }
-        // these files come with a head mesh wearing the hair: the rig already
-        // has its own head, so only the hair itself is kept
+        // these files come with a head mesh wearing the hair. That head is the
+        // reference the hair was set on: measured before it is dropped, it says
+        // how big the hair has to be and where its hairline sits on our head.
         const drop = [];
+        const ref = { w: 0, top: 0 };
         root.traverse((o) => {
           if (!o.isMesh) return;
           const nm = ((o.name || '') + ' ' + (o.material && o.material.name ? o.material.name : '')).toLowerCase();
-          if (!/hair|braid|dread|afro|cornrow|loc/.test(nm)) drop.push(o);
+          if (/hair|braid|dread|afro|cornrow|loc/.test(nm)) return;
+          if (/head/.test(nm)) {
+            const hb = new THREE.Box3().setFromObject(o);
+            const hs = hb.getSize(new THREE.Vector3());
+            ref.w = Math.max(ref.w, hs.x, hs.z);
+            ref.top = Math.max(ref.top, hb.max.y);
+          }
+          drop.push(o);
         });
         drop.forEach((o) => { if (o.parent) o.parent.remove(o); });
+        HAIR_REF[id] = ref;
         root.traverse((o) => {
           if (!o.isMesh) return;
           o.frustumCulled = false;
@@ -23474,9 +23485,16 @@ function hairPreload(id) {
 // so its own crown rests just above the crown of the head. Nothing is measured
 // against "where the model's top is": a hairstyle's crown is volume above the
 // skull, so anchoring the model's top on the head's top buries the hair.
-function hairFitScale(obj) {
+function hairFitScale(obj, ref) {
   const S = CHARACTER_SPEC;
   const R = S.headRadius;
+  // the piece came on a head of its own: that head is the reference, so the
+  // hair is scaled with it (our head's width over the head it was made for) and
+  // its crown lands where the original head's crown was
+  if (ref && ref.w > 1e-4 && ref.top > 1e-4) {
+    const k = (2 * R) / ref.w;
+    return { k: k, topY: ref.top, want: R };
+  }
   obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj);
   const topY = box.max.y;
@@ -23514,7 +23532,7 @@ function hairAttach(headMesh, id, d) {
   if (!tpl) { hairPreload(id); return null; }
   const obj = tpl.clone(true);
   const fit = def.fit || {};
-  if (!HAIR_FIT[id]) HAIR_FIT[id] = hairFitScale(tpl);
+  if (!HAIR_FIT[id]) HAIR_FIT[id] = hairFitScale(tpl, HAIR_REF[id]);
   const base = HAIR_FIT[id];
   const k = base.k * (fit.scale || 1);
   const wrap = new THREE.Group();
