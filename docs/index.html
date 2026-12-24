@@ -23394,6 +23394,7 @@ const hotMat = new THREE.MeshBasicMaterial({ color: MAGMA.hot });
 const HAIR_DIRS = [SM_ASSETS_BASE + 'models/hair/', 'models/hair/'];
 const HAIR_DEFS = {};        // id -> { id, name, file, fit }
 const HAIR_TEMPLATES = {};   // id -> the loaded model, cloned for each wearer
+const HAIR_FIT = {};         // id -> the scale its scalp fits the head at
 const HAIR_LOADING = {};     // id -> Promise
 let hairCatalogLoaded = false;
 let hairRev = 0;             // bumped as models land, so worn hair shows up
@@ -23458,9 +23459,57 @@ function hairPreload(id) {
   return HAIR_LOADING[id];
 }
 
+// How a hair piece has to be scaled to sit on the head: the piece was modelled
+// around a head of its own, so its scalp is measured band by band down from the
+// crown and the scale is chosen that makes that scalp lie on our head's ball
+// (the crown on the crown, the scalp flush round the sides).
+function hairFitScale(obj) {
+  const S = CHARACTER_SPEC;
+  const R = S.headRadius;
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  const topY = box.max.y;
+  const span = Math.max(1e-4, topY - box.min.y);
+  const BANDS = 12;
+  const prof = new Array(BANDS).fill(0);
+  const v = new THREE.Vector3();
+  obj.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const pos = o.geometry.attributes.position;
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const d = topY - v.y;
+      if (d < 0) continue;
+      const b = Math.min(BANDS - 1, Math.floor((d / span) * BANDS));
+      const r = Math.hypot(v.x, v.z);
+      if (r > prof[b]) prof[b] = r;
+    }
+  });
+  // only the scalp (crown down to about the equator) is fitted: the locs and
+  // braids below it hang free, so they are not part of the measurement
+  let best = 0, bestErr = 1e9;
+  for (let k = 0.2; k <= 4.0; k += 0.01) {
+    let err = 0, n = 0;
+    for (let b = 0; b < BANDS; b++) {
+      if (!prof[b]) continue;
+      const y = R - (b + 0.5) * (span / BANDS) * k;
+      if (y < -0.05 * R) continue;
+      const need = Math.sqrt(Math.max(0, R * R - y * y)) + 0.004;
+      const have = prof[b] * k;
+      const diff = have - need;
+      err += diff * diff; n++;
+    }
+    if (!n) continue;
+    err /= n;
+    if (err < bestErr) { bestErr = err; best = k; }
+  }
+  return best || ((2 * R) / Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 1e-4));
+}
+
 // Puts one hair piece on a character's head, fitted so it sits on the head
-// with no gap: scaled to the head's width, its crown just over the head's
-// crown and its own front facing the way the face looks.
+// with no gap: its scalp is scaled onto the head's ball, its crown sits on the
+// head's crown and its own front faces the way the face looks.
 function hairAttach(headMesh, id, d) {
   const def = HAIR_DEFS[id];
   if (!def) return null;
@@ -23468,21 +23517,21 @@ function hairAttach(headMesh, id, d) {
   if (!tpl) { hairPreload(id); return null; }
   const S = CHARACTER_SPEC;
   const obj = tpl.clone(true);
+  const fit = def.fit || {};
   const box = new THREE.Box3().setFromObject(obj);
   const size = box.getSize(new THREE.Vector3());
   const mid = box.getCenter(new THREE.Vector3());
-  const fit = def.fit || {};
-  const span = Math.max(size.x, size.z) || 1;
-  const k = ((2 * S.headRadius) / span) * (fit.scale || 1);
+  if (!HAIR_FIT[id]) HAIR_FIT[id] = hairFitScale(tpl);
+  const k = HAIR_FIT[id] * (fit.scale || 1);
   const wrap = new THREE.Group();
   obj.position.set(-mid.x, -mid.y, -mid.z);
   wrap.add(obj);
   wrap.scale.setScalar(k);
   wrap.rotation.y = ((fit.yaw || 0) * Math.PI) / 180;
-  // the crown of the hair sits just over the top of the head; the fit numbers
-  // nudge it from there
+  // the piece's crown sits on the head's crown (the bbox centre is half the
+  // piece's height below it), and the fit numbers nudge it from there
   const halfH = (size.y * k) / 2;
-  wrap.position.set(fit.x || 0, S.headRadius * 1.06 - halfH + (fit.y || 0), fit.z || 0);
+  wrap.position.set((fit.x || 0), S.headRadius * 1.005 - halfH + (fit.y || 0), (fit.z || 0));
   headMesh.add(wrap);
   d.extras.push(wrap);
   return wrap;
