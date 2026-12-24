@@ -598,6 +598,38 @@
     }
     return false;
   }
+  // the ground sheet (nyc-hills) drops whole 6 m cells around a stair mouth;
+  // the concrete apron has to reach over every one of those cells in the hole's
+  // own frame, or the bare base sheet shows through the sidewalk beside the stair
+  function apronBounds(h) {
+    let uMin = h.u0, uMax = h.u1, vMin = -h.hw, vMax = h.hw;
+    const R = S.R, HG = (R && R.HG) || 6.0, x0 = (R && R.hX0) || 0;
+    const cnt = (R && R.hCount) || 0, cw = cnt - 1, cellIn = R && R.cellIn;
+    if (!cellIn || cnt < 2 || !(HG > 0)) return { uMin: uMin, uMax: uMax, vMin: vMin, vMax: vMax };
+    const half = HG * 0.5;
+    const i0 = Math.max(0, Math.floor((h.ax0 - 3.0 - half - x0) / HG));
+    const i1 = Math.min(cw - 1, Math.ceil((h.ax1 + 3.0 + half - x0) / HG));
+    const j0 = Math.max(0, Math.floor((h.az0 - 3.0 - half - x0) / HG));
+    const j1 = Math.min(cw - 1, Math.ceil((h.az1 + 3.0 + half - x0) / HG));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        if (!cellIn[j * cw + i]) continue;
+        const cx = x0 + (i + 0.5) * HG, cz = x0 + (j + 0.5) * HG;
+        const dx = cx - h.mx, dz = cz - h.mz;
+        const u = dx * h.dx + dz * h.dz;
+        const v = dx * (-h.dz) + dz * h.dx;
+        if (u < h.u0 - 3.0 || u > h.u1 + 3.0 || Math.abs(v) > h.hw + 2.6) continue;
+        for (let c = 0; c < 4; c++) {
+          const px = cx + ((c & 1) ? half : -half), pz = cz + ((c & 2) ? half : -half);
+          const ex = px - h.mx, ez = pz - h.mz;
+          const uu = ex * h.dx + ez * h.dz, vv = ex * (-h.dz) + ez * h.dx;
+          if (uu < uMin) uMin = uu; if (uu > uMax) uMax = uu;
+          if (vv < vMin) vMin = vv; if (vv > vMax) vMax = vv;
+        }
+      }
+    }
+    return { uMin: uMin - 0.12, uMax: uMax + 0.12, vMin: vMin - 0.12, vMax: vMax + 0.12 };
+  }
   function landHoles() {
     const out = [];
     for (let i = 0; i < S.holes.length; i++) {
@@ -1240,26 +1272,42 @@
       Bx(width + 0.62, 0.2, cu1 - cu0, c[0], topY - 0.2, c[1], yaw, conc);
       addCeil(c[0], c[1], dx, dz, halfW + 0.26, (cu1 - cu0) / 2, topY - 0.2, 'stair');
     }
-    // apron around the hole (4 quads of the city's pavement material)
+    // apron around the hole (the city's pavement material), reaching over the
+    // whole patch the ground sheet removed round the mouth and cut into small
+    // quads so it follows the kerb and the crown of the road
     const hu0 = -0.25, hu1 = 5.25, hv = 1.45;
     const pad = 3.3;
-    const au = [hu0 - pad, hu0, hu1, hu1 + pad], av = [-hv - pad, -hv, hv, hv + pad];
+    const hrec = (ent.hole >= 0 && S.holes[ent.hole]) ? S.holes[ent.hole] : null;
+    const hb = hrec ? apronBounds(hrec) : null;
+    const au0 = hb ? Math.min(hu0 - pad, hb.uMin) : hu0 - pad;
+    const au1 = hb ? Math.max(hu1 + pad, hb.uMax) : hu1 + pad;
+    const av0 = hb ? Math.min(-hv - pad, hb.vMin) : -hv - pad;
+    const av1 = hb ? Math.max(hv + pad, hb.vMax) : hv + pad;
     function surfY(u, v) {
       const p = lp(u, v);
       return (NY.surfaceY ? NY.surfaceY(p[0], p[1]) : topY) + 0.016;
     }
     const acol = [0.94, 0.93, 0.9];
-    function ap(u0, v0, u1, v1) {
-      const p0 = lp(u0, v0), p1 = lp(u0, v1), p2 = lp(u1, v1), p3 = lp(u1, v0);
-      hQuad(K.F, [
-        [p0[0], surfY(u0, v0), p0[1]], [p1[0], surfY(u0, v1), p1[1]],
-        [p2[0], surfY(u1, v1), p2[1]], [p3[0], surfY(u1, v0), p3[1]]
-      ], acol, 2.0);
+    function apRect(r0, r1, s0, s1) {
+      if (r1 - r0 < 1e-3 || s1 - s0 < 1e-3) return;
+      const nu = Math.max(1, Math.ceil((r1 - r0) / 1.5));
+      const nv = Math.max(1, Math.ceil((s1 - s0) / 1.5));
+      for (let i = 0; i < nu; i++) {
+        for (let j = 0; j < nv; j++) {
+          const ua = r0 + (r1 - r0) * i / nu, ub = r0 + (r1 - r0) * (i + 1) / nu;
+          const va = s0 + (s1 - s0) * j / nv, vb = s0 + (s1 - s0) * (j + 1) / nv;
+          const p0 = lp(ua, va), p1 = lp(ua, vb), p2 = lp(ub, vb), p3 = lp(ub, va);
+          hQuad(K.F, [
+            [p0[0], surfY(ua, va), p0[1]], [p1[0], surfY(ua, vb), p1[1]],
+            [p2[0], surfY(ub, vb), p2[1]], [p3[0], surfY(ub, va), p3[1]]
+          ], acol, 2.0);
+        }
+      }
     }
-    ap(au[0], av[0], au[1], av[3]);
-    ap(au[2], av[0], au[3], av[3]);
-    ap(au[1], av[0], au[2], av[1]);
-    ap(au[1], av[2], au[2], av[3]);
+    apRect(au0, hu0, av0, av1);
+    apRect(hu1, au1, av0, av1);
+    apRect(hu0, hu1, av0, -hv);
+    apRect(hu0, hu1, hv, av1);
     // hole rim
     const rimC = col(0x9c9990);
     const r0 = lp((hu0 + hu1) / 2, -hv - 0.1), r1 = lp((hu0 + hu1) / 2, hv + 0.1);
