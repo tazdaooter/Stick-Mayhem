@@ -324,7 +324,7 @@ function addGapLocs(root, g, ref, id) {
         let low = true;
         for (let k = 0; k < 3; k++) {
           vp.fromBufferAttribute(pos, tri[k]);
-          if (vp.y > 0.02) { low = false; break; }
+          if (vp.y > 0.06) { low = false; break; }
         }
         if (!low) continue;
         const base = S.length / 3;
