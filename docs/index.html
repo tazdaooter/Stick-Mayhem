@@ -23522,7 +23522,10 @@ function hairAttach(headMesh, id, d) {
   const size = box.getSize(new THREE.Vector3());
   const mid = box.getCenter(new THREE.Vector3());
   if (!HAIR_FIT[id]) HAIR_FIT[id] = hairFitScale(tpl);
-  const k = HAIR_FIT[id] * (fit.scale || 1);
+  // the solver lands on the piece's inner scalp: the hair itself sits a little
+  // proud of the head, so every piece gets the same 1.22 on top of it and the
+  // fit numbers in hair.json take it from there
+  const k = HAIR_FIT[id] * 1.22 * (fit.scale || 1);
   const wrap = new THREE.Group();
   obj.position.set(-mid.x, -mid.y, -mid.z);
   wrap.add(obj);
