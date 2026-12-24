@@ -1369,7 +1369,8 @@
       return true;
     }
     const depth = 0.55;
-    const widths = [1.5, 1.3, 1.1, 0.95, 0.8];
+    // the widest cabinet the wall has room for; a very tight flat gets a slim one
+    const widths = [1.5, 1.3, 1.1, 0.95, 0.8, 0.62];
     let spot = null;
     // back wall first (its face looks into the room), then the two side walls
     for (let wi = 0; wi < widths.length && !spot; wi++) {
