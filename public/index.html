@@ -20879,6 +20879,8 @@ function hideFirstPersonViewModel() {
   syncAllArmsToBodyRig();
 }
 
+// Role Play: how long she is down before she wakes up at the hospital
+const RP_DOWN_TIME = 3.0;
 function damagePlayer(dmg, killerName, killerIsBot) {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.brEnded) return;
   if (!isRespawnArenaMode(state.activeMode) && state.activeMode !== 'battle-royale') return;
@@ -20888,7 +20890,10 @@ function damagePlayer(dmg, killerName, killerIsBot) {
   if (state.oneChamber) dmg = Math.max(1, state.hp);
   // Online: the server owns health. Damage from a local input (e.g. storm while
   // offline only) is ignored here; online damage arrives through the room state.
-  if (typeof SMNet !== 'undefined' && SMNet.online) return;
+  // Role Play is the exception: its health is her own (the street bots are
+  // local), and a hit another player lands arrives as a drop in the server's
+  // health, which applyOwnState turns back into this same call.
+  if (typeof SMNet !== 'undefined' && SMNet.online && state.activeMode !== 'role-play') return;
   state.hp = Math.max(0, state.hp - dmg);
   triggerDamageFlash();
   updateHUD();
@@ -20970,6 +20975,10 @@ function damagePlayer(dmg, killerName, killerIsBot) {
     document.getElementById('btn-fire').classList.remove('active');
     if (state.activeMode === 'battle-royale') {
       showBREndScreen(false);
+    } else if (state.activeMode === 'role-play') {
+      // Role Play: no killcam and no match card — she is down for a moment and
+      // wakes up at the nearest hospital (rp-life.js moves her there)
+      state.playerRespawnTimer = RP_DOWN_TIME;
     } else {
       // killcam: the camera cuts to who got you until you respawn
       let kTarget = null;
@@ -21030,7 +21039,47 @@ function damagePlayer(dmg, killerName, killerIsBot) {
   }
 }
 
+// Role Play: she goes down and wakes up at the nearest hospital. The move is
+// rp-life.js's (checkDeath watches the dead -> alive edge), so this only clears
+// the body and gives her health back — no arena spawn slot, no match logic.
+function respawnPlayerInRolePlay() {
+  state.playerDead = false;
+  state.playerRespawnTimer = 0;
+  state.lastKiller = null;
+  state.killcam = null;
+  state.gtaPlayerDeathRagdoll = false;
+  state.gtaPlayerRagdoll = 0;
+  state.gtaSwitchTimer = 0;
+  state.gtaSwitchDur = 0;
+  if (typeof playerCharacter !== 'undefined' && playerCharacter.userData) {
+    resetGtaCharacterPose(playerCharacter.userData);
+  }
+  smHideDeathCard();
+  state.maxHp = 300;
+  state.hp = state.maxHp;
+  // the server's health starts over with her: the next hit it reports is a
+  // fresh drop, never one from before the wake-up
+  state.rpServerHp = undefined;
+  cancelHealing();
+  state.isReloading = false;
+  state.isFiring = false;
+  state.adsAutoFromFire = false;
+  state.isSliding = false;
+  state.isCrouching = false;
+  state.velX = 0;
+  state.velY = 0;
+  state.velZ = 0;
+  state.grounded = true;
+  // a breath of grace on waking up, so the shot that put her down is not
+  // followed by another before she is on her feet
+  state.spawnProtectTimer = 2.0;
+  applyEquippedWeaponToRig(true);
+  state.ammo = getMagCapacity(getEquippedWeaponSpec());
+  updateHUD();
+}
+
 function respawnPlayerInFFA() {
+  if (state.activeMode === 'role-play') { respawnPlayerInRolePlay(); return; }
   const spec = getEquippedWeaponSpec();
   const duelNow = typeof isDuelMode === 'function' && isDuelMode();
   let pick;
@@ -22473,7 +22522,10 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     // ROLE PLAY: the clay New York map (real Manhattan + Bronx data); a few
     // bots walk around at the train station and there is no kill objective
     const rp = await buildRolePlayMap();
-    if (!(net && net.online)) spawnFreeForAllBots('roleplay');
+    // Role Play's street bots are the city's own, local to this phone: they
+    // walk and shoot in the city offline and online alike (they are not
+    // networked players, so the room never has to fill bots for Role Play)
+    spawnFreeForAllBots('roleplay');
     const rpGy = getSupportHeightAtPoint(rp.spawn.x, rp.spawn.z, 999);
     head.position.set(rp.spawn.x, rpGy + 1.65, rp.spawn.z);
     state.yaw = 0;
@@ -28533,7 +28585,8 @@ function damagePlayerFromBot(botGroup, dmg) {
   // duel: a team-mate's bot never hurts you
   if (typeof isDuelMode === 'function' && isDuelMode() && botGroup &&
       botGroup.userData && botGroup.userData.team === duelMyTeam()) return;
-  if (typeof SMNet !== 'undefined' && SMNet.playerDamagedByBot(botGroup, dmg)) return;
+  if (typeof SMNet !== 'undefined' && SMNet.online && state.activeMode !== 'role-play' &&
+      SMNet.playerDamagedByBot(botGroup, dmg)) return;
   // Role Play is a free-roam playground: the bots still fire, but they hit
   // softly so running around and testing moves is not cut short by a respawn
   if (state.activeMode === 'role-play') dmg *= 0.45;
@@ -31933,6 +31986,19 @@ const SMNet = {
   applyOwnState(p) {
     if (state.activeMode === 'shooting-range') return;
     if (!this.gameStarted) return;
+    // Role Play: her health is her own (the city's street bots are local to
+    // this phone, so the damage they do is worked out here). A hit another
+    // player lands shows up as the server's health going down: that drop is
+    // turned into the same damage call the bots use, so the flash, the ragdoll
+    // and the hospital wake-up are one path. The server's health itself is
+    // never copied over hers.
+    if (state.activeMode === 'role-play') {
+      const sh = typeof p.hp === 'number' ? p.hp : state.hp;
+      const prev = (typeof state.rpServerHp === 'number') ? state.rpServerHp : sh;
+      state.rpServerHp = sh;
+      if (sh < prev - 0.5 && !state.playerDead) damagePlayer(prev - sh, '', false);
+      return;
+    }
     // Juggernaut: the server moves the 900 HP suit between players
     if (typeof p.maxHp === 'number' && p.maxHp > 0 && p.maxHp !== state.maxHp) {
       const wasHeavy = state.maxHp > 300;
@@ -31992,6 +32058,12 @@ const SMNet = {
   },
 
   localRespawn(p) {
+    // Role Play: no arena spawn slot — she wakes at the hospital, where
+    // rp-life.js puts her
+    if (state.activeMode === 'role-play') {
+      respawnPlayerInRolePlay();
+      return;
+    }
     const spawn = smSpawnFor(this.map, p.spawnIndex, this.maxPlayers);
     // the slot is at floor level, never on a ceiling slab
     const floorY = getSupportHeightAtPoint(spawn[0], spawn[1], 0.05);
