@@ -74,7 +74,9 @@ export const LOBBY_MAX_WAIT = 120;   // seconds. The match never waits longer.
 // and then bots; a free player in a lobby is given a window to land here; a
 // player in a match is only waited for when their match is nearly over — nobody
 // is pulled out of a running game.
-const QUEUE_ALONE_WAIT = 12;     // seconds when nobody else is online
+const QUEUE_ALONE_WAIT = 20;     // seconds when nobody else is online: long enough for a
+                                 // friend on a phone (or PC) to tap queue and land in the
+                                 // same lobby, short enough to still get a bot match quickly
 const QUEUE_FREE_WAIT = 18;      // seconds for someone free in the same queue
 const QUEUE_OTHER_WAIT = 10;     // seconds for someone free in another queue
 const QUEUE_END_WAIT = 40;       // a match with this many seconds left is waited for
@@ -236,6 +238,10 @@ export class MatchRoom extends Room {
     // fills the empty seats with bots when the host starts.
     this.isPrivate = !!opts.private;
     this.fillBots = this.isPrivate ? (opts.fillBots !== false) : true;
+    // a private / squad room is never handed out by public matchmaking (it
+    // waits for its host's START instead of the matchmaking clock): mark the
+    // room listing private, so a queuing player can only reach it by its code
+    if (this.isPrivate && typeof this.setPrivate === "function") this.setPrivate(true);
     this.state.hostId = "";
     this.state.fillBots = this.fillBots;
     this.minHumans = limits.minHumans;
@@ -482,6 +488,9 @@ export class MatchRoom extends Room {
       team: team,
       hostId: this.hostId,
       maxWait: LOBBY_MAX_WAIT,
+      // a private / squad room (host starts it) or a public queue room (the
+      // matchmaking clock starts it): the game tells them apart by this
+      private: this.isPrivate,
     });
     if (this.persistent) {
       // Role Play: send back what this player carried, then drop them straight
@@ -673,6 +682,11 @@ export class MatchRoom extends Room {
         wait = Math.max(wait, same ? QUEUE_FREE_WAIT : QUEUE_OTHER_WAIT);
       } else if (left <= QUEUE_END_WAIT) {
         wait = Math.max(wait, left + QUEUE_END_GRACE);
+      } else {
+        // a match far from over is not waited for, but its players still keep
+        // this queue's window open a little: someone else (a friend on the
+        // other device) gets a real chance to join this lobby before bots fill
+        wait = Math.max(wait, QUEUE_OTHER_WAIT);
       }
     }
     if (!others) return QUEUE_ALONE_WAIT;

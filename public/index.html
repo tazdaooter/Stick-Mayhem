@@ -22184,7 +22184,7 @@ function openFriendsScreen() {
   const friendEl = document.getElementById('friends-screen');
   if (friendEl) friendEl.classList.add('open');
   const msg = document.getElementById('fr-msg');
-  if (msg) msg.textContent = '';
+  if (msg) msg.textContent = 'JOIN ROOM takes a friend room code, or the ROOM code on a friend\'s matchmaking card to queue together.';
   refreshFriendsUI();
 }
 function closeFriendsScreen() {
@@ -23425,7 +23425,10 @@ async function hairCatalogLoad() {
     CLOTHES_LABELS[id] = HAIR_DEFS[id].name;
     if (CLOTHES_SLOTS.hair.indexOf(id) < 0) CLOTHES_SLOTS.hair.push(id);
   });
-  try { applyEquippedLook(); } catch (_) {}
+  // the slot list is filled: a look code that arrived before this could not be
+  // read for hair yet, so every character in the world is dressed again
+  hairRev++;
+  try { reDressAllCharacters(); } catch (_) {}
 }
 
 // ---- dressing a hair piece for wearing (the same as the fit preview) --------
@@ -23669,7 +23672,9 @@ function hairPreload(id) {
         hairDressPiece(root, ref, id);
         HAIR_TEMPLATES[id] = root;
         hairRev++;
-        try { applyEquippedLook(); } catch (_) {}
+        // the model is in: the local player and every online player wearing this
+        // hair put it on now (their look code came in while it was still loading)
+        try { reDressAllCharacters(); } catch (_) {}
         resolve(root);
       }, undefined, () => tryAt(i + 1));
     };
@@ -27076,6 +27081,31 @@ function applyEquippedLook() {
     : 'Tap a slot to cycle: TOP (jacket, tee, tactical vest, basketball jersey, hoodie, Solo hoodie, Apex tech jacket, Lumen scuba hoodie, Heatwave flame tee), BOTTOMS (cargo, shorts, tactical, sagging, Apex tech joggers, Lumen leggings, Mirage ripped jeans), SHOES (sneakers, combat boots, Court One high-tops), HEAD (cap, beanie, shades, Heatwave trucker), BACK (school backpack, tactical pack, Court pack), FACE (Blackout mask, balaclava).';
   refreshCharacterColorUI();
   try { localStorage.setItem('sketchFpsLook', JSON.stringify(equippedLook)); } catch (_) {}
+}
+
+// Dresses the local player and every other character in the world again. An
+// online player's look code can arrive while hair.json or a hair model is still
+// loading: the look that could not read or build its hair then is dressed again
+// here, so every player online shows the hair the others wear.
+function reDressAllCharacters() {
+  applyEquippedLook();
+  if (typeof targets === 'undefined' || !Array.isArray(targets)) return;
+  for (let i = 0; i < targets.length; i++) {
+    const g = targets[i];
+    const d = g && g.userData;
+    if (!d) continue;
+    try {
+      // a remote player (or a bot hosted elsewhere) wears the room's look code;
+      // a bot hosted here keeps its own rolled look, and its code is refreshed
+      // too so the hair in it is reported to the other players
+      if (d.netLook) {
+        dressCharacter(g, decodeLookCode(d.netLook));
+      } else if (d.botCustom && d.botCustom.look) {
+        d.botLookCode = encodeLookCode(normalizeLook(d.botCustom.look));
+        dressCharacter(g, d.botCustom.look);
+      }
+    } catch (_) {}
+  }
 }
 
 // The COLOR slot: swatches for the character's own color. Picking a color
@@ -31559,7 +31589,9 @@ const SMNet = {
         ? 'STARTING IN ' + this.timeLeft
         : 'WAITING ' + formatStormClock(this.timeLeft);
     }
-    if (smEl('mm-room')) smEl('mm-room').textContent = this.room ? ('ROOM ' + this.room.roomId) : 'ROOM —';
+    if (smEl('mm-room')) smEl('mm-room').textContent = this.room
+      ? ('ROOM ' + this.room.roomId + ' · SHARE THIS CODE TO QUEUE TOGETHER')
+      : 'ROOM —';
     if (smEl('mm-status')) smEl('mm-status').textContent = this.statusText;
     const errEl = smEl('mm-error');
     if (errEl) {
@@ -31748,6 +31780,27 @@ const SMNet = {
     this.connect('joinById');
   },
 
+  // A room code from a friend's matchmaking card (the ROOM line in the queue
+  // card) is a public lobby: the game joins that exact queue, in its own mode
+  // and map, and the server's matchmaking clock starts the match for both
+  // players — phone and PC in the same lobby and the same match, any mode.
+  joinPublicQueueRoom(msg) {
+    this.friendRoom = false;
+    this.friendFillBots = false;
+    this.privateCode = '';
+    this.friendCode = '';
+    this.mode = (msg && msg.mode) || this.mode;
+    this.map = (msg && msg.map) || this.map;
+    this.wantedMode = this.mode;
+    this.wantedMap = this.map;
+    this.statusText = 'WAITING FOR PLAYERS…';
+    this.phase = 'lobby';
+    this.updateLobbyFromState();
+    const po = smEl('private-overlay');
+    if (po) po.classList.remove('open');
+    this.showMatchmaking();
+  },
+
   updateFriendUI() {
     if (!this.friendRoom) return;
     const el = smEl('private-overlay');
@@ -31886,7 +31939,11 @@ const SMNet = {
         mode: this.mode,
         map: this.map,
         name: smPlayerName(),
-        teamSize: this.mode === 'duel' ? (this.teamSize | 0) : 0,
+        // the matchmaking filter fields must equal the room metadata the server
+        // writes (MatchRoom.onCreate) on every device, or the queue never finds
+        // the room: a duel and a quick draw are keyed by their team size (quick
+        // draw is always 1), every other mode by 0
+        teamSize: (this.mode === 'duel' || this.mode === 'quick-draw') ? (this.teamSize | 0) : 0,
         // a duel (and quick draw) is matched only with the same camera choice:
         // first-person duelists and third-person duelists get their own rooms
         perspective: (this.mode === 'duel' || this.mode === 'quick-draw')
@@ -31932,6 +31989,10 @@ const SMNet = {
         if (msg.hostId) this.hostId = msg.hostId;
         if (typeof msg.team === 'number') this.team = msg.team | 0;
         if (typeof msg.teamSize === 'number' && msg.teamSize > 0) this.teamSize = msg.teamSize | 0;
+        // a room code typed under PLAY WITH FRIENDS may be the ROOM code from a
+        // friend's matchmaking card: that is a public queue lobby, so both
+        // players (phone or PC) wait in the same queue and play the same match
+        if (this.friendRoom && msg.private === false) this.joinPublicQueueRoom(msg);
       });
       room.onMessage('match-start', (msg) => { if (live()) this.onMatchStart(msg); });
       room.onMessage('rp-state', (msg) => { if (live()) this.rpSaved = msg || null; });
