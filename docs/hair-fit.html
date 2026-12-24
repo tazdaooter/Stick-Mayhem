@@ -244,7 +244,7 @@ function showPiece(id) {
 // One side of a hair piece can be thinner than the other. Find the fuller side
 // and rebuild the hair from it and its mirror image: both sides then have
 // exactly the same locs, the same size and the same texture.
-function addGapLocs(root, g, ref) {
+function addGapLocs(root, g, ref, id) {
   const Rm = Math.max(0.02, ref.w / 2);
   const v = new THREE.Vector3();
   let left = 0, right = 0;
@@ -310,6 +310,47 @@ function addGapLocs(root, g, ref) {
     ng.setIndex(I);
     if (!N.length) ng.computeVertexNormals();
     mesh.geometry = ng;
+
+    // the long hanging braids: let them fall at the front and the back too, a
+    // little longer, so the face is framed all the way round
+    if (id === 'boxbraids') {
+      const S = [], SI = [];
+      const tri = [0, 0, 0];
+      for (let t = 0; t < count; t += 3) {
+        const a = idx ? idx.getX(t) : t;
+        const b = idx ? idx.getX(t + 1) : t + 1;
+        const c = idx ? idx.getX(t + 2) : t + 2;
+        tri[0] = a; tri[1] = b; tri[2] = c;
+        let low = true;
+        for (let k = 0; k < 3; k++) {
+          vp.fromBufferAttribute(pos, tri[k]);
+          if (vp.y > 0.02) { low = false; break; }
+        }
+        if (!low) continue;
+        const base = S.length / 3;
+        for (let k = 0; k < 3; k++) {
+          const i = tri[k];
+          vp.fromBufferAttribute(pos, i);
+          S.push(vp.x, vp.y, vp.z);
+        }
+        SI.push(base, base + 1, base + 2);
+      }
+      if (S.length) {
+        const sg = new THREE.BufferGeometry();
+        sg.setAttribute('position', new THREE.Float32BufferAttribute(S, 3));
+        sg.setIndex(SI);
+        sg.computeVertexNormals();
+        [1.75, -1.75].forEach((ang) => {
+          const m2 = new THREE.Mesh(sg, mesh.material);
+          m2.position.copy(mesh.position);
+          m2.quaternion.copy(mesh.quaternion);
+          m2.rotateY(ang);
+          m2.scale.copy(mesh.scale).multiply(new THREE.Vector3(1, 1.18, 1));
+          m2.frustumCulled = false;
+          mesh.parent.add(m2);
+        });
+      }
+    }
   });
 }
 
@@ -345,7 +386,7 @@ function loadPiece(entry) {
       });
       g.userData.capMat = capMat;
       // hang a few more locs on the thin side so the hair reads as full
-      addGapLocs(root, g, ref);
+      addGapLocs(root, g, ref, entry.id);
       g.visible = false;
       hairRoot.add(g);
       pieces[entry.id] = g;
