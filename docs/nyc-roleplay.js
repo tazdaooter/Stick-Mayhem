@@ -4293,11 +4293,11 @@
           if (p2) emitPoly(G, p2);
           const q2 = clipHalf(q1, function (v) { return v[8] - cut.tMax; });
           if (!q2) continue;
-          const p3 = clipHalf(q2, function (v) { return cut.yMax - v[2]; });
+          const p3 = clipHalf(q2, function (v) { return cut.yMax - v[1]; });
           if (p3) emitPoly(G, p3);
-          const q3 = clipHalf(q2, function (v) { return v[2] - cut.yMax; });
+          const q3 = clipHalf(q2, function (v) { return v[1] - cut.yMax; });
           if (!q3) continue;
-          const p4 = clipHalf(q3, function (v) { return v[2] - cut.yMin; });
+          const p4 = clipHalf(q3, function (v) { return v[1] - cut.yMin; });
           if (p4) emitPoly(G, p4);
           // what is left (inside the rectangle) is the doorway hole
         }
@@ -5167,7 +5167,8 @@
             tMin: -0.48, tMax: 0.48,
             yMin: (typeof dn.dg === 'number' ? dn.dg : gy) + 0.04,
             yMax: (typeof dn.dg === 'number' ? dn.dg : gy) + 0.04 + 2.2,
-            nMin: -0.1, nMax: 0.55
+            // deep enough to reach a recessed shopfront wall as well as a flat one
+            nMin: -1.6, nMax: 0.9
           }];
         }
         return {
