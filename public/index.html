@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-11" />
+<meta name="sm-build" content="20261225-12" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -24880,6 +24880,9 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.TorusGeometry(0.075, 0.028, 8, 16, Math.PI * 1.05), clothMat(C.slideBand), 0, -0.6, 0.11, -0.35, 0, 0);
         add(l.jointPivot, new THREE.BoxGeometry(0.1, 0.03, 0.014), clothMat(C.slide), 0, -0.575, 0.155, 0.2);
         add(l.jointPivot, ball(0.072), clothMat(C.slide), 0, -0.585, 0.2).scale.set(1.02, 0.42, 1.1);
+        // the bare foot inside the slide: fills the ankle down to the slide
+        // bed so the sandal connects to the leg instead of floating below it
+        add(l.jointPivot, new THREE.SphereGeometry(0.1, 14, 10), clothMat(skinBody), 0, -0.53, 0.06).scale.set(0.65, 0.85, 1.4);
       });
     }
 
@@ -26628,6 +26631,8 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.TorusGeometry(0.075, 0.028, 8, 16, Math.PI * 1.05), clothMat(CD.white), 0, -0.6, 0.11, -0.35, 0, 0);
         add(l.jointPivot, new THREE.BoxGeometry(0.1, 0.03, 0.014), clothMat(CD.red), 0, -0.575, 0.155, 0.2);
         add(l.jointPivot, ball(0.072), clothMat(CD.red), 0, -0.585, 0.2).scale.set(1.02, 0.42, 1.1);
+        // the bare foot inside the slide: connects the leg down to the sole
+        add(l.jointPivot, new THREE.SphereGeometry(0.1, 14, 10), clothMat(skinBody), 0, -0.53, 0.06).scale.set(0.65, 0.85, 1.4);
       });
     }
 
