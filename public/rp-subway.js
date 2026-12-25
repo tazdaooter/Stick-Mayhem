@@ -1260,7 +1260,7 @@
       const botLat = (mx + dx * botU - st.x) * st.rx + (mz + dz * botU - st.z) * st.rz;
       const perpLat = rx * st.rx + rz * st.rz;
       openSide = (perpLat * botLat >= 0) ? -1 : 1;
-      openU = planLen - 3.6;
+      openU = planLen - 4.2;
     }
     for (const side of [-1, 1]) {
       const wallU1 = side === openSide ? Math.min(u1w, openU) : u1w;
@@ -1583,10 +1583,12 @@
       const ep = W(st, el.lat + inward * 0.24, 0);
       Bx(0.46, 0.03, alongLen - 0.4, ep.x, platY + 0.008, ep.z, yaw, col(0xd9aa2c));
       {
-        const ec = W(st, el.lat, 0);
+        // the edge safety line sits a little past the kerb of the deck, so the
+        // whole platform is free to walk on and only stepping off it is stopped
+        const ec = W(st, el.lat - inward * 0.35, 0);
         S.edges.push({
           x: ec.x, z: ec.z, fx: st.fx, fz: st.fz, rx: -st.fz, rz: st.fx,
-          hl: alongLen / 2 - 0.3, y: platY, stId: st.id, dir: el.openDir || 'none'
+          hl: alongLen / 2 - 0.3, y: platY, stId: st.id, dir: el.openDir || 'none', lat: el.lat
         });
       }
     }
@@ -1799,7 +1801,7 @@
     platformSlab(st, -5.375, 2.85, platY, st.platLen, [1, 1, 1],
       [{ lat: -3.95, openDir: 'sb' }, { lat: -6.8, openDir: null }]);
     // only the track-side edge opens; remove the outer-wall edge entries
-    S.edges = S.edges.filter(function (e) { return !(e.stId === st.id && (Math.abs(Math.abs((e.x - st.x) * st.rx + (e.z - st.z) * st.rz) - 6.8) < 0.05)); });
+    S.edges = S.edges.filter(function (e) { return !(e.stId === st.id && Math.abs(Math.abs(e.lat) - 6.8) < 0.05); });
     // tracks: northbound east (+2.6), southbound west (-2.6)
     trackStraight(st, 2.6, railY, -alongLen / 2, alongLen / 2, 1.15);
     trackStraight(st, -2.6, railY, -alongLen / 2, alongLen / 2, -1.15);
@@ -1954,11 +1956,12 @@
       addBoxCol(q.x, q.z, st.rx, st.rz, 0.09, (hv1 - hv0) / 2, platU, platU + 1.1, 'stairhole');
     }
     {
-      const e0 = W(st, -1.8, 0), e1 = W(st, 1.8, 0);
+      // both kerbs of the upper island platform: safety line 0.35 m off the deck
+      const e0 = W(st, -2.15, 0), e1 = W(st, 2.15, 0);
       S.edges.push({ x: e0.x, z: e0.z, fx: st.fx, fz: st.fz, rx: -st.fz, rz: st.fx,
-        hl: st.platLen / 2 - 0.3, y: platU, stId: st.id, dir: 'nb' });
+        hl: st.platLen / 2 - 0.3, y: platU, stId: st.id, dir: 'nb', lat: -1.8 });
       S.edges.push({ x: e1.x, z: e1.z, fx: st.fx, fz: st.fz, rx: -st.fz, rz: st.fx,
-        hl: st.platLen / 2 - 0.3, y: platU, stId: st.id, dir: 'none' });
+        hl: st.platLen / 2 - 0.3, y: platU, stId: st.id, dir: 'none', lat: 1.8 });
     }
     platformSlab(st, 0, 3.6, platL, st.platLen, [1, 1, 1],
       [{ lat: 1.8, openDir: 'sb' }, { lat: -1.8, openDir: null }]);
