@@ -4484,7 +4484,10 @@
       // chunk keeps this tile's own cull circle, so what is drawn near the fog
       // is exactly what the single tile drew before — only the pieces behind
       // or beside the camera stop being sent to the phone
-      const parts = (sub && sub < T && G.i.length / 3 >= 400) ? splitIndexByCell(pos, G.i, sub) : null;
+      // only the heavy tiles are cut finer: a tile of a thousand triangles
+      // gains little from culling and would only add draw calls, while the
+      // 10k+ triangle tiles gain the most
+      const parts = (sub && sub < T && G.i.length / 3 >= 3000) ? splitIndexByCell(pos, G.i, sub) : null;
       if (!parts) { emit(G.i, G.minX, G.minY, G.minZ, G.maxX, G.maxY, G.maxZ, cull); return; }
       parts.forEach(function (P) { emit(P.i, P.minX, P.minY, P.minZ, P.maxX, P.maxY, P.maxZ, cull); });
     });
