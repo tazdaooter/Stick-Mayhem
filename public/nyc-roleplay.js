@@ -3335,7 +3335,7 @@
         // the loft floor over the back of the flat, stairs up the right wall,
         // a wall under the loft edge so the ground floor stays in front of it
         const ly = H, lz0 = D - 4.0, sy = lz0;
-        const sw = 1.05, sx0 = halfW - sw, sx1 = halfW;
+        const sw = 1.4, sx0 = halfW - sw, sx1 = halfW;
         b.box(G.low, 0, ly - 0.12, (lz0 + D - T) / 2, W - T * 2, 0.12, (D - T) - lz0, 0, tile);
         kit.tex.wood.uvFloor(-halfW, lz0, halfW, D - T, ly + 0.004, 2.6, [0.9, 0.8, 0.66]);
         kit.flats.push({ minX: -halfW, maxX: halfW, minZ: lz0, maxZ: D - T, y: ly });

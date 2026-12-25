@@ -75,7 +75,7 @@
     kit.spawn = { x: 0.35, z: 1.5, yaw: Math.PI };
     const halfW = W / 2 - T;
     const ly = H, lz0 = D - 4.6;
-    const sw = 1.05, sx0 = halfW - sw, sx1 = halfW;
+    const sw = 1.4, sx0 = halfW - sw, sx1 = halfW;
     // ---- the loft: floor over the back of the room, stairs up the right wall
     b.box(G.low, 0, ly - 0.12, (lz0 + D - T) / 2, W - T * 2, 0.12, (D - T) - lz0, 0, floorC);
     kit.tex.floor.uvFloor(-halfW, lz0, halfW, D - T, ly + 0.004, 1.6, [0.9, 0.94, 0.97]);
@@ -119,13 +119,14 @@
     // POLICE sign on the wall under the loft edge
     b.box(G.low, 0.4, 1.7, lz0 - 0.1, 2.2, 0.52, 0.06, 0, navy);
     b.box(G.low, 0.4, 1.86, lz0 - 0.14, 1.7, 0.2, 0.03, 0, white);
-    // benches for people waiting
-    for (let i = 0; i < 2; i++) {
-      const bz = 2.2 + i * 1.15;
-      if (bz + 0.3 > lz0 - 0.2) break;
+    // one bench on the right wall clear of the stairs, a bin by the desk
+    {
+      const bz = 1.15;
       b.box(G.box, halfW - 0.34, 0, bz, 0.56, 0.42, 0.9, 0, steel);
       b.box(G.low, halfW - 0.07, 0.42, bz, 0.08, 0.55, 0.9, 0, steel);
       kit.colliders.push({ x: halfW - 0.34, z: bz, hw: 0.3, hd: 0.47, yaw: 0 });
+      b.box(G.pill, deskX + 1.55, 0, deskZ + 0.55, 0.36, 0.62, 0.36, 0, rgb(0x4a5560));
+      kit.colliders.push({ x: deskX + 1.55, z: deskZ + 0.55, hw: 0.2, hd: 0.2, yaw: 0 });
     }
     kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
     // ---- upstairs: the cell block, three usable cells ------------------------
@@ -140,9 +141,9 @@
         kit.colliders.push({ x: xL, z: (czFront + czBack) / 2, hw: 0.05, hd: (czBack - czFront) / 2, yaw: 0 });
       }
       // back wall of the cells is the room's own back wall (already built)
-      // cell front: two bar panels either side of a 0.94 m doorway, a steel
+      // cell front: two bar panels either side of a 1.3 m doorway, a steel
       // frame, the bars, and the open doorway you walk through to get in
-      const gap0 = cx - 0.47, gap1 = cx + 0.47;
+      const gap0 = cx - 0.65, gap1 = cx + 0.65;
       for (const seg of [[xL, gap0], [gap1, xR]]) {
         const a = seg[0], bb = seg[1], w = bb - a;
         if (w < 0.08) continue;
@@ -156,16 +157,17 @@
       // doorway frame posts
       b.box(G.pill, gap0, ly, czFront, 0.06, cellH, 0.06, 0, dark);
       b.box(G.pill, gap1, ly, czFront, 0.06, cellH, 0.06, 0, dark);
-      b.box(G.low, cx, ly + cellH - 0.06, czFront, 1.0, 0.1, 0.08, 0, dark);
-      // inside: a bunk along the back wall, a toilet block at the front corner,
-      // so the doorway stays clear to walk in and out
-      const bz = czBack - 0.95;
-      b.box(G.low, xL + 0.62, ly, bz, 0.92, 0.34, 1.7, 0, woodDark);
-      b.box(G.low, xL + 0.62, ly + 0.34, bz, 0.86, 0.12, 1.64, 0, rgb(PAL.fabric[ci % PAL.fabric.length]));
-      b.box(G.low, xL + 0.62, ly + 0.46, bz - 0.56, 0.62, 0.1, 0.3, 0, paper);
-      kit.colliders.push({ x: xL + 0.62, z: bz, hw: 0.47, hd: 0.85, yaw: 0 });
-      b.box(G.low, xR - 0.3, ly, czFront + 0.75, 0.38, 0.42, 0.44, 0, white);
-      kit.colliders.push({ x: xR - 0.3, z: czFront + 0.75, hw: 0.2, hd: 0.23, yaw: 0 });
+      b.box(G.low, cx, ly + cellH - 0.06, czFront, 1.36, 0.1, 0.08, 0, dark);
+      // inside: a bunk along the left wall and a toilet block at the back-left
+      // corner, leaving a clear walk strip down the right of every cell
+      const bunkLen = Math.max(1.2, Math.min(1.9, (czBack - czFront) - 0.9));
+      const bzc = czFront + 0.55 + bunkLen / 2;
+      b.box(G.low, xL + 0.45, ly, bzc, 0.9, 0.34, bunkLen, 0, woodDark);
+      b.box(G.low, xL + 0.45, ly + 0.34, bzc, 0.84, 0.12, bunkLen - 0.06, 0, rgb(PAL.fabric[ci % PAL.fabric.length]));
+      b.box(G.low, xL + 0.45, ly + 0.46, bzc - bunkLen / 2 + 0.25, 0.6, 0.1, 0.3, 0, paper);
+      kit.colliders.push({ x: xL + 0.45, z: bzc, hw: 0.45, hd: bunkLen / 2, yaw: 0 });
+      b.box(G.low, xL + 0.32, ly, czBack - 0.32, 0.42, 0.42, 0.46, 0, white);
+      kit.colliders.push({ x: xL + 0.32, z: czBack - 0.32, hw: 0.21, hd: 0.23, yaw: 0 });
       b.box(G.low, cx, ly + 1.2, czBack - 0.03, 0.7, 0.5, 0.04, 0, rgb(0x28323c));
     }
     // the landing: a guard desk along the left and the lights
