@@ -585,6 +585,8 @@
   // before the skinned body is synced), for her and for every online player.
   function isCuffedChar(d) {
     if (!d) return false;
+    // cuffs only exist in Role Play: in any other mode nobody is cuffed
+    if (typeof state === 'undefined' || !state || state.activeMode !== 'role-play') return false;
     const isMe = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
     if (isMe) return !!P.cuffed;
     const id = d && d.netId ? String(d.netId) : '';
@@ -617,6 +619,10 @@
   }
   function pose(d, dt) {
     if (!d || typeof THREE === 'undefined') return;
+    // leaving Role Play clears the cuffs (bar hidden, arms return to normal)
+    if (typeof state === 'undefined' || !state || state.activeMode !== 'role-play') {
+      if (P.cuffed) { P.cuffed = null; try { cuffBar(false); } catch (_) {} }
+    }
     if (!d.leftArm || !d.rightArm || !d.leftArm.rootPivot || !d.rightArm.rootPivot) return;
     const on = isCuffedChar(d);
     const rate = 1 - Math.exp(-12 * (dt || 0.016));
