@@ -579,10 +579,18 @@ class RpWorld {
         const sold = st.sold[key] | 0;
         def = { id: "weapon", gun: g, count: Math.max(0, base - sold), price: GUNS[g].price, name: g.toUpperCase() };
       } else if (key.indexOf("clothes:") === 0) {
+        // the whole rack: every style of the slot on sale, one line each
         const slot = key.slice(8);
-        const base = line[1] | 0;
-        const sold = st.sold[key] | 0;
-        def = { id: "wear_" + slot, slot: slot, count: Math.max(0, base - sold), price: CLOTHES_PRICE, name: "CLOTHING" };
+        const total = CLOTHES_SLOTS[slot] || 8;
+        for (let k = 0; k < total; k++) {
+          const ck = key + ":" + k;
+          const sold = st.sold[ck] | 0;
+          items.push({
+            id: "wear_" + slot, slot: slot, style: String(k), key: ck,
+            count: Math.max(0, 99 - sold), price: CLOTHES_PRICE, name: "CLOTHING"
+          });
+        }
+        continue;
       } else {
         const base = line[1] | 0;
         const sold = st.sold[key] | 0;
@@ -604,7 +612,9 @@ class RpWorld {
     const n = cleanInt(d.n, 1, 20);
     const p = this.player(key);
     let price = 0, item = null, stKey = line;
-    const row = def.items.find((x) => (x.id === "weapon" ? "gun:" + x.gun : (x.id.indexOf("wear_") === 0 ? "clothes:" + x.slot : x.id)) === line);
+    const lineKey = (x) => (x.id === "weapon" ? "gun:" + x.gun
+      : (String(x.id).indexOf("wear_") === 0 ? (x.key || ("clothes:" + x.slot)) : x.id));
+    const row = def.items.find((x) => lineKey(x) === line);
     if (!row) { this.note(key, "NOT SOLD HERE"); return; }
     if ((row.count | 0) < n) { this.note(key, "OUT OF STOCK"); return; }
     if (row.id === "weapon") {
@@ -614,8 +624,9 @@ class RpWorld {
     } else if (row.id.indexOf("wear_") === 0) {
       const slot = row.slot;
       const total = CLOTHES_SLOTS[slot] || 8;
+      const given = (row.style !== undefined && row.style !== null && row.style !== "") ? (parseInt(row.style, 10) | 0) : rnd(total);
       price = row.price;
-      item = { id: row.id, style: String(rnd(total)), attach: "", count: 1 };
+      item = { id: row.id, style: String(((given % total) + total) % total), attach: "", count: 1 };
     } else if (row.id === "ammo_pistol" || row.id === "ammo_rifle") {
       const bundle = 30;
       price = Math.ceil(row.price * bundle * n);

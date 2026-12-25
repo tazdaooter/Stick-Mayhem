@@ -25,6 +25,48 @@
   };
   const CLOTHES_SLOTS_LOCAL = { shirt: 42, pants: 31, shoes: 23, hat: 15, back: 14, face: 4 };
   const CLOTHES_PRICE = 160;
+  const WEAR_SLOTS = ['shirt', 'pants', 'shoes', 'hat', 'back', 'face'];
+  // every style of a clothing slot, in the same order the wardrobe uses
+  function wearCount(slot) {
+    const list = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS[slot]) || [];
+    return list.length || CLOTHES_SLOTS_LOCAL[slot] || 8;
+  }
+  function wearLabel(slot, style) {
+    const list = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS[slot]) || [];
+    const key = list[parseInt(style, 10)];
+    const lab = (key && typeof CLOTHES_LABELS === 'object' && CLOTHES_LABELS[key]) || '';
+    const n = parseInt(style, 10);
+    return lab || (String(slot || 'CLOTHING').toUpperCase() + (isFinite(n) ? ' #' + (n + 1) : ''));
+  }
+  // the clothing store rack: every style of every slot, one line each, so the
+  // whole wardrobe can be bought instead of a random piece per slot
+  function clothesRows() {
+    const out = [];
+    for (let si = 0; si < WEAR_SLOTS.length; si++) {
+      const slot = WEAR_SLOTS[si];
+      const n = wearCount(slot);
+      for (let k = 0; k < n; k++) {
+        out.push({
+          key: 'clothes:' + slot + ':' + k, id: 'wear_' + slot, slot: slot, style: String(k),
+          count: 99, price: CLOTHES_PRICE, kind: 'wear', label: wearLabel(slot, k)
+        });
+      }
+    }
+    return out;
+  }
+  function ownsWear(slot, style) {
+    const st = window.RPInv && window.RPInv.state;
+    if (!st) return false;
+    const lists = [st.inv, st.pack, st.stash];
+    for (let li = 0; li < lists.length; li++) {
+      const arr = lists[li] || [];
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (it && it.id === 'wear_' + slot && String(it.style) === String(style)) return true;
+      }
+    }
+    return false;
+  }
   const GUN_PRICE = {
     deagle: 1200, g17: 700, magnum: 1500, m4: 2600, ak47: 2400, mp5: 1700,
     p90: 2100, shotgun: 1400, sniper: 3000
@@ -108,7 +150,7 @@
   function picRow(row) {
     let it = null;
     if (row.kind === 'gun') it = { id: 'weapon', gun: row.gun };
-    else if (row.kind === 'wear') it = { id: row.id, style: '0' };
+    else if (row.kind === 'wear') it = { id: row.id, style: (row.style !== undefined && row.style !== null && row.style !== '') ? String(row.style) : '0' };
     else it = { id: row.id, gun: row.gun };
     return picOf(it);
   }
@@ -174,6 +216,7 @@
   function shopKindOf(shop) { return SHOP_KINDS[Math.abs(shop | 0) % SHOP_KINDS.length]; }
   function localStock(shop) {
     const kind = shopKindOf(shop);
+    if (kind === 'clothes') return clothesRows();
     const list = LOCAL_STOCK[kind] || LOCAL_STOCK.corner;
     const out = [];
     for (let i = 0; i < list.length; i++) {
@@ -219,7 +262,10 @@
     if (row.kind === 'gun') {
       item = { id: 'weapon', gun: row.gun, attach: R.rndAttach(row.gun), count: 1, ammo: (R.WEAPONS[row.gun] || {}).ammo === 'pistol' ? 12 : 20 };
     } else if (row.kind === 'wear') {
-      item = { id: row.id, style: String(Math.floor(Math.random() * (CLOTHES_SLOTS_LOCAL[row.slot] || 8))), count: 1 };
+      const total = wearCount(row.slot);
+      const given = (row.style !== undefined && row.style !== null && row.style !== '') ? (parseInt(row.style, 10) | 0) : -1;
+      const stIdx = given >= 0 ? ((given % total) + total) % total : Math.floor(Math.random() * total);
+      item = { id: row.id, style: String(stIdx), count: 1 };
     } else if (row.kind === 'ammo') {
       price = Math.ceil(row.price * 30);
       item = { id: row.id, count: 30 };
@@ -403,9 +449,14 @@
             <div class="rps-name">${gunName(row.gun)}<div class="rps-meta">STOCK ${row.count} · ITS OWN RANDOM ATTACHMENTS</div></div>
             <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${price}</button></div>`;
         } else if (row.kind === 'wear') {
+          const lab = row.label || wearLabel(row.slot, row.style);
+          const hasStyle = row.style !== undefined && row.style !== null && row.style !== '';
+          const owned = hasStyle && ownsWear(row.slot, row.style);
+          const meta = owned ? 'OWNED · YOU HAVE IT' : (String(row.slot || '').toUpperCase() + ' · STOCK ' + row.count);
           html += `<div class="rps-row">${picImg(picRow(row), '#6a5aa0', String(row.slot || 'cl').slice(0, 2).toUpperCase())}
-            <div class="rps-name">CLOTHING · ${String(row.slot || '').toUpperCase()}<div class="rps-meta">STOCK ${row.count} · TAP TO WEAR IT</div></div>
-            <button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${shown}</button></div>`;
+            <div class="rps-name">${lab}<div class="rps-meta">${meta}</div></div>
+            ${owned ? '<button class="rps-btn off" disabled>OWNED</button>'
+              : `<button class="rps-btn ${row.count > 0 ? '' : 'off'}" data-buy="${row.key}">$${shown}</button>`}</div>`;
         } else {
           const def = R.itemDef({ id: row.id });
           const meta = row.kind === 'ammo' ? ('BOX OF 30 · STOCK ' + row.count) : ('STOCK ' + row.count);
@@ -729,7 +780,13 @@
       const items = Array.isArray(d.items) ? d.items : [];
       S.stock = items.map((r) => {
         if (r.id === 'weapon') return { key: 'gun:' + r.gun, id: 'weapon', gun: r.gun, count: r.count, price: r.price, kind: 'gun' };
-        if (String(r.id).indexOf('wear_') === 0) return { key: 'clothes:' + r.slot, id: r.id, slot: r.slot, count: r.count, price: r.price, kind: 'wear' };
+        if (String(r.id).indexOf('wear_') === 0) {
+          return {
+            key: r.key || ('clothes:' + r.slot + (r.style !== undefined && r.style !== null ? ':' + r.style : '')),
+            id: r.id, slot: r.slot, style: r.style, label: r.label,
+            count: r.count, price: r.price, kind: 'wear'
+          };
+        }
         const kind = (r.id === 'ammo_pistol' || r.id === 'ammo_rifle') ? 'ammo' : 'item';
         return { key: r.id, id: r.id, count: r.count, price: r.price, kind: kind };
       });

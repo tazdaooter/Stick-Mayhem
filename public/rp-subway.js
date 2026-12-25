@@ -1304,7 +1304,38 @@
       const p = lp(u, v);
       return (NY.surfaceY ? NY.surfaceY(p[0], p[1]) : topY) + 0.016;
     }
-    const acol = [0.94, 0.93, 0.9];
+    // the apron is the sidewalk's own concrete: same colour and tile scale as
+    // the sidewalk ribbon, and never laid over the carriageway (the asphalt
+    // already covers the ground there, a pale patch on the road is just litter)
+    const acol = (S.R && S.R.walkMat && S.R.walkMat.map) ? [0.97, 0.95, 0.93] : [0.72, 0.69, 0.64];
+    const nearRoad = [];
+    {
+      const streets = (S.R && S.R.streets) || [];
+      const cx = mx + dx * 2.5, cz = mz + dz * 2.5;
+      for (let si = 0; si < streets.length; si++) {
+        const st2 = streets[si];
+        if (!st2 || !st2.pts || st2.pts.length < 2) continue;
+        const hw2 = (st2.w || 0) / 2 - 0.15;
+        if (hw2 < 0.6) continue;
+        for (let k = 1; k < st2.pts.length; k++) {
+          const a2 = st2.pts[k - 1], b2 = st2.pts[k];
+          if (cx < Math.min(a2[0], b2[0]) - 18 || cx > Math.max(a2[0], b2[0]) + 18) continue;
+          if (cz < Math.min(a2[1], b2[1]) - 18 || cz > Math.max(a2[1], b2[1]) + 18) continue;
+          const sdx = b2[0] - a2[0], sdz = b2[1] - a2[1];
+          nearRoad.push({ ax: a2[0], az: a2[1], dx: sdx, dz: sdz, l2: sdx * sdx + sdz * sdz, hw: hw2 });
+        }
+      }
+    }
+    function overRoad(x, z) {
+      for (let si = 0; si < nearRoad.length; si++) {
+        const g2 = nearRoad[si];
+        if (g2.l2 < 1e-6) continue;
+        const t2 = clamp(((x - g2.ax) * g2.dx + (z - g2.az) * g2.dz) / g2.l2, 0, 1);
+        const qx = g2.ax + g2.dx * t2, qz = g2.az + g2.dz * t2;
+        if (Math.hypot(x - qx, z - qz) < g2.hw) return true;
+      }
+      return false;
+    }
     function apRect(r0, r1, s0, s1) {
       if (r1 - r0 < 1e-3 || s1 - s0 < 1e-3) return;
       const nu = Math.max(1, Math.ceil((r1 - r0) / 1.5));
@@ -1313,11 +1344,13 @@
         for (let j = 0; j < nv; j++) {
           const ua = r0 + (r1 - r0) * i / nu, ub = r0 + (r1 - r0) * (i + 1) / nu;
           const va = s0 + (s1 - s0) * j / nv, vb = s0 + (s1 - s0) * (j + 1) / nv;
+          const pm = lp((ua + ub) / 2, (va + vb) / 2);
+          if (overRoad(pm[0], pm[1])) continue;
           const p0 = lp(ua, va), p1 = lp(ua, vb), p2 = lp(ub, vb), p3 = lp(ub, va);
           hQuad(K.F, [
             [p0[0], surfY(ua, va), p0[1]], [p1[0], surfY(ua, vb), p1[1]],
             [p2[0], surfY(ub, vb), p2[1]], [p3[0], surfY(ub, va), p3[1]]
-          ], acol, 2.0);
+          ], acol, 3.0);
         }
       }
     }

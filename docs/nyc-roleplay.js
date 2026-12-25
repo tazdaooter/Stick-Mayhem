@@ -2348,13 +2348,17 @@
           if (pointInRing(mx2 + enx * 0.2, mz2 + enz * 0.2, ring)) { enx = -enx; enz = -enz; }
           if (!nearStreet(mx2 + enx * 3.0, mz2 + enz * 3.0, 3.0)) continue;
           const ux = ex / el, uz = ez / el, wyaw = Math.atan2(-uz, ux);
+          // the ground at this wall (not the block's centre height): a big
+          // building on a slope keeps its shopfront and base course ON the
+          // pavement at the street instead of floating over it
+          const eG = worldGroundY(mx2 + enx * 0.6, mz2 + enz * 0.6);
           // ground-floor shopfronts (big glass windows) on the street level
           if (nearStreet(mx2 + enx * 2.0, mz2 + enz * 2.0, 1.4)) {
             const shopC = mixc(rgb(PAL.glass), rgb(PAL.dark), 0.35);
             for (let s = 1.4; s <= el - 1.4; s += 4.4) {
               const wx = a[0] + ux * s + enx * 0.04, wz = a[1] + uz * s + enz * 0.04;
               if (Math.hypot(wx - doorX, wz - doorZ) < 1.8) continue;
-              db.panel(wx + enx * 0.05, gy - 0.2, wz + enz * 0.05, 2.6, 2.1, enx, enz, shopC);
+              db.panel(wx + enx * 0.05, eG - 0.2, wz + enz * 0.05, 2.6, 2.1, enx, enz, shopC);
             }
           }
           for (let fl = 1; fl < maxFl; fl++) {
@@ -2375,8 +2379,9 @@
           if (el >= 4.0) {
             const cornC = mixc(col, trim, 0.45);
             db.box(G2.plain, mx2 + enx * 0.16, gy + h - 0.34, mz2 + enz * 0.16, el + 0.16, 0.34, 0.42, wyaw, cornC);
-            // stone base course at the foot of the wall
-            db.box(G2.plain, mx2 + enx * 0.05, gy + 0.25, mz2 + enz * 0.05, el + 0.08, 0.55, 0.18, wyaw, mixc(col, trim, 0.3));
+            // stone base course at the foot of the wall (on the ground at this
+            // wall, so a slope never lifts the band off the pavement)
+            db.box(G2.plain, mx2 + enx * 0.05, eG + 0.25, mz2 + enz * 0.05, el + 0.08, 0.55, 0.18, wyaw, mixc(col, trim, 0.3));
           }
           // fire escapes on the older brick walk-ups: iron landings and rails
           // on the street face, one or two floors up
