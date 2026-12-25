@@ -1943,10 +1943,24 @@
         for (let q = 0; q < prof.length - 1; q++) {
           const o0 = prof[q][0] * width, o1 = prof[q + 1][0] * width;
           const h0 = prof[q][1], h1 = prof[q + 1][1];
-          const a0 = [p0[0] + nx * o0, ys[k] + y0off + h0, p0[1] + nz * o0];
-          const a1 = [p0[0] + nx * o1, ys[k] + y0off + h1, p0[1] + nz * o1];
-          const b0 = [p1[0] + nx * o0, ys[k + 1] + y1off + h0, p1[1] + nz * o0];
-          const b1 = [p1[0] + nx * o1, ys[k + 1] + y1off + h1, p1[1] + nz * o1];
+          // every corner of the strip stands on the ground under that corner,
+          // not the centreline's: across a slope the pavement lies on the hill
+          // it crosses instead of being buried by it on the uphill side and
+          // hanging over it on the downhill side, the exact height streetTopAt
+          // gives her feet (a bridge span keeps its own lifted plane)
+          const l0 = ys[k] >= 0, l1 = ys[k + 1] >= 0;
+          const xa0 = p0[0] + nx * o0, za0 = p0[1] + nz * o0;
+          const xa1 = p0[0] + nx * o1, za1 = p0[1] + nz * o1;
+          const xb0 = p1[0] + nx * o0, zb0 = p1[1] + nz * o0;
+          const xb1 = p1[0] + nx * o1, zb1 = p1[1] + nz * o1;
+          const ga0 = (l0 && inLand(xa0, za0)) ? worldGroundY(xa0, za0) : ys[k];
+          const ga1 = (l0 && inLand(xa1, za1)) ? worldGroundY(xa1, za1) : ys[k];
+          const gb0 = (l1 && inLand(xb0, zb0)) ? worldGroundY(xb0, zb0) : ys[k + 1];
+          const gb1 = (l1 && inLand(xb1, zb1)) ? worldGroundY(xb1, zb1) : ys[k + 1];
+          const a0 = [xa0, ga0 + y0off + h0, za0];
+          const a1 = [xa1, ga1 + y0off + h1, za1];
+          const b0 = [xb0, gb0 + y1off + h0, zb0];
+          const b1 = [xb1, gb1 + y1off + h1, zb1];
           if (cut && global.RPSubway && global.RPSubway.quadHitsHole) {
             // cut the whole strip quad if it overlaps a subway stair opening
             // (the concrete apron round the opening covers the larger cut)
@@ -1974,16 +1988,22 @@
           tx /= tl; tz /= tl;
           const nx = tz, nz = -tx;
           const yoff = (typeof yOff === 'function') ? yOff(p) : yOff;
-          const yBase = ys[kk] + yoff - 0.07;
           for (let q = 0; q < prof.length - 1; q++) {
             const h0 = prof[q][1], h1 = prof[q + 1][1];
             if (h0 < 0.055 && h1 < 0.055) continue;   // the dropped strip under the road
             const o0 = prof[q][0] * width, o1 = prof[q + 1][0] * width;
-            const y0 = ys[kk] + yoff + h0, y1 = ys[kk] + yoff + h1;
-            const A = [p[0] + nx * o0, yBase, p[1] + nz * o0];
-            const B = [p[0] + nx * o1, yBase, p[1] + nz * o1];
-            const C = [p[0] + nx * o1, y1, p[1] + nz * o1];
-            const D = [p[0] + nx * o0, y0, p[1] + nz * o0];
+            // the same per-corner ground the strip itself follows, so the end
+            // face closes the kerb right up to the drawn surface
+            const cx0 = p[0] + nx * o0, cz0 = p[1] + nz * o0;
+            const cx1 = p[0] + nx * o1, cz1 = p[1] + nz * o1;
+            const gA = inLand(cx0, cz0) ? worldGroundY(cx0, cz0) : ys[kk];
+            const gB = inLand(cx1, cz1) ? worldGroundY(cx1, cz1) : ys[kk];
+            const yBaseA = gA + yoff - 0.07, yBaseB = gB + yoff - 0.07;
+            const y0 = gA + yoff + h0, y1 = gB + yoff + h1;
+            const A = [cx0, yBaseA, cz0];
+            const B = [cx1, yBaseB, cz1];
+            const C = [cx1, y1, cz1];
+            const D = [cx0, y0, cz0];
             // both windings: the wall shows from either side of the corner
             const tri = [A, B, C, A, C, D, A, C, B, A, D, C];
             for (let t = 0; t < 12; t++) {
