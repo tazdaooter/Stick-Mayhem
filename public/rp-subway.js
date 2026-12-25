@@ -944,7 +944,10 @@
       let open = false;
       for (let ti = 0; ti < S.trains.length && !open; ti++) {
         const tr = S.trains[ti];
-        if (tr.doorsOpen < 0.72 || Math.abs(tr.v) > 0.25) continue;
+        // the kerb guard opens the moment the car doors do (the same 0.55 the
+        // train's own doorway opens at), so a doorway is never blocked by the
+        // platform edge while the doors are already rolling open
+        if (tr.doorsOpen < 0.55 || Math.abs(tr.v) > 0.25) continue;
         if (!tr.stopStation || tr.stopStation.id !== e.stId) continue;
         if (tr.dir !== e.dir) continue;
         // along coordinate of the player on this edge
@@ -953,7 +956,9 @@
           const cx = x - c.x, cz = z - c.z;
           const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
           const lz = cx * sn + cz * cs;
-          if (Math.abs(lz) < 7.1) { open = true; break; }
+          // the whole car length, so the kerb guard never stays shut in the
+          // joint between two cars of a stopped train
+          if (Math.abs(lz) < 7.74) { open = true; break; }
         }
       }
       if (!open) return true;
