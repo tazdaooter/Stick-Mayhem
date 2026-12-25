@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-08" />
+<meta name="sm-build" content="20261225-09" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -26665,6 +26665,28 @@ function dressCharacter(character, look) {
         add(d.headMesh, new THREE.BoxGeometry(0.008, 0.062, 0.008), clothMat(CD.creamDark), Math.cos(a) * (hatR * Math.sin(1.2) + 0.032), cuffY, Math.sin(a) * (hatR * Math.sin(1.2) + 0.032));
       }
       add(d.headMesh, new THREE.BoxGeometry(0.036, 0.024, 0.012), clothMat(CD.red), 0, cuffY + 0.01, hatR * Math.sin(1.2) + 0.036);
+    }
+
+    // BACKPACK STRAP PATH: every backpack's shoulder straps are completed over
+    // the shoulder — from the top of the chest strap, over the collarbone and
+    // down to the pack at the back — so the strap wraps the shoulder instead of
+    // breaking off with a gap on the front and the back
+    const BACK_STRAP = {
+      schoolpack: C.packTrim, tacticalpack: C.tacticalPackTrim, courtpack: C.courtPackTrim,
+      monoback: C.monoTrim, courtsidebag: C.jordanRed, starbag: C.starBlack,
+      blackpack: BL.black, purplepack: CD.purpleDark
+    };
+    if (BACK_STRAP[L.back]) {
+      const sc = clothMat(BACK_STRAP[L.back]);
+      [-0.075, 0.075].forEach((x) => {
+        // front: the chest strap top carried up over the collarbone
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.11, 0.032), sc, x, 0.235, 0.128, -0.25);
+        // over the shoulder top, curving back
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.032, 0.1), sc, x, 0.288, 0.075, 0.35);
+        // behind the shoulder, down to the pack
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.12, 0.032), sc, x, 0.235, -0.105, 0.22);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.1, 0.032), sc, x, 0.175, -0.128, 0.1);
+      });
     }
 
     // SNEAKER FILL: every low and high sneaker gets a full forefoot body (the
