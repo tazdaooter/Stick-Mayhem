@@ -111,7 +111,7 @@
 
   // ---- state ---------------------------------------------------------------
   const RP = {
-    ready: false, open: false, money: 2000, bank: 0, hunger: 100, thirst: 100,
+    ready: false, open: false, money: 10000, bank: 0, hunger: 100, thirst: 100,
     inv: new Array(SLOTS).fill(null),       // slot -> item or null
     pack: new Array(PACK_SLOTS).fill(null), // backpack (nested)
     stash: new Array(STASH_SLOTS).fill(null), // safehouse stash
@@ -1245,7 +1245,8 @@
 
   // ---- boot -----------------------------------------------------------------
   function starterKit() {
-    RP.money = 2000; RP.bank = 0; RP.hunger = 100; RP.thirst = 100;
+    // a new character's pocket money; a saved character keeps whatever it left with
+    RP.money = 10000; RP.bank = 0; RP.hunger = 100; RP.thirst = 100;
     // Role Play has no loadout screen: she wakes up with ONE random gun and
     // one box of its own ammo — nothing picked in the lobby comes into the city
     const gun = GUN_IDS[Math.floor(Math.random() * GUN_IDS.length)];

@@ -49,6 +49,9 @@ const CLOTHES_PRICE = 160;
 const SLOTS = 30;
 const PACK = 16;
 const STASH = 20;
+// what a brand-new Role Play character starts with in their pocket; after that
+// the saved pocket is kept as they left it (never topped up again)
+const STARTER_CASH = 10000;
 
 const SHOP_KINDS = [
   "corner", "corner", "corner", "liquor", "corner", "gun", "clothes", "pawn",
@@ -241,7 +244,7 @@ class RpWorld {
     if (!Array.isArray(p.inv)) p.inv = new Array(SLOTS).fill(null);
     while (p.inv.length < SLOTS) p.inv.push(null);
     if (p.inv.length > SLOTS) p.inv.length = SLOTS;
-    if (typeof p.money !== "number" || !isFinite(p.money)) p.money = 0;
+    if (typeof p.money !== "number" || !isFinite(p.money)) p.money = STARTER_CASH;
     if (typeof p.bank !== "number" || !isFinite(p.bank)) p.bank = 0;
     if (typeof p.jobCount !== "number") p.jobCount = 0;
     if (typeof p.duelsWon !== "number") p.duelsWon = 0;
@@ -290,16 +293,23 @@ class RpWorld {
   // push the authoritative cash + inventory (and bank) to one player
   apply(key) {
     const p = this.player(key);
-    this.sendKey(key, "rp-apply", {
-      money: p.money, bank: p.bank, inv: p.inv, pack: p.pack, stash: p.stash,
+    // before the player's first snapshot the server has no inventory of their
+    // own yet: leave it out so their starter kit is never wiped by an empty one
+    const msg = {
+      money: p.money, bank: p.bank,
       hot: p.hot | 0, jobCount: p.jobCount | 0, job: p.job || ""
-    });
+    };
+    if (p.snap) { msg.inv = p.inv; msg.pack = p.pack; msg.stash = p.stash; }
+    this.sendKey(key, "rp-apply", msg);
   }
 
   // the client's own snapshot (cash / inventory / position) arrived in "rp"
   onSnapshot(key, data, next) {
     if (!key) return;
     const p = this.player(key);
+    // the player's own inventory has arrived at least once: from here on the
+    // server's copy (kept in step by the same snapshot) is what gets applied
+    if (Array.isArray(data.inv)) p.snap = 1;
     if (typeof data.bank === "number" && isFinite(data.bank)) p.bank = clampNum(Math.round(data.bank), 0, 100000000);
     if (typeof data.hunger === "number" && isFinite(data.hunger)) p.hunger = clampNum(data.hunger, 0, 100);
     if (typeof data.thirst === "number" && isFinite(data.thirst)) p.thirst = clampNum(data.thirst, 0, 100);
