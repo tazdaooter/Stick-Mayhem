@@ -3396,6 +3396,50 @@
         }
       }
       if (W >= 2.2 && D >= 3.6) furn(-halfW + 0.34, 0, Math.min(D - 1.2, 1.4), 0.46, 1.9, 0.7, rgb(0xd8e6ea), true);
+      // a steel utility sink on a free stretch of wall (the same basin the
+      // police station lobby has) so she can wash gunshot residue off her
+      // hands in any shop or trap house
+      {
+        const hwS = 0.23, hdS = 0.29;
+        const minX = -halfW + 0.02, maxX = halfW - 0.02;
+        const minZ = 0.62, maxZ = D - T / 2 - 0.02;
+        const spz = Math.min(1.25, D * 0.4);
+        const cols = kit.colliders;
+        function sinkFree(cx, cz) {
+          if (cx - hwS < minX || cx + hwS > maxX) return false;
+          if (cz - hdS < minZ || cz + hdS > maxZ) return false;
+          // the way in from the door and the spot she wakes up stay clear
+          if (Math.abs(cx - sh) < hwS + 0.9 && cz < 2.3) return false;
+          if (Math.abs(cx) < hwS + 0.35 && Math.abs(cz - spz) < hdS + 0.35) return false;
+          for (let i = 0; i < cols.length; i++) {
+            const c = cols[i];
+            if (Math.abs(cx - c.x) < hwS + Math.abs(c.hw) + 0.05 &&
+                Math.abs(cz - c.z) < hdS + Math.abs(c.hd) + 0.05) return false;
+          }
+          return true;
+        }
+        let sxp = null, szp = null;
+        // the right wall first (behind the counter), then the left wall, then
+        // the back wall clear of the shelves
+        for (let z = maxZ - hdS; z >= minZ + hdS && sxp === null; z -= 0.1) {
+          if (sinkFree(halfW - hwS - 0.01, z)) { sxp = halfW - hwS - 0.01; szp = z; }
+        }
+        for (let z = maxZ - hdS; z >= minZ + hdS && sxp === null; z -= 0.1) {
+          if (sinkFree(-halfW + hwS + 0.01, z)) { sxp = -halfW + hwS + 0.01; szp = z; }
+        }
+        for (let x = -halfW + hwS + 0.05; x <= halfW - hwS - 0.05 && sxp === null; x += 0.1) {
+          if (sinkFree(x, maxZ - hdS - 0.01)) { sxp = x; szp = maxZ - hdS - 0.01; }
+        }
+        if (sxp !== null) {
+          // steel pedestal, white basin with a steel bowl and a tap behind it
+          furn(sxp, 0, szp, 0.46, 0.82, 0.58, steel, true);
+          furn(sxp, 0.82, szp, 0.52, 0.06, 0.64, white, false);
+          furn(sxp, 0.88, szp, 0.36, 0.04, 0.46, rgb(0x8e9aa2), false);
+          b.box(G.pill, sxp, 0.9, szp - 0.19, 0.045, 0.3, 0.045, 0, white);
+          b.box(G.pill, sxp, 1.19, szp - 0.13, 0.045, 0.045, 0.26, 0, white);
+          kit.wash = { x: sxp, z: szp };
+        }
+      }
       kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO STREET', kind: 'exit' });
     } else if (kind === 'hospital') {
       // the emergency room: reception desk, waiting chairs and treatment beds
