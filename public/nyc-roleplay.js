@@ -3184,7 +3184,7 @@
     const isApt = kind === 'apt';
     // wide apartments are two-storey: the room rises 2.4 m taller and a loft
     // floor with its own stairs goes over the back of the flat
-    const loft = isApt && W >= 6.4 && D >= 8.2;
+    const loft = isApt && W >= 6.0 && D >= 4.4;
     const HH = loft ? H + 2.4 : H;
     const z0 = -0.12, z1 = D + T;
     // floor slab and ceiling slab (they reach the doorway so it never floats)
@@ -3209,7 +3209,7 @@
     b.box(G.low, -W / 2 + T + 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
     b.box(G.low, W / 2 - T - 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
     kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: D, y: HH });
-    kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: loft ? D - 4.0 : D - T, y: 0 });
+    kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: loft ? D - 2.9 : D - T, y: 0 });
     kit.bounds = { minX: -W / 2 + T / 2, maxX: W / 2 - T / 2, minZ: -0.06, maxZ: D - T / 2 };
     kit.spawn = { x: 0, z: Math.min(1.25, D * 0.4), yaw: 0 };
     const nl = D > 6 ? 2 : 1;
@@ -3287,7 +3287,7 @@
       // a kitchenette on the street side
       const sofaC = rgb(PAL.sofa[seed % PAL.sofa.length]);
       const rugC = rgb(PAL.rug[seed % PAL.rug.length]);
-      if (D >= 2.4 && W >= 2.0) {
+      if (!loft && D >= 2.4 && W >= 2.0) {
         // a clear strip in front of the doorway (|x - sh| < 1) stays empty, so
         // the sofa and the telly never crowd the way in or out of the flat
         const soD = Math.min(1.5, D * 0.45);
@@ -3313,7 +3313,7 @@
         furn(-halfW + 0.68, 0.4, bz - Math.min(0.55, D * 0.12), 1.15, 0.14, 0.42, white, false);
         furn(-halfW + 0.68, 0.4, bz + Math.min(0.25, D * 0.08), 1.18, 0.16, Math.min(1.0, D * 0.2), rgb(PAL.fabric[seed % PAL.fabric.length]), false);
       }
-      if (W >= 2.4) {
+      if (!loft && W >= 2.4) {
         // kitchenette counter on the right near the street wall (pushed back
         // out of the doorway strip when the door is on that side)
         const kd = Math.min(1.6, D * 0.35);
@@ -3332,37 +3332,49 @@
         }
       }
       if (loft) {
-        // the loft floor over the back of the flat, stairs up the right wall,
-        // a wall under the loft edge so the ground floor stays in front of it
-        const ly = H, lz0 = D - 4.0, sy = lz0;
-        const sw = 1.4, sx0 = halfW - sw, sx1 = halfW;
+        // wide flats are two-storey: the room rises 2.4 m, a loft bedroom sits
+        // over the back, stairs go up the right wall, and a kitchenette with
+        // the sink lines the front wall on the side away from the door — every
+        // walk space (door, kitchen, stairs, loft) stays clear
+        const ly = H, lz0 = D - 2.9, ld = (D - T) - lz0;
+        const sw = 1.2, sx0 = halfW - sw, sx1 = halfW;
         b.box(G.low, 0, ly - 0.12, (lz0 + D - T) / 2, W - T * 2, 0.12, (D - T) - lz0, 0, tile);
         kit.tex.wood.uvFloor(-halfW, lz0, halfW, D - T, ly + 0.004, 2.6, [0.9, 0.8, 0.66]);
         kit.flats.push({ minX: -halfW, maxX: halfW, minZ: lz0, maxZ: D - T, y: ly });
-        kit.wallSeg(-halfW, sy, sx0 - 0.05, sy, 0.16, H, wallC);
-        // railing along the open loft edge
+        kit.wallSeg(-halfW, lz0, sx0 - 0.05, lz0, 0.16, H, wallC);
         const railC = rgb(PAL.trim);
-        b.box(G.low, (-halfW + sx0) / 2, ly + 0.88, sy, sx0 + halfW, 0.07, 0.07, 0, railC);
-        for (let px = -halfW + 0.22; px < sx0; px += 0.72) b.box(G.pill, px, ly, sy, 0.05, 0.9, 0.05, 0, railC);
-        // stair flight up the right side
-        const sz0 = lz0 - 2.5, sz1 = lz0, steps = 10;
+        b.box(G.low, (-halfW + sx0) / 2, ly + 0.86, lz0, sx0 + halfW, 0.06, 0.06, 0, railC);
+        for (let px = -halfW + 0.2; px < sx0 - 0.1; px += 0.72) b.box(G.pill, px, ly, lz0, 0.05, 0.88, 0.05, 0, railC);
+        // stair flight up the right wall (no blocking rail: walk it any side)
+        const run = Math.max(1.0, Math.min(1.7, lz0 - 0.35));
+        const sz0 = lz0 - run, sz1 = lz0, steps = 9;
         for (let i = 0; i < steps; i++) {
           const t0 = i / steps, t1 = (i + 1) / steps;
           const a0 = sz0 + (sz1 - sz0) * t0, a1 = sz0 + (sz1 - sz0) * t1;
-          b.box(G.low, (sx0 + sx1) / 2, ly * t1 - 0.2, (a0 + a1) / 2, sw, 0.34, a1 - a0 + 0.05, 0, wood);
+          b.box(G.low, (sx0 + sx1) / 2, ly * t1 - 0.18, (a0 + a1) / 2, sw, 0.3, a1 - a0 + 0.04, 0, wood);
         }
         kit.ramps.push({ minX: sx0, maxX: sx1, minZ: sz0, maxZ: sz1, y0: 0, y1: ly });
-        kit.colliders.push({ x: sx0 - 0.05, z: (sz0 + sz1) / 2, hw: 0.05, hd: (sz1 - sz0) / 2, yaw: 0 });
-        // upstairs: a bed, a dresser, a rug and a floor lamp
-        const ld = (D - T) - lz0;
-        b.box(G.low, -halfW + 0.66, ly, lz0 + 1.05, 1.25, 0.4, Math.min(1.9, ld - 0.5), 0, wood);
-        b.box(G.low, -halfW + 0.66, ly + 0.4, lz0 + 0.62, 1.15, 0.14, 0.42, 0, white);
-        b.box(G.low, -halfW + 0.66, ly + 0.4, lz0 + 1.32, 1.18, 0.16, Math.min(0.9, ld - 1.0), 0, rgb(PAL.fabric[seed % PAL.fabric.length]));
-        b.box(G.low, 0.35, ly, lz0 + ld - 0.42, 1.15, 0.85, 0.42, 0, woodDark);
-        b.box(G.low, 0.35, ly + 0.85, lz0 + ld - 0.42, 1.2, 0.06, 0.46, 0, trim);
-        b.box(G.low, 0.5, ly + 0.012, lz0 + 1.5, 0.95, 0.02, Math.min(1.5, ld - 1.4), 0, rugC);
-        b.box(G.pill, sx0 - 0.65, ly, lz0 + ld - 0.45, 0.12, 1.55, 0.12, 0, rgb(PAL.lamp));
-        b.box(G.pill, sx0 - 0.65, ly + 1.5, lz0 + ld - 0.45, 0.42, 0.32, 0.42, 0, rgb(PAL.lampWarm));
+        // kitchenette on the front wall, opposite the door
+        const kSide = sh < 0 ? 1 : -1;
+        const kw = Math.min(2.0, W * 0.34), kx = kSide * (halfW - kw / 2 - 0.05), kz = 0.42;
+        furn(kx, 0, kz, kw, 0.9, 0.56, rgb(PAL.woodDark), true);
+        furn(kx, 0.9, kz, kw + 0.06, 0.06, 0.62, white, false);
+        b.box(G.low, kx - kSide * 0.15, 0.955, kz, Math.min(0.5, kw * 0.4), 0.05, 0.44, 0, rgb(0x8e9aa2));
+        b.box(G.pill, kx - kSide * 0.15, 0.96, kz + 0.18, 0.045, 0.34, 0.045, 0, rgb(PAL.steel));
+        b.box(G.pill, kx - kSide * 0.15, 1.28, kz + 0.08, 0.045, 0.045, 0.28, 0, rgb(PAL.steel));
+        kit.wash = { x: kx, z: 1.3 };
+        // a rug and a plant downstairs, the bed, dresser and lamp up in the loft
+        b.box(G.low, 0, 0.006, Math.min(1.6, D * 0.42), Math.min(2.2, W - 2.4), 0.02, Math.min(1.4, D - 1.4), 0, rugC);
+        b.box(G.low, -kSide * (halfW - 0.5), 0, Math.max(1.2, lz0 - 0.5), 0.45, 0.5, 0.45, 0, rgb(PAL.pot));
+        b.add(G.ball, -kSide * (halfW - 0.5), 1.05, Math.max(1.2, lz0 - 0.5), 0.5, 0.65, 0.5, 0, rgb(PAL.plant));
+        const bl = Math.min(1.9, ld - 0.35);
+        b.box(G.low, -halfW + 0.66, ly, lz0 + 0.35 + bl / 2, 1.2, 0.4, bl, 0, wood);
+        b.box(G.low, -halfW + 0.66, ly + 0.4, lz0 + 0.55, 1.1, 0.14, 0.4, 0, white);
+        b.box(G.low, -halfW + 0.66, ly + 0.4, lz0 + 0.35 + bl * 0.62, 1.12, 0.16, Math.max(0.5, bl * 0.5), 0, rgb(PAL.fabric[seed % PAL.fabric.length]));
+        b.box(G.low, 0.4, ly, lz0 + ld - 0.4, 1.15, 0.85, 0.4, 0, woodDark);
+        b.box(G.low, 0.4, ly + 0.85, lz0 + ld - 0.4, 1.2, 0.06, 0.44, 0, trim);
+        b.box(G.pill, sx0 - 0.35, ly, lz0 + ld - 0.4, 0.12, 1.55, 0.12, 0, rgb(PAL.lamp));
+        b.box(G.pill, sx0 - 0.35, ly + 1.5, lz0 + ld - 0.4, 0.42, 0.32, 0.42, 0, rgb(PAL.lampWarm));
         kit.light(0, HH - 0.07, lz0 + ld * 0.5, 0.34);
       }
       kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO HALLWAY', kind: 'exitApt' });

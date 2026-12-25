@@ -345,6 +345,7 @@
       if (window.RPWorld && RPWorld.send) { try { RPWorld.send('police-shot', { x: Math.round(hx), z: Math.round(hz), st: nm, t: now }); } catch (_) {} }
     } else if (P.job === 'police' && now - P.lastRadio > 1500) {
       P.lastRadio = now;
+      if (NYCRolePlay.dispatchGlow) NYCRolePlay.dispatchGlow(hx, hz, 10000);
       toast('RADIO · SHOTS FIRED · ' + (nm || 'UNKNOWN STREET'));
       sRadio();
     }
@@ -616,11 +617,9 @@
             const now = Date.now();
             if (now - P.lastRadio < 1200) return;
             P.lastRadio = now;
-            if (P.job === 'dispatch') {
+            if (P.job === 'dispatch' || P.job === 'police') {
               if (NYCRolePlay.dispatchGlow && typeof d.x === 'number') NYCRolePlay.dispatchGlow(d.x, d.z, 10000);
-              toast('SHOTS FIRED · ' + (d.st || 'UNKNOWN STREET'));
-            } else {
-              toast('RADIO · SHOTS FIRED · ' + (d.st || 'UNKNOWN STREET'));
+              toast((P.job === 'dispatch' ? 'SHOTS FIRED · ' : 'RADIO · SHOTS FIRED · ') + (d.st || 'UNKNOWN STREET'));
             }
             sRadio();
           });
