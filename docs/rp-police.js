@@ -675,9 +675,11 @@
     const cuffs = ensureCuffsMesh(d);
     if (cuffs) cuffs.visible = w > 0.3;
     if (w <= 0.002) return;
-    // each arm: shoulder eased back and turned in across the lower back, elbow
-    // folded so both fists meet behind her waist where the cuffs sit — tuned
-    // on her on the live page (pose F: hands centred on the lower back)
+    // each arm: hangs down her side and turns in at the shoulder (the arm's own
+    // long-axis twist), elbow folded so the forearms wrap behind her lower back
+    // and the wrists meet at the cuffs — the back-view handcuff reference
+    // (candidate K, tuned on her live: arms along the sides, hands at the small
+    // of the back on the cuffs)
     const arms = [
       { a: d.rightArm, side: 1 },
       { a: d.leftArm, side: -1 }
@@ -685,11 +687,11 @@
     for (let i = 0; i < arms.length; i++) {
       const a = arms[i].a, side = arms[i].side;
       if (!a.rootPivot || !a.jointPivot) continue;
-      a.rootPivot.rotation.x = THREE.MathUtils.lerp(a.rootPivot.rotation.x, 0.30, w);
-      a.rootPivot.rotation.y = THREE.MathUtils.lerp(a.rootPivot.rotation.y, 0, w);
-      a.rootPivot.rotation.z = THREE.MathUtils.lerp(a.rootPivot.rotation.z, -0.70 * side, w);
-      a.jointPivot.rotation.x = THREE.MathUtils.lerp(a.jointPivot.rotation.x, -1.25, w);
-      a.jointPivot.rotation.y = THREE.MathUtils.lerp(a.jointPivot.rotation.y, 0.30 * side, w);
+      a.rootPivot.rotation.x = THREE.MathUtils.lerp(a.rootPivot.rotation.x, 0.20, w);
+      a.rootPivot.rotation.y = THREE.MathUtils.lerp(a.rootPivot.rotation.y, -1.20 * side, w);
+      a.rootPivot.rotation.z = THREE.MathUtils.lerp(a.rootPivot.rotation.z, -0.10 * side, w);
+      a.jointPivot.rotation.x = THREE.MathUtils.lerp(a.jointPivot.rotation.x, -0.55, w);
+      a.jointPivot.rotation.y = THREE.MathUtils.lerp(a.jointPivot.rotation.y, 0, w);
       a.jointPivot.rotation.z = THREE.MathUtils.lerp(a.jointPivot.rotation.z, 0, w);
     }
   }
