@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-23" />
+<meta name="sm-build" content="20261225-24" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -2101,7 +2101,7 @@
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=135"></script>
 <script src="rp-world.js?v=3"></script>
-<script src="rp-inventory.js?v=29"></script>
+<script src="rp-inventory.js?v=30"></script>
 <script src="rp-shops.js?v=5"></script>
 <script src="rp-phone.js?v=19"></script>
 <script src="rp-cars.js?v=10"></script>
@@ -23089,8 +23089,10 @@ function cycleEquippedLoadoutSlot(forceSlot = null) {
   // Tomahawk Tag has nothing in her hands to switch to: the axe is thrown,
   // so the swap never puts a weapon back in them.
   if (state.activeMode === 'tomahawk-tag') return;
-  // Role Play has no melee: swap between the primary, the pistol and your hands
+  // Role Play has no melee and no lobby loadout: swap walks the guns in the
+  // first row of her inventory, then back to her hands
   if (state.activeMode === 'role-play') {
+    if (window.RPInv && RPInv.cycleHotGun) { RPInv.cycleHotGun(); updateHUD(); return; }
     if (forceSlot === 'melee') forceSlot = 'hands';
     const rpOrder = ['primary', 'secondary', 'hands'];
     if (forceSlot) {

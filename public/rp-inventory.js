@@ -178,10 +178,59 @@
     for (let i = 0; i < slots.length; i++) if (!slots[i]) empty++;
     return empty >= Math.ceil(need / Math.max(1, def.stack || 1));
   }
+  // ---- local save: her guns, clothes and cash stay on this device -----------
+  // Everything she owns is written to this phone's storage: a gun picked up,
+  // bought or found in the trash is still hers after the page is closed, with
+  // its own ammo and attachments, and so are her clothes, cash and bank
+  const SAVE_KEY = 'sm_rp_save_v1';
+  function itemPack(it) {
+    return it ? { uid: it.uid, id: it.id, gun: it.gun, attach: it.attach, style: it.style, count: it.count, ammo: it.ammo } : null;
+  }
+  function itemUnpack(it, i) {
+    if (!it || !it.id) return null;
+    return { uid: it.uid || ('s' + i), id: it.id, gun: it.gun, attach: it.attach, style: it.style, count: it.count || 1, ammo: it.ammo };
+  }
+  function saveLocal() {
+    if (!RP.ready) return;
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        v: 1, money: RP.money | 0, bank: RP.bank | 0, hunger: RP.hunger, thirst: RP.thirst,
+        inv: RP.inv.map(itemPack), pack: RP.pack.map(itemPack), stash: RP.stash.map(itemPack)
+      }));
+    } catch (_) {}
+  }
+  function readLocal() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+      return (raw && raw.v === 1 && Array.isArray(raw.inv)) ? raw : null;
+    } catch (_) { return null; }
+  }
+  function applySavedItems(s) {
+    if (!s || typeof s !== 'object') return;
+    if (typeof s.money === 'number') RP.money = s.money | 0;
+    if (typeof s.bank === 'number') RP.bank = s.bank | 0;
+    if (typeof s.hunger === 'number') RP.hunger = s.hunger;
+    if (typeof s.thirst === 'number') RP.thirst = s.thirst;
+    if (Array.isArray(s.inv) && s.inv.length) {
+      RP.inv = new Array(SLOTS).fill(null);
+      for (let i = 0; i < Math.min(SLOTS, s.inv.length); i++) RP.inv[i] = itemUnpack(s.inv[i], i);
+    }
+    if (Array.isArray(s.pack) && s.pack.length) {
+      RP.pack = new Array(PACK_SLOTS).fill(null);
+      for (let i = 0; i < Math.min(PACK_SLOTS, s.pack.length); i++) RP.pack[i] = s.pack[i] && s.pack[i].id ? { ...s.pack[i] } : null;
+    }
+    if (Array.isArray(s.stash) && s.stash.length) {
+      RP.stash = new Array(STASH_SLOTS).fill(null);
+      for (let i = 0; i < Math.min(STASH_SLOTS, s.stash.length); i++) RP.stash[i] = s.stash[i] && s.stash[i].id ? { ...s.stash[i] } : null;
+    }
+  }
+
   function giveItem(it, silent) {
     if (!it || !it.id) return false;
     if (it.id === 'money') { RP.money += it.count || 0; RP.dirty = true; syncHud(); return true; }
-    const ok = addTo(RP.inv, it, 0);
+    // the first row is the holster bar: a new gun fills an open slot below it
+    // (row 2 or 3), never a hotbar gun or anything else in the first row
+    const ok = addTo(RP.inv, it, it.id === 'weapon' ? ROW : 0);
     if (ok) {
       RP.dirty = true; render(); syncHud();
       if (typeof window.playPickupBlip === 'function' && !silent) window.playPickupBlip();
@@ -194,6 +243,10 @@
     const out = { ...it, count: take };
     if ((it.count || 1) > take) it.count = (it.count || 1) - take;
     else slots[i] = null;
+    // a gun that leaves the first row (sold, used up, given away) is holstered
+    if (slots === RP.inv && i === RP.hot && (!slots[i] || slots[i].id !== 'weapon')) {
+      try { holsterAll(); } catch (_) {}
+    }
     RP.dirty = true;
     return out;
   }
@@ -272,6 +325,12 @@
   // so the inventory follows the hand (highlight + ammo of the right gun)
   function syncHotWithHand() {
     if (typeof state === 'undefined' || !state || state.activeMode !== 'role-play') return;
+    // the holster bar is the first row only: a slot that is empty or no longer
+    // holds a gun (moved, sold, dropped) holsters what was in her hand
+    if (RP.hot >= 0) {
+      const held = RP.inv[RP.hot];
+      if (RP.hot >= ROW || !held || held.id !== 'weapon') { holsterAll(); return; }
+    }
     let wantGun = null;
     try {
       if (!state.rpHands && !state.usingKnife) {
@@ -294,6 +353,25 @@
     RP.dirty = true;
     syncHud();
     if (RP.open) render();
+  }
+  // the guns the holster bar can draw: only weapons in the first row
+  function hotGunSlots() {
+    const out = [];
+    for (let i = 0; i < ROW; i++) {
+      const it = RP.inv[i];
+      if (it && it.id === 'weapon') out.push(i);
+    }
+    return out;
+  }
+  // Role Play's SWAP walks the guns in the first row, then back to her hands —
+  // never the lobby loadout, so a gun she does not carry can never appear
+  function cycleHotGun() {
+    const slots = hotGunSlots();
+    if (!slots.length) { holsterAll(); return; }
+    const at = slots.indexOf(RP.hot);
+    if (at < 0) { drawSlot(slots[0]); return; }
+    if (at + 1 >= slots.length) { holsterAll(); return; }
+    drawSlot(slots[at + 1]);
   }
   function holsterAll() {
     RP.hot = -1;
@@ -1009,6 +1087,8 @@
     if (fi < 0) return;
     const it = from[fi];
     if (!it) return;
+    // dragging the gun in her hand out of the panel holsters it
+    if (d.from === 'inv' && fi === RP.hot) { try { holsterAll(); } catch (_) {} }
     const online = (typeof RPWorld !== 'undefined' && RPWorld.online) && typeof head !== 'undefined' && head;
     // a dumpster item goes out through the container first
     if (d.from === 'box' && RP.box && RP.box.server) {
@@ -1155,13 +1235,15 @@
   // ---- boot -----------------------------------------------------------------
   function starterKit() {
     RP.money = 2000; RP.bank = 0; RP.hunger = 100; RP.thirst = 100;
-    RP.inv[0] = makeGunItem('deagle');
+    // Role Play has no loadout screen: she wakes up with ONE random gun and
+    // one box of its own ammo — nothing picked in the lobby comes into the city
+    const gun = GUN_IDS[Math.floor(Math.random() * GUN_IDS.length)];
+    RP.inv[0] = makeGunItem(gun);
     RP.inv[2] = { uid: 'w1', id: 'water', count: 3 };
     RP.inv[3] = { uid: 's1', id: 'snack', count: 3 };
     RP.inv[4] = { uid: 'b1', id: 'bandage', count: 3 };
     RP.inv[5] = { uid: 'm1', id: 'medkit', count: 1 };
-    RP.inv[6] = { uid: 'ap1', id: 'ammo_pistol', count: 60 };
-    RP.inv[7] = { uid: 'ar1', id: 'ammo_rifle', count: 90 };
+    RP.inv[6] = { uid: 'ap1', id: WEAPONS[gun].ammo === 'pistol' ? 'ammo_pistol' : 'ammo_rifle', count: 60 };
     RP.inv[8] = { uid: 'l1', id: 'greenleaf', count: 5 };
     RP.inv[9] = { uid: 'bl1', id: 'blunt', count: 1 };
     // the clothes she has on are hers: one piece of each for her wardrobe
@@ -1173,7 +1255,6 @@
       if (idx < 0) return;
       RP.pack[ps++] = { uid: 'c' + slot, id: 'wear_' + slot, style: String(idx), count: 1 };
     });
-    RP.pack[ps++] = makeGunItem('m4');
   }
   // the HUD PASS button shows only while a blunt is lit in her hand
   function syncPassBtn() {
@@ -1207,7 +1288,12 @@
     const toast = document.createElement('div');
     toast.id = 'rp-toast';
     document.body.appendChild(toast);
-    if (!RP.inv.some(Boolean)) starterKit();
+    if (!RP.inv.some(Boolean)) {
+      // this phone's own save first, then a fresh character's kit: nothing
+      // collected in Role Play is lost when the page is closed
+      const loc = readLocal();
+      if (loc) applySavedItems(loc); else starterKit();
+    }
     RP.ready = true;
     RP.open = true; render(); RP.open = false; render();   // pre-wire the cells once
     syncHud();
@@ -1342,10 +1428,17 @@
   // the wardrobe: a real cabinet standing against a free stretch of wall in the
   // apartment (in the room's own coordinates, never on top of furniture, never
   // in the doorway), opening the whole catalog with the ENTER button
+  // clothes racks stand in every room that is not a shop: apartments, hallways,
+  // the police station and the trap houses (shops keep their own shelves)
+  function canWardrobeInterior(I) {
+    if (!I || !I.kit || !I.kit.bounds) return false;
+    if (I.kind === 'deli' && !(I.bld && I.bld.trapHouse)) return false;
+    return true;
+  }
   function ensureWardrobe() {
     if (typeof NYCRolePlay === 'undefined' || typeof THREE === 'undefined') return;
     const I = NYCRolePlay.state && NYCRolePlay.state.interior;
-    if (!I || I.kind !== 'apt' || !I.kit || !I.kit.bounds) { lastWardrobe = ''; dropWardrobeTarget(); return; }
+    if (!canWardrobeInterior(I)) { lastWardrobe = ''; dropWardrobeTarget(); return; }
     if (I.wardrobeDone) return;
     I.wardrobeDone = true;
     const b = I.kit.bounds;
@@ -1420,7 +1513,7 @@
     g.add(cornice);
     g.position.set(spot.x, 0, spot.z);
     g.rotation.y = spot.yaw;
-    g.name = 'rp-apt-wardrobe';
+    g.name = 'rp-wardrobe';
     I.group.add(g);
     cols.push({ x: spot.x, z: spot.z, hw: w / 2, hd: depth / 2, yaw: spot.yaw });
     lastWardrobe = I.ox + ':' + I.oz;
@@ -1430,20 +1523,28 @@
     const wz = I.oz - spot.x * sn + spot.z * cs;
     dropWardrobeTarget();
     addBoxTarget(wx, wz, 'WARDROBE', function () {
-      // every wardrobe holds ALL the clothes: every piece in every catalog
-      // (shirts, pants, shoes, hats, bags, face), ready to wear — the whole
-      // wardrobe, online and offline, never a few pieces and never just colours
+      // only what she owns: the pieces she came in with and the ones she bought
+      // at a clothing store (in her inventory, backpack or stash) — never the
+      // whole catalogue for free
+      const seen = {};
       const slots = [];
-      const order = ['shirt', 'pants', 'shoes', 'hat', 'back', 'face'];
-      const cats = (typeof CLOTHES_SLOTS === 'object' && CLOTHES_SLOTS) || {};
-      for (let o = 0; o < order.length; o++) {
-        const slotName = order[o];
-        const list = cats[slotName] || [];
+      const lists = [RP.inv, RP.pack, RP.stash];
+      for (let l = 0; l < lists.length; l++) {
+        const list = lists[l] || [];
         for (let i = 0; i < list.length; i++) {
-          slots.push({ uid: 'wrd_' + slotName + '_' + i, id: 'wear_' + slotName, style: String(i), count: 1 });
+          const it = list[i];
+          if (!it || String(it.id).indexOf('wear_') !== 0) continue;
+          const key = it.id + ':' + it.style;
+          if (seen[key]) continue;
+          seen[key] = true;
+          slots.push({ uid: 'wrd_' + key, id: it.id, style: it.style, count: 1 });
         }
       }
-      API.openBox('WARDROBE', 'EVERY PIECE · TAP ONE TO WEAR IT · THE PANEL CLOSES TO SHOW YOU',
+      if (!slots.length) {
+        window.showRpToast('NO CLOTHES YET · BUY SOME AT A CLOTHING STORE');
+        return;
+      }
+      API.openBox('WARDROBE', 'YOUR CLOTHES · TAP ONE TO WEAR IT · THE PANEL CLOSES TO SHOW YOU',
         slots, 'wardrobe');
     });
     wardrobeTarget = RP_TARGETS[RP_TARGETS.length - 1];
@@ -1914,6 +2015,16 @@
     WEAPONS: WEAPONS,
     rndAttach: rndAttach,
     newUid: newUid,
+    // the holster bar: draw / holster / swap through the first row's guns
+    drawSlot: drawSlot,
+    holsterAll: holsterAll,
+    cycleHotGun: cycleHotGun,
+    hotGunSlots: hotGunSlots,
+    // local save (this phone's storage) + wardrobe rules for people and tests
+    saveLocal: saveLocal,
+    loadLocal: readLocal,
+    applySavedItems: applySavedItems,
+    canWardrobeInterior: canWardrobeInterior,
     addTarget: addBoxTarget,
     openTarget(i) { const t = RP_TARGETS[i]; if (t && t.open) t.open(); },
     targets: RP_TARGETS,
@@ -1931,38 +2042,26 @@
       boot();
       bindServer();
       if (saved && typeof saved === 'object') {
-        if (typeof saved.money === 'number') RP.money = saved.money | 0;
-        if (typeof saved.bank === 'number') RP.bank = saved.bank | 0;
-        if (typeof saved.hunger === 'number') RP.hunger = saved.hunger;
-        if (typeof saved.thirst === 'number') RP.thirst = saved.thirst;
-        if (Array.isArray(saved.inv) && saved.inv.length) {
-          RP.inv = new Array(SLOTS).fill(null);
-          for (let i = 0; i < Math.min(SLOTS, saved.inv.length); i++) {
-            const it = saved.inv[i];
-            if (it && it.id) RP.inv[i] = { uid: it.uid || ('s' + i), id: it.id, gun: it.gun, attach: it.attach, style: it.style, count: it.count || 1, ammo: it.ammo };
-          }
+        // the server's save wins when it has items; a new character keeps what
+        // this phone already saved locally (nothing picked up is thrown away)
+        if (Array.isArray(saved.inv) && saved.inv.length) applySavedItems(saved);
+        else if (typeof saved.money === 'number') { RP.money = saved.money | 0; }
+        if (Array.isArray(saved.pack) && saved.pack.length && !(RP.pack && RP.pack.some(Boolean))) {
+          applySavedItems({ pack: saved.pack });
         }
-        if (Array.isArray(saved.pack) && saved.pack.length) {
-          RP.pack = new Array(PACK_SLOTS).fill(null);
-          for (let i = 0; i < Math.min(PACK_SLOTS, saved.pack.length); i++) {
-            if (saved.pack[i] && saved.pack[i].id) RP.pack[i] = { ...saved.pack[i] };
-          }
-        }
-        if (Array.isArray(saved.stash) && saved.stash.length) {
-          RP.stash = new Array(STASH_SLOTS).fill(null);
-          for (let i = 0; i < Math.min(STASH_SLOTS, saved.stash.length); i++) {
-            if (saved.stash[i] && saved.stash[i].id) RP.stash[i] = { ...saved.stash[i] };
-          }
-        }
-        RP.hot = -1; RP.lastGun = -1;
-        // she starts with her hands empty (no gun in them yet)
-        try { holsterAll(); } catch (_) {}
-        // back into the room she left: the server kept which one it was
-        if (window.NYCRolePlay && saved.room) {
-          try { window.NYCRolePlay.restore(saved); } catch (_) {}
+        if (Array.isArray(saved.stash) && saved.stash.length && !(RP.stash && RP.stash.some(Boolean))) {
+          applySavedItems({ stash: saved.stash });
         }
       }
+      RP.hot = -1; RP.lastGun = -1; RP.started = false;
+      // she starts with her hands empty (no gun in them yet)
+      try { holsterAll(); } catch (_) {}
+      // back into the room she left: the server kept which one it was
+      if (saved && window.NYCRolePlay && saved.room) {
+        try { window.NYCRolePlay.restore(saved); } catch (_) {}
+      }
       RP.dirty = true;
+      saveLocal();
       if (document.body) document.body.classList.add('rp-map');
       syncHud();
       // other RP systems come up with the same saved bundle
@@ -2041,10 +2140,13 @@
           btn.style.display = label ? 'flex' : 'none';
         }
       } else if (btn) btn.classList.remove('on');
-      // save the world state to the server now and then (and on changes)
+      // save the world state to this phone (and to the server when online):
+      // a gun picked up, bought or stored is never lost on a reload
       RP.saveAcc += dt || 0.016;
-      if (inRp && net && net.room && net.phase === 'playing' && RP.saveAcc >= 1.5 && RP.dirty) {
+      if (inRp && RP.saveAcc >= 1.5 && RP.dirty) {
         RP.saveAcc = 0; RP.dirty = false;
+        saveLocal();
+        if (!(net && net.room && net.phase === 'playing')) return;
         const s = API.snapshot();
         // world position + facing (interiors are far off the map: keep both)
         s.x = head.position.x; s.y = head.position.y - 1.65; s.z = head.position.z;
@@ -2072,4 +2174,7 @@
     else if (code === 'KeyG' && !RP.open) { if (SMOKE.on) SMOKE.toss(); e.preventDefault(); }
   });
   window.addEventListener('DOMContentLoaded', () => { /* boot is called when Role Play starts */ });
+  // closing or hiding the page writes what she owns to this phone at once
+  window.addEventListener('pagehide', () => { try { saveLocal(); } catch (_) {} });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { try { saveLocal(); } catch (_) {} } });
 })();
