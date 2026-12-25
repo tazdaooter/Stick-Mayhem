@@ -893,8 +893,13 @@
         const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
         const lx = dx * cs - dz * sn;      // lateral (right positive in car)
         const lz = dx * sn + dz * cs;      // forward
-        if (Math.abs(lx) > 1.62 || Math.abs(lz) > 7.7) continue;
-        if (Math.abs(lx) > 1.3 && !(tr.doorsOpen > 0.55 && Math.abs(lx) < 1.9)) continue;
+        // a doorway slot (z = ±3.85, half 0.66) still has the car's threshold
+        // under her while the doors shut and the train pulls out, so standing
+        // in the open door never drops her support to the street far above
+        const adx = Math.abs(lx), adz = Math.abs(lz);
+        const inDoorway = Math.abs(adz - 3.85) < 0.72;
+        if (adz > 7.7 || adx > (inDoorway ? 1.76 : 1.62)) continue;
+        if (adx > 1.3 && !(tr.doorsOpen > 0.55 && adx < 1.9) && !inDoorway) continue;
         const y = c.floorY;
         if (y >= lo && y <= hi) consider(y);
       }
@@ -1383,7 +1388,7 @@
     for (const end of [-1, 1]) {
       const ex = cx + fx * end * (hl + 0.12), ez = cz + fz * end * (hl + 0.12);
       Bx(hw * 2 + 0.5, height + 0.2, 0.24, ex, floorY - 0.1, ez, yaw, wc);
-      addBoxCol(ex, ez, rx, rz, hw + 0.25, 0.14, floorY - 0.1, floorY + height + 1.2, 'wall');
+      addBoxCol(ex, ez, rx, rz, 0.14, hw + 0.25, floorY - 0.1, floorY + height + 1.2, 'wall');
     }
   }
 
@@ -1741,7 +1746,10 @@
       // crossing (the stair nearly parallel to the wall) opens a long stretch
       // instead of nicking the stairway with wall segments
       const latWall = side * (halfW - 0.3);
-      const stripHalf = 1.28;
+      // the whole stair tube, outer wall faces included (half width 1.12 +
+      // 0.28 of side wall), so the station wall hugs the stairway and leaves
+      // no slot beside it for a player to walk into and get wedged
+      const stripHalf = 1.40;
       const perpX = -ent.dz, perpZ = ent.dx;
       const perpLat = perpX * st.rx + perpZ * st.rz;
       const perpAlong = perpX * st.fx + perpZ * st.fz;
@@ -1766,7 +1774,7 @@
         if (al < g0) g0 = al;
         if (al > g1) g1 = al;
       }
-      const gap = g0 > g1 ? [alongWall - 1.6, alongWall + 1.6] : [g0 - 0.5, g1 + 0.5];
+      const gap = g0 > g1 ? [alongWall - 1.6, alongWall + 1.6] : [g0 - 0.08, g1 + 0.08];
       if (side > 0) gapsPos.push(gap); else gapsNeg.push(gap);
       stairs.push({ ent: ent, topY: topY, planLen: planLen, side: side });
     }
@@ -1931,7 +1939,7 @@
       const a = W(st, hv0, hu), b = W(st, hv1, hu);
       railSeg(a.x, a.z, b.x, b.z, platU, 1.02, col(0x2f6b4b), 0.9);
       const q = W(st, (hv0 + hv1) / 2, hu);
-      addBoxCol(q.x, q.z, st.rx, st.rz, (hv1 - hv0) / 2, 0.09, platU, platU + 1.1, 'stairhole');
+      addBoxCol(q.x, q.z, st.rx, st.rz, 0.09, (hv1 - hv0) / 2, platU, platU + 1.1, 'stairhole');
     }
     {
       const e0 = W(st, -1.8, 0), e1 = W(st, 1.8, 0);
@@ -2094,7 +2102,7 @@
         addBoxCol(q.x, q.z, st.fx, st.fz, 0.1, hLen + 0.1, mezzY, mezzY + 1.05, 'stairhole');
       }
       const back = W(st, latC, topA - plan - 0.15);
-      addBoxCol(back.x, back.z, st.rx, st.rz, halfWid, 0.12, mezzY, mezzY + 1.05, 'stairhole');
+      addBoxCol(back.x, back.z, st.rx, st.rz, 0.12, halfWid, mezzY, mezzY + 1.05, 'stairhole');
     }
     if (st.id === '125') {
       addFloorHole(st.coreTopA, mezzY - st.platU, -0.88, 1.05);
@@ -2508,7 +2516,7 @@
         const ex = hc.x + st.fx * end * (halfL + 0.15) + st.rx * mid;
         const ez = hc.z + st.fz * end * (halfL + 0.15) + st.rz * mid;
         Bx(wlen, mh + 0.3, 0.3, ex, mezzY - 0.3, ez, yaw, col(0x77736b));
-        addBoxCol(ex, ez, st.rx, st.rz, wlen / 2, 0.15, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
+        addBoxCol(ex, ez, st.rx, st.rz, 0.15, wlen / 2, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
       }
     }
     // station name mosaics on the mezzanine walls (skipping corridor openings)
