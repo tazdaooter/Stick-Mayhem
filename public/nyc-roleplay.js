@@ -4232,6 +4232,13 @@
     const cv = MM.canvas; if (!cv) return 0.5;
     return Math.max(0.2, Math.min(cv.width, cv.height) / (EDGE * 2) * 0.98);
   }
+  // the full map opens filling its whole panel (the wider side of the canvas
+  // fills it): no dark empty bands above and below the square in portrait;
+  // zooming out from there still reaches the whole square
+  function mapCoverZoom() {
+    const cv = MM.canvas; if (!cv) return 0.5;
+    return Math.max(mapFitZoom(), Math.max(cv.width, cv.height) / (EDGE * 2) * 0.98);
+  }
   function mapResize() {
     const cv = MM.canvas; if (!cv) return;
     const r = cv.getBoundingClientRect();
@@ -4329,8 +4336,9 @@
     MM.canvas = cv; MM.ctx = cv.getContext('2d');
     ov.classList.add('open');
     mapResize();
-    // open on the whole map, like GTA's pause map
-    MM.zoom = mapFitZoom();
+    // open focused on the map: it fills the panel edge to edge instead of
+    // sitting small in the middle with empty bands around it
+    MM.zoom = mapCoverZoom();
     MM.cx = 0; MM.cz = 0;
     MM.bigDrawKey = '';
     drawBigMap();
