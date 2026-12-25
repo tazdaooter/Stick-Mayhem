@@ -3803,7 +3803,8 @@
   const MM = {
     base: null, S: 1024, open: false, zoom: 0.5, cx: 0, cz: 0, wp: null,
     canvas: null, ctx: null, mini: null, mctx: null,
-    lastDraw: 0, lastBig: 0, moved: false, downX: 0, downY: 0, lastX: 0, lastY: 0
+    lastDraw: 0, lastBig: 0, moved: false, downX: 0, downY: 0, lastX: 0, lastY: 0,
+    bigCache: null, bigKey: '', miniKey: ''
   };
   function mapBase() {
     if (MM.base) return MM.base;
@@ -4034,12 +4035,20 @@
     if (now - MM.lastDraw < 30) return;
     MM.lastDraw = now;
     const ctx = MM.mctx, W = cv.width, H = cv.height;
+    const yawNow = headingNow();
+    const px0 = head.position.x, pz0 = head.position.z;
+    // nothing moved, turned or changed on the map: the frame already drawn is
+    // the same picture, so skip the whole redraw (no base blit, no labels)
+    const mKey = W + 'x' + H + '|' + px0 + '|' + pz0 + '|' + yawNow + '|' +
+      (R.interior ? 1 : 0) + '|' + (MM.wp ? 1 : 0) + '|' + (MAP_GLOW.until > now ? 1 : 0);
+    if (mKey === MM.miniKey) return;
+    MM.miniKey = mKey;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.save();
     roundPath(ctx, 0, 0, W, H, 24); ctx.clip();
     ctx.fillStyle = '#10151b'; ctx.fillRect(0, 0, W, H);
-    const yaw = headingNow();
+    const yaw = yawNow;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
     const px = head.position.x, pz = head.position.z;
@@ -4107,25 +4116,41 @@
     const cv = MM.canvas; if (!cv || !MM.open) return;
     mapResize();
     const ctx = MM.ctx, W = cv.width, H = cv.height;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#10151b'; ctx.fillRect(0, 0, W, H);
-    const base = mapBase();
-    const kb = base.width / (EDGE * 2);
     const z = MM.zoom;
-    const a = z / kb;
-    ctx.setTransform(a, 0, 0, a, (-EDGE - MM.cx) * z + W / 2, (-EDGE - MM.cz) * z + H / 2);
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(base, 0, 0);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    {
+    // The map layer itself (background, streets, buildings, neighbourhood
+    // numbers, street names, markers, glow) is cached in an offscreen canvas
+    // and only re-drawn when the view really changes (pan, zoom, resize, glow
+    // on/off, markers). While the map just sits open the 5 Hz tick is a single
+    // blit plus her arrow — the same picture as before, ~600x less work.
+    const glowOn = MAP_GLOW.until > Date.now();
+    const mKey = W + 'x' + H + '|' + z + '|' + MM.cx + '|' + MM.cz + '|' +
+      (glowOn ? (MAP_GLOW.x + ',' + MAP_GLOW.z) : '') + '|' +
+      (R.policeStation ? 1 : 0) + '|' + ((R.trapHouses || []).length);
+    if (!MM.bigCache) MM.bigCache = document.createElement('canvas');
+    const bc = MM.bigCache;
+    if (MM.bigKey !== mKey || bc.width !== W || bc.height !== H) {
+      if (bc.width !== W || bc.height !== H) { bc.width = W; bc.height = H; }
+      const bctx = bc.getContext('2d');
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
+      bctx.fillStyle = '#10151b'; bctx.fillRect(0, 0, W, H);
+      const base = mapBase();
+      const kb = base.width / (EDGE * 2);
+      const a = z / kb;
+      bctx.setTransform(a, 0, 0, a, (-EDGE - MM.cx) * z + W / 2, (-EDGE - MM.cz) * z + H / 2);
+      bctx.imageSmoothingEnabled = true;
+      bctx.drawImage(base, 0, 0);
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
       const projBig = function (wx, wz) {
         return [(wx - MM.cx) * z + W / 2, (wz - MM.cz) * z + H / 2];
       };
       projBig.dir = function (ux, uz) { return [ux, uz]; };
       projBig.showStreets = z >= 0.52;
       projBig.scale = z;
-      drawMapLabels(ctx, W, H, projBig, false, MM.cx, MM.cz, 0);
+      drawMapLabels(bctx, W, H, projBig, false, MM.cx, MM.cz, 0);
+      MM.bigKey = mKey;
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(bc, 0, 0);
     // her arrow on the map (north up)
     const px = head.position.x, pz = head.position.z;
     if (!R.interior) {
