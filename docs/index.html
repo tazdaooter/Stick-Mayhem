@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261223-08" />
+<meta name="sm-build" content="20261225-07" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -20411,17 +20411,25 @@ function createCharacter(skin) {
 
 // A snapshot is plain numbers and flags, ready to send over a network.
 function getPlayerSnapshot() {
-  const x = head.position.x;
-  const z = head.position.z;
+  // killcam: the head is the killcam camera now (it moved to the killer), so
+  // the body stays where she fell — keep her ragdoll at the death spot and
+  // its own facing until the respawn
+  const kc = state.killcam;
+  const kcOn = !!(kc && kc.timer > 0 && state.playerDead);
+  const hx = kcOn ? kc.pos.x : head.position.x;
+  const hz = kcOn ? kc.pos.z : head.position.z;
+  const hy = kcOn ? (kc.pos.y + 0.35) : head.position.y;
+  const x = hx;
+  const z = hz;
   const y = state.grounded
-    ? getSupportHeightAtPoint(x, z, head.position.y)
-    : head.position.y - getEyeHeightForCurrentPose();
+    ? getSupportHeightAtPoint(x, z, hy)
+    : hy - getEyeHeightForCurrentPose();
   return {
     alive: !!state.activeMode && (!state.playerDead ||
       (isGtaMoveMode(state.activeMode) && state.perspective === 'third')),
     x, y, z,
     // the body turns to her own travel/aim facing, never locked to the camera
-    yaw: state.bodyYaw,
+    yaw: kcOn && typeof kc.yaw === 'number' ? kc.yaw : state.bodyYaw,
     velX: state.velX, velY: state.velY, velZ: state.velZ,
     grounded: state.grounded,
     sliding: state.isSliding,
@@ -20996,6 +21004,7 @@ function damagePlayer(dmg, killerName, killerIsBot) {
         name: killerName || 'THE STORM',
         target: kTarget,
         pos: new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z),
+        yaw: state.bodyYaw,
         timer: 2.4
       };
       // Free For All and Duel: a small card names the killer and shows until
@@ -29994,6 +30003,11 @@ function updatePlayer(dt) {
     if (state.killcam && state.killcam.timer > 0) {
       state.killcam.timer -= dt;
       updateKillcamCamera();
+      // the killcam moves the head rig as if it were the camera: put the
+      // camera itself at the head for the cut (it is a child of the head and
+      // updatePerspectiveCamera does not run while dead, so without this it
+      // stays parked at its third-person seat 3.4 m behind the head)
+      camera.position.set(0, 0, 0);
     }
     if (state.activeMode === 'battle-royale') return;
     state.playerRespawnTimer -= dt;
@@ -32713,6 +32727,7 @@ const SMNet = {
           name: msg.kn || 'THE STORM',
           target: kTarget,
           pos: new THREE.Vector3(head.position.x, head.position.y - 0.35, head.position.z),
+          yaw: state.bodyYaw,
           timer: 2.4
         };
       }
