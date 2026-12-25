@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-10" />
+<meta name="sm-build" content="20261225-11" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -26719,10 +26719,14 @@ function dressCharacter(character, look) {
       const fc = SNEAKER_FILL[L.shoes];
       legs.forEach((l) => {
         const side = l === d.leftLeg ? -1 : 1;
-        // the forefoot body: fills the sides from the shaft to the toe
-        add(l.jointPivot, new THREE.BoxGeometry(0.132, 0.1, 0.22), clothMat(fc[0]), 0, -0.478, 0.09);
-        // a side strip on each side of the foot
-        add(l.jointPivot, new THREE.BoxGeometry(0.016, 0.062, 0.17), clothMat(fc[2]), side * 0.074, -0.474, 0.085);
+        // smooth rounded foot: one ellipsoid seals the whole forefoot — the
+        // sides, the toe and the join under the ankle shaft — and a second
+        // rounds the instep up into the shaft, so no gap or flat box edge is
+        // left on the shoe
+        add(l.jointPivot, new THREE.SphereGeometry(0.085, 16, 12), clothMat(fc[0]), 0, -0.474, 0.095).scale.set(0.84, 0.62, 1.42);
+        add(l.jointPivot, new THREE.SphereGeometry(0.082, 16, 12), clothMat(fc[0]), 0, -0.445, 0.02).scale.set(0.96, 0.82, 1.05);
+        // side strip, hugging the rounded side
+        add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.06, 0.17), clothMat(fc[2]), side * 0.071, -0.474, 0.085);
         // the tongue, standing proud of the shaft
         add(l.jointPivot, new THREE.BoxGeometry(0.072, 0.14, 0.024), clothMat(fc[1]), 0, -0.35, 0.112, -0.26);
         // laces across the tongue
