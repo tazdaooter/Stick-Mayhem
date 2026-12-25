@@ -181,6 +181,48 @@
     return kit;
   }
 
+  // ---- the buildings wear their sign: a readable board over the door ---------
+  function signTexture(text, bg, fg) {
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 64;
+    const g = cv.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, 256, 64);
+    g.strokeStyle = fg; g.lineWidth = 4; g.strokeRect(4, 4, 248, 56);
+    g.fillStyle = fg; g.font = 'bold 38px Arial, Helvetica, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 128, 34);
+    const t = new THREE.CanvasTexture(cv);
+    return t;
+  }
+  function addBuildingSign(bld, text, bg, fg) {
+    if (!bld || !bld.door || bld.rpSign || typeof THREE === 'undefined') return;
+    const parent = (typeof mapWorldGroup !== 'undefined' && mapWorldGroup) ? mapWorldGroup : (typeof scene !== 'undefined' ? scene : null);
+    if (!parent) return;
+    const d = bld.door;
+    const g = new THREE.Group();
+    const yaw = Math.atan2(d.nx, d.nz);
+    const y = (typeof d.dg === 'number' ? d.dg : 0) + 2.85;
+    const px = d.x + d.nx * 0.24, pz = d.z + d.nz * 0.24;
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.68),
+      new THREE.MeshBasicMaterial({ map: signTexture(text, bg, fg), side: THREE.DoubleSide }));
+    board.position.set(px, y, pz);
+    board.rotation.y = yaw;
+    g.add(board);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.78, 0.08), new THREE.MeshLambertMaterial({ color: bg }));
+    back.position.set(px - d.nx * 0.05, y, pz - d.nz * 0.05);
+    back.rotation.y = yaw;
+    g.add(back);
+    // a coloured lamp bar over the board so it reads from down the block
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.16, 0.2),
+      new THREE.MeshBasicMaterial({ color: fg }));
+    bar.position.set(px + d.nx * 0.06, y + 0.56, pz + d.nz * 0.06);
+    bar.rotation.y = yaw;
+    g.add(bar);
+    g.name = 'rp-sign-' + text;
+    parent.add(g);
+    bld.rpSign = g;
+  }
+
   // ---- pick the police station + the 3 trap houses once the map is built ----
   function pick() {
     const R = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay) ? NYCRolePlay.state : null;
@@ -211,6 +253,7 @@
     }
     if (!best) return;
     P.bld = best; best.policeStation = true; R.policeStation = best;
+    addBuildingSign(best, 'POLICE', '#1c46a8', '#ffffff');
     if (P.job) toast('POLICE STATION READY ON THE MAP');
     // trap houses: three real houses spread across the city; they carry the
     // gun shop stock (real gun prices) and a Green Leaf dealer at the door
@@ -239,6 +282,7 @@
       if (tb) {
         tb.store = 5;                 // gun shop kind: real guns at real prices
         tb.trapHouse = true;
+        addBuildingSign(tb, 'TRAP HOUSE', '#1f5c33', '#f2f7e8');
         traps.push(tb);
       }
     }
