@@ -5949,12 +5949,53 @@
       }
     }
   }
+  // Once a texture has been uploaded to the GPU, its decoded copy in JS memory
+  // (a canvas or an image per map — hundreds of megabytes of 512 and 1024
+  // textures across the city and its GLB models) is released: the GPU owns
+  // the pixels from then on, so nothing on screen changes and the phone stops
+  // holding every texture twice. Textures not yet drawn keep their image, and
+  // the sweep runs again as they appear.
+  let texSweepAt = 0;
+  function releaseUploadedTextureImages(now) {
+    if (now - texSweepAt < 700) return;
+    texSweepAt = now;
+    if (typeof renderer === 'undefined' || !renderer || !renderer.properties || typeof renderer.properties.get !== 'function') return;
+    const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap', 'emissiveMap', 'bumpMap', 'specularMap', 'lightMap'];
+    const toFree = [];
+    const seen = new Set();
+    mapWorldGroup.traverse(function (o) {
+      if (!o.isMesh) return;
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null;
+      if (!mats) return;
+      for (let mi = 0; mi < mats.length; mi++) {
+        const m = mats[mi]; if (!m) continue;
+        for (let k = 0; k < keys.length; k++) {
+          const t = m[keys[k]];
+          if (!t || !t.isTexture || !t.image || t.__cpuFreed || seen.has(t)) continue;
+          seen.add(t);
+          let p = null;
+          try { p = renderer.properties.get(t); } catch (_) {}
+          // only a texture the renderer has already uploaded can lose its copy
+          if (p && p.__webglTexture) toFree.push(t);
+        }
+      }
+    });
+    for (let i = 0; i < toFree.length; i++) {
+      const t = toFree[i];
+      t.__cpuFreed = true;
+      try { t.image = null; } catch (_) {}
+    }
+  }
   function update(dt) {
     if (!R.active || state.activeMode !== 'role-play') return;
     if (global.RPSubway && global.RPSubway.update) global.RPSubway.update(dt, head, state);
     updateRoom(dt);
     updateDoor(dt);
     cullTiles();
+    {
+      const tnow = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      releaseUploadedTextureImages(tnow);
+    }
     // the two big street rows are whole blocks: when the nearest edge of the
     // block is past the detail cull distance (420 m) its ~90 meshes are not
     // drawn (the fog is already closing over it), so only the block she is in
