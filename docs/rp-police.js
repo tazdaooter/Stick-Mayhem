@@ -224,28 +224,48 @@
   }
 
   // ---- pick the police station + the 3 trap houses once the map is built ----
+  // A building whose nearest street is an overpass, a bridge ramp or a highway
+  // exit is not a building anyone reads as a police station or a trap house:
+  // only host them on a building that faces a real street
+  const ODD_HOST = /PED\s*OPAS|PEDESTRIAN|OVERPASS|EXIT|RAMP|BRIDGE|TUNNEL|PLATFORM|SUBWAY|RAILROAD|RAIL\b|PARKING|GARAGE|SHED|TANK|PLAZA|EXPRESSWAY|HIGHWAY/i;
+  function hostOk(b) {
+    if (!b || !b.door || !b.door.gap || b.store >= 0 || b.noCollide || b.hiddenModel || b.modelBlock) return false;
+    const nm = String(b.name || '').trim();
+    if (!nm) return false;
+    if (/HOSPITAL|MEDICAL/i.test(nm)) return false;
+    return !ODD_HOST.test(nm);
+  }
   function pick() {
     const R = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay) ? NYCRolePlay.state : null;
     if (!R || !R.ready || !R.buildings || !R.buildings.length) return;
     if (P.bld && R.policeStation === P.bld) return;
     const st = R.station || { x: 0, z: 0 };
+    // the station is a proper mid-rise building (3 to 8 floors, 9 to 26 m) on a
+    // real street, with a room big enough for the desk, cells and stairs
+    function stationScore(b, minFl, maxH) {
+      if (!hostOk(b)) return -1e9;
+      const f = R.fitFor ? R.fitFor(b) : null;
+      if (!f || f.W < 6.2 || f.D < 8.4) return -1e9;
+      const fl = b.floors || 0, h = b.h || 0;
+      if (fl < minFl || h > maxH) return -1e9;
+      const d = Math.hypot(b.door.x - st.x, b.door.z - st.z);
+      if (d > 280) return -1e9;
+      return f.W * f.D * 10 - d * 0.2;
+    }
     let best = null, bestScore = -1e9;
+    let fallback = null, fallbackScore = -1e9;
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
-      if (!b.door || !b.door.gap || b.store >= 0 || b.noCollide || b.hiddenModel || b.modelBlock) continue;
-      if (/HOSPITAL|MEDICAL/i.test(b.name || '')) continue;
-      const f = R.fitFor ? R.fitFor(b) : null;
-      if (!f || f.W < 6.2 || f.D < 8.4) continue;
-      const d = Math.hypot(b.door.x - st.x, b.door.z - st.z);
-      if (d > 280) continue;
-      const score = f.W * f.D * 10 - d * 0.2;
-      if (score > bestScore) { bestScore = score; best = b; }
+      const s0 = stationScore(b, 3, 26);
+      if (s0 > bestScore) { bestScore = s0; best = b; }
+      const s1 = stationScore(b, 2, 60);
+      if (s1 > fallbackScore) { fallbackScore = s1; fallback = b; }
     }
+    if (!best) best = fallback;
     if (!best) {
       for (let i = 0; i < R.buildings.length; i++) {
         const b = R.buildings[i];
-        if (!b.door || !b.door.gap || b.store >= 0 || b.noCollide || b.hiddenModel || b.modelBlock) continue;
-        if (/HOSPITAL|MEDICAL/i.test(b.name || '')) continue;
+        if (!hostOk(b)) continue;
         const f = R.fitFor ? R.fitFor(b) : null;
         if (!f || f.W < 6.2 || f.D < 8.4) continue;
         best = b; break;
@@ -264,11 +284,10 @@
     ];
     const traps = [];
     for (let a = 0; a < anchors.length; a++) {
-      let tb = null, bd = 1e9;
+      let tb = null, bd = 1e9, tbAny = null, bdAny = 1e9;
       for (let i = 0; i < R.buildings.length; i++) {
         const b = R.buildings[i];
-        if (b === best || !b.door || !b.door.gap || b.store >= 0 || b.noCollide || b.hiddenModel || b.modelBlock) continue;
-        if (/HOSPITAL|MEDICAL/i.test(b.name || '')) continue;
+        if (b === best || !hostOk(b)) continue;
         if (traps.indexOf(b) >= 0) continue;
         // the trap house needs a real room behind its door (it is a shop)
         if (R.fitFor && !R.fitFor(b)) continue;
@@ -277,8 +296,11 @@
         for (let q = 0; q < traps.length; q++) if (Math.hypot(b.door.x - traps[q].door.x, b.door.z - traps[q].door.z) < 140) { far = false; break; }
         if (!far) continue;
         const d = Math.hypot(b.door.x - anchors[a].x, b.door.z - anchors[a].z);
-        if (d < bd) { bd = d; tb = b; }
+        // a trap house is a low house, not a tower: prefer 1-3 floors up to 11 m
+        if (d < bd && (b.floors || 9) <= 3 && (b.h || 99) <= 11) { bd = d; tb = b; }
+        if (d < bdAny) { bdAny = d; tbAny = b; }
       }
+      if (!tb) tb = tbAny;
       if (tb) {
         tb.store = 5;                 // gun shop kind: real guns at real prices
         tb.trapHouse = true;

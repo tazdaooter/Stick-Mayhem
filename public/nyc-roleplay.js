@@ -3804,8 +3804,14 @@
     base: null, S: 1024, open: false, zoom: 0.5, cx: 0, cz: 0, wp: null,
     canvas: null, ctx: null, mini: null, mctx: null,
     lastDraw: 0, lastBig: 0, moved: false, downX: 0, downY: 0, lastX: 0, lastY: 0,
-    bigCache: null, bigKey: '', miniKey: ''
+    bigCache: null, bigKey: '', miniKey: '', bigDrawKey: '', bigQueued: false, baseVer: 0
   };
+  // the map base is rebuilt whenever a 3D model hides or replaces footprints:
+  // bump the version so both maps redraw with the new base
+  function mapBaseDirty() {
+    MM.base = null; MM.baseVer++;
+    MM.miniKey = ''; MM.bigKey = ''; MM.bigDrawKey = '';
+  }
   function mapBase() {
     if (MM.base) return MM.base;
     const S = MM.S;
@@ -3941,24 +3947,53 @@
     return out;
   }
   const MAP_GLOW = { x: 0, z: 0, until: 0 };
+  // Every map label is rasterised once into a small offscreen sprite with the
+  // same font, outline and fill and then blitted: a redraw (every pan, pinch
+  // and zoom frame while the map is dragged) is a few hundred image blits
+  // instead of a few thousand text rasterisations, and the map looks the same
+  const LBL = new Map();
+  function labelSprite(text, size, lw, stroke, fill) {
+    const key = size + '|' + lw + '|' + stroke + '|' + fill + '|' + text;
+    let s = LBL.get(key);
+    if (s) return s;
+    const font = 'bold ' + size + 'px Arial, Helvetica, sans-serif';
+    if (!LBL.meas) {
+      const mc = document.createElement('canvas').getContext('2d');
+      mc.font = font;
+      LBL.meas = mc;
+    }
+    LBL.meas.font = font;
+    const tw = Math.ceil(LBL.meas.measureText(text).width);
+    const w = tw + 8, h = Math.ceil(size * 1.8) + 4;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d');
+    c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (lw > 0) { c.lineWidth = lw; c.strokeStyle = stroke; c.strokeText(text, w / 2, h / 2); }
+    c.fillStyle = fill; c.fillText(text, w / 2, h / 2);
+    s = { cv: cv, w: w, h: h };
+    if (LBL.size > 3000) LBL.clear();
+    LBL.set(key, s);
+    return s;
+  }
   function drawMapLabels(ctx, W, H, proj, mini, px, pz, yaw) {
     const D = mapDetail();
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     // numbered neighbourhoods
-    ctx.font = 'bold ' + (mini ? 10 : 13) + 'px Arial, Helvetica, sans-serif';
+    const zSize = mini ? 10 : 13;
     for (let i = 0; i < D.zones.length; i++) {
       const zn = D.zones[i];
       if (mini && Math.abs(zn.x - px) + Math.abs(zn.z - pz) > 150) continue;
       const p = proj(zn.x, zn.z);
       if (!p || p[0] < -14 || p[0] > W + 14 || p[1] < -12 || p[1] > H + 12) continue;
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,12,18,0.78)';
-      ctx.strokeText(zn.n, p[0], p[1]);
-      ctx.fillStyle = 'rgba(236,230,214,0.82)';
-      ctx.fillText(zn.n, p[0], p[1]);
+      const sp = labelSprite(String(zn.n), zSize, 3, 'rgba(8,12,18,0.78)', 'rgba(236,230,214,0.82)');
+      ctx.drawImage(sp.cv, Math.round(p[0] - sp.w / 2), Math.round(p[1] - sp.h / 2));
     }
     // street names along the road
-    ctx.font = 'bold ' + (mini ? 8 : 11) + 'px Arial, Helvetica, sans-serif';
+    const sSize = mini ? 8 : 11;
+    const sLw = mini ? 2.4 : 3;
+    const sFill = mini ? 'rgba(255,255,255,0.92)' : 'rgba(246,240,226,0.92)';
     const lim = mini ? 58 : 1e9;
     for (let i = 0; i < D.streets.length; i++) {
       if (proj.showStreets === false) break;
@@ -3973,13 +4008,11 @@
       const sx = dv[0], sy = dv[1];      // the street's direction on screen
       let ang = Math.atan2(sy, sx);
       if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+      const sp = labelSprite(s.name, sSize, sLw, 'rgba(8,12,18,0.8)', sFill);
       ctx.save();
       ctx.translate(p[0], p[1]);
       ctx.rotate(ang);
-      ctx.lineWidth = mini ? 2.4 : 3; ctx.strokeStyle = 'rgba(8,12,18,0.8)';
-      ctx.strokeText(s.name, 0, 0);
-      ctx.fillStyle = mini ? 'rgba(255,255,255,0.92)' : 'rgba(246,240,226,0.92)';
-      ctx.fillText(s.name, 0, 0);
+      ctx.drawImage(sp.cv, -sp.w / 2, -sp.h / 2);
       ctx.restore();
     }
     // markers: the police station and the trap houses
@@ -4030,6 +4063,18 @@
     }
     ctx.restore();
   }
+  // what the markers and the dispatch glow say right now: part of both map
+  // caches' keys, so a marker that is picked or a glow that moves or fades
+  // redraws the map instead of leaving a stale picture
+  function mapExtrasSig(now) {
+    let s = '';
+    const ps = R.policeStation;
+    if (ps && ps.door) s += 'p' + Math.round(ps.door.x) + ',' + Math.round(ps.door.z);
+    const tr = R.trapHouses || [];
+    for (let i = 0; i < tr.length; i++) if (tr[i] && tr[i].door) s += '|t' + Math.round(tr[i].door.x) + ',' + Math.round(tr[i].door.z);
+    if (MAP_GLOW.until > now) s += '|g' + Math.round(MAP_GLOW.x) + ',' + Math.round(MAP_GLOW.z);
+    return s;
+  }
   function drawMinimap(now) {
     const cv = MM.mini; if (!cv) return;
     if (now - MM.lastDraw < 30) return;
@@ -4040,7 +4085,7 @@
     // nothing moved, turned or changed on the map: the frame already drawn is
     // the same picture, so skip the whole redraw (no base blit, no labels)
     const mKey = W + 'x' + H + '|' + px0 + '|' + pz0 + '|' + yawNow + '|' +
-      (R.interior ? 1 : 0) + '|' + (MM.wp ? 1 : 0) + '|' + (MAP_GLOW.until > now ? 1 : 0);
+      (R.interior ? 1 : 0) + '|' + (MM.wp ? 1 : 0) + '|' + MM.baseVer + '|' + mapExtrasSig(now);
     if (mKey === MM.miniKey) return;
     MM.miniKey = mKey;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -4114,18 +4159,25 @@
   }
   function drawBigMap() {
     const cv = MM.canvas; if (!cv || !MM.open) return;
-    mapResize();
     const ctx = MM.ctx, W = cv.width, H = cv.height;
     const z = MM.zoom;
+    const nowMs = Date.now();
     // The map layer itself (background, streets, buildings, neighbourhood
     // numbers, street names, markers, glow) is cached in an offscreen canvas
     // and only re-drawn when the view really changes (pan, zoom, resize, glow
-    // on/off, markers). While the map just sits open the 5 Hz tick is a single
-    // blit plus her arrow — the same picture as before, ~600x less work.
-    const glowOn = MAP_GLOW.until > Date.now();
+    // on/off, markers, map base). While the map just sits open the 5 Hz tick is
+    // a single blit plus her arrow — and when even the arrow has not moved it
+    // is nothing at all: the same picture as before, ~600x less work.
+    const glowOn = MAP_GLOW.until > nowMs;
     const mKey = W + 'x' + H + '|' + z + '|' + MM.cx + '|' + MM.cz + '|' +
       (glowOn ? (MAP_GLOW.x + ',' + MAP_GLOW.z) : '') + '|' +
-      (R.policeStation ? 1 : 0) + '|' + ((R.trapHouses || []).length);
+      MM.baseVer + '|' + mapExtrasSig(nowMs);
+    const px = head.position.x, pz = head.position.z;
+    const yaw = headingNow();
+    const dKey = mKey + '|' + px + '|' + pz + '|' + yaw + '|' +
+      (R.interior ? 1 : 0) + '|' + (MM.wp ? (MM.wp.x + ',' + MM.wp.z) : '');
+    if (dKey === MM.bigDrawKey) return;
+    MM.bigDrawKey = dKey;
     if (!MM.bigCache) MM.bigCache = document.createElement('canvas');
     const bc = MM.bigCache;
     if (MM.bigKey !== mKey || bc.width !== W || bc.height !== H) {
@@ -4152,11 +4204,9 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(bc, 0, 0);
     // her arrow on the map (north up)
-    const px = head.position.x, pz = head.position.z;
     if (!R.interior) {
       const sx = (px - MM.cx) * z + W / 2, sy = (pz - MM.cz) * z + H / 2;
       if (sx > -40 && sx < W + 40 && sy > -40 && sy < H + 40) {
-        const yaw = headingNow();
         const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
         ctx.save();
         ctx.translate(sx, sy);
@@ -4180,6 +4230,14 @@
       if (info.textContent !== txt) info.textContent = txt;
     }
   }
+  // pointermove and pinch fire many times a frame: the redraw is coalesced to
+  // one per animation frame, so a drag never draws the same map twice a frame
+  function scheduleBigMap() {
+    if (MM.bigQueued) return;
+    MM.bigQueued = true;
+    const run = function () { MM.bigQueued = false; if (MM.open) drawBigMap(); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else run();
+  }
   function openBigMap() {
     if (!R.active || state.activeMode !== 'role-play') return;
     const ov = document.getElementById('nyc-map-overlay');
@@ -4192,12 +4250,16 @@
     // open on the whole map, like GTA's pause map
     MM.zoom = mapFitZoom();
     MM.cx = 0; MM.cz = 0;
+    MM.bigDrawKey = '';
     drawBigMap();
   }
   function closeBigMap() {
     const ov = document.getElementById('nyc-map-overlay');
     if (ov) ov.classList.remove('open');
     MM.open = false;
+    // the minimap skipped its frames while the map covered it: draw it again
+    MM.miniKey = '';
+    MM.bigDrawKey = '';
     if (MM.canvas) MM.canvas.style.cursor = '';
   }
   function zoomAbout(factor, sx, sy) {
@@ -4209,7 +4271,7 @@
     MM.cx = wx - (sx - W / 2) / z1;
     MM.cz = wz - (sy - H / 2) / z1;
     MM.zoom = z1;
-    drawBigMap();
+    scheduleBigMap();
   }
   function mapScreen(wx, wz) {
     const cv = MM.canvas;
@@ -4287,7 +4349,7 @@
         MM.zoom = z1;
         MM.cx = w.x - (mid.x - cv.width / 2) / z1;
         MM.cz = w.z - (mid.y - cv.height / 2) / z1;
-        drawBigMap();
+        scheduleBigMap();
         return;
       }
       const dx = p.x - MM.lastX, dy = p.y - MM.lastY;
@@ -4296,7 +4358,7 @@
       if (MM.moved) {
         MM.cx -= dx / MM.zoom;
         MM.cz -= dy / MM.zoom;
-        drawBigMap();
+        scheduleBigMap();
       }
     });
     function up(e) {
@@ -4320,7 +4382,7 @@
       zoomAbout(e.deltaY < 0 ? 1.2 : 1 / 1.2, p.x, p.y);
     }, { passive: false });
     cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    window.addEventListener('resize', function () { if (MM.open) drawBigMap(); });
+    window.addEventListener('resize', function () { if (MM.open) { mapResize(); drawBigMap(); } });
   }
   // ---- tiled city layers -----------------------------------------------------
   // A merged layer (whole-city sidewalks, doors, buildings...) is split into
@@ -5471,7 +5533,7 @@
         if (task.flatHost && task.bs[0] && task.bs[0].flatironHost) {
           const fcut = flatironHost(task.bs[0], obj, placements[0], size);
           if (fcut) placements[0].cuts = [fcut];
-          MM.base = null;
+          mapBaseDirty();
         }
         const groups = mergeModelParts(obj, placements);
         addGroupMeshes(R.root, groups, 'nyc-building-model-' + task.name);
@@ -5493,7 +5555,7 @@
       R.modelDecks.push(makeModelDeck(obj, pl));
       addModelBlocks(obj, pl);
       // the minimap cache had the old footprints: redraw it with the model's
-      MM.base = null;
+      mapBaseDirty();
       const placement = {
         x: pl.x, y: 0, z: pl.z, yaw: pl.yaw,
         sx: 1, sy: 1, sz: 1, drape: pl.streetY, lift: pl.lift,
@@ -5769,10 +5831,14 @@
         promptEl.style.display = 'none';
       }
     }
-    // the GTA-style minimap and, while it is open, the full map
+    // the GTA-style minimap and, while it is open, the full map (the minimap
+    // is covered by the overlay, so it is not drawn at all while the map is up)
     const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-    drawMinimap(now);
-    if (MM.open && now - MM.lastBig > 200) { MM.lastBig = now; drawBigMap(); }
+    if (MM.open) {
+      if (now - MM.lastBig > 200) { MM.lastBig = now; drawBigMap(); }
+    } else {
+      drawMinimap(now);
+    }
   }
   function interact() {
     if (!R.active || state.activeMode !== 'role-play' || state.isPaused) return;
@@ -5801,7 +5867,7 @@
     ensurePrompt();
     // the minimap and the full map start again from the new map
     closeBigMap();
-    MM.base = null;
+    mapBaseDirty();
     MM.wp = null;
     if (document.body) document.body.classList.remove('rp-map');
     if (promptEl) promptEl.style.display = 'none';
@@ -6118,6 +6184,7 @@
     // the dispatch alert on the map: a two-block red glow where a shot went off
     dispatchGlow: function (x, z, ms) { MAP_GLOW.x = x; MAP_GLOW.z = z; MAP_GLOW.until = Date.now() + (ms || 8000); },
     landName: function (x, z) { return landNameAt(x, z); },
+    mapOpen: function () { return !!MM.open; },
     mapState: function () {
       return { open: MM.open, zoom: MM.zoom, cx: MM.cx, cz: MM.cz, waypoint: MM.wp };
     }
