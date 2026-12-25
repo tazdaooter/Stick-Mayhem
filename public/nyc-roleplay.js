@@ -1845,7 +1845,7 @@
     hillGeo.setIndex(new THREE.BufferAttribute(hb.i.take(), 1));
     hillGeo.computeVertexNormals();
     hillGeo.computeBoundingSphere();
-    addTiled(root, hillGeo, groundMat, 'nyc-hills', 300);
+    addTiled(root, hillGeo, groundMat, 'nyc-hills', 300, 150);
 
     // streets: smooth ribbons (bridges lift over the river). Roads, sidewalks
     // and the painted markings are separate meshes, each with the right surface
@@ -2077,10 +2077,10 @@
         }
       }
     });
-    addTiled(root, sbWalk.geo(), walkMat, 'nyc-sidewalks', 300);
-    addTiled(root, sbRoad.geo(), roadMat, 'nyc-roads', 300);
+    addTiled(root, sbWalk.geo(), walkMat, 'nyc-sidewalks', 300, 150);
+    addTiled(root, sbRoad.geo(), roadMat, 'nyc-roads', 300, 150);
     // the land and the bridge sides (both clay) are one tiled layer
-    addTiled(root, lb.geo(), clayMat, 'nyc-land', 300);
+    addTiled(root, lb.geo(), clayMat, 'nyc-land', 300, 150);
 
     // every bridge span is already pushed above, on the very same subdivided
     // vertices the street ribbon lifts its deck hump on
@@ -2447,9 +2447,9 @@
     // the brick walls and roofs are one draw per tile: 600 m tiles keep them in
     // the same few draws for the whole block she stands on and beside her
     for (let f = 0; f < 5; f++) {
-      addTiled(root, gbList[f].geo(), wallMats[f], 'nyc-buildings-' + f, 600);
+      addTiled(root, gbList[f].geo(), wallMats[f], 'nyc-buildings-' + f, 600, 150);
     }
-    addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 600);
+    addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 600, 150);
     addTiled(root, signB.geo(), signMat, 'nyc-shop-signs', 300);
     if (doorFaceB.v > 0) {
       addTiled(root, doorFaceB.geo(), R.doorMat || clayMat, 'nyc-door-faces', 300);
@@ -2942,7 +2942,7 @@
       }
     }
     // the road paint, the real doors and the street life, one tiled clay layer
-    addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300);
+    addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300, 120);
     // real street furniture models (the CC0 Poly Haven sets already in the
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
@@ -3938,12 +3938,23 @@
     }
     return MD;
   }
-  // map markers: the police station and the trap houses (set by rp-police.js)
+  // map markers: the police station, the trap houses and the shops (delis and
+  // clothing stores carry their own markers and names so they can be found)
+  const MAP_SHOP_KINDS = ['corner', 'corner', 'corner', 'liquor', 'corner', 'gun', 'clothes', 'pawn',
+    'corner', 'corner', 'gas', 'corner', 'corner', 'corner', 'pawn', 'gas'];
   function mapMarkers() {
     const out = [];
     if (R.policeStation && R.policeStation.door) out.push({ x: R.policeStation.door.x, z: R.policeStation.door.z, kind: 'pd' });
     const tr = R.trapHouses || [];
     for (let i = 0; i < tr.length; i++) if (tr[i] && tr[i].door) out.push({ x: tr[i].door.x, z: tr[i].door.z, kind: 'trap' });
+    const bl = R.buildings || [];
+    for (let i = 0; i < bl.length; i++) {
+      const b = bl[i];
+      if (!b || !b.door || b.store < 0 || b.hiddenModel || b.noVisual || b.modelBlock) continue;
+      const k = MAP_SHOP_KINDS[Math.abs(b.store | 0) % MAP_SHOP_KINDS.length];
+      if (k !== 'corner' && k !== 'clothes') continue;
+      out.push({ x: b.door.x, z: b.door.z, kind: k === 'clothes' ? 'clothes' : 'deli' });
+    }
     return out;
   }
   const MAP_GLOW = { x: 0, z: 0, until: 0 };
@@ -4039,6 +4050,24 @@
           // building with the cell block is easy to pick out of the blocks
           const sp = labelSprite('JAIL CELLS', 8, 2.4, 'rgba(8,12,18,0.9)', '#dbe9ff');
           ctx.drawImage(sp.cv, Math.round(p[0] - sp.w / 2), Math.round(p[1] + r + 2));
+        }
+      } else if (m.kind === 'deli' || m.kind === 'clothes') {
+        // the shops: a coloured diamond at the door, named on the minimap (and
+        // on the full map once it is zoomed in, where a name fits)
+        const deli = m.kind === 'deli';
+        const dr = mini ? 4 : 6;
+        ctx.fillStyle = deli ? '#2f8f4e' : '#b04a8f';
+        ctx.strokeStyle = 'rgba(8,12,18,0.88)'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p[0], p[1] - dr); ctx.lineTo(p[0] + dr, p[1]);
+        ctx.lineTo(p[0], p[1] + dr); ctx.lineTo(p[0] - dr, p[1]);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        const zoomShown = mini || (proj.scale || 0) >= 1.4;
+        if (zoomShown) {
+          const sp = labelSprite(deli ? 'DELI' : 'CLOTHES', mini ? 8 : 10, mini ? 2.4 : 3,
+            'rgba(8,12,18,0.9)', deli ? '#c9f2d6' : '#f7d3ef');
+          ctx.drawImage(sp.cv, Math.round(p[0] - sp.w / 2), Math.round(p[1] + dr + 1));
         }
       } else {
         ctx.fillStyle = '#c8791f'; ctx.strokeStyle = '#fff1d6'; ctx.lineWidth = 2;
@@ -4395,7 +4424,7 @@
   // and its own bounding sphere, so the frustum culls the tiles off screen and
   // the update hides the tiles past the fog — the phone only draws the city
   // around her, not the whole 1.8 km square on every frame.
-  function addTiled(root, geo, mat, name, size) {
+  function addTiled(root, geo, mat, name, size, sub) {
     if (!R.tiles) R.tiles = [];
     const pos = geo.attributes.position;
     if (!pos || !geo.index) {
@@ -4429,23 +4458,35 @@
       if (cz < G.minZ) G.minZ = cz; if (cz > G.maxZ) G.maxZ = cz;
     }
     const attrNames = Object.keys(geo.attributes);
-    maps.forEach(function (G) {
+    // the layers of small detail (window panes, shop signs, street names,
+    // paint, street life) stop being drawn long before the fog ends: a pane
+    // or a tree is a pixel past ~340 m while the wall texture still reads,
+    // and those layers are 4 of the 5 heaviest tile sets in the frame
+    const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life|street-signs|door-faces)$/.test(name);
+    function emit(list, minX, minY, minZ, maxX, maxY, maxZ, cull) {
       const g = new THREE.BufferGeometry();
       for (let q = 0; q < attrNames.length; q++) g.setAttribute(attrNames[q], geo.attributes[attrNames[q]]);
-      g.setIndex(G.i);
-      const cx = (G.minX + G.maxX) / 2, cy = (G.minY + G.maxY) / 2, cz = (G.minZ + G.maxZ) / 2;
-      const r = 0.5 * Math.hypot(G.maxX - G.minX, G.maxY - G.minY, G.maxZ - G.minZ) + 0.5;
+      g.setIndex(list);
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+      const r = 0.5 * Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) + 0.5;
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
       const m = new THREE.Mesh(g, mat);
       m.name = name;
-      // the layers of small detail (window panes, shop signs, street names,
-      // paint, street life) stop being drawn long before the fog ends: a pane
-      // or a tree is a pixel past ~340 m while the wall texture still reads,
-      // and those layers are 4 of the 5 heaviest tile sets in the frame
-      const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life|street-signs|door-faces)$/.test(name);
-      m.userData.cull = { x: cx, z: cz, r: r, far: small ? 280 : 0 };
+      m.userData.cull = cull;
       root.add(m);
       R.tiles.push(m);
+    }
+    maps.forEach(function (G) {
+      const cx = (G.minX + G.maxX) / 2, cy = (G.minY + G.maxY) / 2, cz = (G.minZ + G.maxZ) / 2;
+      const r = 0.5 * Math.hypot(G.maxX - G.minX, G.maxY - G.minY, G.maxZ - G.minZ) + 0.5;
+      const cull = { x: cx, z: cz, r: r, far: small ? 280 : 0 };
+      // the tile is cut into smaller chunks for the frustum to cull, but every
+      // chunk keeps this tile's own cull circle, so what is drawn near the fog
+      // is exactly what the single tile drew before — only the pieces behind
+      // or beside the camera stop being sent to the phone
+      const parts = (sub && sub < T && G.i.length / 3 >= 400) ? splitIndexByCell(pos, G.i, sub) : null;
+      if (!parts) { emit(G.i, G.minX, G.minY, G.minZ, G.maxX, G.maxY, G.maxZ, cull); return; }
+      parts.forEach(function (P) { emit(P.i, P.minX, P.minY, P.minZ, P.maxX, P.maxY, P.maxZ, cull); });
     });
   }
   function cullTiles() {
@@ -4721,6 +4762,66 @@
     nextModel();
   }
 
+  // Split a triangle index list into world-space cells (cell metres across):
+  // the chunks share the vertex buffers and each keeps tight bounds, so the
+  // frustum culls the chunks off screen and the phone stops drawing the
+  // triangles it cannot see. The triangles, their coordinates and the material
+  // are exactly the same — only what is drawn when it is out of view changes.
+  function splitIndexByCell(pos, idxList, cell) {
+    const n = Math.floor(idxList.length / 3);
+    const maps = new Map();
+    for (let t = 0; t < n; t++) {
+      const a = idxList[t * 3], b = idxList[t * 3 + 1], c = idxList[t * 3 + 2];
+      const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+      const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
+      const cx = pos.getX(c), cy = pos.getY(c), cz = pos.getZ(c);
+      const k = Math.floor(((ax + bx + cx) / 3) / cell) + ',' + Math.floor(((az + bz + cz) / 3) / cell);
+      let G = maps.get(k);
+      if (!G) { G = { i: [], minX: 1e9, minY: 1e9, minZ: 1e9, maxX: -1e9, maxY: -1e9, maxZ: -1e9 }; maps.set(k, G); }
+      G.i.push(a, b, c);
+      if (ax < G.minX) G.minX = ax; if (ax > G.maxX) G.maxX = ax;
+      if (bx < G.minX) G.minX = bx; if (bx > G.maxX) G.maxX = bx;
+      if (cx < G.minX) G.minX = cx; if (cx > G.maxX) G.maxX = cx;
+      if (ay < G.minY) G.minY = ay; if (ay > G.maxY) G.maxY = ay;
+      if (by < G.minY) G.minY = by; if (by > G.maxY) G.maxY = by;
+      if (cy < G.minY) G.minY = cy; if (cy > G.maxY) G.maxY = cy;
+      if (az < G.minZ) G.minZ = az; if (az > G.maxZ) G.maxZ = az;
+      if (bz < G.minZ) G.minZ = bz; if (bz > G.maxZ) G.maxZ = bz;
+      if (cz < G.minZ) G.minZ = cz; if (cz > G.maxZ) G.maxZ = cz;
+    }
+    return maps.size > 1 ? maps : null;
+  }
+  // add a merged mesh to the map split into 120 m chunks sharing its vertex
+  // buffers: a whole-block GLB model is one mesh per material covering the
+  // whole block, so without this the frustum can never cull the part of it
+  // behind the camera and the phone draws a whole block of triangles it
+  // cannot see
+  function addChunkedMesh(root, geo, mat, name, added, cell) {
+    const pos = geo.attributes.position;
+    const idx = geo.index ? geo.index.array : null;
+    const chunks = (pos && idx && idx.length / 3 >= 400) ? splitIndexByCell(pos, idx, cell || 120) : null;
+    if (!chunks) {
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = name;
+      root.add(mesh);
+      added.push(mesh);
+      return;
+    }
+    const attrNames = Object.keys(geo.attributes);
+    chunks.forEach(function (G) {
+      const cg = new THREE.BufferGeometry();
+      for (let q = 0; q < attrNames.length; q++) cg.setAttribute(attrNames[q], geo.attributes[attrNames[q]]);
+      cg.setIndex(G.i);
+      const cx = (G.minX + G.maxX) / 2, cy = (G.minY + G.maxY) / 2, cz = (G.minZ + G.maxZ) / 2;
+      const r = 0.5 * Math.hypot(G.maxX - G.minX, G.maxY - G.minY, G.maxZ - G.minZ) + 0.5;
+      cg.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
+      const mesh = new THREE.Mesh(cg, mat);
+      mesh.name = name;
+      root.add(mesh);
+      added.push(mesh);
+    });
+  }
   function addGroupMeshes(root, groups, name) {
     const added = [];
     groups.forEach(function (g) {
@@ -4743,7 +4844,6 @@
         tinted = true;
       }
       geo.setIndex(new THREE.BufferAttribute(g.i.take(), 1));
-      geo.computeBoundingSphere();
       const mat = g.mat.clone ? g.mat.clone() : g.mat;
       mat.vertexColors = tinted;
       if (tinted) mat.color.setRGB(1, 1, 1);
@@ -4751,10 +4851,7 @@
       if (g.metal !== undefined) mat.metalness = g.metal;
       mat.fog = true;
       if (mat.map) mat.map.anisotropy = 2;
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = name;
-      root.add(mesh);
-      added.push(mesh);
+      addChunkedMesh(root, geo, mat, name, added, 120);
     });
     return added;
   }
