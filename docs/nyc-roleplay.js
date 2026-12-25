@@ -5408,6 +5408,9 @@
       const b = R.buildings[i];
       if (b.modelBlock || b.hiddenModel) continue;
       if (b.noVisual && !b.flatironHost) continue;
+      // the police station and the trap houses are chosen for their clean
+      // prism interiors: a GLTF model's own walls would stand inside the room
+      if (b.policeStation || b.trapHouse) continue;
       const dx = b.ox - station.x, dz = b.oz - station.z;
       if (dx * dx + dz * dz > 350 * 350) continue;
       if (b.w < 8 || b.d < 8) continue;
@@ -5444,7 +5447,9 @@
       }
       list.sort(function (p, q) { return p.s - q.s; });
       const take = list.slice(0, md.cap).map(function (x) { return x.b; });
-      take.forEach(function (b) { used[b.id] = 1; });
+      // remember every building a model will cover (set before the map is
+      // ready, so the station pick can skip them)
+      take.forEach(function (b) { used[b.id] = 1; b.modelHost = md.name; });
       if (take.length) tasks.push({ name: md.name, bs: take, flatHost: !!md.flatHost, big: null });
     }
     for (let i = 0; i < R.modelPlan.length; i++) {

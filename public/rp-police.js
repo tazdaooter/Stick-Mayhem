@@ -230,6 +230,10 @@
   const ODD_HOST = /PED\s*OPAS|PEDESTRIAN|OVERPASS|EXIT|RAMP|BRIDGE|TUNNEL|PLATFORM|SUBWAY|RAILROAD|RAIL\b|PARKING|GARAGE|SHED|TANK|PLAZA|EXPRESSWAY|HIGHWAY/i;
   function hostOk(b) {
     if (!b || !b.door || !b.door.gap || b.store >= 0 || b.noCollide || b.hiddenModel || b.modelBlock) return false;
+    // a building a GLTF model covers has the model's own walls inside it (a
+    // storefront row's bricks stand in the middle of the room): the station
+    // and the trap houses need a clean prism building with a real interior
+    if (b.modelHost || b.flatironHost || b.noVisual) return false;
     const nm = String(b.name || '').trim();
     if (!nm) return false;
     if (/HOSPITAL|MEDICAL/i.test(nm)) return false;
@@ -396,32 +400,50 @@
   }
 
   // ---- gunshots: dispatch sees a two-block red glow, police hear it on radio -
-  function onShot() {
+  // Every alert is drawn where the shot really happened: your own shot glows
+  // where you stand, a bot's shot where the bot stands, and another player's
+  // shot where their bullet came from (the room relays their police-shot
+  // message with the shooter's position) — never at your own spot
+  function shotAlert(x, z, nm) {
     if (!P.job) return;
+    if (typeof x !== 'number' || typeof z !== 'number' || !isFinite(x) || !isFinite(z)) return;
+    if (NYCRolePlay.dispatchGlow) NYCRolePlay.dispatchGlow(x, z, 10000);
+    // the glow always moves to the newest shot; the toast and beep are kept
+    // from machine-gunning the screen
+    const now = Date.now();
+    if (now - P.lastRadio < 700) return;
+    P.lastRadio = now;
+    toast((P.job === 'dispatch' ? 'SHOTS FIRED · ' : 'RADIO · SHOTS FIRED · ') + (nm || 'UNKNOWN STREET'));
+    sRadio();
+  }
+  // a shot the local player fired: report it to the room with this player's
+  // own position (every player does, on or off shift, so dispatch hears the
+  // whole city) and alert yourself at your spot
+  function ownShot() {
     const now = Date.now();
     if (now - P.lastShot < 350) return;
+    P.lastShot = now;
     const hx = (typeof head !== 'undefined' && head) ? head.position.x : 0;
     const hz = (typeof head !== 'undefined' && head) ? head.position.z : 0;
     const nm = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.nearestStreetName) ? NYCRolePlay.nearestStreetName(hx, hz) : '';
-    if (P.job === 'dispatch') {
-      P.lastShot = now;
-      if (NYCRolePlay.dispatchGlow) NYCRolePlay.dispatchGlow(hx, hz, 10000);
-      toast('SHOTS FIRED · ' + (nm || 'UNKNOWN STREET'));
-      sRadio();
-      if (window.RPWorld && RPWorld.send) { try { RPWorld.send('police-shot', { x: Math.round(hx), z: Math.round(hz), st: nm, t: now }); } catch (_) {} }
-    } else if (P.job === 'police' && now - P.lastRadio > 1500) {
-      P.lastRadio = now;
-      if (NYCRolePlay.dispatchGlow) NYCRolePlay.dispatchGlow(hx, hz, 10000);
-      toast('RADIO · SHOTS FIRED · ' + (nm || 'UNKNOWN STREET'));
-      sRadio();
-    }
+    if (P.job) shotAlert(hx, hz, nm);
+    if (window.RPWorld && RPWorld.send) { try { RPWorld.send('police-shot', { x: Math.round(hx), z: Math.round(hz), st: nm, t: now }); } catch (_) {} }
+  }
+  // another player's shot, relayed by the room with the shooter's position
+  function heardShot(x, z, nm) {
+    shotAlert(x, z, nm);
   }
   function hookShots() {
-    if (P.shotHook || typeof window.playSample !== 'function') return;
+    if (P.shotHook || typeof window.playM4ShotSound !== 'function') return;
     P.shotHook = true;
-    const orig = window.playSample;
-    window.playSample = function (out, name, opts) {
-      try { if (typeof name === 'string' && name.indexOf('shot') === 0) onShot(); } catch (_) {}
+    const orig = window.playM4ShotSound;
+    window.playM4ShotSound = function (destIn) {
+      // a placed output means someone else's shot (routed through their
+      // position): the room's relay alerts it, never this receiver's spot
+      if (!destIn) {
+        try { P.residueAt = Date.now(); } catch (_) {}
+        try { ownShot(); } catch (_) {}
+      }
       return orig.apply(this, arguments);
     };
   }
@@ -439,21 +461,21 @@
     return Date.now() - t < RESIDUE_MS;
   }
   function hookOwnShots() {
-    if (P.ownHook || typeof window.playM4ShotSound !== 'function') return;
+    if (P.ownHook || typeof window.playBotShotSound !== 'function') return;
     P.ownHook = true;
-    const orig = window.playM4ShotSound;
-    window.playM4ShotSound = function (dest) {
-      try { P.residueAt = Date.now(); } catch (_) {}
-      return orig.apply(this, arguments);
+    const ob = window.playBotShotSound;
+    window.playBotShotSound = function (bot) {
+      try {
+        const id = bot && bot.userData && bot.userData.netId; if (id) P.residueMap[id] = Date.now();
+        // a bot's shot is alerted where the bot stands, not where you stand
+        if (bot && bot.position) {
+          const bx = bot.position.x, bz = bot.position.z;
+          const nm = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.nearestStreetName) ? NYCRolePlay.nearestStreetName(bx, bz) : '';
+          shotAlert(bx, bz, nm);
+        }
+      } catch (_) {}
+      return ob.apply(this, arguments);
     };
-    if (typeof window.playBotShotSound === 'function' && !P.botShotHook) {
-      P.botShotHook = true;
-      const ob = window.playBotShotSound;
-      window.playBotShotSound = function (bot) {
-        try { const id = bot && bot.userData && bot.userData.netId; if (id) P.residueMap[id] = Date.now(); } catch (_) {}
-        return ob.apply(this, arguments);
-      };
-    }
   }
   function splashSound() {
     try {
@@ -781,14 +803,10 @@
         try {
           RPWorld.on('police-shot', function (d) {
             if (!d || !P.job) return;
-            const now = Date.now();
-            if (now - P.lastRadio < 1200) return;
-            P.lastRadio = now;
-            if (P.job === 'dispatch' || P.job === 'police') {
-              if (NYCRolePlay.dispatchGlow && typeof d.x === 'number') NYCRolePlay.dispatchGlow(d.x, d.z, 10000);
-              toast((P.job === 'dispatch' ? 'SHOTS FIRED · ' : 'RADIO · SHOTS FIRED · ') + (d.st || 'UNKNOWN STREET'));
-            }
-            sRadio();
+            // the shooter's own position, relayed by the room: the glow lands
+            // on their street, not on the receiver's
+            if (typeof d.x !== 'number' || typeof d.z !== 'number') return;
+            heardShot(d.x, d.z, d.st);
           });
           RPWorld.on('police-cuff', function (d) {
             if (!d) return;
@@ -805,5 +823,5 @@
     }
   }
 
-  window.RPPolice = { makeKit: makeKit, frame: frame, P: P, openDesk: openDesk, startJob: startJob, onSaved: onSaved, pose: pose };
+  window.RPPolice = { makeKit: makeKit, frame: frame, P: P, openDesk: openDesk, startJob: startJob, onSaved: onSaved, pose: pose, heardShot: heardShot };
 })();
