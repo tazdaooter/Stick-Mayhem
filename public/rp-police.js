@@ -600,8 +600,8 @@
     const root = (d.bodyRig && d.bodyRig.parent) ? d.bodyRig.parent : null;
     if (!root) return null;
     const g = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color: 0xc2cad3 });
-    const dark = new THREE.MeshLambertMaterial({ color: 0x6c757e });
+    const mat = new THREE.MeshLambertMaterial({ color: 0x9aa4ae });
+    const dark = new THREE.MeshLambertMaterial({ color: 0x5a636c });
     const ringGeo = new THREE.TorusGeometry(0.062, 0.014, 6, 12);
     const r1 = new THREE.Mesh(ringGeo, mat), r2 = new THREE.Mesh(ringGeo, mat);
     r1.rotation.x = Math.PI / 2; r2.rotation.x = Math.PI / 2;
@@ -609,7 +609,7 @@
     const link = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02, 0.02), dark);
     /* the short chain link between the two cuffs */
     g.add(r1); g.add(r2); g.add(link);
-    g.position.set(0, 0.98, -0.185);
+    g.position.set(0, 1.07, -0.175);
     g.visible = false;
     root.add(g);
     d.rpCuffs = g;
