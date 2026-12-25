@@ -3440,16 +3440,20 @@
         const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
         if (Math.abs(lx) > 1.9 || Math.abs(lz) > 8.05) continue;
         const inBody = Math.abs(lx) < 1.3 && Math.abs(lz) < 7.56;
-        // side walls (doors open on the train's right side = local -x)
+        // side walls: the sliding doors are the two doorways on each side, and
+        // at a stop the doors on the platform's side are the way in and out —
+        // whichever side that is (the station layouts put the platform on the
+        // right of one track and the other of the next), so an open doorway is
+        // open on both sides of the car
         if (Math.abs(lz) < 7.64) {
-          if (lx <= -1.22 + r && lx >= -1.44 - r) {
-            let door = false;
-            if (tr.doorsOpen > 0.55) {
-              for (let di = 0; di < 2; di++) if (Math.abs(lz - (di ? 3.85 : -3.85)) < 0.64) door = true;
-            }
-            if (!door) return true;
+          let door = false;
+          if (tr.doorsOpen > 0.55) {
+            for (let di = 0; di < 2; di++) if (Math.abs(lz - (di ? 3.85 : -3.85)) < 0.64) door = true;
           }
-          if (lx >= 1.22 - r && lx <= 1.44 + r) return true;
+          if (!door) {
+            if (lx <= -1.22 + r && lx >= -1.44 - r) return true;
+            if (lx >= 1.22 - r && lx <= 1.44 + r) return true;
+          }
         }
         // end walls
         if (Math.abs(lx) <= 1.44 && Math.abs(Math.abs(lz) - 7.66) <= 0.16 + r) return true;
