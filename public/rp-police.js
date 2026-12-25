@@ -602,14 +602,14 @@
     const g = new THREE.Group();
     const mat = new THREE.MeshLambertMaterial({ color: 0xc2cad3 });
     const dark = new THREE.MeshLambertMaterial({ color: 0x6c757e });
-    const ringGeo = new THREE.TorusGeometry(0.052, 0.011, 6, 12);
+    const ringGeo = new THREE.TorusGeometry(0.062, 0.014, 6, 12);
     const r1 = new THREE.Mesh(ringGeo, mat), r2 = new THREE.Mesh(ringGeo, mat);
     r1.rotation.x = Math.PI / 2; r2.rotation.x = Math.PI / 2;
-    r1.position.set(-0.065, 0, 0); r2.position.set(0.065, 0, 0);
-    const link = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.016, 0.016), dark);
+    r1.position.set(-0.07, 0, 0); r2.position.set(0.07, 0, 0);
+    const link = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02, 0.02), dark);
     /* the short chain link between the two cuffs */
     g.add(r1); g.add(r2); g.add(link);
-    g.position.set(0, 1.0, -0.15);
+    g.position.set(0, 0.98, -0.185);
     g.visible = false;
     root.add(g);
     d.rpCuffs = g;
@@ -625,8 +625,9 @@
     const cuffs = ensureCuffsMesh(d);
     if (cuffs) cuffs.visible = w > 0.3;
     if (w <= 0.002) return;
-    // each arm: shoulder swung back and turned in, elbow folded so the fists
-    // meet behind the lower back where the cuffs sit
+    // each arm: shoulder eased back and turned in across the lower back, elbow
+    // folded so both fists meet behind her waist where the cuffs sit — tuned
+    // on her on the live page (pose F: hands centred on the lower back)
     const arms = [
       { a: d.rightArm, side: 1 },
       { a: d.leftArm, side: -1 }
@@ -634,11 +635,11 @@
     for (let i = 0; i < arms.length; i++) {
       const a = arms[i].a, side = arms[i].side;
       if (!a.rootPivot || !a.jointPivot) continue;
-      a.rootPivot.rotation.x = THREE.MathUtils.lerp(a.rootPivot.rotation.x, 0.62, w);
-      a.rootPivot.rotation.y = THREE.MathUtils.lerp(a.rootPivot.rotation.y, -side * 0.18, w);
-      a.rootPivot.rotation.z = THREE.MathUtils.lerp(a.rootPivot.rotation.z, -side * 0.42, w);
-      a.jointPivot.rotation.x = THREE.MathUtils.lerp(a.jointPivot.rotation.x, -1.62, w);
-      a.jointPivot.rotation.y = THREE.MathUtils.lerp(a.jointPivot.rotation.y, side * 0.35, w);
+      a.rootPivot.rotation.x = THREE.MathUtils.lerp(a.rootPivot.rotation.x, 0.30, w);
+      a.rootPivot.rotation.y = THREE.MathUtils.lerp(a.rootPivot.rotation.y, 0, w);
+      a.rootPivot.rotation.z = THREE.MathUtils.lerp(a.rootPivot.rotation.z, -0.70 * side, w);
+      a.jointPivot.rotation.x = THREE.MathUtils.lerp(a.jointPivot.rotation.x, -1.25, w);
+      a.jointPivot.rotation.y = THREE.MathUtils.lerp(a.jointPivot.rotation.y, 0.30 * side, w);
       a.jointPivot.rotation.z = THREE.MathUtils.lerp(a.jointPivot.rotation.z, 0, w);
     }
   }
@@ -684,9 +685,21 @@
         sPay();
       }
     }
-    // a cuffed player can't use anything: no firing while the cuffs are on
+    // a cuffed player can't use anything: no firing, no inventory, no phone
     if (P.cuffed) {
       try { if (typeof state !== 'undefined' && state && state.isFiring && typeof stopFiringInput === 'function') stopFiringInput(); } catch (_) {}
+      P.cuffTick = (P.cuffTick || 0) + 1;
+      if (P.cuffTick % 8 === 1) {
+        try { if (window.RP_PHONE && RP_PHONE.P && RP_PHONE.P.open) RP_PHONE.close(); } catch (_) {}
+        try {
+          var invEl = document.getElementById('rp-inv-root');
+          if (invEl && invEl.style.display !== 'none' && invEl.style.visibility !== 'hidden' && invEl.classList.contains('open')) { RPInv.close(); }
+        } catch (_) {}
+        try {
+          var shEl = document.getElementById('rp-shop-root');
+          if (shEl && shEl.classList.contains('open') && window.RPShops && RPShops.close) RPShops.close();
+        } catch (_) {}
+      }
     }
     if (window.RPWorld && RPWorld.on) {
       if (!P.worldHooked) {
