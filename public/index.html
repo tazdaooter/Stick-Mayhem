@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-14" />
+<meta name="sm-build" content="20261225-15" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -26724,13 +26724,12 @@ function dressCharacter(character, look) {
       const fc = SNEAKER_FILL[L.shoes];
       legs.forEach((l) => {
         const side = l === d.leftLeg ? -1 : 1;
-        // smooth rounded foot: one ellipsoid seals the whole forefoot — the
-        // sides, the toe and the join under the ankle shaft — and a second
-        // rounds the instep up into the shaft, so no gap or flat box edge is
-        // left on the shoe. Sized to fully enclose the skinned foot (its ball
-        // is 0.17 wide and 0.12 long), so the foot never pokes through
-        add(l.jointPivot, new THREE.SphereGeometry(0.095, 16, 12), clothMat(fc[0]), 0, -0.470, 0.09).scale.set(1.02, 0.72, 1.4);
-        add(l.jointPivot, new THREE.SphereGeometry(0.09, 16, 12), clothMat(fc[0]), 0, -0.44, 0.02).scale.set(1.0, 0.85, 1.05);
+        // smooth rounded foot: one ellipsoid seals the whole foot — sides, toe,
+        // heel and the join under the ankle shaft — and a second blends the
+        // instep up into the shaft. Sized past the skinned foot and ankle ball
+        // (0.17 wide, ankle sphere down to y −0.54), so no body shows through
+        add(l.jointPivot, new THREE.SphereGeometry(0.09, 16, 12), clothMat(fc[0]), 0, -0.478, 0.075).scale.set(1.02, 1.0, 1.65);
+        add(l.jointPivot, new THREE.SphereGeometry(0.09, 16, 12), clothMat(fc[0]), 0, -0.42, 0.02).scale.set(1.0, 1.05, 1.05);
         // side strip, hugging the rounded side
         add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.06, 0.17), clothMat(fc[2]), side * 0.071, -0.474, 0.085);
         // the tongue, standing proud of the shaft
