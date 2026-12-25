@@ -2438,8 +2438,9 @@
             const cornC = mixc(col, trim, 0.45);
             db.box(G2.plain, mx2 + enx * 0.16, gy + h - 0.34, mz2 + enz * 0.16, el + 0.16, 0.34, 0.42, wyaw, cornC);
             // stone base course at the foot of the wall (on the ground at this
-            // wall, so a slope never lifts the band off the pavement)
-            db.box(G2.plain, mx2 + enx * 0.05, eG + 0.25, mz2 + enz * 0.05, el + 0.08, 0.55, 0.18, wyaw, mixc(col, trim, 0.3));
+            // wall, so a slope never lifts the band off the pavement, and down
+            // into it — a plinth on the pavement, never a band floating over it)
+            db.box(G2.plain, mx2 + enx * 0.05, eG - 0.04, mz2 + enz * 0.05, el + 0.08, 0.55, 0.18, wyaw, mixc(col, trim, 0.3));
           }
           // fire escapes on the older brick walk-ups: iron landings and rails
           // on the street face, one or two floors up
