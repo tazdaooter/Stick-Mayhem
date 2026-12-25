@@ -1255,7 +1255,7 @@
     // stops where the flight is still clear above head height, so the bottom
     // of the stairs opens onto the platform
     let openSide = 0, openU = 1e9;
-    if (st.kind === 'side') {
+    if (st.data && st.data.kind === 'side') {
       const botU = planLen + 0.55;
       const botLat = (mx + dx * botU - st.x) * st.rx + (mz + dz * botU - st.z) * st.rz;
       const perpLat = rx * st.rx + rz * st.rz;
