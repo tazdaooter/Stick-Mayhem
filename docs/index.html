@@ -2099,13 +2099,14 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=124"></script>
+<script src="nyc-roleplay.js?v=125"></script>
 <script src="rp-world.js?v=3"></script>
 <script src="rp-inventory.js?v=28"></script>
 <script src="rp-shops.js?v=5"></script>
 <script src="rp-phone.js?v=19"></script>
 <script src="rp-cars.js?v=10"></script>
 <script src="rp-life.js?v=6"></script>
+<script src="rp-police.js?v=1"></script>
 <script src="rp-subway.js?v=30"></script>
 <script>
 
@@ -35214,6 +35215,7 @@ function animate(now) {
   if (window.RP_PHONE) RP_PHONE.frame(dt);
   if (window.RPCars) RPCars.frame(dt);
   if (window.RP_LIFE) RP_LIFE.frame(dt);
+  if (window.RPPolice) RPPolice.frame(dt);
   // the arena music comes from the speaker on the map (quieter, duller, panned)
   if (typeof arenaMusicFrame === 'function') arenaMusicFrame();
   updateRain(dt);

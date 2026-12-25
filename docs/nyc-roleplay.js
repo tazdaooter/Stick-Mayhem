@@ -2137,6 +2137,13 @@
       return false;
     }
     R.nearestStreet = nearestStreet;
+    // the room that fits behind a building's door (rp-police picks its host
+    // with it); null when the footprint is too tight for a real room
+    R.fitFor = function (b) {
+      const d = b && b.door;
+      if (!d || !d.gap) return null;
+      return fitRoom(b.ring, d, Math.min(9.0, Math.max(1.6, (d.el || 3) - 0.1)), 10.0);
+    };
     // how far a point is outside the nearest real street's carriageway and
     // sidewalk (from the 5 m street-point grid): the model buildings pick
     // their street wall with it — the wall nearest a real street gets the door
@@ -2482,8 +2489,8 @@
       R.props.push({ x: x, z: z, r: 0.28 });
     }
     function addCab(x, z, yaw, roadW) {
-      // parked on the crown of the asphalt at the kerb lane, wheels on the road
-      const lat = roadW ? Math.max(0, 1 - 2.7 / roadW) : 0;
+      // parked flush at the kerb on the asphalt parking lane, wheels on the road
+      const lat = roadW ? Math.max(0, 1 - 2.36 / roadW) : 0;
       const gy = worldGroundY(x, z) + 0.04 + roadProfileH(lat);
       const body = rgb(PAL.cab), dark = rgb(PAL.dark), glass = rgb(PAL.glass);
       pb.box(G2.cup, x, gy + 0.4, z, 1.9, 0.86, 4.5, yaw, body);
@@ -2571,7 +2578,7 @@
         let cl = nextC - acc;
         while (cl < l) {
           const px = x0 + ux * cl, pz = z0 + uz * cl;
-          const off = st.w / 2 - 1.35;
+          const off = st.w / 2 - 1.18;
           const cx2 = px + nx * off, cz2 = pz + nz * off;
           if (inLand(cx2, cz2) && st.w > 9.5) addCab(cx2, cz2, Math.atan2(ux, uz), st.w);
           nextC += 72 + (si % 5) * 22;
@@ -3145,6 +3152,21 @@
     // frontage keeps a real room width: the whole facade, never the old 55 cm
     // margin that made a 1.8 m corridor)
     const maxW = Math.min(9.0, Math.max(1.6, (door.el || 3) - 0.1));
+    // the police station builds its own two-storey room (rp-police.js): it
+    // needs the same footprint fit and the interior kit helpers
+    if (kind === 'police' && global.RPPolice && global.RPPolice.makeKit) {
+      const fitP = fitRoom(bld.ring, door, maxW, 10.0);
+      if (!fitP) return null;
+      return global.RPPolice.makeKit(bld, {
+        fit: fitP, PAL: PAL, rgb: rgb, geos: geos,
+        newKit: function () { return new InteriorKit(); },
+        fitFor: function (b) {
+          const d = b && b.door;
+          if (!d || !d.gap) return null;
+          return fitRoom(b.ring, d, Math.min(9.0, Math.max(1.6, (d.el || 3) - 0.1)), 10.0);
+        }
+      }) || null;
+    }
     const fit = fitRoom(bld.ring, door, maxW, 10.0);
     if (!fit) return null;
     const kit = new InteriorKit();
@@ -3160,18 +3182,22 @@
     const trim = rgb(PAL.trim), wood = rgb(PAL.woodMid), woodDark = rgb(PAL.woodDark), dark = rgb(PAL.dark);
     const tile = rgb(PAL.floorTile), steel = rgb(PAL.steel), white = rgb(PAL.white);
     const isApt = kind === 'apt';
+    // wide apartments are two-storey: the room rises 2.4 m taller and a loft
+    // floor with its own stairs goes over the back of the flat
+    const loft = isApt && W >= 6.4 && D >= 8.2;
+    const HH = loft ? H + 2.4 : H;
     const z0 = -0.12, z1 = D + T;
     // floor slab and ceiling slab (they reach the doorway so it never floats)
     b.box(G.low, 0, -0.1, (z0 + z1) / 2, W + T * 2, 0.1, z1 - z0, 0, tile);
-    b.box(G.low, 0, H, (z0 + z1) / 2, W + T * 2, 0.12, z1 - z0, 0, rgb(PAL.ceil));
+    b.box(G.low, 0, HH, (z0 + z1) / 2, W + T * 2, 0.12, z1 - z0, 0, rgb(PAL.ceil));
     kit.tex.floor.uvFloor(-W / 2, z0, W / 2, D, 0.004, 1.8, isApt ? [0.86, 0.78, 0.66] : [0.94, 0.92, 0.88]);
     if (isApt) kit.tex.wood.uvFloor(-W / 2, z0, W / 2, D, 0.008, 2.6, [0.9, 0.8, 0.66]);
-    kit.tex.ceil.uvFloor(-W / 2, z0, W / 2, z1, H - 0.002, 2.0, [0.95, 0.95, 0.93], true);
+    kit.tex.ceil.uvFloor(-W / 2, z0, W / 2, z1, HH - 0.002, 2.0, [0.95, 0.95, 0.93], true);
     // the four walls: the street wall keeps the 0.96 m doorway with a lintel
-    kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, D, T, H, wallC);
-    kit.wallSeg(W / 2 - T / 2, 0, W / 2 - T / 2, D, T, H, wallC);
-    kit.wallSeg(-W / 2, D, W / 2, D, T, H, wallC);
-    kit.wallSeg(-W / 2, 0, W / 2, 0, T, H, wallC, W / 2 + sh - 0.48, W / 2 + sh + 0.48, 2.2);
+    kit.wallSeg(-W / 2 + T / 2, 0, -W / 2 + T / 2, D, T, HH, wallC);
+    kit.wallSeg(W / 2 - T / 2, 0, W / 2 - T / 2, D, T, HH, wallC);
+    kit.wallSeg(-W / 2, D, W / 2, D, T, HH, wallC);
+    kit.wallSeg(-W / 2, 0, W / 2, 0, T, HH, wallC, W / 2 + sh - 0.48, W / 2 + sh + 0.48, 2.2);
     // the painted doorway casing on the room's street wall: the jambs and the
     // head close the sliver between the room's doorway opening and the street
     // wall's own door hole, so no street shows through the edges of the door
@@ -3182,12 +3208,12 @@
     // skirting along the side walls
     b.box(G.low, -W / 2 + T + 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
     b.box(G.low, W / 2 - T - 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
-    kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: D, y: H });
+    kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: D, y: HH });
     kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: D - T, y: 0 });
     kit.bounds = { minX: -W / 2 + T / 2, maxX: W / 2 - T / 2, minZ: -0.06, maxZ: D - T / 2 };
     kit.spawn = { x: 0, z: Math.min(1.25, D * 0.4), yaw: 0 };
     const nl = D > 6 ? 2 : 1;
-    for (let i = 0; i < nl; i++) kit.light(0, H - 0.07, D * (nl === 1 ? 0.5 : (0.3 + i * 0.4)), nl === 1 ? 0.42 : 0.32);
+    for (let i = 0; i < nl; i++) kit.light(0, HH - 0.07, D * (nl === 1 ? 0.5 : (0.3 + i * 0.4)), nl === 1 ? 0.42 : 0.32);
 
     function furn(cx, cy, cz, w, h, d, col, hit) {
       b.box(G.low, cx, cy, cz, w, h, d, 0, col);
@@ -3281,7 +3307,7 @@
         }
         b.box(G.low, 0, 0.006, Math.min(cz, D * 0.45), Math.min(1.5, W - 0.8), 0.02, Math.min(1.5, D * 0.42), 0, rugC);
       }
-      if (D >= 4.2 && W >= 2.2) {
+      if (!loft && D >= 4.2 && W >= 2.2) {
         const bz = D - 1.3;
         furn(-halfW + 0.68, 0, bz, 1.25, 0.4, Math.min(1.9, D * 0.35), wood, true);
         furn(-halfW + 0.68, 0.4, bz - Math.min(0.55, D * 0.12), 1.15, 0.14, 0.42, white, false);
@@ -3291,13 +3317,47 @@
         // kitchenette counter on the right near the street wall (pushed back
         // out of the doorway strip when the door is on that side)
         const kd = Math.min(1.6, D * 0.35);
-        let kz = Math.max(1.4, Math.min(D - 2.6, D * 0.25));
+        let kz = Math.max(1.4, Math.min(loft ? (D - 4.0) - 1.2 : D - 2.6, D * 0.25));
         const kx = halfW - 0.3;
         if (sh > kx - 1.3 && sh < kx + 1.3) kz = Math.max(kz, 1.9 + kd / 2);
         if (kz < D - 0.8) {
           furn(kx, 0, kz, 0.55, 0.9, kd, rgb(PAL.woodDark), true);
           furn(kx, 0.9, kz, 0.6, 0.06, kd + 0.1, white, false);
         }
+      }
+      if (loft) {
+        // the loft floor over the back of the flat, stairs up the right wall,
+        // a wall under the loft edge so the ground floor stays in front of it
+        const ly = H, lz0 = D - 4.0, sy = lz0;
+        const sw = 1.05, sx0 = halfW - sw, sx1 = halfW;
+        b.box(G.low, 0, ly - 0.12, (lz0 + D - T) / 2, W - T * 2, 0.12, (D - T) - lz0, 0, tile);
+        kit.tex.wood.uvFloor(-halfW, lz0, halfW, D - T, ly + 0.004, 2.6, [0.9, 0.8, 0.66]);
+        kit.flats.push({ minX: -halfW, maxX: halfW, minZ: lz0, maxZ: D - T, y: ly });
+        kit.wallSeg(-halfW, sy, sx0 - 0.05, sy, 0.16, H, wallC);
+        // railing along the open loft edge
+        const railC = rgb(PAL.trim);
+        b.box(G.low, (-halfW + sx0) / 2, ly + 0.88, sy, sx0 + halfW, 0.07, 0.07, 0, railC);
+        for (let px = -halfW + 0.22; px < sx0; px += 0.72) b.box(G.pill, px, ly, sy, 0.05, 0.9, 0.05, 0, railC);
+        // stair flight up the right side
+        const sz0 = lz0 - 2.5, sz1 = lz0, steps = 10;
+        for (let i = 0; i < steps; i++) {
+          const t0 = i / steps, t1 = (i + 1) / steps;
+          const a0 = sz0 + (sz1 - sz0) * t0, a1 = sz0 + (sz1 - sz0) * t1;
+          b.box(G.low, (sx0 + sx1) / 2, ly * t1 - 0.2, (a0 + a1) / 2, sw, 0.34, a1 - a0 + 0.05, 0, wood);
+        }
+        kit.ramps.push({ minX: sx0, maxX: sx1, minZ: sz0, maxZ: sz1, y0: 0, y1: ly });
+        kit.colliders.push({ x: sx0 - 0.05, z: (sz0 + sz1) / 2, hw: 0.05, hd: (sz1 - sz0) / 2, yaw: 0 });
+        // upstairs: a bed, a dresser, a rug and a floor lamp
+        const ld = (D - T) - lz0;
+        b.box(G.low, -halfW + 0.66, ly, lz0 + 1.05, 1.25, 0.4, Math.min(1.9, ld - 0.5), 0, wood);
+        b.box(G.low, -halfW + 0.66, ly + 0.4, lz0 + 0.62, 1.15, 0.14, 0.42, 0, white);
+        b.box(G.low, -halfW + 0.66, ly + 0.4, lz0 + 1.32, 1.18, 0.16, Math.min(0.9, ld - 1.0), 0, rgb(PAL.fabric[seed % PAL.fabric.length]));
+        b.box(G.low, 0.35, ly, lz0 + ld - 0.42, 1.15, 0.85, 0.42, 0, woodDark);
+        b.box(G.low, 0.35, ly + 0.85, lz0 + ld - 0.42, 1.2, 0.06, 0.46, 0, trim);
+        b.box(G.low, 0.5, ly + 0.012, lz0 + 1.5, 0.95, 0.02, Math.min(1.5, ld - 1.4), 0, rugC);
+        b.box(G.pill, sx0 - 0.65, ly, lz0 + ld - 0.45, 0.12, 1.55, 0.12, 0, rgb(PAL.lamp));
+        b.box(G.pill, sx0 - 0.65, ly + 1.5, lz0 + ld - 0.45, 0.42, 0.32, 0.42, 0, rgb(PAL.lampWarm));
+        kit.light(0, HH - 0.07, lz0 + ld * 0.5, 0.34);
       }
       kit.doors.push({ x: sh, z: 0, y: 0, yaw: 0, label: 'EXIT TO HALLWAY', kind: 'exitApt' });
     } else if (kind === 'deli') {
@@ -3523,6 +3583,11 @@
     if (global.RPShops) { try { global.RPShops.openShop(bld); } catch (_) {} }
   }
   function enterHall(bld, floorNo) {
+    if (bld && bld.policeStation) {
+      const pobj = enterRoom(bld, 'police', 'POLICE STATION');
+      if (pobj) placeAtSpawn(pobj);
+      return;
+    }
     if (bld && isHospital(bld)) { enterHospital(bld); return; }
     if (bld && bld.store >= 0 && !(floorNo || 0)) { enterStore(bld); return; }
     const obj = enterRoom(bld, 'hall', 'HALLWAY · FLOOR 1');
@@ -3619,6 +3684,9 @@
     if (!bld) return null;
     if (isHospital(bld)) {
       return { label: 'ENTER HOSPITAL', run: function () { enterHospital(bld); } };
+    }
+    if (bld.policeStation) {
+      return { label: 'ENTER POLICE STATION', run: function () { enterHall(bld, 0); } };
     }
     if (bld.store >= 0) {
       const sn = SHOP_NAMES[bld.store % SHOP_NAMES.length].name;
@@ -3805,6 +3873,144 @@
     ctx.lineWidth = 2; ctx.strokeStyle = '#f9d36c'; ctx.stroke();
     ctx.restore();
   }
+  // ---- map detail: numbered neighbourhoods (100+), street names, markers ----
+  // Every land cell of the map gets its own number, counting up from 100 (the
+  // FiveM postal map look), and every real street carries its name along the
+  // centreline. Both are drawn live on the minimap and the big map from the
+  // real street and land data, so they always match the map on the ground.
+  const MD = { built: false, ref: null, zones: [], streets: [], ZG: 128 };
+  function mapDetail() {
+    if (MD.built && MD.ref === R.buildings) return MD;
+    MD.built = true;
+    MD.ref = R.buildings;
+    MD.zones.length = 0; MD.streets.length = 0;
+    const G = MD.ZG;
+    let n = 100;
+    for (let gz = -EDGE; gz < EDGE; gz += G) {
+      for (let gx = -EDGE; gx < EDGE; gx += G) {
+        const cx = gx + G / 2, cz = gz + G / 2;
+        if (!inLand(cx, cz)) continue;
+        MD.zones.push({ x: cx, z: cz, n: n++ });
+      }
+    }
+    const list = R.streets || [];
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i], pts = st.pts || [];
+      if (!st.name || pts.length < 2) continue;
+      let acc = 0, next = 45;
+      for (let k = 1; k < pts.length; k++) {
+        const a = pts[k - 1], b = pts[k];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        if (l < 1e-3) continue;
+        while (next <= acc + l) {
+          const t = (next - acc) / l;
+          const x = a[0] + dx * t, z = a[1] + dz * t;
+          if (inLand(x, z)) MD.streets.push({ x: x, z: z, ux: dx / l, uz: dz / l, name: String(st.name).toUpperCase() });
+          next += 95;
+        }
+        acc += l;
+      }
+    }
+    return MD;
+  }
+  // map markers: the police station and the trap houses (set by rp-police.js)
+  function mapMarkers() {
+    const out = [];
+    if (R.policeStation && R.policeStation.door) out.push({ x: R.policeStation.door.x, z: R.policeStation.door.z, kind: 'pd' });
+    const tr = R.trapHouses || [];
+    for (let i = 0; i < tr.length; i++) if (tr[i] && tr[i].door) out.push({ x: tr[i].door.x, z: tr[i].door.z, kind: 'trap' });
+    return out;
+  }
+  const MAP_GLOW = { x: 0, z: 0, until: 0 };
+  function drawMapLabels(ctx, W, H, proj, mini, px, pz, yaw) {
+    const D = mapDetail();
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // numbered neighbourhoods
+    ctx.font = 'bold ' + (mini ? 10 : 13) + 'px Arial, Helvetica, sans-serif';
+    for (let i = 0; i < D.zones.length; i++) {
+      const zn = D.zones[i];
+      if (mini && Math.abs(zn.x - px) + Math.abs(zn.z - pz) > 150) continue;
+      const p = proj(zn.x, zn.z);
+      if (!p || p[0] < -14 || p[0] > W + 14 || p[1] < -12 || p[1] > H + 12) continue;
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,12,18,0.78)';
+      ctx.strokeText(zn.n, p[0], p[1]);
+      ctx.fillStyle = 'rgba(236,230,214,0.82)';
+      ctx.fillText(zn.n, p[0], p[1]);
+    }
+    // street names along the road
+    ctx.font = 'bold ' + (mini ? 8 : 11) + 'px Arial, Helvetica, sans-serif';
+    const lim = mini ? 58 : 1e9;
+    for (let i = 0; i < D.streets.length; i++) {
+      if (proj.showStreets === false) break;
+      const s = D.streets[i];
+      if (mini) {
+        const dx = s.x - px, dz = s.z - pz;
+        if (dx * dx + dz * dz > lim * lim) continue;
+      }
+      const p = proj(s.x, s.z);
+      if (!p || p[0] < -50 || p[0] > W + 50 || p[1] < -20 || p[1] > H + 20) continue;
+      const dv = proj.dir ? proj.dir(s.ux, s.uz) : [s.ux, s.uz];
+      const sx = dv[0], sy = dv[1];      // the street's direction on screen
+      let ang = Math.atan2(sy, sx);
+      if (ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI;
+      ctx.save();
+      ctx.translate(p[0], p[1]);
+      ctx.rotate(ang);
+      ctx.lineWidth = mini ? 2.4 : 3; ctx.strokeStyle = 'rgba(8,12,18,0.8)';
+      ctx.strokeText(s.name, 0, 0);
+      ctx.fillStyle = mini ? 'rgba(255,255,255,0.92)' : 'rgba(246,240,226,0.92)';
+      ctx.fillText(s.name, 0, 0);
+      ctx.restore();
+    }
+    // markers: the police station and the trap houses
+    const mk = mapMarkers();
+    for (let i = 0; i < mk.length; i++) {
+      const m = mk[i];
+      const p = proj(m.x, m.z);
+      if (!p || p[0] < -20 || p[0] > W + 20 || p[1] < -20 || p[1] > H + 20) continue;
+      const r = mini ? 6 : 8;
+      ctx.beginPath();
+      if (m.kind === 'pd') {
+        ctx.fillStyle = '#2f6fd6'; ctx.strokeStyle = '#eaf2ff'; ctx.lineWidth = 2;
+        ctx.rect(p[0] - r, p[1] - r, r * 2, r * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold ' + (mini ? 7 : 9) + 'px Arial, Helvetica, sans-serif';
+        ctx.fillText('PD', p[0], p[1] + 0.5);
+        if (!mini) {
+          ctx.font = 'bold 10px Arial, Helvetica, sans-serif'; ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(8,12,18,0.85)'; ctx.fillStyle = '#cfe2ff';
+          ctx.strokeText('POLICE STATION', p[0], p[1] - r - 8);
+          ctx.fillText('POLICE STATION', p[0], p[1] - r - 8);
+        }
+      } else {
+        ctx.fillStyle = '#c8791f'; ctx.strokeStyle = '#fff1d6'; ctx.lineWidth = 2;
+        ctx.arc(p[0], p[1], r * 0.82, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold ' + (mini ? 7 : 9) + 'px Arial, Helvetica, sans-serif';
+        ctx.fillText('T', p[0], p[1] + 0.5);
+        if (!mini) {
+          ctx.font = 'bold 10px Arial, Helvetica, sans-serif'; ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(8,12,18,0.85)'; ctx.fillStyle = '#ffd9a0';
+          ctx.strokeText('TRAP HOUSE', p[0], p[1] - r - 8);
+          ctx.fillText('TRAP HOUSE', p[0], p[1] - r - 8);
+        }
+      }
+    }
+    // dispatch alert: a two-block red glow where a shot went off
+    if (MAP_GLOW.until > Date.now()) {
+      const gp = proj(MAP_GLOW.x, MAP_GLOW.z);
+      if (gp) {
+        const rr = mini ? 44 : 46 * (proj.scale || 1);
+        const g = ctx.createRadialGradient(gp[0], gp[1], 2, gp[0], gp[1], Math.max(18, rr));
+        g.addColorStop(0, 'rgba(255,60,40,0.55)');
+        g.addColorStop(1, 'rgba(255,60,40,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(gp[0], gp[1], Math.max(18, rr), 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
   function drawMinimap(now) {
     const cv = MM.mini; if (!cv) return;
     if (now - MM.lastDraw < 30) return;
@@ -3837,6 +4043,15 @@
       ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(242,234,217,0.5)';
       ctx.font = 'bold 20px Arial, Helvetica, sans-serif';
       ctx.fillText('INTERIOR', W / 2, H / 2 + 8);
+    }
+    if (!I) {
+      const proj = function (wx, wz) {
+        const dx = wx - px, dz = wz - pz;
+        return [(dx * rx + dz * rz) * s + W / 2, -(dx * fx + dz * fz) * s + H / 2];
+      };
+      proj.dir = function (ux, uz) { return [ux * rx + uz * rz, -(ux * fx + uz * fz)]; };
+      proj.scale = s * 60;
+      drawMapLabels(ctx, W, H, proj, true, px, pz, yaw);
     }
     // checkpoint marker, kept at the edge with an arrow when it is far away
     if (MM.wp) {
@@ -3884,6 +4099,15 @@
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(base, 0, 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    {
+      const projBig = function (wx, wz) {
+        return [(wx - MM.cx) * z + W / 2, (wz - MM.cz) * z + H / 2];
+      };
+      projBig.dir = function (ux, uz) { return [ux, uz]; };
+      projBig.showStreets = z >= 0.52;
+      projBig.scale = z;
+      drawMapLabels(ctx, W, H, projBig, false, MM.cx, MM.cz, 0);
+    }
     // her arrow on the map (north up)
     const px = head.position.x, pz = head.position.z;
     if (!R.interior) {
@@ -5525,6 +5749,7 @@
     R.modelPlan = []; R.modelDecks = []; R.flatironKey = ''; R.bigModels = [];
     R.stoops = []; R.modelFlat = null;
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
+    R.policeStation = null; R.trapHouses = [];
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
     R.signMat = null; R.nameMat = null; R.sigMat = null; R.waterMat = null; R.waterMesh = null;
@@ -5847,6 +6072,8 @@
     inLand: inLand,
     state: R,
     nearestStreetName: function (x, z) { const ns = R.nearestStreet ? R.nearestStreet(x, z) : null; return ns ? ns.name : ''; },
+    // the dispatch alert on the map: a two-block red glow where a shot went off
+    dispatchGlow: function (x, z, ms) { MAP_GLOW.x = x; MAP_GLOW.z = z; MAP_GLOW.until = Date.now() + (ms || 8000); },
     landName: function (x, z) { return landNameAt(x, z); },
     mapState: function () {
       return { open: MM.open, zoom: MM.zoom, cx: MM.cx, cz: MM.cz, waypoint: MM.wp };
