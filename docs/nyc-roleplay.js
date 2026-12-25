@@ -3209,7 +3209,7 @@
     b.box(G.low, -W / 2 + T + 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
     b.box(G.low, W / 2 - T - 0.01, 0, D / 2, 0.05, 0.24, D - 0.3, 0, accent);
     kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: D, y: HH });
-    kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: D - T, y: 0 });
+    kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: loft ? D - 4.0 : D - T, y: 0 });
     kit.bounds = { minX: -W / 2 + T / 2, maxX: W / 2 - T / 2, minZ: -0.06, maxZ: D - T / 2 };
     kit.spawn = { x: 0, z: Math.min(1.25, D * 0.4), yaw: 0 };
     const nl = D > 6 ? 2 : 1;
@@ -3323,6 +3323,12 @@
         if (kz < D - 0.8) {
           furn(kx, 0, kz, 0.55, 0.9, kd, rgb(PAL.woodDark), true);
           furn(kx, 0.9, kz, 0.6, 0.06, kd + 0.1, white, false);
+          // the kitchen sink: a steel basin set in the counter and a tap over
+          // it, with the spot in front of it where she stands to wash her hands
+          b.box(G.low, kx, 0.955, kz + 0.05, 0.42, 0.06, Math.min(0.52, kd * 0.55), 0, rgb(0x8e9aa2));
+          b.box(G.pill, kx + 0.2, 0.96, kz + 0.05, 0.045, 0.34, 0.045, 0, rgb(PAL.steel));
+          b.box(G.pill, kx + 0.08, 1.28, kz + 0.05, 0.3, 0.045, 0.045, 0, rgb(PAL.steel));
+          kit.wash = { x: kx - 0.9, z: kz + 0.05 };
         }
       }
       if (loft) {

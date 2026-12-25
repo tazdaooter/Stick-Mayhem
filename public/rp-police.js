@@ -16,7 +16,9 @@
   const $ = (id) => document.getElementById(id);
   const P = {
     picked: false, bld: null, traps: [], job: '', nextPay: 0,
-    deskFor: null, panel: null, shotHook: false, lastShot: 0, lastRadio: 0
+    deskFor: null, panel: null, shotHook: false, lastShot: 0, lastRadio: 0,
+    residueAt: 0, residueMap: {}, ownHook: false, botShotHook: false,
+    hydRef: null, hydrants: null, dyn: null, dynAdded: false
   };
   window.RPPolice = P;
 
@@ -67,7 +69,7 @@
     for (const sd of [-1, 1]) b.box(G.low, sh + sd * 0.515, 0, 0, 0.07, 2.3, T + 0.06, 0, trim);
     b.box(G.low, sh, 2.2, 0, 1.16, 0.1, T + 0.06, 0, trim);
     kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: D, y: HH });
-    kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: D - T, y: 0 });
+    kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: D - 4.6, y: 0 });
     kit.bounds = { minX: -W / 2 + T / 2, maxX: W / 2 - T / 2, minZ: -0.06, maxZ: D - T / 2 };
     kit.spawn = { x: 0.35, z: 1.5, yaw: Math.PI };
     const halfW = W / 2 - T;
@@ -105,6 +107,14 @@
     kit.light(hlX, 1.3, hlZ, 0.2);
     b.box(G.low, deskX - 0.1, 1.06, deskZ + 0.1, 0.62, 0.4, 0.06, 0, dark);
     b.box(G.low, deskX - 0.1, 1.12, deskZ + 0.07, 0.5, 0.24, 0.03, 0, rgb(0x9fd0ff));
+    // a utility sink on the left wall by the door (wash gunshot residue off)
+    b.box(G.low, -halfW + 0.28, 0, 1.35, 0.5, 0.86, 0.62, 0, steel);
+    b.box(G.low, -halfW + 0.28, 0.86, 1.35, 0.55, 0.06, 0.68, 0, white);
+    b.box(G.low, -halfW + 0.28, 0.92, 1.35, 0.4, 0.05, 0.5, 0, rgb(0x8e9aa2));
+    b.box(G.pill, -halfW + 0.44, 0.92, 1.35, 0.045, 0.32, 0.045, 0, white);
+    b.box(G.pill, -halfW + 0.33, 1.24, 1.35, 0.28, 0.045, 0.045, 0, white);
+    kit.colliders.push({ x: -halfW + 0.28, z: 1.35, hw: 0.26, hd: 0.32, yaw: 0 });
+    kit.wash = { x: -halfW + 1.0, z: 1.35 };
     // POLICE sign on the wall under the loft edge
     b.box(G.low, 0.4, 1.7, lz0 - 0.1, 2.2, 0.52, 0.06, 0, navy);
     b.box(G.low, 0.4, 1.86, lz0 - 0.14, 1.7, 0.2, 0.03, 0, white);
@@ -346,11 +356,134 @@
     };
   }
 
+  // ---- GSR: gunshot residue on her hands, GSR tests, washing it off ----------
+  // Every shot you fire leaves residue on your hands for 8 real minutes. Water
+  // washes it off: the kitchen sink in any apartment, the utility sink in the
+  // police station lobby, or a fire hydrant on the street (NYC style). On
+  // police shift, standing by another player and pressing ENTER runs a GSR
+  // test on them: POSITIVE if they fired recently, NEGATIVE if not.
+  const RESIDUE_MS = 480000;
+  function residueOn(id) {
+    if (!id) return Date.now() - P.residueAt < RESIDUE_MS;
+    const t = P.residueMap[id] || 0;
+    return Date.now() - t < RESIDUE_MS;
+  }
+  function hookOwnShots() {
+    if (P.ownHook || typeof window.playM4ShotSound !== 'function') return;
+    P.ownHook = true;
+    const orig = window.playM4ShotSound;
+    window.playM4ShotSound = function (dest) {
+      try { P.residueAt = Date.now(); } catch (_) {}
+      return orig.apply(this, arguments);
+    };
+    if (typeof window.playBotShotSound === 'function' && !P.botShotHook) {
+      P.botShotHook = true;
+      const ob = window.playBotShotSound;
+      window.playBotShotSound = function (bot) {
+        try { const id = bot && bot.userData && bot.userData.netId; if (id) P.residueMap[id] = Date.now(); } catch (_) {}
+        return ob.apply(this, arguments);
+      };
+    }
+  }
+  function splashSound() {
+    try {
+      const ctx = (typeof ensureAudio === 'function') ? ensureAudio() : null;
+      if (!ctx || !ctx.createBufferSource) return;
+      const len = Math.floor(ctx.sampleRate * 0.45);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) * 0.5;
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.8;
+      const g = ctx.createGain(); g.gain.value = 0.09;
+      src.connect(f); f.connect(g); g.connect(ctx.destination);
+      src.start();
+    } catch (_) {}
+  }
+  function washHands() {
+    const had = residueOn();
+    P.residueAt = 0;
+    for (const k in P.residueMap) delete P.residueMap[k];
+    splashSound();
+    toast(had ? 'RESIDUE WASHED OFF' : 'HANDS WASHED');
+  }
+  function gsrTest(ent) {
+    let id = null, name = '';
+    try {
+      id = ent && ent.userData ? (ent.userData.netId || null) : null;
+      name = (ent && ent.userData && ent.userData.name) ? String(ent.userData.name) : 'PLAYER';
+    } catch (_) {}
+    const pos = residueOn(id);
+    toast('GSR TEST · ' + name + ' · ' + (pos ? 'POSITIVE' : 'NEGATIVE'));
+    if (pos) { tone(1320, 0.09, 'square', 0.05); tone(880, 0.09, 'square', 0.045, 0.1); }
+    else { tone(520, 0.12, 'triangle', 0.05); }
+    if (window.RPWorld && RPWorld.send) { try { RPWorld.send('police-gsr', { id: id || '', pos: pos }); } catch (_) {} }
+  }
+  function otherEntities() {
+    const out = [];
+    try {
+      if (typeof SMNet === 'undefined' || !SMNet || !SMNet.entities) return out;
+      const ent = SMNet.entities;
+      if (ent.forEach) ent.forEach(function (g) { if (g && g.position && !(g.userData && g.userData.isDead)) out.push(g); });
+    } catch (_) {}
+    return out;
+  }
+  function updateDynamicTarget() {
+    if (!window.RPInv || !RPInv.targets) return;
+    if (!P.dynAdded) {
+      P.dynAdded = true;
+      P.dyn = { x: 1e6, z: 1e6, label: '', open: null };
+      RPInv.targets.push(P.dyn);
+    }
+    const dyn = P.dyn;
+    dyn.x = 1e6; dyn.z = 1e6; dyn.label = ''; dyn.open = null;
+    if (typeof head === 'undefined' || !head) return;
+    const hx = head.position.x, hz = head.position.z;
+    const R = NYCRolePlay.state;
+    let bx = 0, bz = 0, best = -1, label = '', open = null;
+    function consider(x, z, lim, lab, fn) {
+      const d = Math.hypot(x - hx, z - hz);
+      if (d < lim && (best < 0 || d < best)) { best = d; bx = x; bz = z; label = lab; open = fn; }
+    }
+    const I = R && R.interior;
+    if (I && I.kit && I.kit.wash) {
+      const lx = I.kit.wash.x, lz = I.kit.wash.z;
+      const cs = I.cos || 1, sn = I.sin || 0;
+      const wx = I.ox + lx * cs + lz * sn, wz = I.oz - lx * sn + lz * cs;
+      consider(wx, wz, 2.2, 'WASH HANDS AT SINK', washHands);
+    } else if (R && R.props) {
+      if (P.hydRef !== R.props) {
+        P.hydRef = R.props;
+        P.hydrants = [];
+        for (let i = 0; i < R.props.length; i++) {
+          const p = R.props[i];
+          if (p && p.r === 0.3) P.hydrants.push(p);
+        }
+      }
+      const hy = P.hydrants || [];
+      for (let i = 0; i < hy.length; i++) {
+        const p = hy[i];
+        if (Math.abs(p.x - hx) > 3 || Math.abs(p.z - hz) > 3) continue;
+        consider(p.x, p.z, 2.0, 'WASH HANDS AT HYDRANT', washHands);
+      }
+    }
+    if (P.job === 'police') {
+      const ents = otherEntities();
+      for (let i = 0; i < ents.length; i++) {
+        const g = ents[i];
+        consider(g.position.x, g.position.z, 2.8, 'GSR TEST', (function (ent) { return function () { gsrTest(ent); }; })(g));
+      }
+    }
+    if (open) { dyn.x = bx; dyn.z = bz; dyn.label = label; dyn.open = open; }
+  }
+
   // ---- frame: called every frame from animate() ------------------------------
   function frame() {
     if (typeof NYCRolePlay === 'undefined' || !NYCRolePlay.active()) return;
     hookShots();
+    hookOwnShots();
     pick();
+    updateDynamicTarget();
     const R = NYCRolePlay.state;
     const I = R && R.interior;
     if (I && I.kind === 'police' && P.deskFor !== P.bld) {
