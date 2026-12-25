@@ -3407,8 +3407,8 @@
         const spz = Math.min(1.25, D * 0.4);
         const cols = kit.colliders;
         function sinkFree(cx, cz) {
-          if (cx - hwS < -halfW + 0.01 || cx + hwS > innerX) return false;
-          if (cz - hdS < 0.45 || cz + hdS > backZ) return false;
+          if (cx - hwS < -halfW - 0.001 || cx + hwS > innerX + 0.001) return false;
+          if (cz - hdS < 0.45 - 0.001 || cz + hdS > backZ + 0.001) return false;
           if (Math.abs(cx - sh) < hwS + 0.55 && cz < 1.9) return false;
           if (Math.abs(cx) < hwS + 0.25 && Math.abs(cz - spz) < hdS + 0.25) return false;
           for (let i = 0; i < cols.length; i++) {
@@ -3420,13 +3420,13 @@
         }
         let sxp = null, szp = null, syaw = 0;
         for (let z = 0.75; z <= backZ - hdS && sxp === null; z += 0.08) {
-          if (sinkFree(innerX - hwS, z)) { sxp = innerX - hwS; szp = z; syaw = -Math.PI / 2; }
+          if (sinkFree(innerX - hwS - 0.001, z)) { sxp = innerX - hwS - 0.001; szp = z; syaw = -Math.PI / 2; }
         }
         for (let z = 0.75; z <= backZ - hdS && sxp === null; z += 0.08) {
-          if (sinkFree(-halfW + hwS + 0.005, z)) { sxp = -halfW + hwS + 0.005; szp = z; syaw = Math.PI / 2; }
+          if (sinkFree(-halfW + hwS + 0.001, z)) { sxp = -halfW + hwS + 0.001; szp = z; syaw = Math.PI / 2; }
         }
         for (let x = -halfW + hwS + 0.01; x <= innerX - hwS && sxp === null; x += 0.08) {
-          if (sinkFree(x, backZ - hdS)) { sxp = x; szp = backZ - hdS; syaw = Math.PI; }
+          if (sinkFree(x, backZ - hdS - 0.001)) { sxp = x; szp = backZ - hdS - 0.001; syaw = Math.PI; }
         }
         if (sxp !== null) {
           // basin on a steel bracket, white rim and a steel bowl; the tap sits
