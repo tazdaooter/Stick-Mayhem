@@ -4034,6 +4034,11 @@
           ctx.strokeStyle = 'rgba(8,12,18,0.85)'; ctx.fillStyle = '#cfe2ff';
           ctx.strokeText('POLICE STATION', p[0], p[1] - r - 8);
           ctx.fillText('POLICE STATION', p[0], p[1] - r - 8);
+        } else {
+          // on the minimap the station is named by its jail cells, so the
+          // building with the cell block is easy to pick out of the blocks
+          const sp = labelSprite('JAIL CELLS', 8, 2.4, 'rgba(8,12,18,0.9)', '#dbe9ff');
+          ctx.drawImage(sp.cv, Math.round(p[0] - sp.w / 2), Math.round(p[1] + r + 2));
         }
       } else {
         ctx.fillStyle = '#c8791f'; ctx.strokeStyle = '#fff1d6'; ctx.lineWidth = 2;
