@@ -69,7 +69,7 @@
     kit.ceilings.push({ minX: -W / 2, maxX: W / 2, minZ: 0, maxZ: D, y: HH });
     kit.flats.push({ minX: -W / 2 + T, maxX: W / 2 - T, minZ: 0, maxZ: D - T, y: 0 });
     kit.bounds = { minX: -W / 2 + T / 2, maxX: W / 2 - T / 2, minZ: -0.06, maxZ: D - T / 2 };
-    kit.spawn = { x: sh, z: Math.min(1.25, D * 0.3), yaw: 0 };
+    kit.spawn = { x: 0.35, z: 1.5, yaw: Math.PI };
     const halfW = W / 2 - T;
     const ly = H, lz0 = D - 4.6;
     const sw = 1.05, sx0 = halfW - sw, sx1 = halfW;
