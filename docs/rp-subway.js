@@ -1312,7 +1312,7 @@
     // the apron is the sidewalk's own concrete: same colour and tile scale as
     // the sidewalk ribbon, and never laid over the carriageway (the asphalt
     // already covers the ground there, a pale patch on the road is just litter)
-    const acol = (S.R && S.R.walkMat && S.R.walkMat.map) ? [0.97, 0.95, 0.93] : [0.72, 0.69, 0.64];
+    const acol = (S.R && S.R.walkCol) ? S.R.walkCol : [0.97, 0.95, 0.93];
     const nearRoad = [];
     {
       const streets = (S.R && S.R.streets) || [];

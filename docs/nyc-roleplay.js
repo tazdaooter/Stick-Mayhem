@@ -1665,6 +1665,43 @@
     }
     const roadMat = pbrMat(pbrs[0]);
     const walkMat = pbrMat(pbrs[1]);
+    // the sidewalk: real concrete slabs, scored joints every ~1.5 m, like the
+    // city's own pavements (the ribbons' UVs are world metres / 3, so this 3 m
+    // tile holds two slabs each way; the Poly Haven concrete photo sits under
+    // the drawn joint grid)
+    if (pbrs[1]) {
+      const SZ = 512, cv = document.createElement('canvas');
+      cv.width = cv.height = SZ;
+      const g = cv.getContext('2d');
+      const img = pbrs[1].diff && pbrs[1].diff.image;
+      try { if (img && img.width) g.drawImage(img, 0, 0, SZ, SZ); } catch (_) {}
+      g.fillStyle = 'rgba(166, 164, 158, 0.42)';
+      g.fillRect(0, 0, SZ, SZ);
+      const half = SZ / 2;
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+        g.fillStyle = ((i + j) % 2) ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
+        g.fillRect(i * half + 2, j * half + 2, half - 4, half - 4);
+      }
+      g.strokeStyle = 'rgba(54, 52, 48, 0.85)'; g.lineWidth = 4;
+      g.beginPath();
+      for (let k = 0; k <= 2; k++) { const p = k * half; g.moveTo(p, 0); g.lineTo(p, SZ); g.moveTo(0, p); g.lineTo(SZ, p); }
+      g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 2;
+      g.beginPath();
+      for (let k = 0; k <= 2; k++) { const p = k * half + 4; g.moveTo(p, 0); g.lineTo(p, SZ); g.moveTo(0, p); g.lineTo(SZ, p); }
+      g.stroke();
+      for (let n = 0; n < 70; n++) {
+        const x = (n * 97) % SZ, y = (n * 193) % SZ, r = 5 + (n % 7) * 4;
+        g.fillStyle = (n % 2) ? 'rgba(86,82,76,0.05)' : 'rgba(255,255,255,0.04)';
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      }
+      const slabTex = new THREE.CanvasTexture(cv);
+      slabTex.wrapS = slabTex.wrapT = THREE.RepeatWrapping;
+      slabTex.anisotropy = 4;
+      if (THREE.sRGBEncoding !== undefined) slabTex.encoding = THREE.sRGBEncoding;
+      walkMat.map = slabTex;
+      walkMat.needsUpdate = true;
+    }
     R.roadMat = roadMat; R.walkMat = walkMat;
     // 0 red brick, 1 dark brick, 2 NYCHA tan brick, 3 concrete panels, 4 glass
     const wallMats = [pbrMat(pbrs[2]), pbrMat(pbrs[3]), pbrMat(pbrs[4]), pbrMat(pbrs[5]),
@@ -1860,6 +1897,7 @@
     const steelC = rgb(0x70767c), parapetC = rgb(0x9a958a);
     const roadCol = texes[0] ? [0.92, 0.92, 0.92] : rgb(PAL.road);
     const walkCol = texes[1] ? [0.97, 0.95, 0.93] : rgb(PAL.sidewalk);
+    R.walkCol = walkCol;
     const crossProf = [[-0.5, 0.02], [-0.42, 0.06], [0, 0.08], [0.42, 0.06], [0.5, 0.02]];
     const markProf = [[-0.5, 0.0], [0.5, 0.0]];
     const lineY = rgb(0xd2bd62), lineW = rgb(0xdad7cd);
