@@ -1250,22 +1250,34 @@
     Bx(width + 0.28, 0.18, 1.1, bc[0], bottomY - 0.18, bc[1], yaw, conc);
     // side walls (full length) + tiled inner faces
     const u0w = -0.25, u1w = planLen + 1.0;
-    const wl = u1w - u0w;
-    const wallMid = lp((u0w + u1w) / 2, 0);
+    // a side platform's stair lands straight on the platform, and a full-length
+    // wall on the platform side would fence the platform in two: that wall
+    // stops where the flight is still clear above head height, so the bottom
+    // of the stairs opens onto the platform
+    let openSide = 0, openU = 1e9;
+    if (st.kind === 'side') {
+      const botU = planLen + 0.55;
+      const botLat = (mx + dx * botU - st.x) * st.rx + (mz + dz * botU - st.z) * st.rz;
+      const perpLat = rx * st.rx + rz * st.rz;
+      openSide = (perpLat * botLat >= 0) ? -1 : 1;
+      openU = planLen - 3.6;
+    }
     for (const side of [-1, 1]) {
-      const c = lp((u0w + u1w) / 2, side * (halfW + 0.14));
-      Bx(0.28, topY - bottomY + 0.5, wl, c[0], bottomY - 0.35, c[1], yaw, conc);
+      const wallU1 = side === openSide ? Math.min(u1w, openU) : u1w;
+      const wallLen = wallU1 - u0w;
+      const c = lp((u0w + wallU1) / 2, side * (halfW + 0.14));
+      Bx(0.28, topY - bottomY + 0.5, wallLen, c[0], bottomY - 0.35, c[1], yaw, conc);
       // tiled inner wall
       const inv = side * (halfW + 0.005);
-      const a = lp(u0w, inv), b = lp(u1w, inv);
+      const a = lp(u0w, inv), b = lp(wallU1, inv);
       K.T.uvWall(a[0], a[1], b[0], b[1], bottomY - 0.05, topY + 0.02, 2.0, -rx * side, -rz * side, tileC);
       // colliders: the open hole part reaches the railings, the buried part
       // stops below the sidewalk so walking on the street above is free
       const holdLen = 5.55, holdMid = (u0w + 5.3) / 2;
       const ch = lp(holdMid, side * (halfW + 0.14));
       addBoxCol(ch[0], ch[1], dx, dz, 0.15, holdLen / 2, bottomY - 0.3, topY + 1.2, 'stairwall');
-      if (u1w > 5.5) {
-        const umid = (5.3 + u1w) / 2, ulen = u1w - 5.3;
+      if (wallU1 > 5.5) {
+        const umid = (5.3 + wallU1) / 2, ulen = wallU1 - 5.3;
         const cu = lp(umid, side * (halfW + 0.14));
         addBoxCol(cu[0], cu[1], dx, dz, 0.15, ulen / 2, bottomY - 0.3, topY - 0.32, 'stairwall');
       }
