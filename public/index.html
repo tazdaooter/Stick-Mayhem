@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-07" />
+<meta name="sm-build" content="20261225-08" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -24062,8 +24062,7 @@ function dressCharacter(character, look) {
       // neck trim
       const neck = add(d.torsoMesh, new THREE.TorusGeometry(0.09, 0.017, 8, 20), clothMat(C.jerseyTrim), 0, 0.32, 0.004, Math.PI * 0.5);
       neck.scale.set(1.08, 0.98, 1);
-      // armhole trims round the shoulders
-      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.014, 8, 16), clothMat(C.jerseyTrim), 0, 0.015, 0));
+      // armhole trims round the shoulders: removed (they read as floating rings)
       // red side panels down each side
       [-0.136, 0.136].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.5, 0.22), clothMat(C.jerseySide), x, -0.03, 0));
       // hem trim
@@ -24992,7 +24991,6 @@ function dressCharacter(character, look) {
       addDecal(d.torsoMesh, clothMat(C.jordanStripe), stripesB);
       const neck = add(d.torsoMesh, new THREE.TorusGeometry(0.09, 0.018, 8, 20), clothMat(C.jordanRed), 0, 0.32, 0.004, Math.PI * 0.5);
       neck.scale.set(1.08, 0.98, 1);
-      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.014, 8, 16), clothMat(C.jordanRed), 0, 0.015, 0));
       addRing(d.torsoMesh, 0.118, 0.016, clothMat(C.jordanRed), -0.302, 1.04, 0.94);
       // white 23 with a red border, made of strokes that follow the chest
       const zN = (px, py) => torsoFitZ(px, py, 0.023, false);
@@ -25721,7 +25719,6 @@ function dressCharacter(character, look) {
       // and hem trim, dark side panels and a big white 8 on the chest.
       blShell(BL.black, 0.016);
       blCrew(BL.white);
-      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.014, 8, 16), clothMat(BL.white), 0, 0.015, 0));
       blHem(BL.white, -0.302, 0.118, 0.016);
       [-0.136, 0.136].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.5, 0.22), clothMat(BL.black2), x, -0.03, 0));
       const zn = blTZ(0.022);
@@ -26448,7 +26445,6 @@ function dressCharacter(character, look) {
       // neck, armhole and hem trim, purple side panels and a dark 22.
       blShell(CD.yellow, 0.016);
       blCrew(CD.purple);
-      arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.014, 8, 16), clothMat(CD.purple), 0, 0.015, 0));
       blHem(CD.purple, -0.302, 0.118, 0.016);
       [-0.136, 0.136].forEach((x) => add(d.torsoMesh, new THREE.BoxGeometry(0.02, 0.5, 0.22), clothMat(CD.purpleDark), x, -0.03, 0));
       const zn = blTZ(0.022);
@@ -26671,6 +26667,43 @@ function dressCharacter(character, look) {
       add(d.headMesh, new THREE.BoxGeometry(0.036, 0.024, 0.012), clothMat(CD.red), 0, cuffY + 0.01, hatR * Math.sin(1.2) + 0.036);
     }
 
+    // SNEAKER FILL: every low and high sneaker gets a full forefoot body (the
+    // sides between the ankle shaft and the toe), side strips, a tongue proud
+    // of the shaft and visible laces — no sneaker reads hollow or unlaced
+    const SNEAKER_FILL = {
+      sneakers: [C.shoeUpper, C.shoeUpper, C.lace],
+      hightops: [C.court, C.court, C.courtBlack],
+      chunky: [C.chunky, C.chunky, C.sole],
+      courtshoes: [C.courtRed, C.court, C.courtBlack],
+      oblique: [C.obliqueWhite, C.obliqueWhite, C.obliqueGray],
+      jumpred: [BL.red, BL.black, BL.black],
+      jumpwhite: [BL.white, BL.black, BL.black],
+      jumpgrey: [BL.grey, BL.black, BL.white],
+      jump11: [BL.black, BL.black2, BL.black2],
+      jump4: [BL.black, BL.black2, BL.black2],
+      dunkblack: [BL.black, BL.white, BL.white],
+      dunkpanda: [BL.white, BL.white, BL.black],
+      airrun: [BL.black, BL.black2, BL.red],
+      chunkygrey: [BL.grey, BL.dgrey, BL.white],
+      speedknit: [BL.black, BL.black2, BL.black3],
+      bluecourt: [CD.royal, CD.black2, CD.white],
+      purplegum: [CD.purple, CD.cream, CD.white]
+    };
+    if (SNEAKER_FILL[L.shoes]) {
+      const fc = SNEAKER_FILL[L.shoes];
+      legs.forEach((l) => {
+        const side = l === d.leftLeg ? -1 : 1;
+        // the forefoot body: fills the sides from the shaft to the toe
+        add(l.jointPivot, new THREE.BoxGeometry(0.132, 0.1, 0.22), clothMat(fc[0]), 0, -0.478, 0.09);
+        // a side strip on each side of the foot
+        add(l.jointPivot, new THREE.BoxGeometry(0.016, 0.062, 0.17), clothMat(fc[2]), side * 0.074, -0.474, 0.085);
+        // the tongue, standing proud of the shaft
+        add(l.jointPivot, new THREE.BoxGeometry(0.072, 0.14, 0.024), clothMat(fc[1]), 0, -0.35, 0.112, -0.26);
+        // laces across the tongue
+        [-0.305, -0.345, -0.385, -0.425].forEach((ly, i) => add(l.jointPivot, new THREE.BoxGeometry(0.08, 0.012, 0.016), clothMat(fc[2]), 0, ly, 0.126 + i * 0.004));
+      });
+    }
+
     // HAIR: a fitted hair cap model (models/hair/), sat on the head so it
     // wraps it with no gap
     if (L.hair) hairAttach(d.headMesh, L.hair, d);
@@ -26719,10 +26752,9 @@ function dressCharacter(character, look) {
       add(d.torsoMesh, new THREE.CylinderGeometry(0.072, 0.086, 0.055, 14, 1, true), clothMat(topNeckCol), 0, 0.338, 0);
     }
     // armhole trims on the sleeveless tops so the shell meets the bare shoulder
-    if (L.shirt === 'vest' || L.shirt === 'jordanjersey' || L.shirt === 'jerseyblack' || L.shirt === 'puffervest') {
-      const armTrim = L.shirt === 'jordanjersey' ? C.jordanRed
-        : L.shirt === 'jerseyblack' ? BL.white
-          : (L.shirt === 'puffervest' ? BL.black2 : C.vestTrim);
+    // (the jerseys had their shoulder rings taken off — only the vests keep one)
+    if (L.shirt === 'vest' || L.shirt === 'puffervest') {
+      const armTrim = L.shirt === 'puffervest' ? BL.black2 : C.vestTrim;
       arms.forEach((a) => add(a.rootPivot, new THREE.TorusGeometry(S.armRadius + 0.03, 0.016, 8, 16), clothMat(armTrim), 0, 0.01, 0));
     }
     // long sleeves: an under-cuff inside the sleeve end so no bare wrist shows
