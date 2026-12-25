@@ -1845,7 +1845,7 @@
     hillGeo.setIndex(new THREE.BufferAttribute(hb.i.take(), 1));
     hillGeo.computeVertexNormals();
     hillGeo.computeBoundingSphere();
-    addTiled(root, hillGeo, groundMat, 'nyc-hills', 300, 150);
+    addTiled(root, hillGeo, groundMat, 'nyc-hills', 300, 220);
 
     // streets: smooth ribbons (bridges lift over the river). Roads, sidewalks
     // and the painted markings are separate meshes, each with the right surface
@@ -2077,10 +2077,10 @@
         }
       }
     });
-    addTiled(root, sbWalk.geo(), walkMat, 'nyc-sidewalks', 300, 150);
-    addTiled(root, sbRoad.geo(), roadMat, 'nyc-roads', 300, 150);
+    addTiled(root, sbWalk.geo(), walkMat, 'nyc-sidewalks', 300, 220);
+    addTiled(root, sbRoad.geo(), roadMat, 'nyc-roads', 300, 220);
     // the land and the bridge sides (both clay) are one tiled layer
-    addTiled(root, lb.geo(), clayMat, 'nyc-land', 300, 150);
+    addTiled(root, lb.geo(), clayMat, 'nyc-land', 300, 220);
 
     // every bridge span is already pushed above, on the very same subdivided
     // vertices the street ribbon lifts its deck hump on
@@ -2447,9 +2447,9 @@
     // the brick walls and roofs are one draw per tile: 600 m tiles keep them in
     // the same few draws for the whole block she stands on and beside her
     for (let f = 0; f < 5; f++) {
-      addTiled(root, gbList[f].geo(), wallMats[f], 'nyc-buildings-' + f, 600, 150);
+      addTiled(root, gbList[f].geo(), wallMats[f], 'nyc-buildings-' + f, 600, 220);
     }
-    addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 600, 150);
+    addTiled(root, gbRoof.geo(), roofMat, 'nyc-roofs', 600, 220);
     addTiled(root, signB.geo(), signMat, 'nyc-shop-signs', 300);
     if (doorFaceB.v > 0) {
       addTiled(root, doorFaceB.geo(), R.doorMat || clayMat, 'nyc-door-faces', 300);
@@ -2942,7 +2942,7 @@
       }
     }
     // the road paint, the real doors and the street life, one tiled clay layer
-    addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300, 120);
+    addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300, 200);
     // real street furniture models (the CC0 Poly Haven sets already in the
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
@@ -4851,7 +4851,7 @@
       if (g.metal !== undefined) mat.metalness = g.metal;
       mat.fog = true;
       if (mat.map) mat.map.anisotropy = 2;
-      addChunkedMesh(root, geo, mat, name, added, 120);
+      addChunkedMesh(root, geo, mat, name, added, 180);
     });
     return added;
   }
