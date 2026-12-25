@@ -3413,6 +3413,9 @@
           if (Math.abs(cx) < hwS + 0.25 && Math.abs(cz - spz) < hdS + 0.25) return false;
           for (let i = 0; i < cols.length; i++) {
             const c = cols[i];
+            // the room's own wall colliders are thin lines on the wall planes
+            // and the basin hangs on those walls: they never block it
+            if (Math.abs(c.hd) <= 0.1 && (c.z >= D - T - 0.01 || c.z <= T + 0.01 || Math.abs(c.x) >= halfW - 0.01)) continue;
             if (Math.abs(cx - c.x) < hwS + Math.abs(c.hw) + 0.02 &&
                 Math.abs(cz - c.z) < hdS + Math.abs(c.hd) + 0.02) return false;
           }
