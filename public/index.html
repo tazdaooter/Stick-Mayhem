@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-24" />
+<meta name="sm-build" content="20261225-25" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -2101,7 +2101,7 @@
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=135"></script>
 <script src="rp-world.js?v=3"></script>
-<script src="rp-inventory.js?v=30"></script>
+<script src="rp-inventory.js?v=31"></script>
 <script src="rp-shops.js?v=5"></script>
 <script src="rp-phone.js?v=19"></script>
 <script src="rp-cars.js?v=10"></script>
@@ -28488,10 +28488,15 @@ window.addEventListener('keydown', (e) => {
   }
   if (code === 'KeyC') triggerCrouchOrSlide();
   if ((code === 'KeyG' || code === 'ShiftRight') && !wasDown) startGrappleHold();
-  if (code === 'KeyQ') swapWeapon();
-  if (code === 'Digit1') cycleEquippedLoadoutSlot('primary');
-  if (code === 'Digit2') cycleEquippedLoadoutSlot('secondary');
-  if (code === 'Digit3') cycleEquippedLoadoutSlot('melee');
+  // Role Play's inventory owns the holster keys (1-5 pick a hotbar slot, Q
+  // holsters / redraws the last gun), so the arena swap keys stay out of it
+  const rpHotKeys = state.activeMode === 'role-play' && window.RPInv && RPInv.drawSlot;
+  if (!rpHotKeys) {
+    if (code === 'KeyQ') swapWeapon();
+    if (code === 'Digit1') cycleEquippedLoadoutSlot('primary');
+    if (code === 'Digit2') cycleEquippedLoadoutSlot('secondary');
+    if (code === 'Digit3') cycleEquippedLoadoutSlot('melee');
+  }
   if (code === 'KeyR' && !wasDown) startReload();
   if (code === 'KeyX' && !wasDown) throwGrenade();
   // the INSPECT button on the keyboard too

@@ -144,12 +144,13 @@
   }
   function addTo(slots, it, from) {
     const def = itemDef(it);
+    const max = Math.max(1, def.stack || 1);
     // stack first (same id, same gun/style, room in the stack)
-    if ((def.stack || 1) > 1) {
+    if (max > 1) {
       for (let i = 0; i < slots.length; i++) {
         const s = slots[i];
         if (!s || !sameStack(s, it)) continue;
-        const room = (def.stack || 1) - (s.count || 1);
+        const room = max - (s.count || 1);
         if (room <= 0) continue;
         const put = Math.min(room, it.count || 1);
         s.count = (s.count || 1) + put;
@@ -157,9 +158,19 @@
         if ((it.count || 0) <= 0) return true;
       }
     }
-    const at = firstEmpty(slots, from);
-    if (at < 0) return false;
-    slots[at] = { ...it };
+    // the rest goes into empty slots, split to the stack size: a box of 25
+    // waters fills two full stacks and a part stack, never a stack over the cap
+    let need = Math.ceil((it.count || 1) / max);
+    let free = 0;
+    for (let i = 0; i < slots.length; i++) if (!slots[i]) free++;
+    if (free < need) return false;
+    while ((it.count || 0) > 0) {
+      const at = firstEmpty(slots, from);
+      if (at < 0) break;
+      const put = Math.min(max, it.count || 1);
+      slots[at] = { ...it, count: put };
+      it.count = (it.count || 1) - put;
+    }
     return true;
   }
   function countOf(slots, it) {
