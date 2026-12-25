@@ -1970,10 +1970,12 @@
       if (window.RP_LIFE && window.RP_LIFE.onRolePlayStart) { try { RP_LIFE.onRolePlayStart(saved || {}); } catch (_) {} }
       if (window.RPCars && window.RPCars.onRolePlayStart) { try { RPCars.onRolePlayStart(saved || {}); } catch (_) {} }
       if (window.RP_PHONE && window.RP_PHONE.onRolePlayStart) { try { RP_PHONE.onRolePlayStart(saved || {}); } catch (_) {} }
+      if (window.RPPolice && window.RPPolice.onSaved) { try { RPPolice.onSaved(saved || {}); } catch (_) {} }
     },
     // save snapshot for the server (sent as the room's "rp" message)
     snapshot() {
       const s = { money: RP.money, inv: [], hot: RP.hot, bank: RP.bank, hunger: RP.hunger, thirst: RP.thirst };
+      try { s.job = (window.RPPolice && RPPolice.P) ? (RPPolice.P.job || '') : ''; } catch (_) {}
       for (let i = 0; i < SLOTS; i++) {
         const it = RP.inv[i];
         s.inv.push(it ? { uid: it.uid, id: it.id, gun: it.gun, attach: it.attach, style: it.style, count: it.count, ammo: it.ammo } : null);

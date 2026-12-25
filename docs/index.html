@@ -2101,12 +2101,12 @@
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=128"></script>
 <script src="rp-world.js?v=3"></script>
-<script src="rp-inventory.js?v=28"></script>
+<script src="rp-inventory.js?v=29"></script>
 <script src="rp-shops.js?v=5"></script>
 <script src="rp-phone.js?v=19"></script>
 <script src="rp-cars.js?v=10"></script>
 <script src="rp-life.js?v=6"></script>
-<script src="rp-police.js?v=6"></script>
+<script src="rp-police.js?v=7"></script>
 <script src="rp-subway.js?v=30"></script>
 <script>
 
@@ -9027,6 +9027,8 @@ function applyGtaModeBody(d, dt) {
   // her own blunt (Role Play): her left hand holds it while the rest of her
   // body keeps doing its own thing (walk, run, jump, aim, fire)
   if (window.RP_SMOKE && RP_SMOKE.pose) RP_SMOKE.pose(d, dt);
+  // Role Play: cuffed players hold both hands behind their back in cuffs
+  if (window.RPPolice && RPPolice.pose) RPPolice.pose(d, dt);
 
   syncSkinnedCharacter(d);
 }

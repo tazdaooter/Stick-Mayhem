@@ -580,6 +580,82 @@
     }
   }
 
+  // ---- the cuffed look: both hands held behind the back in steel cuffs ------
+  // Called from inside the body driver (right after the arms are posed and
+  // before the skinned body is synced), for her and for every online player.
+  function isCuffedChar(d) {
+    if (!d) return false;
+    const isMe = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
+    if (isMe) return !!P.cuffed;
+    const id = d && d.netId ? String(d.netId) : '';
+    if (!id) return false;
+    const c = P.cuffedMap[id];
+    if (!c) return false;
+    if (Date.now() > c.until) { delete P.cuffedMap[id]; return false; }
+    return true;
+  }
+  function ensureCuffsMesh(d) {
+    if (d.rpCuffs) return d.rpCuffs;
+    if (typeof THREE === 'undefined') return null;
+    const root = (d.bodyRig && d.bodyRig.parent) ? d.bodyRig.parent : null;
+    if (!root) return null;
+    const g = new THREE.Group();
+    const mat = new THREE.MeshLambertMaterial({ color: 0xc2cad3 });
+    const dark = new THREE.MeshLambertMaterial({ color: 0x6c757e });
+    const ringGeo = new THREE.TorusGeometry(0.052, 0.011, 6, 12);
+    const r1 = new THREE.Mesh(ringGeo, mat), r2 = new THREE.Mesh(ringGeo, mat);
+    r1.rotation.x = Math.PI / 2; r2.rotation.x = Math.PI / 2;
+    r1.position.set(-0.065, 0, 0); r2.position.set(0.065, 0, 0);
+    const link = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.016, 0.016), dark);
+    /* the short chain link between the two cuffs */
+    g.add(r1); g.add(r2); g.add(link);
+    g.position.set(0, 1.0, -0.15);
+    g.visible = false;
+    root.add(g);
+    d.rpCuffs = g;
+    return g;
+  }
+  function pose(d, dt) {
+    if (!d || typeof THREE === 'undefined') return;
+    if (!d.leftArm || !d.rightArm || !d.leftArm.rootPivot || !d.rightArm.rootPivot) return;
+    const on = isCuffedChar(d);
+    const rate = 1 - Math.exp(-12 * (dt || 0.016));
+    d.rpCuffW = THREE.MathUtils.clamp((d.rpCuffW || 0) + (on ? 1 : -1) * rate, 0, 1);
+    const w = d.rpCuffW;
+    const cuffs = ensureCuffsMesh(d);
+    if (cuffs) cuffs.visible = w > 0.3;
+    if (w <= 0.002) return;
+    // each arm: shoulder swung back and turned in, elbow folded so the fists
+    // meet behind the lower back where the cuffs sit
+    const arms = [
+      { a: d.rightArm, side: 1 },
+      { a: d.leftArm, side: -1 }
+    ];
+    for (let i = 0; i < arms.length; i++) {
+      const a = arms[i].a, side = arms[i].side;
+      if (!a.rootPivot || !a.jointPivot) continue;
+      a.rootPivot.rotation.x = THREE.MathUtils.lerp(a.rootPivot.rotation.x, 0.62, w);
+      a.rootPivot.rotation.y = THREE.MathUtils.lerp(a.rootPivot.rotation.y, -side * 0.18, w);
+      a.rootPivot.rotation.z = THREE.MathUtils.lerp(a.rootPivot.rotation.z, -side * 0.42, w);
+      a.jointPivot.rotation.x = THREE.MathUtils.lerp(a.jointPivot.rotation.x, -1.62, w);
+      a.jointPivot.rotation.y = THREE.MathUtils.lerp(a.jointPivot.rotation.y, side * 0.35, w);
+      a.jointPivot.rotation.z = THREE.MathUtils.lerp(a.jointPivot.rotation.z, 0, w);
+    }
+  }
+
+  // ---- saved state: the on-shift job comes back with the player on rejoin ---
+  function onSaved(saved) {
+    const j = (saved && typeof saved.job === 'string') ? saved.job : '';
+    const job = (j === 'police' || j === 'dispatch') ? j : '';
+    if (job === P.job) return;
+    P.job = job;
+    if (job) {
+      P.nextPay = Date.now() + 300000;
+      toast(job === 'police' ? 'BACK ON SHIFT · POLICE' : 'BACK ON SHIFT · DISPATCH');
+    }
+    if (P.panel) renderPanel();
+  }
+
   // ---- frame: called every frame from animate() ------------------------------
   function frame() {
     if (typeof NYCRolePlay === 'undefined' || !NYCRolePlay.active()) return;
@@ -608,6 +684,10 @@
         sPay();
       }
     }
+    // a cuffed player can't use anything: no firing while the cuffs are on
+    if (P.cuffed) {
+      try { if (typeof state !== 'undefined' && state && state.isFiring && typeof stopFiringInput === 'function') stopFiringInput(); } catch (_) {}
+    }
     if (window.RPWorld && RPWorld.on) {
       if (!P.worldHooked) {
         P.worldHooked = true;
@@ -632,10 +712,11 @@
               else delete P.cuffedMap[d.id];
             }
           });
+          RPWorld.on('rp-apply', function (d) { if (d && typeof d.job === 'string') onSaved({ job: d.job }); });
         } catch (_) {}
       }
     }
   }
 
-  window.RPPolice = { makeKit: makeKit, frame: frame, P: P, openDesk: openDesk, startJob: startJob };
+  window.RPPolice = { makeKit: makeKit, frame: frame, P: P, openDesk: openDesk, startJob: startJob, onSaved: onSaved, pose: pose };
 })();

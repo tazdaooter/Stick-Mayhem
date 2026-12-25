@@ -292,7 +292,7 @@ class RpWorld {
     const p = this.player(key);
     this.sendKey(key, "rp-apply", {
       money: p.money, bank: p.bank, inv: p.inv, pack: p.pack, stash: p.stash,
-      hot: p.hot | 0, jobCount: p.jobCount | 0
+      hot: p.hot | 0, jobCount: p.jobCount | 0, job: p.job || ""
     });
   }
 
@@ -307,6 +307,7 @@ class RpWorld {
     if (Array.isArray(data.stash)) p.stash = data.stash.slice(0, STASH).map(cleanItem);
     if (typeof data.name === "string" && data.name) p.rpName = cleanStr(data.name, 20);
     if (typeof data.jobCount === "number" && isFinite(data.jobCount)) p.jobCount = Math.max(p.jobCount | 0, data.jobCount | 0);
+    if (typeof data.job === "string") p.job = (data.job === "police" || data.job === "dispatch") ? data.job : "";
     if (Array.isArray(data.spots)) {
       // real door coordinates the client knows (job destinations, shops)
       const list = [];
@@ -330,6 +331,37 @@ class RpWorld {
     if (msg.t === "sig") { this.relaySig(client, d); return; }
     if (msg.t === "live") { this.relayLive(client, d); return; }
     if (msg.t === "smoke") { this.relaySmoke(client, d); return; }
+    if (msg.t === "police-shot") {
+      // a shot went off: every other client's radio / dispatch alert hears it
+      this.broadcast("police-shot", {
+        from: client.sessionId,
+        x: clampNum(Math.round(+d.x || 0), -5000, 5000),
+        z: clampNum(Math.round(+d.z || 0), -5000, 5000),
+        st: cleanStr(d.st, 28)
+      }, { except: client });
+      return;
+    }
+    if (msg.t === "police-cuff") {
+      // handcuffs: the cuffed player is told directly, the rest of the room
+      // sees the cuffed state change too
+      const out = {
+        from: client.sessionId,
+        id: cleanStr(d.id, 40),
+        cuff: d.cuff ? 1 : 0,
+        by: cleanStr(d.by, 16) || "POLICE",
+        until: clampNum(Math.round(+d.until || 0), 0, 9e12)
+      };
+      const tgt = (this.room.clients || []).find((c) => c.sessionId === out.id);
+      if (tgt) this.send(tgt, "police-cuff", out);
+      this.broadcast("police-cuff", out, { except: client });
+      return;
+    }
+    if (msg.t === "police-gsr") {
+      this.broadcast("police-gsr", {
+        from: client.sessionId, id: cleanStr(d.id, 40), pos: d.pos ? 1 : 0
+      }, { except: client });
+      return;
+    }
     if (!key) return;
     switch (msg.t) {
       case "box-open": this.boxOpen(client, key, d); break;
@@ -356,6 +388,13 @@ class RpWorld {
       case "dm": this.dm(client, key, d); break;
       case "car": this.car(client, key, d); break;
       case "life": this.life(client, key, d); break;
+      case "police-job": {
+        // on-shift job saved with the player so a rejoin puts them back on shift
+        const p = this.player(key);
+        p.job = (d.job === "police" || d.job === "dispatch") ? d.job : "";
+        worldDirty = true;
+        break;
+      }
       default: break;
     }
   }
