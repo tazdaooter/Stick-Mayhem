@@ -1267,8 +1267,8 @@
       const wallLen = wallU1 - u0w;
       const c = lp((u0w + wallU1) / 2, side * (halfW + 0.14));
       Bx(0.28, topY - bottomY + 0.5, wallLen, c[0], bottomY - 0.35, c[1], yaw, conc);
-      // tiled inner wall
-      const inv = side * (halfW + 0.005);
+      // tiled inner wall, 2 cm proud of the wall box so the two never z-fight
+      const inv = side * (halfW - 0.02);
       const a = lp(u0w, inv), b = lp(wallU1, inv);
       K.T.uvWall(a[0], a[1], b[0], b[1], bottomY - 0.05, topY + 0.02, 2.0, -rx * side, -rz * side, tileC);
       // colliders: the open hole part reaches the railings, the buried part
@@ -1573,15 +1573,15 @@
     const p1 = W(st, latC - width / 2, -alongLen / 2), p2 = W(st, latC + width / 2, -alongLen / 2);
     const p3 = W(st, latC + width / 2, alongLen / 2), p4 = W(st, latC - width / 2, alongLen / 2);
     hQuad(K.T, [
-      [p1.x, platY + 0.007, p1.z], [p2.x, platY + 0.007, p2.z],
-      [p3.x, platY + 0.007, p3.z], [p4.x, platY + 0.007, p4.z]
+      [p1.x, platY + 0.02, p1.z], [p2.x, platY + 0.02, p2.z],
+      [p3.x, platY + 0.02, p3.z], [p4.x, platY + 0.02, p4.z]
     ], tileColor || [1, 1, 1], 1.5);
     // safety yellow tactile edge strips and edge safety data
     for (let i = 0; i < edgeLats.length; i++) {
       const el = edgeLats[i];
       const inward = el.lat - latC >= 0 ? -1 : 1;
       const ep = W(st, el.lat + inward * 0.24, 0);
-      Bx(0.46, 0.03, alongLen - 0.4, ep.x, platY + 0.008, ep.z, yaw, col(0xd9aa2c));
+      Bx(0.46, 0.03, alongLen - 0.4, ep.x, platY + 0.02, ep.z, yaw, col(0xd9aa2c));
       {
         // the edge safety line sits a little past the kerb of the deck, so the
         // whole platform is free to walk on and only stepping off it is stopped
@@ -1609,8 +1609,8 @@
       const a = runs[i][0], b = runs[i][1], mid = (a + b) / 2, len = b - a;
       const c = W(st, side * (lat + 0.16), mid);
       Bx(0.32, y1 - y0, len, c.x, y0, c.z, yaw, col(0x7d7a73));
-      // tiled inner face
-      const a1 = W(st, side * lat, a), b1 = W(st, side * lat, b);
+      // tiled inner face, 2 cm proud of the wall so the two never z-fight
+      const a1 = W(st, side * (lat - 0.02), a), b1 = W(st, side * (lat - 0.02), b);
       K.T.uvWall(a1.x, a1.z, b1.x, b1.z, y0 + 0.25, tileTopY, 2.0,
         -st.rx * side, -st.rz * side, [1, 1, 1]);
       addBoxCol(c.x, c.z, st.fx, st.fz, 0.16, len / 2, y0 - 0.2, y1 + 1.2, 'stwall');
@@ -1933,15 +1933,15 @@
       addFloor(c.x, c.z, st.fx, st.fz, wid / 2 - 0.02, len / 2 - 0.02, platU, 'platform');
       Bx(wid, 0.36, len, c.x, platU - 0.36, c.z, yaw, col(0x77736b));
       const p1 = W(st, v0, u0), p2 = W(st, v1, u0), p3 = W(st, v1, u1), p4 = W(st, v0, u1);
-      hQuad(K.T, [[p1.x, platU + 0.007, p1.z], [p2.x, platU + 0.007, p2.z],
-        [p3.x, platU + 0.007, p3.z], [p4.x, platU + 0.007, p4.z]], [1, 1, 1], 1.5);
+      hQuad(K.T, [[p1.x, platU + 0.02, p1.z], [p2.x, platU + 0.02, p2.z],
+        [p3.x, platU + 0.02, p3.z], [p4.x, platU + 0.02, p4.z]], [1, 1, 1], 1.5);
       if (edge0) {
         const ep = W(st, -1.8 + 0.24, uC);
-        Bx(0.46, 0.03, len - 0.1, ep.x, platU + 0.008, ep.z, yaw, col(0xd9aa2c));
+        Bx(0.46, 0.03, len - 0.1, ep.x, platU + 0.02, ep.z, yaw, col(0xd9aa2c));
       }
       if (edge1) {
         const ep = W(st, 1.8 - 0.24, uC);
-        Bx(0.46, 0.03, len - 0.1, ep.x, platU + 0.008, ep.z, yaw, col(0xd9aa2c));
+        Bx(0.46, 0.03, len - 0.1, ep.x, platU + 0.02, ep.z, yaw, col(0xd9aa2c));
       }
     }
     upPiece(-st.platLen / 2, hu0, -1.8, 1.8, true, true);
@@ -2430,8 +2430,8 @@
           const wc = { x: pc.S.x + pc.dir.x * am + pc.perp.x * lat, z: pc.S.z + pc.dir.z * am + pc.perp.z * lat };
           Bx(0.22, (pc.cY - mezzY) + 0.4, b - a, wc.x, mezzY - 0.2, wc.z, pc.yaw, col(0x8d8a82));
           addBoxCol(wc.x, wc.z, pc.dir.x, pc.dir.z, 0.12, (b - a) / 2, mezzY - 0.2, pc.cY + 0.12, 'corridorwall');
-          const i0 = { x: pc.S.x + pc.dir.x * a + pc.perp.x * side * 1.3, z: pc.S.z + pc.dir.z * a + pc.perp.z * side * 1.3 };
-          const i1 = { x: pc.S.x + pc.dir.x * b + pc.perp.x * side * 1.3, z: pc.S.z + pc.dir.z * b + pc.perp.z * side * 1.3 };
+          const i0 = { x: pc.S.x + pc.dir.x * a + pc.perp.x * side * 1.27, z: pc.S.z + pc.dir.z * a + pc.perp.z * side * 1.27 };
+          const i1 = { x: pc.S.x + pc.dir.x * b + pc.perp.x * side * 1.27, z: pc.S.z + pc.dir.z * b + pc.perp.z * side * 1.27 };
           K.T.uvWall(i0.x, i0.z, i1.x, i1.z, mezzY, pc.cY, 2.0, -pc.perp.x * side, -pc.perp.z * side, [1, 1, 1]);
         };
         for (let s = 0; s < pc.len - 0.01; s += step) {
@@ -2480,8 +2480,8 @@
           const p2 = { x: px - st.fx * cell / 2 + st.rx * cell / 2, z: pz - st.fz * cell / 2 + st.rz * cell / 2 };
           const p3 = { x: px + st.fx * cell / 2 + st.rx * cell / 2, z: pz + st.fz * cell / 2 + st.rz * cell / 2 };
           const p4 = { x: px + st.fx * cell / 2 - st.rx * cell / 2, z: pz + st.fz * cell / 2 - st.rz * cell / 2 };
-          hQuad(K.T, [[p1.x, mezzY + 0.006, p1.z], [p2.x, mezzY + 0.006, p2.z],
-            [p3.x, mezzY + 0.006, p3.z], [p4.x, mezzY + 0.006, p4.z]], [1, 1, 1], 1.5);
+          hQuad(K.T, [[p1.x, mezzY + 0.02, p1.z], [p2.x, mezzY + 0.02, p2.z],
+            [p3.x, mezzY + 0.02, p3.z], [p4.x, mezzY + 0.02, p4.z]], [1, 1, 1], 1.5);
         }
         if (!skipC) {
           Bx(cell, 0.16, cell, px, ceilY, pz, yaw, col(0xbdb8aa));
@@ -2516,8 +2516,9 @@
         const wx = hc.x + st.fx * mid + st.rx * side * (halfW + 0.15);
         const wz = hc.z + st.fz * mid + st.rz * side * (halfW + 0.15);
         Bx(0.3, mh + 0.3, wlen, wx, mezzY - 0.3, wz, yaw, col(0x77736b));
-        const pa = { x: hc.x + st.fx * a + st.rx * side * halfW, z: hc.z + st.fz * a + st.rz * side * halfW };
-        const pb = { x: hc.x + st.fx * b + st.rx * side * halfW, z: hc.z + st.fz * b + st.rz * side * halfW };
+        // tile face 2 cm proud of the wall box so the two never z-fight
+        const pa = { x: hc.x + st.fx * a + st.rx * side * (halfW - 0.02), z: hc.z + st.fz * a + st.rz * side * (halfW - 0.02) };
+        const pb = { x: hc.x + st.fx * b + st.rx * side * (halfW - 0.02), z: hc.z + st.fz * b + st.rz * side * (halfW - 0.02) };
         K.T.uvWall(pa.x, pa.z, pb.x, pb.z, mezzY, ceilY, 2.0, -st.rx * side, -st.rz * side, [1, 1, 1]);
         addBoxCol(wx, wz, st.fx, st.fz, 0.15, wlen / 2, mezzY - 0.2, ceilY + 0.12, 'mezzwall');
       }
@@ -2648,7 +2649,8 @@
     for (const side of [-1, 1]) {
       const c = lp((u0w + u1w) / 2, side * (halfW + 0.11));
       Bx(0.22, topY - botY + 0.5, wl, c[0], botY - 0.3, c[1], yaw, conc);
-      const inv = side * (halfW + 0.005);
+      // tile face 2 cm proud of the wall box so the two never z-fight
+      const inv = side * (halfW - 0.02);
       const a = lp(u0w, inv), b = lp(u1w, inv);
       K.T.uvWall(a[0], a[1], b[0], b[1], botY - 0.05, topY + 0.02, 2.0, -rx * side, -rz * side, [1, 1, 1]);
       addBoxCol(c[0], c[1], dx, dz, 0.12, wl / 2, botY - 0.2, topY + 1.1, 'core');
@@ -2699,10 +2701,14 @@
         const b0 = edge(b, yB0, side), b1 = edge(b, yB1, side);
         const nx = -a.rx * side, nz = -a.rz * side;
         tQuadV(K.B, [a0, b0, b1, a1], [nx, 0, nz], wallC);
-        // tiled dado along the lower 1.7 m
+        // tiled dado along the lower 1.7 m, 3 cm proud of the wall face
         const dY0 = yA0 + 0.55, dY1 = yA0 + 2.1;
-        const e0 = edge(a, dY0, side), e1 = edge(a, dY1, side);
-        const f0 = edge(b, dY0, side), f1 = edge(b, dY1, side);
+        const edgeIn = function (p, y, sd) {
+          const wd = p.halfW - 0.03;
+          return [p.x + p.rx * wd * sd, y, p.z + p.rz * wd * sd];
+        };
+        const e0 = edgeIn(a, dY0, side), e1 = edgeIn(a, dY1, side);
+        const f0 = edgeIn(b, dY0, side), f1 = edgeIn(b, dY1, side);
         K.T.uvWall(e0[0], e0[2], f0[0], f0[2], dY0, dY1, 2.0, nx, nz, [0.86, 0.86, 0.82]);
         K.T.uvWall(f0[0], f0[2], e0[0], e0[2], dY1, Math.max(dY1 + 0.1, dY0 + 2.1), 2.0, nx, nz, [0.86, 0.86, 0.82]);
       }
