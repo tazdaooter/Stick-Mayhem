@@ -18,7 +18,8 @@
     picked: false, bld: null, traps: [], job: '', nextPay: 0,
     deskFor: null, panel: null, shotHook: false, lastShot: 0, lastRadio: 0,
     residueAt: 0, residueMap: {}, ownHook: false, botShotHook: false,
-    hydRef: null, hydrants: null, dyn: null, dynAdded: false
+    hydRef: null, hydrants: null, dyn: null, dynAdded: false,
+    cuffed: null, cuffedMap: {}, badge: 'POLICE'
   };
   window.RPPolice = P;
 
@@ -471,10 +472,109 @@
       const ents = otherEntities();
       for (let i = 0; i < ents.length; i++) {
         const g = ents[i];
-        consider(g.position.x, g.position.z, 2.8, 'GSR TEST', (function (ent) { return function () { gsrTest(ent); }; })(g));
+        const cuffedNow = isEntityCuffed(g);
+        consider(g.position.x, g.position.z, 2.8, cuffedNow ? 'UNCUFF' : 'GSR TEST & CUFF', (function (ent) { return function () { arrestEntity(ent); }; })(g));
       }
     }
+    // on police shift, cuffing takes the prompt over the GSR test on a suspect
     if (open) { dyn.x = bx; dyn.z = bz; dyn.label = label; dyn.open = open; }
+  }
+
+  // ---- arrest: handcuffs at any time for an on-shift officer -----------------
+  // On police shift, standing by another player, ENTER cuffs them (a second
+  // press uncuffs). The cuffed player is told over the room channel, sees a
+  // CUFFED bar, cannot draw or fire a gun, and breaks free on their own after
+  // 45 s if the officer walks off. Works on bots too.
+  const CUFF_MS = 45000;
+  function sessionIdNow() {
+    try { return (typeof SMNet !== 'undefined' && SMNet && SMNet.sessionId) ? SMNet.sessionId : ''; } catch (_) { return ''; }
+  }
+  function cuffBar(on, text) {
+    let el = document.getElementById('rp-cuffed-bar');
+    if (!on) { if (el) el.style.display = 'none'; return; }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'rp-cuffed-bar';
+      el.style.cssText = 'position:fixed;left:50%;top:calc(44px + env(safe-area-inset-top));transform:translateX(-50%);z-index:150;background:rgba(20,22,28,0.92);color:#f4e24e;border:1px solid rgba(244,226,78,0.5);border-radius:8px;padding:6px 12px;font:800 11px system-ui,sans-serif;letter-spacing:1px;pointer-events:none;';
+      document.body.appendChild(el);
+    }
+    el.style.display = 'block';
+    el.textContent = text || 'CUFFED · HANDS BEHIND YOUR BACK';
+  }
+  function cuffSound() { tone(2100, 0.035, 'square', 0.05); tone(1700, 0.05, 'square', 0.04, 0.06); }
+  function refreshCuff() {
+    if (P.cuffed && Date.now() > P.cuffed.until) {
+      P.cuffed = null;
+      cuffBar(false);
+      toast('CUFFS OFF');
+    }
+  }
+  function applyCuff(cuff, by, until) {
+    if (cuff) {
+      P.cuffed = { by: by || 'POLICE', until: until || (Date.now() + CUFF_MS) };
+      cuffBar(true, 'CUFFED BY ' + P.cuffed.by + ' · HANDS BEHIND YOUR BACK');
+      cuffSound();
+    } else {
+      P.cuffed = null;
+      cuffBar(false);
+      toast('CUFFS OFF');
+      cuffSound();
+    }
+  }
+  function isEntityCuffed(ent) {
+    let id = '';
+    try { id = ent && ent.userData ? (ent.userData.netId || '') : ''; } catch (_) {}
+    if (!id) return false;
+    const c = P.cuffedMap[id];
+    if (!c) return false;
+    if (Date.now() > c.until) { delete P.cuffedMap[id]; return false; }
+    return true;
+  }
+  function arrestEntity(ent) {
+    let id = '', name = 'PLAYER';
+    try {
+      id = ent && ent.userData ? (ent.userData.netId || '') : '';
+      if (ent && ent.userData && ent.userData.name) name = String(ent.userData.name);
+    } catch (_) {}
+    if (!id) return;
+    if (isEntityCuffed(ent)) {
+      delete P.cuffedMap[id];
+      toast('UNCUFFED · ' + name);
+      cuffSound();
+      if (window.RPWorld && RPWorld.send) { try { RPWorld.send('police-cuff', { id: id, cuff: false }); } catch (_) {} }
+      return;
+    }
+    const pos = residueOn(id);
+    const until = Date.now() + CUFF_MS;
+    P.cuffedMap[id] = { until: until };
+    toast('GSR ' + (pos ? 'POSITIVE' : 'NEGATIVE') + ' · CUFFED ' + name);
+    if (pos) { tone(1320, 0.09, 'square', 0.05); tone(880, 0.09, 'square', 0.045, 0.1); }
+    cuffSound();
+    if (window.RPWorld && RPWorld.send) {
+      try { RPWorld.send('police-cuff', { id: id, cuff: true, by: (P.badge || 'POLICE'), until: until }); } catch (_) {}
+    }
+  }
+  function cuffEntity(ent) {
+    let id = '', name = 'PLAYER';
+    try {
+      id = ent && ent.userData ? (ent.userData.netId || '') : '';
+      if (ent && ent.userData && ent.userData.name) name = String(ent.userData.name);
+    } catch (_) {}
+    if (!id) return;
+    if (isEntityCuffed(ent)) {
+      delete P.cuffedMap[id];
+      toast('UNCUFFED · ' + name);
+      cuffSound();
+      if (window.RPWorld && RPWorld.send) { try { RPWorld.send('police-cuff', { id: id, cuff: false }); } catch (_) {} }
+      return;
+    }
+    const until = Date.now() + CUFF_MS;
+    P.cuffedMap[id] = { until: until };
+    toast('CUFFED & ARRESTED · ' + name);
+    cuffSound();
+    if (window.RPWorld && RPWorld.send) {
+      try { RPWorld.send('police-cuff', { id: id, cuff: true, by: (P.badge || 'POLICE'), until: until }); } catch (_) {}
+    }
   }
 
   // ---- frame: called every frame from animate() ------------------------------
@@ -483,6 +583,7 @@
     hookShots();
     hookOwnShots();
     pick();
+    refreshCuff();
     updateDynamicTarget();
     const R = NYCRolePlay.state;
     const I = R && R.interior;
@@ -520,6 +621,15 @@
               toast('RADIO · SHOTS FIRED · ' + (d.st || 'UNKNOWN STREET'));
             }
             sRadio();
+          });
+          RPWorld.on('police-cuff', function (d) {
+            if (!d) return;
+            if (d.id && d.id === sessionIdNow()) {
+              applyCuff(!!d.cuff, d.by, d.until);
+            } else if (d.id) {
+              if (d.cuff) P.cuffedMap[d.id] = { until: d.until || (Date.now() + CUFF_MS) };
+              else delete P.cuffedMap[d.id];
+            }
           });
         } catch (_) {}
       }
