@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-09" />
+<meta name="sm-build" content="20261225-10" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -26667,18 +26667,17 @@ function dressCharacter(character, look) {
       add(d.headMesh, new THREE.BoxGeometry(0.036, 0.024, 0.012), clothMat(CD.red), 0, cuffY + 0.01, hatR * Math.sin(1.2) + 0.036);
     }
 
-    // BACKPACK STRAP PATH: every backpack's shoulder straps are completed over
-    // the shoulder — from the top of the chest strap, over the collarbone and
-    // down to the pack at the back — so the strap wraps the shoulder instead of
-    // breaking off with a gap on the front and the back
+    // BACKPACK STRAP PATH: the bookbags' shoulder straps are completed like a
+    // real backpack's — over the shoulder from the chest strap, and round under
+    // the arm to the pack's bottom (the other bags keep their own straps)
     const BACK_STRAP = {
       schoolpack: C.packTrim, tacticalpack: C.tacticalPackTrim, courtpack: C.courtPackTrim,
-      monoback: C.monoTrim, courtsidebag: C.jordanRed, starbag: C.starBlack,
-      blackpack: BL.black, purplepack: CD.purpleDark
+      monoback: C.monoTrim, blackpack: BL.black, purplepack: CD.purpleDark
     };
     if (BACK_STRAP[L.back]) {
       const sc = clothMat(BACK_STRAP[L.back]);
       [-0.075, 0.075].forEach((x) => {
+        const sx = x < 0 ? -1 : 1;
         // front: the chest strap top carried up over the collarbone
         add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.11, 0.032), sc, x, 0.235, 0.128, -0.25);
         // over the shoulder top, curving back
@@ -26686,6 +26685,11 @@ function dressCharacter(character, look) {
         // behind the shoulder, down to the pack
         add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.12, 0.032), sc, x, 0.235, -0.105, 0.22);
         add(d.torsoMesh, new THREE.BoxGeometry(0.052, 0.1, 0.032), sc, x, 0.175, -0.128, 0.1);
+        // under the arm: the strap wraps the lower ribs from the chest to the
+        // pack's bottom corner, the way a real bookbag strap loops
+        add(d.torsoMesh, new THREE.BoxGeometry(0.032, 0.05, 0.13), sc, sx * 0.115, -0.175, 0.085, 0, sx * 0.75, 0.15);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.032, 0.05, 0.16), sc, sx * 0.133, -0.19, -0.02, 0, 0, 0.15);
+        add(d.torsoMesh, new THREE.BoxGeometry(0.032, 0.05, 0.13), sc, sx * 0.112, -0.18, -0.105, 0, -sx * 0.75, 0.15);
       });
     }
 
