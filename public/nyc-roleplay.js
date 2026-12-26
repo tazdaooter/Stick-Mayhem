@@ -2001,6 +2001,32 @@
         }
         i = b;
       }
+      // miter joins: the cross-section at a bend is the shared bisector line of
+      // the two segments either side of it (clamped at sharp corners), so the
+      // two quads meet with no wedge-shaped gap on the outside of the bend and
+      // no overlap on the inside — the asphalt stays one unbroken surface
+      const jnx = new Array(n), jnz = new Array(n), jms = new Array(n);
+      for (let k = 0; k < n; k++) {
+        let ax = 0, az = 0, bx = 0, bz = 0;
+        if (k > 0) {
+          const l = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+          if (l > 1e-4) { ax = (pts[k][0] - pts[k - 1][0]) / l; az = (pts[k][1] - pts[k - 1][1]) / l; }
+        }
+        if (k < n - 1) {
+          const l = Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+          if (l > 1e-4) { bx = (pts[k + 1][0] - pts[k][0]) / l; bz = (pts[k + 1][1] - pts[k][1]) / l; }
+        }
+        if (!(ax || az)) { jnx[k] = bz; jnz[k] = -bx; jms[k] = 1; continue; }
+        if (!(bx || bz)) { jnx[k] = az; jnz[k] = -ax; jms[k] = 1; continue; }
+        const n0x = az, n0z = -ax, n1x = bz, n1z = -bx;
+        let mx = n0x + n1x, mz = n0z + n1z;
+        const ml = Math.hypot(mx, mz);
+        if (ml < 1e-4) { jnx[k] = n0x; jnz[k] = n0z; jms[k] = 1; continue; }
+        mx /= ml; mz /= ml;
+        const c = mx * n0x + mz * n0z;
+        jnx[k] = mx; jnz[k] = mz;
+        jms[k] = 1 / Math.max(0.42, c);
+      }
       for (let k = 0; k < n - 1; k++) {
         const p0 = pts[k], p1 = pts[k + 1];
         // the street ribbons stop at the water's edge: the bridge carries its
@@ -2009,7 +2035,8 @@
         let dx = p1[0] - p0[0], dz = p1[1] - p0[1];
         const l = Math.hypot(dx, dz); if (l < 1e-4) continue;
         dx /= l; dz /= l;
-        const nx = dz, nz = -dx;
+        const nx0 = jnx[k], nz0 = jnz[k], m0 = jms[k];
+        const nx1 = jnx[k + 1], nz1 = jnz[k + 1], m1 = jms[k + 1];
         const y0off = (typeof yOff === 'function') ? yOff(p0) : yOff;
         const y1off = (typeof yOff === 'function') ? yOff(p1) : yOff;
         for (let q = 0; q < prof.length - 1; q++) {
@@ -2021,10 +2048,10 @@
           // hanging over it on the downhill side, the exact height streetTopAt
           // gives her feet (a bridge span keeps its own lifted plane)
           const l0 = ys[k] >= 0, l1 = ys[k + 1] >= 0;
-          const xa0 = p0[0] + nx * o0, za0 = p0[1] + nz * o0;
-          const xa1 = p0[0] + nx * o1, za1 = p0[1] + nz * o1;
-          const xb0 = p1[0] + nx * o0, zb0 = p1[1] + nz * o0;
-          const xb1 = p1[0] + nx * o1, zb1 = p1[1] + nz * o1;
+          const xa0 = p0[0] + nx0 * o0 * m0, za0 = p0[1] + nz0 * o0 * m0;
+          const xa1 = p0[0] + nx0 * o1 * m0, za1 = p0[1] + nz0 * o1 * m0;
+          const xb0 = p1[0] + nx1 * o0 * m1, zb0 = p1[1] + nz1 * o0 * m1;
+          const xb1 = p1[0] + nx1 * o1 * m1, zb1 = p1[1] + nz1 * o1 * m1;
           const ga0 = (l0 && inLand(xa0, za0)) ? worldGroundY(xa0, za0) : ys[k];
           const ga1 = (l0 && inLand(xa1, za1)) ? worldGroundY(xa1, za1) : ys[k];
           const gb0 = (l1 && inLand(xb0, zb0)) ? worldGroundY(xb0, zb0) : ys[k + 1];
