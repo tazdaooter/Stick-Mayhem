@@ -3926,6 +3926,11 @@
       for (let ci = 0; ci < tr.cars.length; ci++) {
         const c = tr.cars[ci];
         c.oldX = c.x; c.oldZ = c.z; c.oldY = c.floorY;
+        // where the car stood when this frame began: the timetable catch-up
+        // below re-runs updateTrainCars (which rewrites oldX on every step),
+        // so the rider's "was she aboard" test has to use this snapshot or a
+        // hitch of a second or two leaves her behind in the tunnel
+        c.frameX = c.x; c.frameZ = c.z; c.frameY = c.floorY;
       }
     }
     // the timetable runs on the shared wall clock: a phone that sat in the
@@ -3955,8 +3960,8 @@
       for (let ci = 0; ci < tr.cars.length; ci++) {
         const c = tr.cars[ci];
         // old footprint (where she was at the start of this frame)
-        const dx0 = hx - c.oldX, dz0 = hz - c.oldZ;
-        if (Math.abs(feetY - c.oldY) > 2.9) continue;
+        const dx0 = hx - c.frameX, dz0 = hz - c.frameZ;
+        if (Math.abs(feetY - c.frameY) > 2.9) continue;
         const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
         // old yaw isn't stored, use current yaw (cars turn slowly)
         const lx = dx0 * cs - dz0 * sn, lz = dx0 * sn + dz0 * cs;
@@ -3967,7 +3972,7 @@
         const insideNew = Math.abs(lx1) <= 1.76 && Math.abs(lz1) <= 7.74;
         if (insideOld || insideNew) {
           if (insideOld) {
-            const ddx = c.x - c.oldX, ddz = c.z - c.oldZ, ddy = c.floorY - c.oldY;
+            const ddx = c.x - c.frameX, ddz = c.z - c.frameZ, ddy = c.floorY - c.frameY;
             head.position.x += ddx; head.position.z += ddz; head.position.y += ddy;
           }
           riding = tr;
