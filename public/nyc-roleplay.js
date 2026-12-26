@@ -3671,8 +3671,33 @@
     kit.spawn = { x: 1.2, z: 1.9, yaw: Math.PI };
     return kit;
   }
+  // can she stand here and walk away? a respawn or a doorway hand-off must
+  // never drop her inside a wall, a prop, a stairwell or the carriageway: inside
+  // a collider every step is refused and she is stuck on the spot
+  function standSpot(x, z) {
+    if (!inLand(x, z)) return null;
+    for (let i = 0; i < R.streets.length; i++) {
+      const st = R.streets[i], pts = st.pts;
+      const lim = st.w / 2 + 0.35;
+      for (let k = 1; k < pts.length; k++) {
+        const ax = pts[k - 1][0], az = pts[k - 1][1], bx = pts[k][0], bz = pts[k][1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        if (l2 < 1e-6) continue;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+        const qx = ax + dx * t, qz = az + dz * t;
+        if (Math.hypot(x - qx, z - qz) < lim) return null;
+      }
+    }
+    const y = worldGroundY(x, z) + streetTopAt(x, z);
+    if (blocksAt(x, z, y, 0.42)) return null;
+    return y;
+  }
   // the nearest hospital's door (who you wake up beside after going down)
   function hospitalAt(x, z, maxD) {
+    // she wakes up on the street: never inside the room she went down in
+    // (an interior left open would keep its own walls around her)
+    R.interior = null;
+    R.bldName = '';
     let best = null, bd = (maxD || 1e9) * (maxD || 1e9);
     for (let i = 0; i < R.buildings.length; i++) {
       const b = R.buildings[i];
@@ -3680,16 +3705,34 @@
       const dx = b.door.x - x, dz = b.door.z - z, d = dx * dx + dz * dz;
       if (d < bd) { bd = d; best = b; }
     }
-    if (!best) {
-      // the city data has no HOSPITAL building: a fixed hospital at the
-      // station corner, so dying always wakes her in the ER interior
-      const sx = (R.station && typeof R.station.x === 'number') ? R.station.x : 0;
-      const sz = (R.station && typeof R.station.z === 'number') ? R.station.z + 6 : 0;
-      const fb = { name: 'NEW YORK HOSPITAL', seed: 'nyc-hospital' };
-      return { x: sx, z: sz, y: worldGroundY(sx, sz), yaw: 0, name: fb.name, bld: fb, fallback: true };
+    if (best) {
+      // a few steps out from the door until one is pavement she can walk from
+      const yaw = Math.atan2(-best.door.nx, -best.door.nz);
+      for (let k = 0; k < 6; k++) {
+        const dist = 1.7 + k * 0.9;
+        const dx = best.door.x + best.door.nx * dist, dz = best.door.z + best.door.nz * dist;
+        const y = standSpot(dx, dz);
+        if (y !== null) return { x: dx, z: dz, y: y, yaw: yaw, name: best.name || 'HOSPITAL', bld: best };
+      }
     }
-    const dx = best.door.x + best.door.nx * 1.7, dz = best.door.z + best.door.nz * 1.7;
-    return { x: dx, z: dz, y: worldGroundY(dx, dz), yaw: Math.atan2(-best.door.nx, -best.door.nz), name: best.name || 'HOSPITAL', bld: best };
+    // the city data has no HOSPITAL building (or its doorway is blocked): the
+    // cleared sidewalk around the station, in the station's own frame, the
+    // first spot she can stand on and step away from
+    const s = R.station || { x: 0, z: 0, yaw: 0 };
+    const sy = s.yaw || 0;
+    const ux = Math.sin(sy), uz = Math.cos(sy), rx = Math.cos(sy), rz = -Math.sin(sy);
+    const tries = [[0, 7.5], [0, -7.5], [2.7, 7.5], [-2.7, 7.5], [0, 10.5], [2.7, -7.5], [-2.7, -7.5],
+      [0, -10.5], [3.4, 0], [-3.4, 0], [0, 14], [0, -14], [0, 18], [0, -18]];
+    for (let i = 0; i < tries.length; i++) {
+      const px = s.x + rx * tries[i][0] + ux * tries[i][1];
+      const pz = s.z + rz * tries[i][0] + uz * tries[i][1];
+      const y = standSpot(px, pz);
+      if (y !== null) {
+        return { x: px, z: pz, y: y, yaw: sy, name: 'NEW YORK HOSPITAL', bld: { name: 'NEW YORK HOSPITAL', seed: 'nyc-hospital' }, fallback: true };
+      }
+    }
+    const fy = worldGroundY(s.x, s.z) + streetTopAt(s.x, s.z);
+    return { x: s.x, z: s.z, y: fy, yaw: sy, name: 'NEW YORK HOSPITAL', bld: { name: 'NEW YORK HOSPITAL', seed: 'nyc-hospital' }, fallback: true };
   }
 
   function enterRoom(bld, kind, label) {
@@ -3737,9 +3780,19 @@
     R.interior = null;
     R.bldName = '';
     if (!bld) return;
-    const dx = bld.door.x + bld.door.nx * 1.4, dz = bld.door.z + bld.door.nz * 1.4;
-    const gy = worldGroundY(dx, dz);
-    head.position.set(dx, gy + EYE, dz);
+    // the street outside the door: a spot she can stand on and step away from,
+    // never inside the next wall over (a doorway that opens onto a collider
+    // would leave her stuck the moment she walks out)
+    let px = bld.door.x + bld.door.nx * 1.4, pz = bld.door.z + bld.door.nz * 1.4;
+    let gy = null;
+    for (let k = 0; k < 5; k++) {
+      const dist = 1.4 + k * 0.8;
+      const dx = bld.door.x + bld.door.nx * dist, dz = bld.door.z + bld.door.nz * dist;
+      const y = standSpot(dx, dz);
+      if (y !== null) { px = dx; pz = dz; gy = y; break; }
+    }
+    if (gy === null) gy = worldGroundY(px, pz) + streetTopAt(px, pz);
+    head.position.set(px, gy + EYE, pz);
     state.yaw = Math.atan2(-bld.door.nx, -bld.door.nz);
     state.bodyYaw = state.yaw;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
@@ -3880,8 +3933,15 @@
       sun.position.set(Math.cos(sa) * 320, Math.max(14, sh * 420), Math.sin(sa) * 180);
     }
     if (scene.fog) {
-      scene.fog.near = lerp(60, 85, day);
-      scene.fog.far = lerp(560, 900, day);
+      // the draw distance slider is the view radius here too: the fog ends at
+      // the chosen radius and cullTiles drops every tile past it, so the city
+      // sent to the phone is only what the slider asks for (Low quality keeps
+      // its own shorter 180 m cap)
+      const ddRaw = (typeof state !== 'undefined' && state && state.drawDistance) ? state.drawDistance : 220;
+      const ddCap = (typeof state !== 'undefined' && state && state.graphicsQuality === 'low') ? 180 : 460;
+      const dd = Math.max(90, Math.min(ddCap, ddRaw));
+      scene.fog.near = Math.min(lerp(60, 85, day), dd * 0.34);
+      scene.fog.far = dd;
       scene.fog.color.setRGB(hor[0], hor[1], hor[2]);
     }
     if (scene.background && scene.background.isColor) scene.background.setRGB(hor[0], hor[1], hor[2]);
@@ -6036,7 +6096,8 @@
       const mdx = head.position.x - M.x, mdz = head.position.z - M.z;
       const mlx = mdx * M.cs - mdz * M.sn, mlz = mdx * M.sn + mdz * M.cs;
       const mox = Math.max(0, Math.abs(mlx) - M.halfW), moz = Math.max(0, Math.abs(mlz) - M.halfD);
-      const mvis = Math.hypot(mox, moz) < 420;
+      const mlim = (typeof scene !== 'undefined' && scene.fog && scene.fog.far ? scene.fog.far : 420) + 40;
+      const mvis = Math.hypot(mox, moz) < mlim;
       if (M.vis !== mvis) {
         M.vis = mvis;
         for (let k = 0; k < M.meshes.length; k++) M.meshes[k].visible = mvis;
