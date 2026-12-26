@@ -4785,6 +4785,12 @@
       const mat = Array.isArray(o.material) ? o.material[0] : o.material;
       if (!mat) return;
       const mname = mat.name || '';
+      // the parked cars baked into the street-row models (taxis and silver/blue
+      // cars, with their glass, tyres, rims and lamps) are left out: the model
+      // is fitted to a real building footprint, so its own cars end up standing
+      // in the middle of the road and on the crosswalks. The street's own cabs
+      // are the kerbside ones the city places along the parking lane.
+      if (/^(Taxi_|Car_|Tyre$|Rim$|Head_Lamp$|Tail_Lamp$)/.test(mname)) return;
       const key = modelMatSig(mat);
       let G = groups.get(key);
       if (!G) {
