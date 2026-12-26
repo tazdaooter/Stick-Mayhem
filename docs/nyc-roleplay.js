@@ -857,7 +857,7 @@
   }
   async function loadBuildings() {
     const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
-    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year&$limit=8000&$where=' + encodeURIComponent(where);
+    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year,name&$limit=8000&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
     rows.forEach(function (f) {
@@ -875,7 +875,7 @@
         if (ring.length < 3) return;
         const area = Math.abs(signedArea(ring));
         if (area < 1.6) return;
-        out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0, cy: parseInt(f.construction_year, 10) || 0 });
+        out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0, cy: parseInt(f.construction_year, 10) || 0, name: String(f.name || '') });
       });
     });
     return out;
