@@ -36,12 +36,12 @@
   const CARS = [
     {
       id: 'durango', name: 'DURANGO SRT', style: 'suv', cls: 'suv',
-      colors: ['#23262b', '#6a6d72', '#101114'], wid: 1.94, len: 5.10, hgt: 1.83, wheelR: 0.40,
+      colors: ['#d62828', '#f2f2f2', '#2a6fdb', '#e0a800', '#7d8590', '#1d2026'], wid: 1.94, len: 5.10, hgt: 1.83, wheelR: 0.40,
       top: 112, accel: 4.6, brake: 8.5, grip: 5.8
     },
     {
       id: 'charger', name: 'CHARGER SRT', style: 'muscle', cls: 'muscle',
-      colors: ['#a81818', '#e8e8e8', '#101114'], wid: 2.02, len: 5.04, hgt: 1.47, wheelR: 0.37,
+      colors: ['#e2241c', '#f5f5f5', '#2fbf71', '#f08c00', '#8a4be2', '#1d2026'], wid: 2.02, len: 5.04, hgt: 1.47, wheelR: 0.37,
       top: 135, accel: 6.5, brake: 9.5, grip: 6.5
     }
   ];
