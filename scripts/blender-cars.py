@@ -215,8 +215,10 @@ def process(car_name, objs):
             bpy.ops.object.join()
         w = bpy.context.view_layer.objects.active
         w.name = nm
-        bpy.context.scene.cursor.location = p
-        bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
+        # the wheel's origin must sit on its own geometry centre, or the game's
+        # spin turns it in a circle: the front wheels came in 3 cm off their
+        # axis and wobbled every revolution
+        bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='MEDIAN')
         wheel_objs.append(w)
 
     bodies.sort(key=lambda o: len(o.data.polygons), reverse=True)
