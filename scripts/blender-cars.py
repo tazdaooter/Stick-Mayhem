@@ -76,7 +76,7 @@ def wheel_info(objs):
         g = [i]
         used[i] = True
         for j in range(i + 1, len(cents)):
-            if not used[j] and (cents[j] - c).length < 0.4:
+            if not used[j] and (cents[j] - c).length < 0.2:
                 g.append(j)
                 used[j] = True
         groups.append(g)
