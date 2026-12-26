@@ -147,6 +147,22 @@
     for (let i = 0; i < wheels.length; i++) {
       const m = wheels[i], g = m.geometry, pos = g && g.attributes && g.attributes.position;
       if (!pos || pos.count < 8) continue;
+      // a front wheel that came posed steered has its disc tilted off the car's
+      // axle: find the wheel's thin axis in the x-z plane and straighten it
+      // about the vertical (the game steers the pivot again), so the spin below
+      // turns on the true axle instead of wobbling like a bent coin
+      {
+        let cxx = 0, cxz = 0, czz = 0;
+        for (let k = 0; k < pos.count; k++) {
+          const x = pos.getX(k), z = pos.getZ(k);
+          cxx += x * x; cxz += x * z; czz += z * z;
+        }
+        const phi = 0.5 * Math.atan2(2 * cxz, cxx - czz);
+        let beta = phi + Math.PI / 2;
+        while (beta > Math.PI / 2) beta -= Math.PI;
+        while (beta < -Math.PI / 2) beta += Math.PI;
+        if (Math.abs(beta) > 0.02 && Math.abs(beta) < 0.6) g.rotateY(beta);
+      }
       const d3 = function (m11, m12, m13, m21, m22, m23, m31, m32, m33) {
         return m11 * (m22 * m33 - m23 * m32) - m12 * (m21 * m33 - m23 * m31) + m13 * (m21 * m32 - m22 * m31);
       };
