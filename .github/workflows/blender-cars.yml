@@ -24,7 +24,7 @@ jobs:
       - name: Install Blender and the SVG rasteriser
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender librsvg2-bin
+          sudo apt-get install -y blender librsvg2-bin python3-numpy
           blender --version | head -n 2
       - name: Rasterise the cat-head decals
         run: |
