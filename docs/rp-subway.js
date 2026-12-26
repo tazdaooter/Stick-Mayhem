@@ -672,6 +672,84 @@
     if (Math.abs(nd - ad) < 0.02) return { x: px, z: pz };
     return { x: best.qx + nx * side * nd, z: best.qz + nz * side * nd };
   }
+  // cut a ribbon quad exactly around the stair openings: the quad is split
+  // along the opening's own edges (u = u0/u1, v = ±hw) and the piece inside is
+  // dropped. A sample grid missed a 2.9 m opening inside a wide, long road quad
+  // and left the asphalt lying over the stairs.
+  function clipHolePoly(poly, h, nu, nv, lim) {
+    const n = poly.length, out = [];
+    if (!n) return out;
+    function sd(p) {
+      const dx = p[0] - h.mx, dz = p[2] - h.mz;
+      return nu * (dx * h.dx + dz * h.dz) + nv * (dx * (-h.dz) + dz * h.dx) - lim;
+    }
+    for (let i = 0; i < n; i++) {
+      const p = poly[i], q = poly[(i + 1) % n];
+      const dp = sd(p), dq = sd(q);
+      if (dp >= 0) out.push(p);
+      if ((dp >= 0) !== (dq >= 0)) {
+        const t = dp / (dp - dq);
+        out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]);
+      }
+    }
+    return out;
+  }
+  function polyArea2(poly) {
+    let a = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      a += poly[j][0] * poly[i][2] - poly[i][0] * poly[j][2];
+    }
+    return a;
+  }
+  function polyOverHole(poly, h) {
+    let q = clipHolePoly(poly, h, 1, 0, h.u0);
+    if (q.length < 3) return false;
+    q = clipHolePoly(q, h, -1, 0, -h.u1);
+    if (q.length < 3) return false;
+    q = clipHolePoly(q, h, 0, 1, -h.hw);
+    if (q.length < 3) return false;
+    q = clipHolePoly(q, h, 0, -1, -h.hw);
+    return q.length >= 3 && Math.abs(polyArea2(q)) > 1e-6;
+  }
+  function cutByHole(poly, h) {
+    const res = [];
+    const near = clipHolePoly(poly, h, -1, 0, -h.u0);      // u <= u0
+    if (Math.abs(polyArea2(near)) > 1e-6) res.push(near);
+    const right = clipHolePoly(poly, h, 1, 0, h.u0);       // u >= u0
+    const mid = clipHolePoly(right, h, -1, 0, -h.u1);      // u0 <= u <= u1
+    const far = clipHolePoly(right, h, 1, 0, h.u1);        // u >= u1
+    if (Math.abs(polyArea2(far)) > 1e-6) res.push(far);
+    if (mid.length >= 3) {
+      const below = clipHolePoly(mid, h, 0, -1, h.hw);     // v <= -hw
+      if (Math.abs(polyArea2(below)) > 1e-6) res.push(below);
+      const inner = clipHolePoly(mid, h, 0, 1, -h.hw);     // v >= -hw
+      const above = clipHolePoly(inner, h, 0, 1, h.hw);    // v >= hw
+      if (Math.abs(polyArea2(above)) > 1e-6) res.push(above);
+    }
+    return res;
+  }
+  function cutQuadByHoles(a0, a1, b0, b1) {
+    if (!S.holes.length) return null;
+    let polys = [[a0, b0, b1, a1]];
+    let touched = false;
+    const x0 = Math.min(a0[0], a1[0], b0[0], b1[0]), x1 = Math.max(a0[0], a1[0], b0[0], b1[0]);
+    const z0 = Math.min(a0[2], a1[2], b0[2], b1[2]), z1 = Math.max(a0[2], a1[2], b0[2], b1[2]);
+    for (let hi = 0; hi < S.holes.length; hi++) {
+      const h = S.holes[hi];
+      if (x1 < h.ax0 || x0 > h.ax1 || z1 < h.az0 || z0 > h.az1) continue;
+      let hit = false;
+      const next = [];
+      for (let k = 0; k < polys.length; k++) {
+        const poly = polys[k];
+        if (poly.length < 3 || !polyOverHole(poly, h)) { next.push(poly); continue; }
+        hit = true;
+        const parts = cutByHole(poly, h);
+        for (let c = 0; c < parts.length; c++) next.push(parts[c]);
+      }
+      if (hit) { touched = true; polys = next; }
+    }
+    return touched ? polys : null;
+  }
   function quadHitsHole(a0, a1, b0, b1) {
     if (!S.holes.length) return false;
     let x0 = Math.min(a0[0], a1[0], b0[0], b1[0]), x1 = Math.max(a0[0], a1[0], b0[0], b1[0]);
@@ -4041,6 +4119,7 @@
     sidewalkHoles: function () { return S.holes; },
     inSidewalkHole: function (x, z) { return inHole(x, z, 0); },
     quadHitsHole: function (a0, a1, b0, b1) { return quadHitsHole(a0, a1, b0, b1); },
+    cutQuadByHoles: function (a0, a1, b0, b1) { return cutQuadByHoles(a0, a1, b0, b1); },
     inEntranceArea: function (x, z, pad) { return inHole(x, z, pad || 0, (pad || 0) + 1.0); },
     subdivideForHoles: function (pts, holes) { return subdivideForHoles(pts, holes); },
     skipHillCell: function (x, z) { return skipHillCell(x, z); },

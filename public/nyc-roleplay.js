@@ -2060,10 +2060,28 @@
           const a1 = [xa1, ga1 + y0off + h1, za1];
           const b0 = [xb0, gb0 + y1off + h0, zb0];
           const b1 = [xb1, gb1 + y1off + h1, zb1];
-          if (cut && global.RPSubway && global.RPSubway.quadHitsHole) {
-            // cut the whole strip quad if it overlaps a subway stair opening
-            // (the concrete apron round the opening covers the larger cut)
-            if (global.RPSubway.quadHitsHole(a0, a1, b0, b1)) continue;
+          if (cut && global.RPSubway && global.RPSubway.cutQuadByHoles) {
+            // cut the strip quad exactly around the subway stair openings:
+            // the parts outside every opening are emitted, the part over an
+            // opening is dropped so the stairs show through it
+            const parts = global.RPSubway.cutQuadByHoles(a0, a1, b0, b1);
+            if (parts) {
+              for (let pi = 0; pi < parts.length; pi++) {
+                const poly = parts[pi];
+                for (let t = 1; t + 1 < poly.length; t++) {
+                  const tri = [poly[0], poly[t], poly[t + 1]];
+                  for (let q2 = 0; q2 < 3; q2++) {
+                    const vv = tri[q2];
+                    bld.p.push(vv[0], vv[1], vv[2]);
+                    bld.n.push(0, 1, 0);
+                    bld.c.push(col[0], col[1], col[2]);
+                    if (uvDiv) bld.u.push(vv[0] / uvDiv, vv[2] / uvDiv);
+                  }
+                  const base = bld.v; bld.i.push(base, base + 1, base + 2); bld.v += 3;
+                }
+              }
+              continue;
+            }
           }
           for (let t = 0; t < 6; t++) {
             const vv = t === 0 ? a0 : t === 1 ? b0 : t === 2 ? b1 : t === 3 ? a0 : t === 4 ? b1 : a1;
