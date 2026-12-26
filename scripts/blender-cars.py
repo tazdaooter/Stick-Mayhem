@@ -219,6 +219,31 @@ def process(car_name, objs):
         # spin turns it in a circle: the front wheels came in 3 cm off their
         # axis and wobbled every revolution
         bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='MEDIAN')
+        # the median is pulled off the axle by the brake piece on the wheel, and
+        # the front wheels came in steered: fit the tyre's own circle in the
+        # y-z plane and put the origin on its centre, so the spin turns in place
+        try:
+            import numpy as np
+            mesh = w.data
+            ys = np.array([v.co.y for v in mesh.vertices])
+            zs = np.array([v.co.z for v in mesh.vertices])
+            xs = np.array([v.co.x for v in mesh.vertices])
+            A = np.stack([ys, zs, np.ones_like(ys)], axis=1)
+            bvec = -(ys * ys + zs * zs)
+            sol, _res, _rank, _sv = np.linalg.lstsq(A, bvec, rcond=None)
+            cy = float(-sol[0] / 2.0)
+            cz = float(-sol[1] / 2.0)
+            cx = float(np.median(xs))
+            if abs(cy) < 0.2 and abs(cz) < 0.2:
+                for v in mesh.vertices:
+                    v.co.x -= cx
+                    v.co.y -= cy
+                    v.co.z -= cz
+                w.location.x += cx
+                w.location.y += cy
+                w.location.z += cz
+        except Exception as ex:
+            print('wheel centre fit skipped:', ex)
         wheel_objs.append(w)
 
     bodies.sort(key=lambda o: len(o.data.polygons), reverse=True)
