@@ -2168,7 +2168,7 @@
       // the street's own parts that are not inside another street's road:
       // sidewalks and paint stop at every junction (no kerb strip across a
       // crossing street), and end with a kerb ramp down to the asphalt
-      const runs = freeRuns(pts, si);
+      const runs = freeRuns(pts, si, st.w);
       // sidewalks: two raised kerb strips either side of the carriageway, with
       // the middle dropped below the road so the asphalt and its paint show
       const Wtot = st.w + SW * 2, rr = st.w / (2 * Wtot);
@@ -6444,27 +6444,72 @@
     return out;
   }
   // whether a point sits inside another street's carriageway (a junction)
-  function onOtherRoad(x, z, selfIdx) {
+  let roadGrid = null, roadGridRef = null;
+  const RG = 16;
+  function roadCellKey(cx, cz) { return cx * 100003 + cz; }
+  // a coarse grid over the street carriageways, so the junction test only looks
+  // at the streets nearby (it is called tens of thousands of times while the
+  // sidewalks and paint runs are cut)
+  function ensureRoadGrid() {
+    if (roadGrid && roadGridRef === R.streets) return;
+    roadGridRef = R.streets;
+    roadGrid = new Map();
     const list = R.streets;
     for (let i = 0; i < list.length; i++) {
-      if (i === selfIdx) continue;
       const st = list[i], pts = st.pts;
       const lim = st.w / 2 - 0.45;
       if (lim < 0.6) continue;
       for (let k = 1; k < pts.length; k++) {
         const ax = pts[k - 1][0], az = pts[k - 1][1], bx = pts[k][0], bz = pts[k][1];
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-        if (l2 < 1e-6) continue;
-        const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
-        const px = ax + dx * t, pz = az + dz * t;
-        if (Math.hypot(x - px, z - pz) < lim) return true;
+        const x0 = Math.min(ax, bx) - lim, x1 = Math.max(ax, bx) + lim;
+        const z0 = Math.min(az, bz) - lim, z1 = Math.max(az, bz) + lim;
+        for (let cx = Math.floor(x0 / RG); cx <= Math.floor(x1 / RG); cx++) {
+          for (let cz = Math.floor(z0 / RG); cz <= Math.floor(z1 / RG); cz++) {
+            const kk = roadCellKey(cx, cz);
+            let cell = roadGrid.get(kk);
+            if (!cell) { cell = []; roadGrid.set(kk, cell); }
+            cell.push(i, ax, az, bx, bz);
+          }
+        }
       }
+    }
+  }
+  function onOtherRoad(x, z, selfIdx) {
+    ensureRoadGrid();
+    const cell = roadGrid.get(roadCellKey(Math.floor(x / RG), Math.floor(z / RG)));
+    if (!cell) return false;
+    const list = R.streets;
+    for (let c = 0; c < cell.length; c += 5) {
+      if (cell[c] === selfIdx) continue;
+      const st = list[cell[c]];
+      const lim = st.w / 2 - 0.45;
+      if (lim < 0.6) continue;
+      const ax = cell[c + 1], az = cell[c + 2], bx = cell[c + 3], bz = cell[c + 4];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+      const px = ax + dx * t, pz = az + dz * t;
+      if (Math.hypot(x - px, z - pz) < lim) return true;
     }
     return false;
   }
+  // the whole sidewalk band round the centreline has to be clear of every other
+  // street's carriageway, not just the centreline: on the near-parallel ramps
+  // (125 St and the RFK entrance ramps) a raised kerb strip was otherwise laid
+  // straight across the neighbouring road's asphalt
+  function roadFreeAt(x, z, ux, uz, w, selfIdx) {
+    if (onOtherRoad(x, z, selfIdx)) return false;
+    const nx = uz, nz = -ux;
+    const o1 = w / 2 + 0.15, o2 = w / 2 + SW - 0.15;
+    for (let s = -1; s <= 1; s += 2) {
+      if (onOtherRoad(x + nx * o1 * s, z + nz * o1 * s, selfIdx)) return false;
+      if (onOtherRoad(x + nx * o2 * s, z + nz * o2 * s, selfIdx)) return false;
+    }
+    return true;
+  }
   // the street's own runs outside every junction: a polyline is cut where it
   // enters another street's road, so its sidewalk and paint stop at the corner
-  function freeRuns(pts, selfIdx) {
+  function freeRuns(pts, selfIdx, w) {
     const out = [];
     let cur = null;
     for (let i = 1; i < pts.length; i++) {
@@ -6472,13 +6517,14 @@
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const l = Math.hypot(dx, dz);
       if (l < 1e-4) continue;
+      const ux = dx / l, uz = dz / l;
       const n = Math.max(1, Math.ceil(l / 1.5));
-      let prevFree = !onOtherRoad(a[0], a[1], selfIdx);
+      let prevFree = roadFreeAt(a[0], a[1], ux, uz, w, selfIdx);
       let prevPt = a;
       for (let k = 1; k <= n; k++) {
         const t = k / n;
         const p = [a[0] + dx * t, a[1] + dz * t];
-        const isFree = !onOtherRoad(p[0], p[1], selfIdx);
+        const isFree = roadFreeAt(p[0], p[1], ux, uz, w, selfIdx);
         if (isFree) {
           if (!cur || !prevFree) { cur = [prevPt]; out.push(cur); }
           cur.push(p);
