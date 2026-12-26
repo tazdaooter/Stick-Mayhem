@@ -3119,6 +3119,7 @@
   const TRAIN_CLOCK_PERIOD = 3600000;
   function alignTrainsToClock() {
     if (!S.trains.length || !S.route) return;
+    S.wallAt = Date.now();
     const step = 0.5;
     const steps = Math.floor(((Date.now() % TRAIN_CLOCK_PERIOD) / 1000) / step);
     if (steps < 2) return;
@@ -3847,6 +3848,24 @@
         c.oldX = c.x; c.oldZ = c.z; c.oldY = c.floorY;
       }
     }
+    // the timetable runs on the shared wall clock: a phone that sat in the
+    // background (or stalled a frame) has fallen behind the room, so its trains
+    // — and the riders it reports — drift away from everybody else's. Catch the
+    // trains up to the clock when the gap is real (a normal frame is a few
+    // milliseconds, never this much).
+    const nowWall = Date.now();
+    if (S.wallAt && nowWall - S.wallAt > 1500) {
+      let left = Math.min(60, (nowWall - S.wallAt) / 1000);
+      S.warming = true;
+      try {
+        while (left > 0.001) {
+          const g = Math.min(0.5, left);
+          for (let ti = 0; ti < S.trains.length; ti++) updateTrain(S.trains[ti], g, route);
+          left -= g;
+        }
+      } finally { S.warming = false; }
+    }
+    S.wallAt = nowWall;
     for (let ti = 0; ti < S.trains.length; ti++) updateTrain(S.trains[ti], dt, route);
 
     // 2. carry the player along with the car she stands in (never on the street)
