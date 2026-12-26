@@ -147,22 +147,41 @@
     for (let i = 0; i < wheels.length; i++) {
       const m = wheels[i], g = m.geometry, pos = g && g.attributes && g.attributes.position;
       if (!pos || pos.count < 8) continue;
-      let a11 = 0, a12 = 0, a13 = 0, a22 = 0, a23 = 0, a33 = 0, b1 = 0, b2 = 0, b3 = 0, sx = 0;
-      const cnt = pos.count;
-      for (let k = 0; k < cnt; k++) {
-        const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), r2 = y * y + z * z;
-        a11 += y * y; a12 += y * z; a13 += y; a22 += z * z; a23 += z; a33 += 1;
-        b1 -= y * r2; b2 -= z * r2; b3 -= r2; sx += x;
-      }
       const d3 = function (m11, m12, m13, m21, m22, m23, m31, m32, m33) {
         return m11 * (m22 * m33 - m23 * m32) - m12 * (m21 * m33 - m23 * m31) + m13 * (m21 * m32 - m22 * m31);
       };
-      const det = d3(a11, a12, a13, a12, a22, a23, a13, a23, a33);
-      if (Math.abs(det) < 1e-9) continue;
-      const D = d3(b1, a12, a13, b2, a22, a23, b3, a23, a33) / det;
-      const E = d3(a11, b1, a13, a12, b2, a23, a13, b3, a33) / det;
-      const cx = sx / cnt, cy = -D / 2, cz = -E / 2;
-      if (!isFinite(cy) || !isFinite(cz) || Math.abs(cy) > 0.5 || Math.abs(cz) > 0.5) continue;
+      const cnt = pos.count;
+      let keep = null, cx = 0, cy = 0, cz = 0, got = false;
+      // three passes: fit the tyre circle, drop the outliers (the brake piece and
+      // any other non-round bit), fit again — the centre settles on the tyre's
+      // own centre, so the spin turns dead true
+      for (let pass = 0; pass < 3; pass++) {
+        let a11 = 0, a12 = 0, a13 = 0, a22 = 0, a23 = 0, a33 = 0, b1 = 0, b2 = 0, b3 = 0, sx = 0, nc = 0;
+        for (let k = 0; k < cnt; k++) {
+          if (keep && !keep[k]) continue;
+          const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), r2 = y * y + z * z;
+          a11 += y * y; a12 += y * z; a13 += y; a22 += z * z; a23 += z; a33 += 1;
+          b1 -= y * r2; b2 -= z * r2; b3 -= r2; sx += x; nc++;
+        }
+        const det = d3(a11, a12, a13, a12, a22, a23, a13, a23, a33);
+        if (nc < 8 || Math.abs(det) < 1e-9) break;
+        const D = d3(b1, a12, a13, b2, a22, a23, b3, a23, a33) / det;
+        const E = d3(a11, b1, a13, a12, b2, a23, a13, b3, a33) / det;
+        cx = sx / nc; cy = -D / 2; cz = -E / 2;
+        if (!isFinite(cy) || !isFinite(cz) || Math.abs(cy) > 0.5 || Math.abs(cz) > 0.5) { got = false; break; }
+        got = true;
+        // keep only the vertices sitting on the fitted circle (the tyre ring)
+        const rad = [];
+        for (let k = 0; k < cnt; k++) rad.push(Math.hypot(pos.getY(k) - cy, pos.getZ(k) - cz));
+        const sorted = rad.slice().sort(function (a, b) { return a - b; });
+        const med = sorted[Math.floor(sorted.length * 0.75)];
+        const nk = new Uint8Array(cnt);
+        let kept = 0;
+        for (let k = 0; k < cnt; k++) if (Math.abs(rad[k] - med) < med * 0.12) { nk[k] = 1; kept++; }
+        if (kept < 8) break;
+        keep = nk;
+      }
+      if (!got) continue;
       const piv = new THREE.Group();
       piv.name = m.name + '_pivot';
       piv.position.set(m.position.x + cx, m.position.y + cy, m.position.z + cz);
