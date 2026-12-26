@@ -3493,11 +3493,13 @@
         }
         // end walls
         if (Math.abs(lx) <= 1.44 && Math.abs(Math.abs(lz) - 7.66) <= 0.16 + r) return true;
-        // longitudinal seats inside
+        // longitudinal seats inside (ranges kept clear of the doorways at ±3.85,
+        // including the first one on the negative side — a mis-paired range
+        // there closed the seat collider across that doorway and blocked boarding)
         if (inBody && Math.abs(lx) > 0.82 - r && Math.abs(lx) < 1.24) {
           for (let si = 0; si < 4; si++) {
-            const z0 = si < 2 ? [-7.1, -4.65][si] : [0.85, 4.65][si - 2];
-            const z1 = si < 2 ? [-3.05, -0.85][si] : [3.05, 7.1][si - 2];
+            const z0 = si < 2 ? [-7.1, -3.05][si] : [0.85, 4.65][si - 2];
+            const z1 = si < 2 ? [-4.65, -0.85][si] : [3.05, 7.1][si - 2];
             if (lz > z0 - 0.1 && lz < z1 + 0.1 && feetY - c.floorY < 0.95) return true;
           }
         }
