@@ -183,7 +183,12 @@
         seen.add(m.uuid);
         const keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap'];
         for (let k = 0; k < keys.length; k++) {
-          if (m[keys[k]]) m[keys[k]] = smallMap(m[keys[k]], size);
+          if (!m[keys[k]]) continue;
+          // the colour map keeps the model's full size; the data maps (normal,
+          // roughness, metalness) are kept at 512 at most — half the pixels on
+          // a data map shades the same on the screen, a third of the memory
+          const sz = keys[k] === 'map' ? size : Math.min(size, 512);
+          m[keys[k]] = smallMap(m[keys[k]], sz);
         }
       }
     });
@@ -199,7 +204,7 @@
       const list = Array.isArray(o.material) ? o.material : [o.material];
       for (let i = 0; i < list.length; i++) if (list[i]) mats.add(list[i].uuid);
     });
-    return mats.size >= 20 ? 256 : 512;
+    return mats.size >= 20 ? 256 : 1024;
   }
 
   // drawn glass curtain wall for the modern towers: one tile is 4 floors of 4
@@ -5004,11 +5009,16 @@
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = name;
+      if (geo.boundingSphere && R.tiles) {
+        mesh.userData.cull = { x: geo.boundingSphere.center.x, z: geo.boundingSphere.center.z, r: geo.boundingSphere.radius, far: 0 };
+        R.tiles.push(mesh);
+      }
       root.add(mesh);
       added.push(mesh);
       return;
     }
     const attrNames = Object.keys(geo.attributes);
+    if (!R.tiles) R.tiles = [];
     chunks.forEach(function (G) {
       const cg = new THREE.BufferGeometry();
       for (let q = 0; q < attrNames.length; q++) cg.setAttribute(attrNames[q], geo.attributes[attrNames[q]]);
@@ -5018,6 +5028,10 @@
       cg.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
       const mesh = new THREE.Mesh(cg, mat);
       mesh.name = name;
+      // a model chunk is culled by the draw distance like the city tiles: the
+      // block's model is never drawn past the view radius the slider asks for
+      mesh.userData.cull = { x: cx, z: cz, r: r, far: 0 };
+      R.tiles.push(mesh);
       root.add(mesh);
       added.push(mesh);
     });
