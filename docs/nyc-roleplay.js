@@ -857,7 +857,7 @@
   }
   async function loadBuildings() {
     const where = "intersects(the_geom,'" + mapBoxSQL() + "')";
-    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year,name&$limit=8000&$where=' + encodeURIComponent(where);
+    const url = 'https://data.cityofnewyork.us/resource/5zhs-2jue.json?$select=the_geom,height_roof,construction_year&$limit=8000&$where=' + encodeURIComponent(where);
     const rows = await fetchJSON(url);
     const out = [];
     rows.forEach(function (f) {
@@ -875,7 +875,7 @@
         if (ring.length < 3) return;
         const area = Math.abs(signedArea(ring));
         if (area < 1.6) return;
-        out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0, cy: parseInt(f.construction_year, 10) || 0, name: String(f.name || '') });
+        out.push({ ring: ring, area: area, hft: parseFloat(f.height_roof) || 0, cy: parseInt(f.construction_year, 10) || 0 });
       });
     });
     return out;
@@ -2296,13 +2296,6 @@
     rawBuildings.forEach(function (B, bi) {
       const ring = B.ring, n = ring.length;
       if (n < 3) return;
-      // the footprint data also carries the bridge decks and highway ramps
-      // (bridge exits and entrance ramps, the greenway, the bike paths and the
-      // RFK ramps): they are not buildings, so drawn as solid prism blocks they
-      // sat on top of the roads they carry and walled the street off. They are
-      // kept in the list but get no prism and no collision — the street and
-      // bridge layers already draw the real ramps
-      const rampStruct = /BRIDGE|BRDG|\bBRG\b|\bBR\b|RAMP|GREENWAY|BIKE PATH|RVR DRV/.test(String(B.name || '').toUpperCase());
       let cx = 0, cz = 0;
       let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
       for (let i = 0; i < n; i++) {
@@ -2334,6 +2327,14 @@
       // concrete panels or glass curtain wall
       const ns = nearestStreet(ox, oz);
       const nm = ((ns && ns.name) || '').toUpperCase();
+      // the footprint data carries no name for these: the bridge decks and
+      // highway ramps are the footprints whose nearest street is a bridge or a
+      // ramp (bridge exits and entrance ramps, the greenway, the bike paths,
+      // the RFK ramps). They are structures, not buildings: drawn as solid
+      // prisms they sat on the roads they carry and walled the street off, so
+      // they are kept in the list with no prism and no collision — the street
+      // and bridge layers already draw the real ramps
+      const rampStruct = /BRIDGE|BRDG|\bBRG\b|\bBR\b|RAMP|GREENWAY|BIKE PATH|RVR DRV/.test(nm);
       const onAve = !!(ns && ns.w >= 13);
       const area = w * d;
       const year = B.cy || 0;
