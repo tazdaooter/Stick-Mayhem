@@ -6281,6 +6281,14 @@
       }
       return;
     }
+    // down in the subway (stairs, a station or a train) the city's doorways are
+    // overhead: never build or step into a room from down there, or a train
+    // passing under a shop's door drags the rider into the shop and off the train
+    if (global.RPSubway && global.RPSubway.state) {
+      const sq = global.RPSubway.state;
+      const fy = head.position.y - EYE;
+      if (sq.riding || fy < (worldGroundY(hx, hz) + streetTopAt(hx, hz)) - 0.9) return;
+    }
     let bld = null, bd = 8.0 * 8.0;
     for (let i = 0; i < R.doorList.length; i++) {
       const b = R.doorList[i], dx = b.door.x - hx, dz = b.door.z - hz, d = dx * dx + dz * dz;
