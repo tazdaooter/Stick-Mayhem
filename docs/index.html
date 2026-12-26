@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-50" />
+<meta name="sm-build" content="20261225-51" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -9014,7 +9014,7 @@ function applyGtaModeBody(d, dt) {
     ra.rootPivot.quaternion.copy(gtaRestQ1).slerp(gtaArmIk.rootPivot.quaternion, supportW);
     ra.jointPivot.quaternion.copy(gtaRestQ2).slerp(gtaArmIk.jointPivot.quaternion, supportW);
   }
-  if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife && !d.rpHands;
+  if (d.knifeMesh && !(d.aiThrow > 0)) d.knifeMesh.visible = !!d.aiUsingKnife && !d.rpHands && d.weaponId !== 'hands';
 
   // her own actions read on top of the carry: throw and knife slash
   if (d.aiThrow > 0.001) applyThirdPersonThrowPose(d);
