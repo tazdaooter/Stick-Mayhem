@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-48" />
+<meta name="sm-build" content="20261225-49" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -9876,8 +9876,12 @@ function endRolePlayUi() {
 }
 
 function clearCurrentMap() {
+  // Role Play was the map being left: its panels and world hooks go with it.
+  // (Only on the way out — a Role Play room's RPWorld link is attached when the
+  // room connects, before its map is built, so it must survive the build.)
+  const leavingRp = (typeof NYCRolePlay !== 'undefined') && NYCRolePlay.active();
   if (typeof NYCRolePlay !== 'undefined') { try { NYCRolePlay.reset(); } catch (_) {} }
-  try { endRolePlayUi(); } catch (_) {}
+  if (leavingRp) { try { endRolePlayUi(); } catch (_) {} }
   for (let i = mapWorldGroup.children.length - 1; i >= 0; i--) {
     const leaving = mapWorldGroup.children[i];
     disposeMapResources(leaving);
