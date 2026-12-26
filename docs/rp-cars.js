@@ -897,7 +897,7 @@
     car.accelNow = (fwd - before) / Math.max(0.016, dt);
     car.bounceT = (car.bounceT || 0) + dt;
     // fuel burns with the throttle; damage creeps as it is driven hard
-    if (car.engineOn && throttle > 0.05) car.fuel = Math.max(0, car.fuel - (throttle * 0.006 + Math.abs(fwd) * 0.0012) * dt);
+    if (car.engineOn && throttle > 0.05) car.fuel = Math.max(0, car.fuel - (throttle * 0.0014 + Math.abs(fwd) * 0.0003) * dt);
     // the tyres squeal while the car slides
     const sliding = Math.abs(lat) > 2.2 && Math.abs(fwd) > 4;
     tyreSound(sliding);
@@ -1083,6 +1083,27 @@
       return;
     }
     bindServer();
+    // the three gas stations: stand at the pump and pay $200 to fill the tank
+    if (!C.gasInit && window.NYCRolePlay && NYCRolePlay.state && NYCRolePlay.state.gasStations) {
+      const gs = NYCRolePlay.state.gasStations;
+      if (gs && gs.length) {
+        C.gasInit = true;
+        for (let gi = 0; gi < gs.length; gi++) {
+          const gb = gs[gi];
+          if (!gb || !gb.door) continue;
+          RPInv.addTarget(gb.door.x, gb.door.z, 'GAS · $200', function () {
+            const car = C.inCar;
+            if (!car) { toast('GET IN A CAR TO REFUEL'); return; }
+            if (car.fuel >= 0.995) { toast('THE TANK IS FULL'); return; }
+            if (RPInv.money() < 200) { toast('GAS COSTS $200'); return; }
+            RPInv.spend(200);
+            car.fuel = 1;
+            toast('TANK FILLED · -$200');
+            renderHud();
+          });
+        }
+      }
+    }
     worldFrame();
     const car = C.inCar;
     if (car) {

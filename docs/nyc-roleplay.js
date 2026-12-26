@@ -3156,6 +3156,24 @@
     addBoxCollider(2, wallH, wallL, -EDGE - 1, wallY, 0);
     addBoxCollider(2, wallH, wallL, EDGE + 1, wallY, 0);
 
+    // three gas stations: three real shop doors spread across the city, marked
+    // on the map as GAS STATION and used by the car refuel prompt
+    (function pickGas() {
+      const out = [], anchors = [[-320, -260], [150, 120], [-80, 520]], bl = R.buildings || [];
+      for (let a = 0; a < anchors.length; a++) {
+        let best = null, bd = 1e9;
+        for (let i = 0; i < bl.length; i++) {
+          const b = bl[i];
+          if (!b || !b.door || b.store < 0 || b.noVisual || out.indexOf(b) >= 0) continue;
+          const dx = b.door.x - anchors[a][0], dz = b.door.z - anchors[a][1];
+          const d = dx * dx + dz * dz;
+          if (d < bd) { bd = d; best = b; }
+        }
+        if (best) out.push(best);
+      }
+      R.gasStations = out;
+    })();
+
     R.active = true;
     R.ready = true;
     // hills near the map edge? clamp support: the game keeps the player on the slab
@@ -4234,6 +4252,8 @@
     if (R.policeStation && R.policeStation.door) out.push({ x: R.policeStation.door.x, z: R.policeStation.door.z, kind: 'pd' });
     const tr = R.trapHouses || [];
     for (let i = 0; i < tr.length; i++) if (tr[i] && tr[i].door) out.push({ x: tr[i].door.x, z: tr[i].door.z, kind: 'trap' });
+    const gs = R.gasStations || [];
+    for (let i = 0; i < gs.length; i++) if (gs[i] && gs[i].door) out.push({ x: gs[i].door.x, z: gs[i].door.z, kind: 'gas' });
     const bl = R.buildings || [];
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
@@ -4338,6 +4358,16 @@
           const sp = labelSprite('JAIL CELLS', 8, 2.4, 'rgba(8,12,18,0.9)', '#dbe9ff');
           ctx.drawImage(sp.cv, Math.round(p[0] - sp.w / 2), Math.round(p[1] + r + 2));
         }
+      } else if (m.kind === 'gas') {
+        // the gas stations: an orange pump marker named on both maps
+        ctx.fillStyle = '#e58a1f'; ctx.strokeStyle = '#1a1208'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.rect(p[0] - r * 0.9, p[1] - r * 0.9, r * 1.8, r * 1.8);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff8e6'; ctx.font = 'bold ' + (mini ? 7 : 9) + 'px Arial, Helvetica, sans-serif';
+        ctx.fillText('GAS', p[0], p[1] + 0.5);
+        const gsp = labelSprite('GAS STATION', mini ? 7 : 10, 2.6, 'rgba(8,12,18,0.9)', '#ffd9a0');
+        ctx.drawImage(gsp.cv, Math.round(p[0] - gsp.w / 2), Math.round(p[1] + r + 2));
       } else if (m.kind === 'deli' || m.kind === 'clothes') {
         // the shops: a coloured diamond at the door, named on the minimap (and
         // on the full map once it is zoomed in, where a name fits)
