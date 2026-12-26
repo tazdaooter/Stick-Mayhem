@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-78" />
+<meta name="sm-build" content="20261225-79" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -23374,6 +23374,11 @@ function normalizeLook(look) {
     const v = look[slot];
     if (v === true) out[slot] = CLOTHES_DEFAULT_VARIANT[slot];
     else if (typeof v === 'string' && CLOTHES_SLOTS[slot].indexOf(v) >= 0) out[slot] = v;
+    // HAIR is the one slot whose pieces come from models/hair/hair.json, which
+    // lands after the page starts: until it does the list is empty, so keep the
+    // saved name. Dropping it there would let the first save write hair: null
+    // over the local save and a reload would forget the hair she is wearing.
+    else if (slot === 'hair' && typeof v === 'string' && v && !CLOTHES_SLOTS.hair.length) out.hair = v;
   });
   out.color = characterColorHex(look.color) || null;
   return out;
