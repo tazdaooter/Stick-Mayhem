@@ -188,6 +188,19 @@
       }
     });
   }
+  // how big a model's own maps should stay: the street rows carry dozens of
+  // materials (45 maps on the avenue row alone), and 45 full-size maps are 45 MB
+  // of the phone's texture memory — those come down to 256 px, the ordinary
+  // building models keep 512
+  function modelMapSize(obj) {
+    const mats = new Set();
+    obj.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < list.length; i++) if (list[i]) mats.add(list[i].uuid);
+    });
+    return mats.size >= 20 ? 256 : 512;
+  }
 
   // drawn glass curtain wall for the modern towers: one tile is 4 floors of 4
   // blue-grey panes with concrete mullions, a few windows lit
@@ -1617,11 +1630,15 @@
     const PBR_DIR = 'assets/city-lights/tex/';
     const pbrNames = ['asphalt_04', 'concrete_pavement', 'wall_brick_001', 'brick_wall_04',
       'brick_wall_12', 'wall_concrete_005', 'floor_concrete_03', 'floor_antislip', 'wall_layers'];
+    // Low graphics quality keeps only the colour map of each surface: the
+    // normal and roughness maps of the nine city materials are 18 more maps
+    // sitting in the phone's texture memory
+    const liteMaps = (typeof state !== 'undefined' && state && state.graphicsQuality === 'low');
     const pbrP = Promise.all(pbrNames.map(function (nm) {
       return Promise.all([
         texLoad(PBR_DIR + nm + '_diff.jpg', true),
-        texLoad(PBR_DIR + nm + '_nor.jpg', false),
-        texLoad(PBR_DIR + nm + '_rough.jpg', false)
+        liteMaps ? null : texLoad(PBR_DIR + nm + '_nor.jpg', false),
+        liteMaps ? null : texLoad(PBR_DIR + nm + '_rough.jpg', false)
       ]).then(function (a) { return { diff: a[0], nor: a[1], rough: a[2] }; });
     })).catch(function () { return []; });
     const texP = Promise.all([
@@ -4919,7 +4936,7 @@
         if (R.active && R.root) {
           const obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
           if (obj) {
-            smallModelMaps(obj);
+            smallModelMaps(obj, 256);
             const placements = picks.map(function (p) {
               const yaw = p.yaw || 0;
               const ox = s.off ? Math.cos(yaw) * s.off : 0;
@@ -5741,7 +5758,7 @@
       tasks.push({ name: R.modelPlan[i].name, bs: null, flatHost: false, big: R.modelPlan[i] });
     }
     function onSingleModel(obj, task) {
-      smallModelMaps(obj, 1024);
+      smallModelMaps(obj, modelMapSize(obj));
       obj.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(obj);
       const size = new THREE.Vector3(); box.getSize(size);
@@ -5839,7 +5856,7 @@
       freeModelSource(obj);
     }
     function onBigModel(obj, pl) {
-      smallModelMaps(obj, 512);
+      smallModelMaps(obj, modelMapSize(obj));
       obj.updateMatrixWorld(true);
       pl.cs = Math.cos(pl.yaw); pl.sn = Math.sin(pl.yaw);
       R.modelDecks.push(makeModelDeck(obj, pl));
