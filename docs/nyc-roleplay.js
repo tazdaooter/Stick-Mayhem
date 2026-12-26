@@ -6552,8 +6552,28 @@
         const t = k / n;
         const p = [a[0] + dx * t, a[1] + dz * t];
         const isFree = roadFreeAt(p[0], p[1], ux, uz, w, selfIdx);
+        if (isFree !== prevFree) {
+          // a run ends (or starts) exactly on the boundary between the two
+          // samples: the 1.5 m step would otherwise leave the kerb stopping up
+          // to a sample short of the crossing road, a wedge of bare ground
+          // against the asphalt
+          let lo = prevPt, hi = p;
+          for (let it = 0; it < 7; it++) {
+            const mx = (lo[0] + hi[0]) / 2, mz = (lo[1] + hi[1]) / 2;
+            const fm = roadFreeAt(mx, mz, ux, uz, w, selfIdx);
+            if (fm === prevFree) lo = [mx, mz]; else hi = [mx, mz];
+          }
+          const bnd = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+          if (prevFree) {
+            if (cur) cur.push(bnd);
+            cur = null;
+          } else {
+            cur = [bnd];
+            out.push(cur);
+          }
+        }
         if (isFree) {
-          if (!cur || !prevFree) { cur = [prevPt]; out.push(cur); }
+          if (!cur) { cur = [prevPt]; out.push(cur); }
           cur.push(p);
         } else {
           cur = null;
