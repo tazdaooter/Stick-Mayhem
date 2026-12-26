@@ -679,6 +679,7 @@
     if (!car) return;
     if (C.inCar) exitCar();
     if (typeof state === 'undefined' || !state) return;
+    C.orbitYaw = 0; C.lastSetYaw = undefined;
     // somebody else is at the wheel: climb in as a passenger and ride along
     if (online() && car.driver && car.driver !== myKey()) {
       C.inCar = car; C.passenger = true;
@@ -713,6 +714,7 @@
   function exitCar() {
     const car = C.inCar;
     if (!car) return;
+    C.orbitYaw = 0; C.lastSetYaw = undefined;
     if (C.passenger) {
       C.passenger = false;
       C.inCar = null;
@@ -1075,8 +1077,20 @@
         const seatX = car.x - Math.sin(car.yaw) * 0.25, seatZ = car.z - Math.cos(car.yaw) * 0.25;
         head.position.set(seatX, car.y + (car.def && car.def.style === 'truck' ? 2.1 : 1.35), seatZ);
       }
-      state.yaw = car.yaw + Math.PI;
+      // the normal look controls turn her yaw: while driving those turns are
+      // kept as an orbit offset around the car, so the camera can swing all the
+      // way around to the nose, the sides and the tail (to check the wheels)
+      // and still follows the car when it drives on
+      if (C.lastSetYaw === undefined) C.lastSetYaw = state.yaw;
+      let dyaw = state.yaw - C.lastSetYaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      C.orbitYaw = (C.orbitYaw || 0) + dyaw;
+      while (C.orbitYaw > Math.PI) C.orbitYaw -= Math.PI * 2;
+      while (C.orbitYaw < -Math.PI) C.orbitYaw += Math.PI * 2;
+      state.yaw = car.yaw + Math.PI + C.orbitYaw;
       state.bodyYaw = car.yaw + Math.PI;
+      C.lastSetYaw = state.yaw;
       state.velX = 0; state.velY = 0; state.velZ = 0;
       state.grounded = true;
       state.isSliding = false;
