@@ -140,6 +140,19 @@
       } else if (!bodyMesh && nm.indexOf('body') === 0) bodyMesh = o;
       o.frustumCulled = true;
     });
+    // centre each wheel's mesh on its own middle: the uploaded wheels had their
+    // pivot a few centimetres off the axle, so the game's spin made them orbit
+    // (a visible wobble every revolution) — this is exact to the mesh bounds
+    for (let i = 0; i < wheels.length; i++) {
+      const o = wheels[i], g = o.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const bb = g.boundingBox;
+      const cx = (bb.min.x + bb.max.x) / 2, cy = (bb.min.y + bb.max.y) / 2, cz = (bb.min.z + bb.max.z) / 2;
+      if (Math.abs(cx) > 0.002 || Math.abs(cy) > 0.002 || Math.abs(cz) > 0.002) {
+        g.translate(-cx, -cy, -cz);
+        o.position.x += cx; o.position.y += cy; o.position.z += cz;
+      }
+    }
     // the yellow cab and the police interceptor keep their real livery
     const keepPaint = def.id === 'taxi' || def.id === 'crownvic';
     const tint = (bodyMesh && !keepPaint) ? modelBodyTint(bodyMesh, colorHex || def.colors[0]) : null;
