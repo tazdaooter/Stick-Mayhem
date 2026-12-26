@@ -288,30 +288,8 @@ def process(car_name, objs):
     for ob in trims:
         final.append(ob)
 
-    # cat-head decal on the rear quarter of both sides
-    png, aspect = DECALS[car_name]
+    # (the side decals are not used for now)
     a, b = a2, b2
-    dw = min(0.42 * L, 0.34 * H * aspect)
-    dh = dw / aspect
-    yc = 0.16 * L
-    zc = 0.42 * H
-    y0 = yc - dw / 2
-    y1 = yc + dw / 2
-    z0 = zc - dh / 2
-    z1 = zc + dh / 2
-    bverts = []
-    for o in bodies:
-        mw = o.matrix_world
-        for v in o.data.vertices:
-            p = mw @ v.co
-            if y0 <= p.y <= y1 and z0 <= p.z <= z1:
-                bverts.append(p)
-    mat = make_decal_mat('cathead_' + car_name, png)
-    for s in (-1, 1):
-        xs = [p.x for p in bverts if p.x * s > 0]
-        surf = max(xs) if xs else (b.x if s > 0 else a.x)
-        d = add_decal('decal_' + ('r' if s > 0 else 'l'), surf + s * 0.02, y0, y1, z0, z1, s < 0, mat)
-        final.append(d)
 
     out = os.path.join(OUTDIR, car_name + '-srt.glb')
     bpy.ops.object.select_all(action='DESELECT')
