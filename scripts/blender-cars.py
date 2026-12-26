@@ -235,15 +235,66 @@ def process(car_name, objs):
             seen.add(m.name)
             fix_mat(m)
 
+    # the trim details the plain upload is missing (as in the reference photos):
+    # mirrors, door handles, roof fin, hood scoop, rear spoiler lip, front
+    # splitter and the side skirts, in dark trim or body paint
+    trim = bpy.data.materials.new('trim_' + car_name)
+    trim.use_nodes = True
+    tb = trim.node_tree.nodes.get('Principled BSDF')
+    if tb:
+        tb.inputs['Base Color'].default_value = (0.03, 0.03, 0.035, 1.0)
+        tb.inputs['Roughness'].default_value = 0.55
+        tb.inputs['Metallic'].default_value = 0.1
+    paint_ref = None
+    for o in bodies:
+        if o.name == 'body' and o.material_slots:
+            paint_ref = o.material_slots[0].material
+            break
+
+    def detail(nm, x, y, z, sx, sy, sz, mat):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, y, z))
+        ob = bpy.context.active_object
+        ob.name = 'trim_' + nm
+        ob.scale = (sx, sy, sz)
+        ob.data.materials.append(mat if mat else paint_ref)
+        return ob
+
+    a2, b2 = group_bb(final)
+    L = b2.y - a2.y
+    W = b2.x - a2.x
+    H = b2.z - a2.z
+    wy = sorted(p.y for p in wc2)
+    yF = wy[0]
+    yR = wy[-1]
+    wb = max(0.01, yR - yF)
+    hw = W / 2
+    trims = []
+    for s in (-1, 1):
+        # door mirror on a short stalk at the front of the front door
+        trims.append(detail('mirror', s * (hw + 0.035), yF + 0.24 * wb, 0.63 * H, 0.16, 0.09, 0.075, paint_ref))
+        # door handles
+        trims.append(detail('handle', s * (hw + 0.004), yF + 0.36 * wb, 0.60 * H, 0.025, 0.16, 0.03, trim))
+        trims.append(detail('handle', s * (hw + 0.004), yF + 0.78 * wb, 0.60 * H, 0.025, 0.16, 0.03, trim))
+        # side skirt along the sill between the wheels
+        trims.append(detail('skirt', s * (hw - 0.02), (yF + yR) / 2, 0.13 * H, 0.06, 0.80 * wb, 0.05, trim))
+    # roof fin antenna
+    trims.append(detail('fin', 0, yR - 0.16 * L, H - 0.005, 0.03, 0.14, 0.07, trim))
+    # hood scoop (on the hood, forward of the windscreen)
+    trims.append(detail('scoop', 0, yF + 0.30 * wb, 0.76 * H, 0.34 * W, 0.22 * wb, 0.05, paint_ref))
+    # rear spoiler lip
+    trims.append(detail('spoiler', 0, b2.y - 0.06 * L, 0.80 * H, 0.80 * W, 0.08, 0.035, paint_ref))
+    # front splitter
+    trims.append(detail('splitter', 0, a2.y + 0.02, 0.10 * H, 0.78 * W, 0.10, 0.035, trim))
+    for ob in trims:
+        final.append(ob)
+
     # cat-head decal on the rear quarter of both sides
     png, aspect = DECALS[car_name]
-    a, b = group_bb(final)
-    L = max(0.01, b.y - a.y)
-    H = max(0.01, b.z - a.z)
-    dw = 0.36 * L
+    a, b = a2, b2
+    dw = min(0.42 * L, 0.34 * H * aspect)
     dh = dw / aspect
-    yc = 0.21 * L
-    zc = 0.58 * H
+    yc = 0.16 * L
+    zc = 0.42 * H
     y0 = yc - dw / 2
     y1 = yc + dw / 2
     z0 = zc - dh / 2
