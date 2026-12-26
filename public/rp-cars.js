@@ -140,18 +140,39 @@
       } else if (!bodyMesh && nm.indexOf('body') === 0) bodyMesh = o;
       o.frustumCulled = true;
     });
-    // centre each wheel's mesh on its own middle: the uploaded wheels had their
-    // pivot a few centimetres off the axle, so the game's spin made them orbit
-    // (a visible wobble every revolution) — this is exact to the mesh bounds
+    // every wheel gets its own axle pivot, placed at the centre of its own tyre
+    // (least-squares circle fit of the wheel's vertices in its rolling plane):
+    // the mesh hangs under the pivot and the game spins and steers the pivot,
+    // so the wheel turns about its real centre from every angle — no wobble
     for (let i = 0; i < wheels.length; i++) {
-      const o = wheels[i], g = o.geometry;
-      if (!g.boundingBox) g.computeBoundingBox();
-      const bb = g.boundingBox;
-      const cx = (bb.min.x + bb.max.x) / 2, cy = (bb.min.y + bb.max.y) / 2, cz = (bb.min.z + bb.max.z) / 2;
-      if (Math.abs(cx) > 0.002 || Math.abs(cy) > 0.002 || Math.abs(cz) > 0.002) {
-        g.translate(-cx, -cy, -cz);
-        o.position.x += cx; o.position.y += cy; o.position.z += cz;
+      const m = wheels[i], g = m.geometry, pos = g && g.attributes && g.attributes.position;
+      if (!pos || pos.count < 8) continue;
+      let a11 = 0, a12 = 0, a13 = 0, a22 = 0, a23 = 0, a33 = 0, b1 = 0, b2 = 0, b3 = 0, sx = 0;
+      const cnt = pos.count;
+      for (let k = 0; k < cnt; k++) {
+        const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k), r2 = y * y + z * z;
+        a11 += y * y; a12 += y * z; a13 += y; a22 += z * z; a23 += z; a33 += 1;
+        b1 -= y * r2; b2 -= z * r2; b3 -= r2; sx += x;
       }
+      const d3 = function (m11, m12, m13, m21, m22, m23, m31, m32, m33) {
+        return m11 * (m22 * m33 - m23 * m32) - m12 * (m21 * m33 - m23 * m31) + m13 * (m21 * m32 - m22 * m31);
+      };
+      const det = d3(a11, a12, a13, a12, a22, a23, a13, a23, a33);
+      if (Math.abs(det) < 1e-9) continue;
+      const D = d3(b1, a12, a13, b2, a22, a23, b3, a23, a33) / det;
+      const E = d3(a11, b1, a13, a12, b2, a23, a13, b3, a33) / det;
+      const cx = sx / cnt, cy = -D / 2, cz = -E / 2;
+      if (!isFinite(cy) || !isFinite(cz) || Math.abs(cy) > 0.5 || Math.abs(cz) > 0.5) continue;
+      const piv = new THREE.Group();
+      piv.name = m.name + '_pivot';
+      piv.position.set(m.position.x + cx, m.position.y + cy, m.position.z + cz);
+      piv.rotation.order = 'YXZ';
+      piv.userData.front = !!m.userData.front;
+      const par = m.parent;
+      par.add(piv);
+      m.position.set(-cx, -cy, -cz);
+      piv.add(m);
+      wheels[i] = piv;
     }
     // the yellow cab and the police interceptor keep their real livery
     const keepPaint = def.id === 'taxi' || def.id === 'crownvic';
