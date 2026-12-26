@@ -2192,6 +2192,12 @@
       // a bridge span is flat smooth pavement from bank to bank (no hump):
       // the deck is the street's own surface carried straight over the water
       ribbon(sbRoad, pts, st.w, crossProf, roadCol, 0.04, 0, 7.0, false, false, true);
+      // the roadbed under the whole street corridor: dark asphalt under the
+      // kerb strip as well as the carriageway, so where a sidewalk run is cut
+      // back at a junction or a ramp merges into the avenue the gap reads as
+      // asphalt instead of a wedge of bare ground (it sits below the sidewalk
+      // and the road, so it only ever shows through a gap between them)
+      ribbon(sbRoad, pts, st.w + SW * 2 - 0.8, [[-0.5, 0], [0.5, 0]], roadCol, 0.03, 0, 7.0, false, false, true);
       // the street's own parts that are not inside another street's road:
       // sidewalks and paint stop at every junction (no kerb strip across a
       // crossing street), and end with a kerb ramp down to the asphalt
