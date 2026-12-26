@@ -1215,8 +1215,21 @@ class RpWorld {
     if (op === "claim") {
       // take the wheel: this client simulates the car from now on
       car.host = client.sessionId; car.hostKey = key; car.driver = key;
+      if (Array.isArray(car.riders)) car.riders = car.riders.filter((k) => k !== key);
       worldDirty = true;
-      this.broadcast("car", { op: "pose", id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw, host: car.host, fuel: car.fuel, dmg: car.dmg, color: car.color, driver: car.driver });
+      this.broadcast("car", { op: "pose", id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw, host: car.host, fuel: car.fuel, dmg: car.dmg, color: car.color, driver: car.driver, riders: car.riders || [] });
+      return;
+    }
+    if (op === "ride") {
+      // climb in beside the driver: the host still drives, this rider comes along
+      if (!car.host || car.driver === key) return;
+      if (!Array.isArray(car.riders)) car.riders = [];
+      if (car.riders.indexOf(key) < 0) car.riders.push(key);
+      this.broadcast("car", { op: "pose", id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw, host: car.host, fuel: car.fuel, dmg: car.dmg, color: car.color, driver: car.driver || "", riders: car.riders });
+      return;
+    }
+    if (op === "unride") {
+      if (Array.isArray(car.riders)) car.riders = car.riders.filter((k) => k !== key);
       return;
     }
     if (op === "pose") {
@@ -1231,7 +1244,8 @@ class RpWorld {
       worldDirty = true;
       this.broadcast("car", {
         op: "pose", id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw,
-        host: car.host, fuel: car.fuel, dmg: car.dmg, color: car.color, driver: car.driver || ""
+        host: car.host, fuel: car.fuel, dmg: car.dmg, color: car.color, driver: car.driver || "",
+        riders: car.riders || []
       }, { except: client });
       return;
     }
@@ -1259,7 +1273,7 @@ class RpWorld {
       car.x = +d.x || car.x; car.y = +d.y || car.y; car.z = +d.z || car.z; car.yaw = +d.yaw || car.yaw;
       if (typeof d.fuel === "number") car.fuel = clampNum(d.fuel, 0, 1);
       if (typeof d.dmg === "number") car.dmg = clampNum(d.dmg, 0, 1);
-      car.host = ""; car.hostKey = ""; car.driver = "";
+      car.host = ""; car.hostKey = ""; car.driver = ""; car.riders = [];
       worldDirty = true;
       this.broadcast("car", { op: "pose", id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw, host: "", fuel: car.fuel, dmg: car.dmg, color: car.color, driver: "" });
       this.save(false);

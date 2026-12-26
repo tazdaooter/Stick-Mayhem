@@ -394,7 +394,7 @@
     return {
       id: o.id, model: def.id, x: o.x, y: o.y, z: o.z, yaw: o.yaw || 0,
       color: o.color || def.colors[0], fuel: o.fuel === undefined ? 1 : o.fuel, dmg: o.dmg || 0,
-      host: o.host || '', owner: o.owner || '', plate: o.plate || '', vx: 0, vz: 0, speed: 0,
+      host: o.host || '', owner: o.owner || '', driver: o.driver || '', plate: o.plate || '', vx: 0, vz: 0, speed: 0,
       trunk: o.trunk || new Array(12).fill(null), glove: o.glove || new Array(6).fill(null),
       locked: o.locked === undefined ? true : !!o.locked
     };
@@ -626,6 +626,18 @@
     if (!car) return;
     if (C.inCar) exitCar();
     if (typeof state === 'undefined' || !state) return;
+    // somebody else is at the wheel: climb in as a passenger and ride along
+    if (online() && car.driver && car.driver !== myKey()) {
+      C.inCar = car; C.passenger = true;
+      state.bodyYaw = car.yaw + Math.PI; state.yaw = car.yaw + Math.PI;
+      state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+      state.isADS = false;
+      send('car', { op: 'ride', id: car.id });
+      toast('RIDING THE ' + car.def.name);
+      renderHud();
+      return;
+    }
+    C.passenger = false;
     C.inCar = car;
     car.hotwire = car.engineOn ? 0 : (car.owner && car.owner === myKey() ? 0 : 2.0);
     if (!online()) car.hotwire = 0;
@@ -648,6 +660,21 @@
   function exitCar() {
     const car = C.inCar;
     if (!car) return;
+    if (C.passenger) {
+      C.passenger = false;
+      C.inCar = null;
+      if (online()) send('car', { op: 'unride', id: car.id });
+      const px = car.x + Math.cos(car.yaw) * 0.95, pz = car.z - Math.sin(car.yaw) * 0.95;
+      if (typeof head !== 'undefined' && head) {
+        const py = carY(px, pz);
+        head.position.set(px, py + 1.65, pz);
+      }
+      state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+      state.yaw = car.yaw + Math.PI; state.bodyYaw = car.yaw + Math.PI;
+      toast('OUT OF THE ' + car.def.name);
+      renderHud();
+      return;
+    }
     C.inCar = null;
     car.vx = 0; car.vz = 0; car.speed = 0; car.steer = 0; car.latAcc = 0; car.accelNow = 0;
     engineStop(); tyreSound(false);
@@ -958,12 +985,14 @@
       if (!car) return;
       if (d.locked !== undefined) car.locked = !!d.locked;
       if (typeof d.plate === 'string' && d.plate) car.plate = d.plate;
-      if (C.inCar === car) return; // I am the host of this one
+      if (C.inCar === car && !C.passenger) return; // I am the host of this one
       // ease other hosts' cars in to the new pose
       car.tx = +d.x || 0; car.ty = +d.y || 0; car.tz = +d.z || 0; car.tyaw = +d.yaw || 0;
       if (typeof d.fuel === 'number') car.fuel = d.fuel;
       if (typeof d.dmg === 'number') car.dmg = d.dmg;
       car.host = d.host || '';
+      if (d.driver !== undefined) car.driver = d.driver || '';
+      if (C.passenger && C.inCar === car && !d.driver) { exitCar(); return; }
       if (car.mesh) {
         const k = 0.35;
         car.x = THREE.MathUtils.lerp(car.x, car.tx, k);
@@ -986,7 +1015,7 @@
     worldFrame();
     const car = C.inCar;
     if (car) {
-      driveCar(car, dt);
+      if (!C.passenger) driveCar(car, dt);
       syncCarVisual(car, dt);
       // she rides in it: the camera sits at the cabin, the body follows the car
       if (typeof head !== 'undefined' && head) {
@@ -1000,7 +1029,7 @@
       state.isSliding = false;
       // the host sends the pose to everybody else at ~12 Hz
       C.lastPose += dt || 0;
-      if (online() && C.lastPose > 0.08) {
+      if (!C.passenger && online() && C.lastPose > 0.08) {
         C.lastPose = 0;
         send('car', { op: 'pose', id: car.id, x: car.x, y: car.y, z: car.z, yaw: car.yaw, fuel: car.fuel, dmg: car.dmg });
         car.host = (typeof SMNet !== 'undefined' && SMNet) ? SMNet.sessionId : '';
