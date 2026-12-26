@@ -190,7 +190,7 @@ def process(car_name, objs):
     roof_y = sum(v.y for v in roof) / max(1, len(roof))
     circ2, groups2, wc2 = wheel_info(objs)
     cy = sum(p.y for p in wc2) / max(1, len(wc2))
-    if roof_y > cy:
+    if roof_y <= cy:
         M2 = Matrix.Translation(C) @ Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Translation(-C)
         move(objs, M2)
         circ2, groups2, wc2 = wheel_info(objs)
@@ -256,6 +256,9 @@ def process(car_name, objs):
     for o in final:
         o.select_set(True)
     bpy.context.view_layer.objects.active = final[0]
+    # bake the alignment rotation and scale into the meshes: every part's own
+    # axes then match the car's (wheel local X is the axle the game spins on)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True)
     print('EXPORTED', out, 'objs', len(final), 'L', round(L, 2), 'W', round(b.x - a.x, 2), 'H', round(H, 2))
 
