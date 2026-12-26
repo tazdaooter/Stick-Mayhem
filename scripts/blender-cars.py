@@ -190,7 +190,7 @@ def process(car_name, objs):
     roof_y = sum(v.y for v in roof) / max(1, len(roof))
     circ2, groups2, wc2 = wheel_info(objs)
     cy = sum(p.y for p in wc2) / max(1, len(wc2))
-    if roof_y <= cy:
+    if roof_y > cy:
         M2 = Matrix.Translation(C) @ Matrix.Rotation(math.pi, 4, 'Z') @ Matrix.Translation(-C)
         move(objs, M2)
         circ2, groups2, wc2 = wheel_info(objs)
