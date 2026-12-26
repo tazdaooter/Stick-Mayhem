@@ -143,7 +143,10 @@
       // back wall of the cells is the room's own back wall (already built)
       // cell front: two bar panels either side of a 1.3 m doorway, a steel
       // frame, the bars, and the open doorway you walk through to get in
-      const gap0 = cx - 0.65, gap1 = cx + 0.65;
+      // the doorway sits against the right partition, lined up with the clear
+      // walk strip beside the bunk (a centred door was blocked by the bunk
+      // corner, which wedged her in the doorway on the way out)
+      const gap0 = xR - 1.35, gap1 = xR - 0.05;
       for (const seg of [[xL, gap0], [gap1, xR]]) {
         const a = seg[0], bb = seg[1], w = bb - a;
         if (w < 0.08) continue;
@@ -157,15 +160,15 @@
       // doorway frame posts
       b.box(G.pill, gap0, ly, czFront, 0.06, cellH, 0.06, 0, dark);
       b.box(G.pill, gap1, ly, czFront, 0.06, cellH, 0.06, 0, dark);
-      b.box(G.low, cx, ly + cellH - 0.06, czFront, 1.36, 0.1, 0.08, 0, dark);
+      b.box(G.low, (gap0 + gap1) / 2, ly + cellH - 0.06, czFront, 1.36, 0.1, 0.08, 0, dark);
       // inside: a bunk along the left wall and a toilet block at the back-left
       // corner, leaving a clear walk strip down the right of every cell
       const bunkLen = Math.max(1.2, Math.min(1.9, (czBack - czFront) - 0.9));
       const bzc = czFront + 0.55 + bunkLen / 2;
-      b.box(G.low, xL + 0.45, ly, bzc, 0.9, 0.34, bunkLen, 0, woodDark);
-      b.box(G.low, xL + 0.45, ly + 0.34, bzc, 0.84, 0.12, bunkLen - 0.06, 0, rgb(PAL.fabric[ci % PAL.fabric.length]));
-      b.box(G.low, xL + 0.45, ly + 0.46, bzc - bunkLen / 2 + 0.25, 0.6, 0.1, 0.3, 0, paper);
-      kit.colliders.push({ x: xL + 0.45, z: bzc, hw: 0.45, hd: bunkLen / 2, yaw: 0 });
+      b.box(G.low, xL + 0.4, ly, bzc, 0.8, 0.34, bunkLen, 0, woodDark);
+      b.box(G.low, xL + 0.4, ly + 0.34, bzc, 0.74, 0.12, bunkLen - 0.06, 0, rgb(PAL.fabric[ci % PAL.fabric.length]));
+      b.box(G.low, xL + 0.4, ly + 0.46, bzc - bunkLen / 2 + 0.25, 0.55, 0.1, 0.3, 0, paper);
+      kit.colliders.push({ x: xL + 0.4, z: bzc, hw: 0.4, hd: bunkLen / 2, yaw: 0 });
       b.box(G.low, xL + 0.32, ly, czBack - 0.32, 0.42, 0.42, 0.46, 0, white);
       kit.colliders.push({ x: xL + 0.32, z: czBack - 0.32, hw: 0.21, hd: 0.23, yaw: 0 });
       b.box(G.low, cx, ly + 1.2, czBack - 0.03, 0.7, 0.5, 0.04, 0, rgb(0x28323c));
