@@ -5351,15 +5351,25 @@
     const v = new THREE.Vector3();
     obj.traverse(function (o) {
       if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
-      // only the street / sidewalk surface node: cars, hydrants, trees and
-      // building stoops are not ground she walks flat on
+      // the street / sidewalk surface: the model's own ground materials (the
+      // avenue and brownstone rows name theirs Sidewalk and Asphalt) plus the
+      // Streets_And_Ground node the older models use. Cars, hydrants, trees and
+      // stoops are not ground she walks flat on, and Base_Earth is the base slab
+      // under the model, not its pavement
       let top = o;
       while (top.parent && top.parent !== obj) top = top.parent;
-      if (!top.name || top.name !== 'Streets_And_Ground') return;
+      const mm = Array.isArray(o.material) ? o.material[0] : o.material;
+      const mn = mm ? (mm.name || '') : '';
+      const groundMesh = /^(Sidewalk|Asphalt)$/i.test(mn) || top.name === 'Streets_And_Ground';
+      if (!groundMesh) return;
       const pos = o.geometry.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-        if (v.y < pl.streetY - 0.16 || v.y > pl.streetY + 0.30) continue;
+        // the model's own ground sits up to half a metre either side of its
+        // street datum (raised pavement, dropped kerbs): the old +0.30 cap cut
+        // its sidewalks out of the deck, so the deck had no floor under her
+        // there and her feet stood 20 cm below the drawn pavement
+        if (v.y < pl.streetY - 0.5 || v.y > pl.streetY + 0.5) continue;
         const ix = Math.floor((v.x + pl.halfW) / cell), iz = Math.floor((v.z + pl.halfD) / cell);
         if (ix < 0 || ix >= nx || iz < 0 || iz >= nz) continue;
         const k = iz * nx + ix, dd = v.y - pl.streetY;
@@ -6455,7 +6465,12 @@
     const stp = stoopY(x, z);
     if (stp !== null) return stp;
     const deckY = modelDeckAt(x, z);
-    if (deckY !== null) return deckY;
+    if (deckY !== null) {
+      // the model's own pavement, or the city street under it when that is the
+      // higher surface: she walks on whichever floor is drawn on top, never
+      // sunk into it
+      return Math.max(deckY, worldGroundY(x, z) + streetTopAt(x, z));
+    }
     // the flatiron model's plaza: a flat slab the model carries under its tower
     if (R.modelFlat) {
       const F = R.modelFlat;
