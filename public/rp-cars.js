@@ -30,7 +30,21 @@
   // WIPED: no Role Play cars for now — the parked props are gone off the streets
   // and nothing spawns from this list until the new vehicle system replaces it.
   // Every car path below tolerates the empty catalogue (no model, no car).
-  const CARS = [];
+  // the player car list: the Blender-processed Durango SRT and widebody Charger
+  // SRT models (models/cars/durango-srt.glb, charger-srt.glb) — the detail pass
+  // before the side stickers
+  const CARS = [
+    {
+      id: 'durango', name: 'DURANGO SRT', style: 'suv', cls: 'suv',
+      colors: ['#23262b', '#6a6d72', '#101114'], wid: 1.94, len: 5.10, hgt: 1.83, wheelR: 0.40,
+      top: 112, accel: 4.6, brake: 8.5, grip: 5.8
+    },
+    {
+      id: 'charger', name: 'CHARGER SRT', style: 'muscle', cls: 'muscle',
+      colors: ['#a81818', '#e8e8e8', '#101114'], wid: 2.02, len: 5.04, hgt: 1.47, wheelR: 0.37,
+      top: 135, accel: 6.5, brake: 9.5, grip: 6.5
+    }
+  ];
   const CAR_BY_ID = {};
   CARS.forEach((c) => { CAR_BY_ID[c.id] = c; });
   const CLASS_NAMES = { muscle: 'MUSCLE', sports: 'SPORTS', sedan: 'SEDAN', suv: 'SUV', city: 'CITY', van: 'VAN', truck: 'TRUCK' };
@@ -41,10 +55,10 @@
   // sized to the catalogue car's real width and painted in the chosen colour;
   // the in-code sculpt is only the placeholder while the model streams in.
   const CAR_MODELS = {
-    hellcat: 'hatchback-sports.glb', challenger: 'sedan-sports.glb', charger: 'sedan-sports.glb',
+    hellcat: 'hatchback-sports.glb', challenger: 'sedan-sports.glb', charger: 'charger-srt.glb',
     '300': 'sedan.glb', impala: 'sedan.glb', camaro: 'hatchback-sports.glb',
     mustang: 'hatchback-sports.glb', corvette: 'race.glb', crownvic: 'police.glb',
-    tahoe: 'suv.glb', escalade: 'suv-luxury.glb', durango: 'suv.glb', jeep: 'suv.glb',
+    tahoe: 'suv.glb', escalade: 'suv-luxury.glb', durango: 'durango-srt.glb', jeep: 'suv.glb',
     altima: 'sedan.glb', civic: 'sedan.glb', infiniti: 'sedan.glb', bmw: 'sedan.glb',
     benz: 'sedan.glb', taxi: 'taxi.glb', van: 'van.glb', boxtruck: 'delivery.glb'
   };
