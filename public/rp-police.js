@@ -823,5 +823,7 @@
     }
   }
 
-  window.RPPolice = { makeKit: makeKit, frame: frame, P: P, openDesk: openDesk, startJob: startJob, onSaved: onSaved, pose: pose, heardShot: heardShot };
+  window.RPPolice = { makeKit: makeKit, frame: frame, P: P, openDesk: openDesk, startJob: startJob, onSaved: onSaved, pose: pose, heardShot: heardShot,
+    // Role Play has ended: the police / dispatch desk panel closes with the city
+    onRolePlayEnd() { if (P.panel) P.panel.classList.remove('open'); } };
 })();

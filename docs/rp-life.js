@@ -857,6 +857,28 @@
     frame: frame, postFrame: postFrame,
     useItem: useItem,
     state: L,
+    // Role Play has ended: close the life panel, the emote wheel and the emote
+    // bubble, stop the proxy voice and the rain, and clear the city's own
+    // ambience — none of it may stay over another game mode (or the lobby)
+    onRolePlayEnd() {
+      try { closePanel(); } catch (_) {}
+      try { openWheel(false); } catch (_) {}
+      L.voiceOn = false; L.micOpen = false;
+      if (L.voiceStream) {
+        try { L.voiceStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+        L.voiceStream = null;
+      }
+      try { Object.keys(L.voicePeers).forEach((sid) => dropPeer(sid)); } catch (_) {}
+      if (L.emote && L.emote.id === 'sit' && typeof state !== 'undefined' && state) state.isCrouching = false;
+      L.emote = null; L.emoteT = 0; L.emoteOpen = false;
+      if (L.bubbleEl) L.bubbleEl.style.display = 'none';
+      if (L.rainCanvas) L.rainCanvas.classList.remove('on');
+      if (L.humGain) { try { L.humGain.gain.value = 0; } catch (_) {} }
+      const card = document.getElementById('rp-life-card');
+      if (card) card.classList.remove('on');
+      L.duel = null;
+      L.wasDead = false;
+    },
     openBoard: openBoard,
     contactSheet: contactSheet,
     sleep: sleep,

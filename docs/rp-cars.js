@@ -1021,7 +1021,10 @@
   // runs after her own body is posed: she is inside the car, never standing in it
   function postFrame() {
     if (typeof playerCharacter === 'undefined' || !playerCharacter) return;
-    if (C.inCar) playerCharacter.visible = false;
+    // the car belongs to Role Play: in any other game mode she is on her own
+    // feet, never left hidden inside a car that is no longer in the world
+    const inRp = typeof state !== 'undefined' && state && state.activeMode === 'role-play';
+    if (C.inCar && inRp) playerCharacter.visible = false;
   }
 
   // ---- keys ---------------------------------------------------------------------
@@ -1113,6 +1116,21 @@
       bindServer();
       if (online()) send('car', { op: 'list' });
       renderHud();
+    },
+    // Role Play has ended: step out of the car, silence its engine and radio and
+    // show her body again (a car left "driven" would keep her hidden and mute
+    // the next mode's own controls)
+    onRolePlayEnd() {
+      const car = C.inCar;
+      if (car) {
+        C.inCar = null;
+        car.vx = 0; car.vz = 0; car.speed = 0; car.steer = 0; car.latAcc = 0; car.accelNow = 0;
+        try { engineStop(); } catch (_) {}
+        try { tyreSound(false); } catch (_) {}
+      }
+      if (C.radioOn) { try { C.radioAudio.pause(); } catch (_) {} C.radioOn = false; }
+      if (C.hud) C.hud.classList.remove('on');
+      if (typeof playerCharacter !== 'undefined' && playerCharacter) playerCharacter.visible = true;
     }
   };
 })();

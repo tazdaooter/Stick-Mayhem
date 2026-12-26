@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-47" />
+<meta name="sm-build" content="20261225-48" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -2101,13 +2101,13 @@
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=149"></script>
 <script src="rp-world.js?v=3"></script>
-<script src="rp-inventory.js?v=32"></script>
-<script src="rp-shops.js?v=6"></script>
-<script src="rp-phone.js?v=19"></script>
-<script src="rp-cars.js?v=10"></script>
-<script src="rp-life.js?v=6"></script>
-<script src="rp-police.js?v=14"></script>
-<script src="rp-subway.js?v=39"></script>
+<script src="rp-inventory.js?v=33"></script>
+<script src="rp-shops.js?v=7"></script>
+<script src="rp-phone.js?v=20"></script>
+<script src="rp-cars.js?v=11"></script>
+<script src="rp-life.js?v=7"></script>
+<script src="rp-police.js?v=15"></script>
+<script src="rp-subway.js?v=40"></script>
 <script>
 
 let audioCtx = null;
@@ -9854,8 +9854,30 @@ function disposeMapResources(root) {
   });
 }
 
+// Leaving Role Play (back to the title screen, or straight into another game
+// mode): every Role Play panel, HUD piece and world hook belongs to the city
+// and is put away with it. Without this the RP phone, bag, shop, cash readout
+// and emote HUD are still on screen over the next match and still answer taps.
+function endRolePlayUi() {
+  try { if (window.RPInv && RPInv.onRolePlayEnd) RPInv.onRolePlayEnd(); } catch (_) {}
+  try { if (window.RPShops && RPShops.onRolePlayEnd) RPShops.onRolePlayEnd(); } catch (_) {}
+  try { if (window.RP_PHONE && RP_PHONE.onRolePlayEnd) RP_PHONE.onRolePlayEnd(); } catch (_) {}
+  try { if (window.RP_LIFE && RP_LIFE.onRolePlayEnd) RP_LIFE.onRolePlayEnd(); } catch (_) {}
+  try { if (window.RPPolice && RPPolice.onRolePlayEnd) RPPolice.onRolePlayEnd(); } catch (_) {}
+  try { if (window.RPCars && RPCars.onRolePlayEnd) RPCars.onRolePlayEnd(); } catch (_) {}
+  try { if (window.RPWorld && RPWorld.isOnline && RPWorld.isOnline()) RPWorld.detach(); } catch (_) {}
+  const subHud = document.getElementById('nyc-subway-hud');
+  if (subHud) subHud.style.display = 'none';
+  const prompt = document.getElementById('nyc-prompt');
+  if (prompt) prompt.style.display = 'none';
+  const enter = document.getElementById('rp-enter-btn');
+  if (enter) { enter.classList.remove('on'); enter.style.display = 'none'; }
+  if (document.body) document.body.classList.remove('rp-cash', 'rp-map');
+}
+
 function clearCurrentMap() {
   if (typeof NYCRolePlay !== 'undefined') { try { NYCRolePlay.reset(); } catch (_) {} }
+  try { endRolePlayUi(); } catch (_) {}
   for (let i = mapWorldGroup.children.length - 1; i >= 0; i--) {
     const leaving = mapWorldGroup.children[i];
     disposeMapResources(leaving);
@@ -28339,7 +28361,8 @@ document.getElementById('btn-swap').addEventListener('touchstart', (e) => {
   if (!b) return;
   const go = (e) => {
     if (e) { e.preventDefault(); e.stopPropagation(); }
-    if (state.isCustomizingHUD || !state.activeMode) return;
+    // the bag is Role Play's inventory: in a match with loadouts it does nothing
+    if (state.isCustomizingHUD || state.activeMode !== 'role-play') return;
     if (window.RPInv) window.RPInv.toggle();
   };
   b.addEventListener('touchstart', go, { passive: false });

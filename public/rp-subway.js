@@ -3910,6 +3910,8 @@
     updateRumble(dt);
   }
   function resetSubway() {
+    // the station / train plate belongs to the subway: it is cleared with it
+    try { setHud(''); } catch (_) {}
     try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {}
     if (S.audio && S.audio.rumble) { try { S.audio.rumble.src.stop(); } catch (_) {} }
     S.audio = null;

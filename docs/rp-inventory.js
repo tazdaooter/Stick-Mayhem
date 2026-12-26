@@ -2011,6 +2011,15 @@
       render();
     },
     close() { RP.open = false; RP.box = null; render(); },
+    // Role Play has ended (the player left the city): the bag panel, the ENTER
+    // button and the cash HUD belong to the city, never to the next game mode
+    onRolePlayEnd() {
+      RP.open = false; RP.box = null; RP.packOpen = false; RP.started = false;
+      try { render(); } catch (_) {}
+      const btn = document.getElementById('rp-enter-btn');
+      if (btn) { btn.classList.remove('on'); btn.style.display = 'none'; }
+      if (document.body) document.body.classList.remove('rp-cash', 'rp-map');
+    },
     // open a container panel beside the inventory (dumpster, wardrobe, ...)
     openBox: openBox,
     openStash() {

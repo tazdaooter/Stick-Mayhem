@@ -90,8 +90,10 @@
     #btn-phone { left: calc(96px + env(safe-area-inset-left, 0px)); top: calc(24px + env(safe-area-inset-top, 0px)); width: 52px; height: 52px;
       display: none; }
     body.rp-map.in-match #btn-phone { display: flex; }
-    #btn-bag { left: calc(96px + env(safe-area-inset-left, 0px)); top: calc(84px + env(safe-area-inset-top, 0px)); width: 52px; height: 52px; }
-    body.no-touch #btn-phone { display: none !important; }
+    #btn-bag { left: calc(96px + env(safe-area-inset-left, 0px)); top: calc(84px + env(safe-area-inset-top, 0px)); width: 52px; height: 52px;
+      display: none; }
+    body.rp-map.in-match #btn-bag { display: flex; }
+    body.no-touch #btn-phone, body.no-touch #btn-bag { display: none !important; }
     #rp-phone-root { position: fixed; inset: 0; z-index: 273; display: none; pointer-events: none;
       font-family: -apple-system, system-ui, 'Segoe UI', sans-serif; user-select: none; -webkit-user-select: none; }
     #rp-phone-root.open { display: block; }
@@ -2100,6 +2102,13 @@
 
   // ---- frame -------------------------------------------------------------------
   function frame(dt) {
+    // the phone belongs to Role Play: in another game mode it is put away, so
+    // its screen never stays over a match it has nothing to do with
+    if (typeof state === 'undefined' || !state || state.activeMode !== 'role-play') {
+      if (P.open) closePhone();
+      updateButton();
+      return;
+    }
     // offline (or before the server answers): she still has her own number
     if (!online() && !P.me.phone) loadPeopleLocal();
     // a FaceTime call's frames go out to the peer every ~0.7 s (the camera view)
@@ -2180,6 +2189,7 @@
   window.RP_PHONE = {
     open: openPhone, close: closePhone, toggle() { if (P.open) closePhone(); else openPhone('home'); },
     frame: frame, state: P,
+    onRolePlayEnd() { try { closePhone(); } catch (_) {} updateButton(); },
     onRolePlayStart(saved) {
       bootButton(); bindServer(); updateButton();
       P.screen = 'home'; P.app = 'home'; P.appStack = [];

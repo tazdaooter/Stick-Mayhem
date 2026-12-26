@@ -937,6 +937,11 @@
     openMarket: openMarket,
     openTrade: openTrade,
     close: close,
+    // Role Play has ended: the shop / ATM / job board panel closes with the city
+    onRolePlayEnd() {
+      try { close(); } catch (_) {}
+      if (S.marker) S.marker.visible = false;
+    },
     addStationTargets: addStationTargets,
     frame: frame,
     state: S,
