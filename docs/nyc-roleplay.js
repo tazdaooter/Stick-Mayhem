@@ -5344,11 +5344,16 @@
   // highest ground-level vertex (road, kerb, sidewalk) under the big models,
   // so she stands on the model's street instead of sinking into it
   function makeModelDeck(obj, pl) {
+    // a grid over the model's own ground at 2 m spacing, one height per grid
+    // node: every ground triangle is sampled onto the nodes it covers, so the
+    // deck is the surface she sees (sampling only the mesh's corners left the
+    // deck empty between the row model's big 8 m triangles, and she stood 20 cm
+    // under its pavement)
     const cell = 2.0;
-    const nx = Math.ceil((pl.halfW * 2) / cell), nz = Math.ceil((pl.halfD * 2) / cell);
+    const nx = Math.ceil((pl.halfW * 2) / cell) + 1, nz = Math.ceil((pl.halfD * 2) / cell) + 1;
     const grid = new Float32Array(nx * nz);
     for (let i = 0; i < grid.length; i++) grid[i] = -9;
-    const v = new THREE.Vector3();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     obj.traverse(function (o) {
       if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
       // the street / sidewalk surface: the model's own ground materials (the
@@ -5363,17 +5368,38 @@
       const groundMesh = /^(Sidewalk|Asphalt)$/i.test(mn) || top.name === 'Streets_And_Ground';
       if (!groundMesh) return;
       const pos = o.geometry.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-        // the model's own ground sits up to half a metre either side of its
-        // street datum (raised pavement, dropped kerbs): the old +0.30 cap cut
-        // its sidewalks out of the deck, so the deck had no floor under her
-        // there and her feet stood 20 cm below the drawn pavement
-        if (v.y < pl.streetY - 0.5 || v.y > pl.streetY + 0.5) continue;
-        const ix = Math.floor((v.x + pl.halfW) / cell), iz = Math.floor((v.z + pl.halfD) / cell);
-        if (ix < 0 || ix >= nx || iz < 0 || iz >= nz) continue;
-        const k = iz * nx + ix, dd = v.y - pl.streetY;
-        if (dd > grid[k]) grid[k] = dd;
+      const idx = o.geometry.index;
+      const n = idx ? idx.count : pos.count;
+      const mw = o.matrixWorld;
+      for (let t = 0; t + 2 < n; t += 3) {
+        const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+        a.fromBufferAttribute(pos, i0).applyMatrix4(mw);
+        b.fromBufferAttribute(pos, i1).applyMatrix4(mw);
+        c.fromBufferAttribute(pos, i2).applyMatrix4(mw);
+        const den = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+        if (Math.abs(den) < 1e-7) continue;   // a vertical face (kerb riser), not ground
+        const minX = Math.min(a.x, b.x, c.x), maxX = Math.max(a.x, b.x, c.x);
+        const minZ = Math.min(a.z, b.z, c.z), maxZ = Math.max(a.z, b.z, c.z);
+        const ix0 = Math.max(0, Math.ceil((minX + pl.halfW) / cell - 1e-4));
+        const ix1 = Math.min(nx - 1, Math.floor((maxX + pl.halfW) / cell + 1e-4));
+        const iz0 = Math.max(0, Math.ceil((minZ + pl.halfD) / cell - 1e-4));
+        const iz1 = Math.min(nz - 1, Math.floor((maxZ + pl.halfD) / cell + 1e-4));
+        for (let iz = iz0; iz <= iz1; iz++) {
+          const pz = -pl.halfD + iz * cell;
+          for (let ix = ix0; ix <= ix1; ix++) {
+            const px = -pl.halfW + ix * cell;
+            const u = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / den;
+            const w2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / den;
+            if (u < -0.02 || w2 < -0.02 || u + w2 > 1.02) continue;
+            const y = u * a.y + w2 * b.y + (1 - u - w2) * c.y;
+            const dd = y - pl.streetY;
+            // the model's own ground sits up to half a metre either side of its
+            // street datum (raised pavement, dropped kerbs)
+            if (dd < -0.5 || dd > 0.5) continue;
+            const k = iz * nx + ix;
+            if (dd > grid[k]) grid[k] = dd;
+          }
+        }
       }
     });
     return {
@@ -5389,13 +5415,28 @@
       const dx = x - d.x, dz = z - d.z;
       const lx = dx * d.cs - dz * d.sn, lz = dx * d.sn + dz * d.cs;
       if (Math.abs(lx) > d.halfW || Math.abs(lz) > d.halfD) continue;
-      const ix = Math.floor((lx + d.halfW) / d.cell), iz = Math.floor((lz + d.halfD) / d.cell);
-      let delta = -9;
-      if (ix >= 0 && ix < d.nx && iz >= 0 && iz < d.nz) delta = d.grid[iz * d.nx + ix];
+      const fx = (lx + d.halfW) / d.cell, fz = (lz + d.halfD) / d.cell;
+      const ix = Math.min(d.nx - 2, Math.max(0, Math.floor(fx)));
+      const iz = Math.min(d.nz - 2, Math.max(0, Math.floor(fz)));
+      const ax = Math.min(1, Math.max(0, fx - ix)), az = Math.min(1, Math.max(0, fz - iz));
+      const k = iz * d.nx + ix;
+      const corners = [
+        [d.grid[k], (1 - ax) * (1 - az)],
+        [d.grid[k + 1], ax * (1 - az)],
+        [d.grid[k + d.nx], (1 - ax) * az],
+        [d.grid[k + d.nx + 1], ax * az]
+      ];
+      let sum = 0, wsum = 0;
+      for (let q = 0; q < 4; q++) {
+        if (corners[q][0] < -1) continue;
+        sum += corners[q][0] * corners[q][1]; wsum += corners[q][1];
+      }
+      let delta = wsum > 1e-6 ? sum / wsum : -9;
       if (delta < -1) {
+        // no ground node right here: take the nearest known one around it
         for (let r = 1; r <= 2 && delta < -1; r++) {
-          for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
-            const jx = ix + k, jz = iz + j;
+          for (let j = -r; j <= r; j++) for (let k2 = -r; k2 <= r; k2++) {
+            const jx = ix + k2, jz = iz + j;
             if (jx < 0 || jx >= d.nx || jz < 0 || jz >= d.nz) continue;
             const g = d.grid[jz * d.nx + jx];
             if (g > delta) delta = g;
