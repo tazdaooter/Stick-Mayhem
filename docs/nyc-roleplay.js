@@ -3917,12 +3917,18 @@
     // never inside the next wall over (a doorway that opens onto a collider
     // would leave her stuck the moment she walks out)
     let px = bld.door.x + bld.door.nx * 1.4, pz = bld.door.z + bld.door.nz * 1.4;
-    let gy = null;
-    for (let k = 0; k < 5; k++) {
+    let gy = null, found = false;
+    const etx = bld.door.nz, etz = -bld.door.nx;
+    for (let k = 0; k < 7 && !found; k++) {
       const dist = 1.4 + k * 0.8;
-      const dx = bld.door.x + bld.door.nx * dist, dz = bld.door.z + bld.door.nz * dist;
-      const y = standSpot(dx, dz);
-      if (y !== null) { px = dx; pz = dz; gy = y; break; }
+      // fan out sideways too: straight out of some doors is walled off, the
+      // clear pavement is a step to one side of the doorway
+      for (let lat = -4.2; lat <= 4.21 && !found; lat += 0.7) {
+        const dx = bld.door.x + bld.door.nx * dist + etx * lat;
+        const dz = bld.door.z + bld.door.nz * dist + etz * lat;
+        const y = standSpot(dx, dz);
+        if (y !== null) { px = dx; pz = dz; gy = y; found = true; }
+      }
     }
     if (gy === null) gy = worldGroundY(px, pz) + streetTopAt(px, pz);
     head.position.set(px, gy + EYE, pz);
