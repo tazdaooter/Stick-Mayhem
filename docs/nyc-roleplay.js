@@ -6103,7 +6103,15 @@
       // stepped through the doorway: she is inside the building now (the
       // doorway sits at x = shift when the room is slid off the door)
       const ish = (S.kit && typeof S.kit.shift === 'number') ? S.kit.shift : 0;
-      if (p.z > 0.14 && Math.abs(p.x - ish) < 0.55) {
+      // stepped through the doorway: past the street wall and inside the room's
+      // own rectangle. The old narrow strip (|x - shift| < 0.55) left her in the
+      // city's wall collider when she walked in a little off centre, where every
+      // step was refused and she was stuck in the doorway
+      const rb = S.kit.bounds || { minX: -1e9, maxX: 1e9, maxZ: 1e9 };
+      const inRoomNow = p.z > 0.14 &&
+        (Math.abs(p.x - ish) < 0.55 ||
+          (p.x > rb.minX - 0.3 && p.x < rb.maxX + 0.3 && p.z < rb.maxZ + 0.3));
+      if (inRoomNow) {
         R.interior = S;
         R.bldName = bld.name || 'NEW YORK';
         // walked in through the doorway: the shop panel from the street closes

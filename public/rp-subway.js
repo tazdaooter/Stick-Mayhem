@@ -3107,6 +3107,34 @@
     // put the cars at their first positions
     for (let ti = 0; ti < S.trains.length; ti++) updateTrainCars(S.trains[ti], route, 0);
     S.trains.forEach(function (tr) { updateTrainDisplays(tr); setTrainDoors(tr); });
+    alignTrainsToClock();
+  }
+  // ---- shared timetable -------------------------------------------------------
+  // Every phone runs the subway simulation itself. A train used to be wherever
+  // the phone that joined first had driven it by then, so a player riding a car
+  // showed up on everybody else's screen in an empty tunnel. The timetable is
+  // now started from the wall clock (top of the hour, in half-second steps) and
+  // fast-forwarded at load: two players in the room have their trains in the
+  // same place, so a rider is seen inside the car she is riding.
+  const TRAIN_CLOCK_PERIOD = 3600000;
+  function alignTrainsToClock() {
+    if (!S.trains.length || !S.route) return;
+    const step = 0.5;
+    const steps = Math.floor(((Date.now() % TRAIN_CLOCK_PERIOD) / 1000) / step);
+    if (steps < 2) return;
+    S.warming = true;
+    try {
+      for (let k = 0; k < steps; k++) {
+        for (let i = 0; i < S.trains.length; i++) updateTrain(S.trains[i], step, S.route);
+      }
+    } finally { S.warming = false; }
+    for (let i = 0; i < S.trains.length; i++) {
+      const tr = S.trains[i];
+      updateTrainCars(tr, S.route, 0);
+      tr.lastDoorAmt = tr.doorsOpen;
+      setTrainDoors(tr);
+      updateTrainDisplays(tr);
+    }
   }
   function makeTrainDisplays(tr, root) {
     // interior strip map (2 per car) and exterior destination boards (2 per car)
@@ -3325,7 +3353,7 @@
         tr.doorTarget = (tr.stopStation && tr.dwell > 1.8) ? 1 : 0;
         if (tr.doorTarget === 0 && !tr.annClose) {
           tr.annClose = '1';
-          if (tr.stopStation) {
+          if (tr.stopStation && !S.warming) {
             announceTrain(tr, 'Stand clear of the closing doors, please.', 'close:' + tr.stopStation.id, 1600);
             stationDoorChime(tr.stopStation, tr);
           }
@@ -3390,10 +3418,12 @@
         // approaching announcement + station PA
         if (targetSt && dist < 150 && !tr.annNext) {
           tr.annNext = targetSt.id;
-          let txt = 'Next stop, ' + targetSt.data.name + '.';
-          if (targetSt.id === '125') txt += ' Transfer here for the 4 and 5 trains.';
-          announceTrain(tr, txt, 'next:' + targetSt.id, 6000);
-          stationApproach(tr, targetSt);
+          if (!S.warming) {
+            let txt = 'Next stop, ' + targetSt.data.name + '.';
+            if (targetSt.id === '125') txt += ' Transfer here for the 4 and 5 trains.';
+            announceTrain(tr, txt, 'next:' + targetSt.id, 6000);
+            stationApproach(tr, targetSt);
+          }
         }
         // keep the display next index up to date
         const list = tr.dir === 'nb' ? NB_LIST : SB_LIST;
@@ -3405,11 +3435,13 @@
     if (tr.mode === 'stop' && tr.stopStation && tr.needArrive) {
       tr.needArrive = false;
       const st = tr.stopStation;
-      let txt = 'This is ' + st.data.name + '.';
-      if (st.id === '125') txt += ' Transfer here for the 4 and 5 trains.';
-      txt += ' This is the 6 local train to ' + tr.dest + '.';
-      announceTrain(tr, txt, 'arrive:' + st.id, 9000);
-      doorChime(st, tr);
+      if (!S.warming) {
+        let txt = 'This is ' + st.data.name + '.';
+        if (st.id === '125') txt += ' Transfer here for the 4 and 5 trains.';
+        txt += ' This is the 6 local train to ' + tr.dest + '.';
+        announceTrain(tr, txt, 'arrive:' + st.id, 9000);
+        doorChime(st, tr);
+      }
     }
     // car transforms
     updateTrainCars(tr, route, dt);
@@ -3418,15 +3450,18 @@
       tr.lastDoorAmt = tr.doorsOpen;
       setTrainDoors(tr);
     }
-    // dynamic displays
-    const info = trainInfo(tr);
-    const sig = tr.dir + '|' + info.now + '|' + info.next + '|' + tr.dest + '|' + tr.dirText;
-    if (sig !== tr.dispText) {
-      tr.dispText = sig;
-      drawStripMap(tr);
-      if (tr._destSig !== tr.dir + tr.dest) { tr._destSig = tr.dir + tr.dest; drawDestSign(tr); }
+    // dynamic displays (skipped while the timetable is fast-forwarded to the
+    // shared clock at load: the boards are drawn once when that is done)
+    if (!S.warming) {
+      const info = trainInfo(tr);
+      const sig = tr.dir + '|' + info.now + '|' + info.next + '|' + tr.dest + '|' + tr.dirText;
+      if (sig !== tr.dispText) {
+        tr.dispText = sig;
+        drawStripMap(tr);
+        if (tr._destSig !== tr.dir + tr.dest) { tr._destSig = tr.dir + tr.dest; drawDestSign(tr); }
+      }
+      updateTrainDisplays(tr);
     }
-    updateTrainDisplays(tr);
   }
   function trainBlocks(x, z, feetY, r) {
     for (let ti = 0; ti < S.trains.length; ti++) {

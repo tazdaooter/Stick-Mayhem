@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-49" />
+<meta name="sm-build" content="20261225-50" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -2099,7 +2099,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=149"></script>
+<script src="nyc-roleplay.js?v=150"></script>
 <script src="rp-world.js?v=3"></script>
 <script src="rp-inventory.js?v=33"></script>
 <script src="rp-shops.js?v=7"></script>
@@ -2107,7 +2107,7 @@
 <script src="rp-cars.js?v=11"></script>
 <script src="rp-life.js?v=7"></script>
 <script src="rp-police.js?v=15"></script>
-<script src="rp-subway.js?v=40"></script>
+<script src="rp-subway.js?v=41"></script>
 <script>
 
 let audioCtx = null;
@@ -29233,7 +29233,9 @@ function updateBotsArticulationAndAI(dt) {
       d.aiTacSprintTimer = (d.netFlags & 8) ? 0.3 : 0;
       d.aiIsADS = (d.netFlags & 16) !== 0;
       d.aiUsingKnife = (d.netFlags & 32) !== 0;
-      if (d.knifeMesh) d.knifeMesh.visible = d.aiUsingKnife;
+      // empty hands (Role Play's third slot) draw no blade, whatever the
+      // melee flag says
+      if (d.knifeMesh) d.knifeMesh.visible = d.aiUsingKnife && d.weaponId !== 'hands';
       // other players / bots hosted elsewhere: hear their steps and reloads
       if (d.grounded && speed > 1.7) {
         d.stepTimer = (d.stepTimer || 0) - dt * (speed > 6 ? 1.5 : 1.0);
@@ -33185,7 +33187,7 @@ const SMNet = {
       this.room.send('s', [
         head.position.x, feetY, head.position.z,
         bodyYaw, this.flagsOfLocal(),
-        state.usingKnife ? (state.unarmed ? ((state.throwHolding || state.throwAnimTimer > 0) ? 'tomahawk' : 'hands') : 'knife') : getEquippedWeaponSpec().id,
+        state.usingKnife ? (state.rpHands ? 'hands' : (state.unarmed ? ((state.throwHolding || state.throwAnimTimer > 0) ? 'tomahawk' : 'hands') : 'knife')) : getEquippedWeaponSpec().id,
         // the look you wear and your held gun's skin: the room shares them so
         // every player draws your clothes, skin and colors the way you do
         encodeLookCode(equippedLook),
