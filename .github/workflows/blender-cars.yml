@@ -1,0 +1,49 @@
+name: Blender the uploaded Dodge cars
+
+# Runs Blender headless on a GitHub runner: splits the uploaded Durango /
+# widebody Charger GLB into two car models, aligns and names their parts,
+# repairs the imported materials, adds the cat-head decals and commits the
+# finished models into public/models/cars (and its docs mirror).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/blender-cars.py'
+      - 'assets/cars/*.svg'
+      - 'public/models/cars/durango-charger.glb'
+      - '.github/workflows/blender-cars.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  cars:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender and the SVG rasteriser
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender librsvg2-bin
+          blender --version | head -n 2
+      - name: Rasterise the cat-head decals
+        run: |
+          rsvg-convert -w 1024 -h 1024 assets/cars/cathead.svg -o assets/cars/cathead.png
+          rsvg-convert -w 1024 -h 640 assets/cars/cathead-srt.svg -o assets/cars/cathead-srt.png
+          ls -l assets/cars
+      - name: Blender the cars
+        run: blender -b --factory-startup --python scripts/blender-cars.py
+      - name: Commit the cars
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mkdir -p docs/models/cars
+          cp public/models/cars/durango-srt.glb public/models/cars/charger-srt.glb docs/models/cars/
+          git add public/models/cars docs/models/cars
+          if git diff --cached --quiet; then
+            echo 'cars unchanged'
+          else
+            git commit -m 'Blender the Durango and widebody Charger SRT with the cat-head decals'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

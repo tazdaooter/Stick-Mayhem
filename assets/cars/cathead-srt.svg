@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 640" width="1024" height="640">
+  <!-- Hellcat-style cat head with the SRT lettering beside it, as on the widebody Charger reference -->
+  <g transform="translate(-10 40) scale(1.24)">
+    <path fill="#0b0b0c" fill-rule="evenodd" d="M158 14 L208 30 L258 54 L320 66 L390 86 L436 128 L452 196 L448 290 L430 372 L404 436 L372 430 L350 452 L318 428 L292 456 L264 424 L236 456 L196 444 L152 424 L106 418 L92 388 L104 366 L84 360 L76 322 L98 300 L72 286 L44 288 L28 262 L52 236 L66 196 L92 196 L100 168 L118 96 Z M92 196 L156 174 L140 206 L100 212 Z"/>
+  </g>
+  <text x="600" y="330" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-weight="bold" font-style="italic" font-size="190" letter-spacing="-4" fill="#0b0b0c">SRT</text>
+</svg>
