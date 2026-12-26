@@ -1871,6 +1871,56 @@
       }
     }
     R.cellIn = cellIn; R.flat = flat;
+    // the drawn terrain meets the real shoreline: a grid vertex that is in the
+    // river beside a land cell is pulled onto the nearest point of the real
+    // water edge, so the riverbank is the smooth shoreline of the water data
+    // instead of a staircase of 6 m grid squares (the walk grid above is
+    // untouched: only the drawn mesh's vertex positions move)
+    const snapX = new Float32Array(hCount * hCount);
+    const snapZ = new Float32Array(hCount * hCount);
+    for (let j = 0; j < hCount; j++) {
+      for (let i = 0; i < hCount; i++) {
+        const k = j * hCount + i;
+        snapX[k] = hX0 + i * HG; snapZ[k] = hX0 + j * HG;
+      }
+    }
+    const shoreNeed = new Uint8Array(hCount * hCount);
+    for (let j = 0; j < cw; j++) {
+      for (let i = 0; i < cw; i++) {
+        if (!cellIn[j * cw + i]) continue;
+        const ks = [j * hCount + i, j * hCount + i + 1, (j + 1) * hCount + i, (j + 1) * hCount + i + 1];
+        for (let q = 0; q < 4; q++) if (!hillIn[ks[q]]) shoreNeed[ks[q]] = 1;
+      }
+    }
+    const shoreSegs = [];
+    R.water.forEach(function (W) {
+      const r = W.ring;
+      for (let i = 0; i < r.length; i++) {
+        const p = r[i], q = r[(i + 1) % r.length];
+        shoreSegs.push(p[0], p[1], q[0], q[1]);
+      }
+      (W.holes || []).forEach(function (h) {
+        for (let i = 0; i < h.length; i++) {
+          const p = h[i], q = h[(i + 1) % h.length];
+          shoreSegs.push(p[0], p[1], q[0], q[1]);
+        }
+      });
+    });
+    for (let k = 0; k < shoreNeed.length; k++) {
+      if (!shoreNeed[k]) continue;
+      const px = snapX[k], pz = snapZ[k];
+      let bx = px, bz = pz, bd = 1e9;
+      for (let s = 0; s < shoreSegs.length; s += 4) {
+        const x0 = shoreSegs[s], z0 = shoreSegs[s + 1], x1 = shoreSegs[s + 2], z1 = shoreSegs[s + 3];
+        const dx = x1 - x0, dz = z1 - z0, l2 = dx * dx + dz * dz;
+        let t = l2 > 0 ? ((px - x0) * dx + (pz - z0) * dz) / l2 : 0;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const qx = x0 + dx * t, qz = z0 + dz * t;
+        const d = (qx - px) * (qx - px) + (qz - pz) * (qz - pz);
+        if (d < bd) { bd = d; bx = qx; bz = qz; }
+      }
+      if (bd <= 144) { snapX[k] = bx; snapZ[k] = bz; }
+    }
     const hb = new Build();
     const hillCol = rgb(PAL.land), hillCol2 = rgb(0xa9ae90);
     const vid = new Int32Array(hCount * hCount).fill(-1);
@@ -1885,7 +1935,7 @@
           const k = ks[q];
           if (vid[k] < 0) {
             vid[k] = hillPos.length / 3;
-            const vx = hX0 + (k % hCount) * HG, vz = hX0 + Math.floor(k / hCount) * HG;
+            const vx = snapX[k], vz = snapZ[k];
             hillPos.push(vx, BASE + flat[k], vz);
             const t = smooth01(flat[k] / 6);
             const cc = mixc(hillCol, hillCol2, t * 0.55);
@@ -2246,6 +2296,13 @@
     rawBuildings.forEach(function (B, bi) {
       const ring = B.ring, n = ring.length;
       if (n < 3) return;
+      // the footprint data also carries the bridge decks and highway ramps
+      // (bridge exits and entrance ramps, the greenway, the bike paths and the
+      // RFK ramps): they are not buildings, so drawn as solid prism blocks they
+      // sat on top of the roads they carry and walled the street off. They are
+      // kept in the list but get no prism and no collision — the street and
+      // bridge layers already draw the real ramps
+      const rampStruct = /BRIDGE|BRDG|\bBRG\b|\bBR\b|RAMP|GREENWAY|BIKE PATH|RVR DRV/.test(String(B.name || '').toUpperCase());
       let cx = 0, cz = 0;
       let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
       for (let i = 0; i < n; i++) {
@@ -2360,7 +2417,7 @@
       }
       const fkey = Math.round(ox * 10) + ',' + Math.round(oz * 10);
       const flatHost = !coverPlan && !!R.flatironKey && fkey === R.flatironKey;
-      const hideGeom = !!(coverPlan || flatHost);
+      const hideGeom = !!(coverPlan || flatHost || rampStruct);
       // the walls are the real footprint: an extruded prism textured with the
       // brick / concrete / glass that belongs on this street, with the doorway
       // cut out of the street wall so the player walks through the real door
@@ -2400,6 +2457,8 @@
         bld.hiddenModel = coverPlan.name; bld.noVisual = true; bld.noCollide = true; bld.roomOk = false;
       } else if (flatHost) {
         bld.flatironHost = true; bld.noVisual = true; bld.roomOk = false;
+      } else if (rampStruct) {
+        bld.rampStruct = true; bld.noVisual = true; bld.noCollide = true; bld.roomOk = false;
       }
       if (bld.noVisual) return;
       // building collision is the exact ring test in insideObstacle
@@ -5345,10 +5404,12 @@
   // so she stands on the model's street instead of sinking into it
   function makeModelDeck(obj, pl) {
     // a grid over the model's own ground at 2 m spacing, one height per grid
-    // node: every ground triangle is sampled onto the nodes it covers, so the
-    // deck is the surface she sees (sampling only the mesh's corners left the
-    // deck empty between the row model's big 8 m triangles, and she stood 20 cm
-    // under its pavement)
+    // node: every ground triangle is draped onto the world ground exactly as
+    // the placed model is and sampled onto the nodes it covers, so the deck is
+    // the surface she sees (sampling only the mesh's corners left the deck
+    // empty between the row model's big 8 m triangles, and she stood 20 cm
+    // under its pavement; storing absolute draped heights also removes the few
+    // centimetres a height-over-ground table lost across the curved terrain).
     const cell = 2.0;
     const nx = Math.ceil((pl.halfW * 2) / cell) + 1, nz = Math.ceil((pl.halfD * 2) / cell) + 1;
     const grid = new Float32Array(nx * nz);
@@ -5378,6 +5439,12 @@
         c.fromBufferAttribute(pos, i2).applyMatrix4(mw);
         const den = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
         if (Math.abs(den) < 1e-7) continue;   // a vertical face (kerb riser), not ground
+        // the draped world height of each corner, as mergeModelParts places it
+        const ay = worldGroundY(pl.x + a.x * pl.cs + a.z * pl.sn, pl.z - a.x * pl.sn + a.z * pl.cs) + pl.lift + (a.y - pl.streetY);
+        const by = worldGroundY(pl.x + b.x * pl.cs + b.z * pl.sn, pl.z - b.x * pl.sn + b.z * pl.cs) + pl.lift + (b.y - pl.streetY);
+        const cy = worldGroundY(pl.x + c.x * pl.cs + c.z * pl.sn, pl.z - c.x * pl.sn + c.z * pl.cs) + pl.lift + (c.y - pl.streetY);
+        const base = worldGroundY(pl.x, pl.z) + pl.lift + (pl.streetY - pl.streetY);
+        if (Math.abs(ay - base) > 0.9 && Math.abs(by - base) > 0.9 && Math.abs(cy - base) > 0.9) continue;
         const minX = Math.min(a.x, b.x, c.x), maxX = Math.max(a.x, b.x, c.x);
         const minZ = Math.min(a.z, b.z, c.z), maxZ = Math.max(a.z, b.z, c.z);
         const ix0 = Math.max(0, Math.ceil((minX + pl.halfW) / cell - 1e-4));
@@ -5391,13 +5458,9 @@
             const u = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / den;
             const w2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / den;
             if (u < -0.02 || w2 < -0.02 || u + w2 > 1.02) continue;
-            const y = u * a.y + w2 * b.y + (1 - u - w2) * c.y;
-            const dd = y - pl.streetY;
-            // the model's own ground sits up to half a metre either side of its
-            // street datum (raised pavement, dropped kerbs)
-            if (dd < -0.5 || dd > 0.5) continue;
+            const y = u * ay + w2 * by + (1 - u - w2) * cy;
             const k = iz * nx + ix;
-            if (dd > grid[k]) grid[k] = dd;
+            if (y > grid[k]) grid[k] = y;
           }
         }
       }
@@ -5443,8 +5506,8 @@
           }
         }
       }
-      if (delta < -1) delta = 0;
-      return worldGroundY(x, z) + d.lift + delta;
+      if (delta < -1) { delta = worldGroundY(x, z) + d.lift; return delta; }
+      return delta;
     }
     return null;
   }
