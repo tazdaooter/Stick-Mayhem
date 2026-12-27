@@ -11,9 +11,10 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-86" />
+<meta name="sm-build" content="20261225-87" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
+<link rel="preload" as="image" href="rp-loading.png" />
 <title>Stick Mayhem</title>
 <!-- build: reticle colour settings (crosshair & hit marker colours in Settings) -->
 <style>
@@ -517,6 +518,14 @@
     letter-spacing: 0.6px;
   }
   #map-loading-overlay.open { display: flex; }
+  /* Role Play loading screen: the Drew York City splash, full screen while the
+     city builds; the picture is shown whole, never cropped. */
+  #rp-loading-overlay {
+    display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 400;
+    background: #000; align-items: center; justify-content: center;
+  }
+  #rp-loading-overlay.open { display: flex; }
+  #rp-loading-overlay img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .ml-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
   .ml-desc { max-width: 62%; }
   .ml-desc-head { font-size: 13px; font-weight: bold; letter-spacing: 1.2px; }
@@ -1890,6 +1899,10 @@
     <div id="ml-error"></div>
     <button id="btn-ml-retry" type="button">RETRY</button>
   </div>
+</div>
+
+<div id="rp-loading-overlay">
+  <img src="rp-loading.png" alt="" />
 </div>
 
 <div id="pause-overlay">
@@ -14253,6 +14266,12 @@ function buildRolePlayTownBlock() {
   clBatchMesh(bGrass, mGrass, false);
 }
 
+// Role Play loading screen: the Drew York City splash over the screen while
+// the city builds, taken away once the street is there
+function showRpLoadingScreen(on) {
+  const el = document.getElementById('rp-loading-overlay');
+  if (el) el.classList.toggle('open', !!on);
+}
 // ROLE PLAY — clay New York: the real Manhattan + Bronx slice shrunk to a
 // Stick Mayhem map (real streets, real buildings, real hills, every building
 // enterable with a hallway and a furnished apartment).
@@ -22591,7 +22610,17 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   } else if (mapKey === 'roleplay') {
     // ROLE PLAY: the clay New York map (real Manhattan + Bronx data); a few
     // bots walk around at the train station and there is no kill objective
-    const rp = await buildRolePlayMap();
+    showRpLoadingScreen(true);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    let rp;
+    try {
+      rp = await buildRolePlayMap();
+    } catch (err) {
+      showRpLoadingScreen(false);
+      throw err;
+    }
+    await new Promise((r) => requestAnimationFrame(r));
+    showRpLoadingScreen(false);
     // offline only: online the city is real players, never bots
     if (!(net && net.online)) spawnFreeForAllBots('roleplay');
     const rpGy = getSupportHeightAtPoint(rp.spawn.x, rp.spawn.z, 999);
