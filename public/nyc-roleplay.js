@@ -3378,6 +3378,7 @@
     if (kind === 'school') return 'MIDTOWN HIGH SCHOOL';
     if (kind === 'hospital') return 'HOSPITAL · EMERGENCY ROOM';
     if (kind === 'deli') {
+      if (bld && bld.trapHouse) return 'TRAP HOUSE';
       const shop = SHOP_NAMES[(bld && bld.store >= 0 ? bld.store : 0) % SHOP_NAMES.length];
       return shop.name;
     }
@@ -4072,7 +4073,7 @@
       return { label: 'HIGH SCHOOL', run: function () { enterHall(bld, 0); } };
     }
     if (bld.store >= 0) {
-      const sn = SHOP_NAMES[bld.store % SHOP_NAMES.length].name;
+      const sn = bld.trapHouse ? 'TRAP HOUSE' : SHOP_NAMES[bld.store % SHOP_NAMES.length].name;
       return { label: 'ENTER ' + sn, run: function () { enterStore(bld); } };
     }
     return { label: 'ENTER BUILDING', run: function () { enterHall(bld, 0); } };
