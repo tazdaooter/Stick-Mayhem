@@ -17,6 +17,7 @@ const RPW_FILE = path.join(RP_DIR, "rp-world.json");
 const ITEMS = {
   greenleaf: { stack: 50, w: 0.05, price: 60, sell: 45 },
   blunt: { stack: 5, w: 0.02, price: 0, sell: 0 },
+  lean: { stack: 5, w: 0.3, price: 90, sell: 30 },
   water: { stack: 10, w: 0.5, price: 8, sell: 2 },
   snack: { stack: 10, w: 0.1, price: 5, sell: 1 },
   bandage: { stack: 10, w: 0.05, price: 15, sell: 4 },
@@ -341,6 +342,7 @@ class RpWorld {
     if (msg.t === "sig") { this.relaySig(client, d); return; }
     if (msg.t === "live") { this.relayLive(client, d); return; }
     if (msg.t === "smoke") { this.relaySmoke(client, d); return; }
+    if (msg.t === "sip") { this.relaySip(client, d); return; }
     if (msg.t === "police-shot") {
       // a shot went off: every other client's radio / dispatch alert hears it
       this.broadcast("police-shot", {
@@ -1184,6 +1186,16 @@ class RpWorld {
       on: d.on ? 1 : 0
     };
     this.broadcast("smoke", out, { except: client });
+  }
+  // sipping a cup of lean: same idea, the cup shows in the hand of the player
+  // who started it on every other client
+  relaySip(client, d) {
+    const out = {
+      from: client.sessionId, key: this.keyOf(client),
+      name: this.nameOf(this.keyOf(client)),
+      on: d.on ? 1 : 0
+    };
+    this.broadcast("sip", out, { except: client });
   }
 
   // ---- cars ---------------------------------------------------------------

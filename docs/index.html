@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-80" />
+<meta name="sm-build" content="20261225-81" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>Stick Mayhem</title>
@@ -2101,12 +2101,12 @@
 <script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=166"></script>
 <script src="rp-world.js?v=3"></script>
-<script src="rp-inventory.js?v=33"></script>
+<script src="rp-inventory.js?v=34"></script>
 <script src="rp-shops.js?v=7"></script>
 <script src="rp-phone.js?v=20"></script>
 <script src="rp-cars.js?v=20"></script>
 <script src="rp-life.js?v=7"></script>
-<script src="rp-police.js?v=16"></script>
+<script src="rp-police.js?v=17"></script>
 <script src="rp-school.js?v=1"></script>
 <script src="rp-subway.js?v=45"></script>
 <script>
@@ -9028,6 +9028,8 @@ function applyGtaModeBody(d, dt) {
   // her own blunt (Role Play): her left hand holds it while the rest of her
   // body keeps doing its own thing (walk, run, jump, aim, fire)
   if (window.RP_SMOKE && RP_SMOKE.pose) RP_SMOKE.pose(d, dt);
+  // Role Play: her cup of lean rides in the same hand and lifts to sip
+  if (window.RP_SIP && RP_SIP.pose) RP_SIP.pose(d, dt);
   // Role Play: cuffed players hold both hands behind their back in cuffs
   if (window.RPPolice && RPPolice.pose) RPPolice.pose(d, dt);
 
@@ -35373,6 +35375,7 @@ function animate(now) {
   // Role Play: FiveM-style inventory (HUD ENTER button, saving) and the blunt
   if (window.RPInv) RPInv.frame(dt, typeof SMNet !== 'undefined' ? SMNet : null);
   if (window.RP_SMOKE) RP_SMOKE.frame(dt);
+  if (window.RP_SIP) RP_SIP.frame(dt);
   if (window.RPShops) RPShops.frame(dt);
   if (window.RP_PHONE) RP_PHONE.frame(dt);
   if (window.RPCars) RPCars.frame(dt);

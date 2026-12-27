@@ -320,6 +320,8 @@
       const d = traps[i].door;
       if (window.RPInv && RPInv.addTarget) {
         RPInv.addTarget(d.x + d.nx * 1.25, d.z + d.nz * 1.25, 'BUY GREEN LEAF · $60', buyLeaf);
+        // the cups of lean sit on the wall a step along from the leaf dealer
+        RPInv.addTarget(d.x + d.nx * 1.25 + d.nz * 1.15, d.z + d.nz * 1.25 - d.nx * 1.15, 'BUY CUP OF LEAN · $90', buyLean);
       }
     }
   }
@@ -330,6 +332,15 @@
     if (!RPInv.give(it)) { toast('NO ROOM IN THE BAG'); sDeny(); return; }
     RPInv.money(RPInv.money() - 60);
     toast('BOUGHT GREEN LEAF');
+    if (typeof window.playPickupBlip === 'function') window.playPickupBlip(); else sPay();
+  }
+  function buyLean() {
+    if (!window.RPInv) return;
+    if (RPInv.money() < 90) { toast('NOT ENOUGH CASH'); sDeny(); return; }
+    const it = { uid: (RPInv.newUid ? RPInv.newUid('l') : ('l' + Date.now())), id: 'lean', count: 1 };
+    if (!RPInv.give(it)) { toast('NO ROOM IN THE BAG'); sDeny(); return; }
+    RPInv.money(RPInv.money() - 90);
+    toast('BOUGHT CUP OF LEAN');
     if (typeof window.playPickupBlip === 'function') window.playPickupBlip(); else sPay();
   }
 

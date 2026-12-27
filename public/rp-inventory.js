@@ -27,6 +27,7 @@
     money: { name: 'CASH', col: '#2f9a52', code: '$', stack: 100000, w: 0, kind: 'cash' },
     greenleaf: { name: 'GREEN LEAF', col: '#3f7d33', code: 'GL', stack: 50, w: 0.05, kind: 'leaf', price: 60 },
     blunt: { name: 'BLUNT', col: '#4f7a3a', code: 'BL', stack: 5, w: 0.02, kind: 'blunt', price: 0 },
+    lean: { name: 'CUP OF LEAN', col: '#7a4fb0', code: 'LC', stack: 5, w: 0.3, kind: 'lean', price: 90 },
     water: { name: 'WATER', col: '#2f6aa8', code: 'WA', stack: 10, w: 0.5, kind: 'food', heal: 15, thirst: 45, price: 8 },
     snack: { name: 'SNACK', col: '#b7752a', code: 'SN', stack: 10, w: 0.1, kind: 'food', heal: 10, hunger: 35, price: 5 },
     bandage: { name: 'BANDAGE', col: '#c8bda6', code: 'BD', stack: 10, w: 0.05, kind: 'heal', heal: 25, price: 15 },
@@ -1174,6 +1175,12 @@
       render();
       return;
     }
+    if (def.kind === 'lean') {
+      if (SIP.on) { SIP.stop(); return; }
+      SIP.start(it);
+      render();
+      return;
+    }
     if (def.kind === 'fuel' || def.kind === 'repair') {
       if (window.RPCars && window.RPCars.useKit && window.RPCars.useKit(def.kind, it, slots, slot)) { render(); return; }
     }
@@ -1693,6 +1700,7 @@
     return null;
   }
   SMOKE.light = function (it) {
+    if (SIP.on) SIP.stop(true);
     SMOKE.on = true; SMOKE.uid = it.uid; SMOKE.lit = 0; SMOKE.timer = 0; SMOKE.puffT = 0;
     SMOKE.puffPhase = 0;
     ensureSmokeModel(typeof playerCharacter !== 'undefined' && playerCharacter ? playerCharacter.userData : null);
@@ -1929,6 +1937,212 @@
     }
   };
   window.RP_SMOKE = SMOKE;
+
+  // ---- the lean cup: double styrofoam cup with the purple drink, sipped idle -
+  // Same hand and same idea as the blunt: she carries the cup at her chest and
+  // lifts it to her mouth for a sip every few seconds. Tapping the cup in the
+  // bag starts or stops it; when the cup is drained one leaves the bag.
+  const SIP = {
+    on: false, drank: 0, sipT: 0, sipPhase: 0, uid: '', model: null, arm: null
+  };
+  function makeLeanModel() {
+    const g = new THREE.Group();
+    // the double cup: a white foam cup with a second cup nested over it, the
+    // step showing around the upper half the way the street cups look
+    const foam = new THREE.MeshLambertMaterial({ color: 0xe6e3da, side: THREE.DoubleSide });
+    const band = new THREE.MeshLambertMaterial({ color: 0xd9d5cb, side: THREE.DoubleSide });
+    // built around the grip point: her fist wraps the cup just under the rim
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.029, 0.14, 16, 1, true), foam);
+    cup.position.y = -0.042;
+    g.add(cup);
+    const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.0425, 0.054, 16, 1, true), band);
+    outer.position.y = 0.001;
+    g.add(outer);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.0032, 6, 20), foam);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.y = 0.028;
+    g.add(lip);
+    // the drink inside: dark purple with a lighter swirl on top
+    const drink = new THREE.Mesh(new THREE.CircleGeometry(0.041, 18), new THREE.MeshLambertMaterial({ color: 0x5a1e8f }));
+    drink.rotation.x = -Math.PI / 2;
+    drink.position.y = 0.013;
+    g.add(drink);
+    const swirl = new THREE.Mesh(new THREE.CircleGeometry(0.026, 12), new THREE.MeshBasicMaterial({ color: 0x9a5fd0, transparent: true, opacity: 0.5, depthWrite: false }));
+    swirl.rotation.x = -Math.PI / 2;
+    swirl.position.y = 0.014;
+    g.add(swirl);
+    // scaled to the chunky rig so the cup reads like the reference in her fist
+    g.scale.setScalar(1.35);
+    g.visible = false;
+    if (typeof scene !== 'undefined' && scene) scene.add(g);
+    return g;
+  }
+  function ensureLeanModel(d) {
+    if (!d || !d.rightArm) return;
+    if (!SIP.model) SIP.model = makeLeanModel();
+    if (!SIP.model) return;
+    const arm = d.rightArm;
+    if (SIP.model.parent !== arm.jointPivot) {
+      arm.jointPivot.add(SIP.model);
+      SIP.model.position.set(0, -CHARACTER_SPEC.armLower - 0.005, 0.04);
+    }
+    SIP.arm = arm;
+  }
+  // online: which players in the city are sipping a cup right now, so the cup
+  // shows in their hand on every client too
+  const remoteSip = {};
+  function sipTell(on) {
+    if (typeof RPWorld !== 'undefined' && RPWorld.online) RPWorld.send('sip', { on: on ? 1 : 0 });
+  }
+  if (typeof RPWorld !== 'undefined' && RPWorld.on) {
+    RPWorld.on('sip', function (d) {
+      if (!d || typeof d !== 'object') return;
+      const from = String(d.from || '');
+      if (!from) return;
+      if (d.on) {
+        if (!remoteSip[from]) remoteSip[from] = { ph: 0, t: Math.random() * 3 };
+      } else delete remoteSip[from];
+    });
+  }
+  SIP.start = function (it) {
+    if (SMOKE.on) {
+      SMOKE.on = false;
+      smokeTell(false);
+      if (SMOKE.model) SMOKE.model.visible = false;
+      syncPassBtn();
+    }
+    SIP.on = true; SIP.uid = it.uid; SIP.drank = 0; SIP.sipT = 0; SIP.sipPhase = 0;
+    ensureLeanModel(typeof playerCharacter !== 'undefined' && playerCharacter ? playerCharacter.userData : null);
+    if (SIP.model) SIP.model.visible = true;
+    window.showRpToast('SIPPING LEAN');
+    sipTell(true);
+  };
+  SIP.stop = function (silent) {
+    SIP.on = false;
+    sipTell(false);
+    if (silent) return;
+    window.showRpToast('PUT THE CUP DOWN');
+    render();
+  };
+  let sipDirV = null, sipInvM = null, sipUpV = null, sipRootQ = null, sipFwdV = null;
+  // the cup hand, called from inside the body driver right after it poses the
+  // arms (exactly where the blunt is posed) for HER and for ONLINE players
+  SIP.pose = function (d, dt) {
+    if (!d || typeof THREE === 'undefined') return;
+    const isMe = typeof playerCharacter !== 'undefined' && playerCharacter && d === playerCharacter.userData;
+    const netId = String(d.netId || '');
+    const rs = (!isMe && netId && remoteSip[netId]) ? remoteSip[netId] : null;
+    const active = isMe ? SIP.on : !!rs;
+    const rate = 1 - Math.exp(-13 * (dt || 0.016));
+    if (isMe) d.gtaLeanW = THREE.MathUtils.clamp((d.gtaLeanW || 0) + (active ? 1 : -1) * rate, 0, 1);
+    else d.rpLeanW = THREE.MathUtils.clamp((d.rpLeanW || 0) + (active ? 1 : -1) * rate, 0, 1);
+    const w = isMe ? d.gtaLeanW : d.rpLeanW;
+    if (!d.rightArm || !d.rightArm.rootPivot) return;
+    if (w <= 0.002) {
+      if (isMe && SIP.model) SIP.model.visible = false;
+      if (!isMe && d.rpLean) d.rpLean.visible = false;
+      return;
+    }
+    if (isMe) ensureLeanModel(d);
+    else if (!d.rpLean && d.rightArm.jointPivot) {
+      d.rpLean = makeLeanModel();
+      d.rightArm.jointPivot.add(d.rpLean);
+      d.rpLean.position.set(0, -CHARACTER_SPEC.armLower - 0.005, 0.04);
+    }
+    const mine = isMe ? SIP.model : d.rpLean;
+    if (!mine) return;
+    mine.visible = active || w > 0.1;
+    // the sip: lift the cup up under her chin for a beat, then lower it
+    const sip = isMe ? SIP.sipPhase : (rs ? rs.ph : 0);
+    const up = sip > 0 ? Math.min(1, sip / 0.3) * (1 - Math.max(0, Math.min(1, (sip - 1.15) / 0.35))) : 0;
+    const b = (typeof gtaSmooth01 === 'function') ? gtaSmooth01(up) : up;
+    const ra = d.rightArm;
+    // shoulder down and out, elbow folded so the fist sits at her chest; a sip
+    // brings the cup up to her mouth
+    const sx = THREE.MathUtils.lerp(-0.42, -1.50, b);
+    const sy = THREE.MathUtils.lerp(-0.10, -0.44, b);
+    const sz = THREE.MathUtils.lerp(0.38, 0.12, b);
+    const ex = THREE.MathUtils.lerp(-1.28, -1.12, b);
+    ra.rootPivot.rotation.x = THREE.MathUtils.lerp(ra.rootPivot.rotation.x, sx, w);
+    ra.rootPivot.rotation.y = THREE.MathUtils.lerp(ra.rootPivot.rotation.y, sy, w);
+    ra.rootPivot.rotation.z = THREE.MathUtils.lerp(ra.rootPivot.rotation.z, sz, w);
+    ra.jointPivot.rotation.x = THREE.MathUtils.lerp(ra.jointPivot.rotation.x, ex, w);
+    ra.jointPivot.rotation.y = THREE.MathUtils.lerp(ra.jointPivot.rotation.y, 0, w);
+    ra.jointPivot.rotation.z = THREE.MathUtils.lerp(ra.jointPivot.rotation.z, 0, w);
+    // the cup is gripped upright in her hand while she carries it, and tips
+    // back toward her mouth as she sips. Worked out in world space and put
+    // into the elbow joint's own space (the same way the blunt is angled) so
+    // it never flips round while she walks, runs or aims
+    {
+      const jp = ra.jointPivot;
+      let fx, fz;
+      if (isMe) {
+        const yaw = (typeof state !== 'undefined' && state && typeof state.bodyYaw === 'number') ? state.bodyYaw : 0;
+        fx = -Math.sin(yaw); fz = -Math.cos(yaw);
+      } else {
+        const root = d.bodyRig && d.bodyRig.parent;
+        if (root) {
+          root.updateWorldMatrix(true, false);
+          const rq = sipRootQ || (sipRootQ = new THREE.Quaternion());
+          const fwd = sipFwdV || (sipFwdV = new THREE.Vector3());
+          root.getWorldQuaternion(rq);
+          fwd.set(0, 0, 1).applyQuaternion(rq);
+          fx = fwd.x; fz = fwd.z;
+        } else { fx = 0; fz = 1; }
+      }
+      // idle: straight up; sipping: tipped ~35° back toward her face
+      const dir = sipDirV || (sipDirV = new THREE.Vector3());
+      const tilt = 0.60 * b;
+      dir.set(-fx * Math.sin(tilt), Math.cos(tilt), -fz * Math.sin(tilt));
+      jp.updateWorldMatrix(true, false);
+      const invM = sipInvM || (sipInvM = new THREE.Matrix4());
+      invM.copy(jp.matrixWorld).invert();
+      dir.transformDirection(invM).normalize();
+      const upV = sipUpV || (sipUpV = new THREE.Vector3(0, 1, 0));
+      mine.quaternion.setFromUnitVectors(upV, dir);
+    }
+  };
+  SIP.frame = function (dt) {
+    if (typeof THREE === 'undefined') return;
+    // online: the sipping cup is told again every few seconds, so a player who
+    // joins the city later still sees it in her hand
+    SIP.tellT = (SIP.tellT || 0) + (dt || 0.016);
+    if (SIP.tellT > 4) { SIP.tellT = 0; sipTell(!!SIP.on); }
+    const d = (typeof playerCharacter !== 'undefined' && playerCharacter) ? playerCharacter.userData : null;
+    const active = SIP.on && d;
+    // online: the other sippers lift their cup on their own cycle too
+    for (const k in remoteSip) {
+      const rr = remoteSip[k];
+      rr.t = (rr.t || 0) + dt;
+      if (rr.ph <= 0 && rr.t > 4.5) { rr.ph = 0.001; rr.t = 0; }
+      if (rr.ph > 0) {
+        rr.ph += dt;
+        if (rr.ph > 1.5) rr.ph = 0;
+      }
+    }
+    if (!active) {
+      if (SIP.model && !(d && (d.gtaLeanW || 0) > 0.05)) SIP.model.visible = false;
+      return;
+    }
+    SIP.drank = Math.min(1, SIP.drank + dt / 90);
+    // a sip every ~4.5 s
+    SIP.sipT += dt;
+    if (SIP.sipPhase <= 0 && SIP.sipT > 4.5) { SIP.sipPhase = 0.001; SIP.sipT = 0; }
+    if (SIP.sipPhase > 0) {
+      SIP.sipPhase += dt;
+      if (SIP.sipPhase > 1.5) SIP.sipPhase = 0;
+    }
+    if (SIP.drank >= 1) {
+      // drained: the cup leaves the inventory
+      const at = findSlot(RP.inv, SIP.uid);
+      if (at >= 0) removeFrom(RP.inv, at, 1);
+      SIP.on = false; SIP.uid = '';
+      sipTell(false);
+      window.showRpToast('THE CUP IS EMPTY');
+      render();
+    }
+  };
+  window.RP_SIP = SIP;
 
   // ---- live ammo: the drawn gun's item is the real magazine ----------------
   function syncAmmo() {
