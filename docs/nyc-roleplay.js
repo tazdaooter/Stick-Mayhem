@@ -1565,7 +1565,7 @@
     }
     return false;
   }
-  function interiorFloor(x, z) {
+  function interiorFloor(x, z, feetY) {
     const I = R.interior;
     if (!I) return 0;
     const lp = kitLocal(I, x, z), lx = lp.x, lz = lp.z;
@@ -1579,14 +1579,24 @@
       }
     }
     if (I.kit.flats) {
+      // the storey she stands on: the highest floor at or below her feet, so a
+      // slab over a room never lifts her onto it from underneath (a single-floor
+      // room has one flat and reads exactly as it always did)
+      const known = typeof feetY === 'number' && isFinite(feetY) && feetY < 500;
+      let best = null, lowest = null;
       for (let i = 0; i < I.kit.flats.length; i++) {
         const fl = I.kit.flats[i];
-        if (lx >= fl.minX && lx <= fl.maxX && lz >= fl.minZ && lz <= fl.maxZ) return base + fl.y;
+        if (lx < fl.minX || lx > fl.maxX || lz < fl.minZ || lz > fl.maxZ) continue;
+        const fy = base + fl.y;
+        if (lowest === null || fy < lowest) lowest = fy;
+        if (!known || fy <= feetY + 0.45) { if (best === null || fy > best) best = fy; }
       }
+      if (best !== null) return best;
+      if (lowest !== null) return lowest;
     }
     return base;
   }
-  function insideHitObstacle(x, z, r) {
+  function insideHitObstacle(x, z, r, feetY) {
     const I = R.interior;
     if (!I) return false;
     const lp = kitLocal(I, x, z), lx = lp.x, lz = lp.z;
@@ -1598,8 +1608,12 @@
     const b = I.kit.bounds;
     if (lx < b.minX + r || lx > b.maxX - r || lz < b.minZ + r || lz > b.maxZ - r) return true;
     const list = I.kit.colliders;
+    const fy = (typeof feetY === 'number') ? feetY - (I.oy || 0) : 0;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
+      // a collider may name the height it stands between (y0..y1, room metres):
+      // the furniture of one storey then never blocks the floor above it
+      if (c.y0 !== undefined && (fy + 0.1 > c.y1 || fy + 1.72 < c.y0)) continue;
       const dx = lx - c.x, dz = lz - c.z;
       const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0);
       const ex = dx * cs - dz * sn, ez = dx * sn + dz * cs;
@@ -3345,12 +3359,23 @@
     }
     return null;
   }
+  // the midtown avenue building on E 125 St is the city's high school: the
+  // school is keyed by its street door (and its footprint seed) so it is the
+  // same building in every session
+  const SCHOOL_DOOR = { x: -205.56, z: -67.69 };
+  function isSchool(bld) {
+    if (!bld || !bld.door) return false;
+    if (bld.seed === 2238479113) return true;
+    return Math.hypot(bld.door.x - SCHOOL_DOOR.x, bld.door.z - SCHOOL_DOOR.z) < 3.0;
+  }
   function roomKindFor(bld) {
+    if (isSchool(bld)) return 'school';
     if (isHospital(bld)) return 'hospital';
     if (bld && bld.store >= 0) return 'deli';
     return 'hall';
   }
   function roomLabelFor(bld, kind) {
+    if (kind === 'school') return 'MIDTOWN HIGH SCHOOL';
     if (kind === 'hospital') return 'HOSPITAL · EMERGENCY ROOM';
     if (kind === 'deli') {
       const shop = SHOP_NAMES[(bld && bld.store >= 0 ? bld.store : 0) % SHOP_NAMES.length];
@@ -3367,6 +3392,16 @@
     // frontage keeps a real room width: the whole facade, never the old 55 cm
     // margin that made a 1.8 m corridor)
     const maxW = Math.min(9.0, Math.max(1.6, (door.el || 3) - 0.1));
+    // the school builds its own two-storey interior (rp-school.js): the whole
+    // facade behind the door, fitted inside the real footprint
+    if (kind === 'school' && global.RPSchool && global.RPSchool.makeKit) {
+      const fitS = fitRoom(bld.ring, door, 26.0, 28.0);
+      if (!fitS) return null;
+      return global.RPSchool.makeKit(bld, {
+        fit: fitS, PAL: PAL, rgb: rgb, geos: geos,
+        newKit: function () { return new InteriorKit(); }
+      }) || null;
+    }
     // the police station builds its own two-storey room (rp-police.js): it
     // needs the same footprint fit and the interior kit helpers
     if (kind === 'police' && global.RPPolice && global.RPPolice.makeKit) {
@@ -3907,6 +3942,11 @@
     if (global.RPShops) { try { global.RPShops.openShop(bld); } catch (_) {} }
   }
   function enterHall(bld, floorNo) {
+    if (isSchool(bld)) {
+      const sobj = enterRoom(bld, 'school', 'MIDTOWN HIGH SCHOOL');
+      if (sobj) placeAtSpawn(sobj);
+      return;
+    }
     if (bld && bld.policeStation) {
       const pobj = enterRoom(bld, 'police', 'POLICE STATION');
       if (pobj) placeAtSpawn(pobj);
@@ -4027,6 +4067,9 @@
     }
     if (bld.policeStation) {
       return { label: 'ENTER POLICE STATION', run: function () { enterHall(bld, 0); } };
+    }
+    if (isSchool(bld)) {
+      return { label: 'HIGH SCHOOL', run: function () { enterHall(bld, 0); } };
     }
     if (bld.store >= 0) {
       const sn = SHOP_NAMES[bld.store % SHOP_NAMES.length].name;
@@ -6723,7 +6766,7 @@
   function supportY(x, z, feetY) {
     if (!R.active) return null;
     if (state.activeMode !== 'role-play') return null;
-    if (R.interior) return interiorFloor(x, z);
+    if (R.interior) return interiorFloor(x, z, feetY);
     if (global.RPSubway && global.RPSubway.supportY) {
       const sy = global.RPSubway.supportY(x, z, feetY);
       if (sy !== null && sy !== undefined) return sy;
@@ -6758,7 +6801,7 @@
     }
     const r = radius || 0.42;
     const rr = r * 0.5;
-    if (R.interior) return insideHitObstacle(x, z, rr);
+    if (R.interior) return insideHitObstacle(x, z, rr, feetY);
     if (propBlocked(x, z, rr)) return true;
     // a steep hill or bank rising above the feet is a cliff to walk around,
     // never something to phase through; the hills themselves can be walked up
