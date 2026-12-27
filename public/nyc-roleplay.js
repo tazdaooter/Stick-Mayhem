@@ -4318,6 +4318,11 @@
   function mapMarkers() {
     const out = [];
     if (R.policeStation && R.policeStation.door) out.push({ x: R.policeStation.door.x, z: R.policeStation.door.z, kind: 'pd' });
+    if (!R.school) {
+      const bl = R.buildings || [];
+      for (let i = 0; i < bl.length; i++) if (isSchool(bl[i])) { R.school = bl[i]; break; }
+    }
+    if (R.school && R.school.door) out.push({ x: R.school.door.x, z: R.school.door.z, kind: 'school' });
     const tr = R.trapHouses || [];
     for (let i = 0; i < tr.length; i++) if (tr[i] && tr[i].door) out.push({ x: tr[i].door.x, z: tr[i].door.z, kind: 'trap' });
     const gs = R.gasStations || [];
@@ -4426,6 +4431,17 @@
           const sp = labelSprite('JAIL CELLS', 8, 2.4, 'rgba(8,12,18,0.9)', '#dbe9ff');
           ctx.drawImage(sp.cv, Math.round(p[0] - sp.w / 2), Math.round(p[1] + r + 2));
         }
+      } else if (m.kind === 'school') {
+        // the high school: a gold marker with its name under it on both maps
+        ctx.fillStyle = '#f6c95a'; ctx.strokeStyle = '#1a1208'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.rect(p[0] - r, p[1] - r, r * 2, r * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1a1208'; ctx.font = 'bold ' + (mini ? 6 : 8) + 'px Arial, Helvetica, sans-serif';
+        ctx.fillText('SCH', p[0], p[1] + 0.5);
+        const ssp = labelSprite(mini ? 'SCHOOL' : 'HIGH SCHOOL', mini ? 8 : 10, mini ? 2.4 : 3,
+          'rgba(8,12,18,0.9)', '#ffe6a8');
+        ctx.drawImage(ssp.cv, Math.round(p[0] - ssp.w / 2), Math.round(p[1] + r + 2));
       } else if (m.kind === 'gas') {
         // the gas stations: an orange pump marker named on both maps
         ctx.fillStyle = '#e58a1f'; ctx.strokeStyle = '#1a1208'; ctx.lineWidth = 2;
@@ -4491,6 +4507,7 @@
     if (ps && ps.door) s += 'p' + Math.round(ps.door.x) + ',' + Math.round(ps.door.z);
     const tr = R.trapHouses || [];
     for (let i = 0; i < tr.length; i++) if (tr[i] && tr[i].door) s += '|t' + Math.round(tr[i].door.x) + ',' + Math.round(tr[i].door.z);
+    if (R.school && R.school.door) s += '|s' + Math.round(R.school.door.x) + ',' + Math.round(R.school.door.z);
     if (MAP_GLOW.until > now) s += '|g' + Math.round(MAP_GLOW.x) + ',' + Math.round(MAP_GLOW.z);
     return s;
   }
@@ -6448,7 +6465,7 @@
     R.modelPlan = []; R.modelDecks = []; R.flatironKey = ''; R.bigModels = [];
     R.stoops = []; R.modelFlat = null;
     R.flat = null; R.cellIn = null; R.terrain = null; R.station = { x: 0, z: 0 };
-    R.policeStation = null; R.trapHouses = [];
+    R.policeStation = null; R.trapHouses = []; R.school = null;
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
     R.signMat = null; R.nameMat = null; R.sigMat = null; R.waterMat = null; R.waterMesh = null;
