@@ -282,8 +282,8 @@
     P.bld = best; best.policeStation = true; R.policeStation = best;
     addBuildingSign(best, 'POLICE', '#1c46a8', '#ffffff');
     if (P.job) toast('POLICE STATION READY ON THE MAP');
-    // trap houses: three real houses spread across the city; they carry the
-    // gun shop stock (real gun prices) and a Green Leaf dealer at the door
+    // trap houses: three real houses spread across the city; their own shop
+    // screen shelves real guns, green leaf and cups of lean
     const anchors = [
       { x: st.x + 240, z: st.z - 200 },
       { x: st.x - 420, z: st.z + 260 },
@@ -316,32 +316,6 @@
       }
     }
     P.traps = traps; R.trapHouses = traps;
-    for (let i = 0; i < traps.length; i++) {
-      const d = traps[i].door;
-      if (window.RPInv && RPInv.addTarget) {
-        RPInv.addTarget(d.x + d.nx * 1.25, d.z + d.nz * 1.25, 'BUY GREEN LEAF · $60', buyLeaf);
-        // the cups of lean sit on the wall a step along from the leaf dealer
-        RPInv.addTarget(d.x + d.nx * 1.25 + d.nz * 1.15, d.z + d.nz * 1.25 - d.nx * 1.15, 'BUY CUP OF LEAN · $90', buyLean);
-      }
-    }
-  }
-  function buyLeaf() {
-    if (!window.RPInv) return;
-    if (RPInv.money() < 60) { toast('NOT ENOUGH CASH'); sDeny(); return; }
-    const it = { uid: (RPInv.newUid ? RPInv.newUid('g') : ('g' + Date.now())), id: 'greenleaf', count: 1 };
-    if (!RPInv.give(it)) { toast('NO ROOM IN THE BAG'); sDeny(); return; }
-    RPInv.money(RPInv.money() - 60);
-    toast('BOUGHT GREEN LEAF');
-    if (typeof window.playPickupBlip === 'function') window.playPickupBlip(); else sPay();
-  }
-  function buyLean() {
-    if (!window.RPInv) return;
-    if (RPInv.money() < 90) { toast('NOT ENOUGH CASH'); sDeny(); return; }
-    const it = { uid: (RPInv.newUid ? RPInv.newUid('l') : ('l' + Date.now())), id: 'lean', count: 1 };
-    if (!RPInv.give(it)) { toast('NO ROOM IN THE BAG'); sDeny(); return; }
-    RPInv.money(RPInv.money() - 90);
-    toast('BOUGHT CUP OF LEAN');
-    if (typeof window.playPickupBlip === 'function') window.playPickupBlip(); else sPay();
   }
 
   // ---- the front desk panel: start the police job or the dispatch job --------

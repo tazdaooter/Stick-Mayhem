@@ -81,8 +81,8 @@
     clothes: [['clothes:shirt', 6], ['clothes:pants', 6], ['clothes:shoes', 5], ['clothes:hat', 5], ['clothes:back', 4], ['clothes:face', 3]],
     pawn: [['bandage', 3], ['medkit', 1]],
     gas: [['fuel', 4], ['repairkit', 2], ['snack', 5], ['water', 5], ['lighter', 2]],
-    // the trap house shelves the gun shop stock and its cups of lean
-    trap: [['gun:deagle', 1], ['gun:g17', 1], ['gun:magnum', 1], ['gun:mp5', 1], ['gun:m4', 1], ['gun:ak47', 1], ['gun:shotgun', 1], ['gun:p90', 1], ['ammo_pistol', 120], ['ammo_rifle', 90], ['lean', 5]]
+    // the trap house shelves the gun shop stock with its green leaf and cups of lean
+    trap: [['gun:deagle', 1], ['gun:g17', 1], ['gun:magnum', 1], ['gun:mp5', 1], ['gun:m4', 1], ['gun:ak47', 1], ['gun:shotgun', 1], ['gun:p90', 1], ['ammo_pistol', 120], ['ammo_rifle', 90], ['greenleaf', 5], ['lean', 5]]
   };
 
   const S = {

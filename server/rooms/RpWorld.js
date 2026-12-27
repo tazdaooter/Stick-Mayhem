@@ -82,11 +82,11 @@ const SHOP_STOCK = {
   gas: [
     ["fuel", 4], ["repairkit", 2], ["snack", 5], ["water", 5], ["lighter", 2]
   ],
-  // the trap house: the gun shop shelves plus its cups of lean
+  // the trap house: the gun shop shelves plus its green leaf and cups of lean
   trap: [
     ["gun:deagle", 1], ["gun:g17", 1], ["gun:magnum", 1], ["gun:mp5", 1],
     ["gun:m4", 1], ["gun:ak47", 1], ["gun:shotgun", 1], ["gun:p90", 1],
-    ["ammo_pistol", 120], ["ammo_rifle", 90], ["lean", 5]
+    ["ammo_pistol", 120], ["ammo_rifle", 90], ["greenleaf", 5], ["lean", 5]
   ]
 };
 const RESTOCK_MS = 8 * 60 * 1000;   // store shelves come back over 8 minutes
@@ -579,7 +579,7 @@ class RpWorld {
     for (let i = 0; i < list.length; i++) {
       const line = list[i];
       const key = line[0];
-      if (key.indexOf("greenleaf") === 0) continue;
+      if (kind !== "trap" && key.indexOf("greenleaf") === 0) continue;
       let def;
       if (key.indexOf("gun:") === 0) {
         const g = key.slice(4);
