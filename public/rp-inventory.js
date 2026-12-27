@@ -2057,12 +2057,12 @@
     const up = sip > 0 ? Math.min(1, sip / 0.3) * (1 - Math.max(0, Math.min(1, (sip - 1.15) / 0.35))) : 0;
     const b = (typeof gtaSmooth01 === 'function') ? gtaSmooth01(up) : up;
     const ra = d.rightArm;
-    // shoulder down and out, elbow folded so the fist sits at her chest; a sip
-    // brings the cup up to her mouth
-    const sx = THREE.MathUtils.lerp(-0.42, -1.50, b);
-    const sy = THREE.MathUtils.lerp(-0.10, -0.44, b);
-    const sz = THREE.MathUtils.lerp(0.38, 0.12, b);
-    const ex = THREE.MathUtils.lerp(-1.28, -1.12, b);
+    // shoulder tucked in, elbow folded so the cup sits in front of her chest; a
+    // sip brings it up to her mouth
+    const sx = THREE.MathUtils.lerp(-0.30, -1.30, b);
+    const sy = THREE.MathUtils.lerp(-0.40, -0.80, b);
+    const sz = -0.10;
+    const ex = THREE.MathUtils.lerp(-1.90, -1.60, b);
     ra.rootPivot.rotation.x = THREE.MathUtils.lerp(ra.rootPivot.rotation.x, sx, w);
     ra.rootPivot.rotation.y = THREE.MathUtils.lerp(ra.rootPivot.rotation.y, sy, w);
     ra.rootPivot.rotation.z = THREE.MathUtils.lerp(ra.rootPivot.rotation.z, sz, w);
