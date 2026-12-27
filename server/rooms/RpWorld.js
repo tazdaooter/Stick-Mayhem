@@ -81,6 +81,12 @@ const SHOP_STOCK = {
   ],
   gas: [
     ["fuel", 4], ["repairkit", 2], ["snack", 5], ["water", 5], ["lighter", 2]
+  ],
+  // the trap house: the gun shop shelves plus its cups of lean
+  trap: [
+    ["gun:deagle", 1], ["gun:g17", 1], ["gun:magnum", 1], ["gun:mp5", 1],
+    ["gun:m4", 1], ["gun:ak47", 1], ["gun:shotgun", 1], ["gun:p90", 1],
+    ["ammo_pistol", 120], ["ammo_rifle", 90], ["lean", 5]
   ]
 };
 const RESTOCK_MS = 8 * 60 * 1000;   // store shelves come back over 8 minutes
@@ -561,10 +567,10 @@ class RpWorld {
   shopKind(shop) {
     return SHOP_KINDS[Math.abs(shop | 0) % SHOP_KINDS.length];
   }
-  shopDef(shop) {
-    const kind = this.shopKind(shop);
+  shopDef(shop, trap) {
+    const kind = trap ? "trap" : this.shopKind(shop);
     const w = this.store();
-    const id = "s" + (Math.abs(shop | 0) % 16);
+    const id = "s" + (Math.abs(shop | 0) % 16) + (trap ? "t" : "");
     let st = w.shops[id];
     if (!st || typeof st !== "object") st = w.shops[id] = { sold: {}, restockAt: Date.now() + RESTOCK_MS };
     if (Date.now() >= (st.restockAt || 0)) { st.sold = {}; st.restockAt = Date.now() + RESTOCK_MS; worldDirty = true; }
@@ -604,12 +610,13 @@ class RpWorld {
   }
   shopOpen(client, key, d) {
     const shop = cleanInt(d.shop, 0, 9999);
-    this.send(client, "shop", this.shopDef(shop));
+    this.send(client, "shop", this.shopDef(shop, !!d.trap));
   }
   shopIdOf(shop) { return "s" + (Math.abs(shop | 0) % 16); }
   shopBuy(client, key, d) {
     const shop = cleanInt(d.shop, 0, 9999);
-    const def = this.shopDef(shop);
+    const trap = !!d.trap;
+    const def = this.shopDef(shop, trap);
     const line = String(d.key || "");
     const n = cleanInt(d.n, 1, 20);
     const p = this.player(key);
@@ -648,13 +655,13 @@ class RpWorld {
     st.sold[stKey] = (st.sold[stKey] | 0) + n;
     worldDirty = true;
     this.apply(key);
-    this.send(client, "shop", this.shopDef(shop));
+    this.send(client, "shop", this.shopDef(shop, trap));
     this.note(key, "BOUGHT " + it.id.toUpperCase());
     this.save(false);
   }
   shopSell(client, key, d) {
     const shop = cleanInt(d.shop, 0, 9999);
-    const kind = this.shopKind(shop);
+    const kind = d.trap ? "trap" : this.shopKind(shop);
     const p = this.player(key);
     const uid = cleanStr(d.uid, 40);
     const at = findInInv(p.inv, uid);

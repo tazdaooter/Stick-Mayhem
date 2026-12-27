@@ -21,7 +21,8 @@
   ];
   const KIND_NAME = {
     corner: 'CORNER STORE', liquor: 'LIQUOR STORE', gun: 'GUN SHOP',
-    clothes: 'CLOTHING STORE', pawn: 'PAWN SHOP', gas: 'GAS STATION'
+    clothes: 'CLOTHING STORE', pawn: 'PAWN SHOP', gas: 'GAS STATION',
+    trap: 'TRAP HOUSE'
   };
   const CLOTHES_SLOTS_LOCAL = { shirt: 42, pants: 31, shoes: 23, hat: 15, back: 14, face: 4 };
   const CLOTHES_PRICE = 160;
@@ -79,11 +80,13 @@
     gun: [['gun:deagle', 1], ['gun:g17', 1], ['gun:magnum', 1], ['gun:mp5', 1], ['gun:m4', 1], ['gun:ak47', 1], ['gun:shotgun', 1], ['gun:p90', 1], ['ammo_pistol', 120], ['ammo_rifle', 90]],
     clothes: [['clothes:shirt', 6], ['clothes:pants', 6], ['clothes:shoes', 5], ['clothes:hat', 5], ['clothes:back', 4], ['clothes:face', 3]],
     pawn: [['bandage', 3], ['medkit', 1]],
-    gas: [['fuel', 4], ['repairkit', 2], ['snack', 5], ['water', 5], ['lighter', 2]]
+    gas: [['fuel', 4], ['repairkit', 2], ['snack', 5], ['water', 5], ['lighter', 2]],
+    // the trap house shelves the gun shop stock and its cups of lean
+    trap: [['gun:deagle', 1], ['gun:g17', 1], ['gun:magnum', 1], ['gun:mp5', 1], ['gun:m4', 1], ['gun:ak47', 1], ['gun:shotgun', 1], ['gun:p90', 1], ['ammo_pistol', 120], ['ammo_rifle', 90], ['lean', 5]]
   };
 
   const S = {
-    open: false, kind: '', shop: 0, kindName: '', stock: [], restockAt: 0,
+    open: false, kind: '', shop: 0, trap: false, kindName: '', stock: [], restockAt: 0,
     tab: 'buy', gunUid: '', sel: '', price: 0, sell: null,
     trade: null, tradeId: '', tradeOther: '', tradeFrom: '', tradeTo: '',
     tradeReq: null, tradeWait: '', tradeDone: '',
@@ -214,8 +217,10 @@
 
   // ---- shop ------------------------------------------------------------------
   function shopKindOf(shop) { return SHOP_KINDS[Math.abs(shop | 0) % SHOP_KINDS.length]; }
-  function localStock(shop) {
-    const kind = shopKindOf(shop);
+  // a trap house is a gun shop with its own shelves, keyed by the building flag
+  function curKind() { return S.trap ? 'trap' : shopKindOf(S.shop); }
+  function localStock(shop, trap) {
+    const kind = trap ? 'trap' : shopKindOf(shop);
     if (kind === 'clothes') return clothesRows();
     const list = LOCAL_STOCK[kind] || LOCAL_STOCK.corner;
     const out = [];
@@ -237,14 +242,17 @@
     return out;
   }
   function openShop(bldOrIdx) {
-    const shop = (bldOrIdx && typeof bldOrIdx === 'object') ? (bldOrIdx.store | 0) : (bldOrIdx | 0);
-    S.kind = 'shop'; S.shop = shop; S.kindName = KIND_NAME[shopKindOf(shop)] || 'STORE';
+    const bld = (bldOrIdx && typeof bldOrIdx === 'object') ? bldOrIdx : null;
+    const shop = bld ? (bld.store | 0) : (bldOrIdx | 0);
+    const trap = !!(bld && bld.trapHouse);
+    S.kind = 'shop'; S.shop = shop; S.trap = trap;
+    S.kindName = trap ? KIND_NAME.trap : (KIND_NAME[shopKindOf(shop)] || 'STORE');
     S.tab = 'buy'; S.gunUid = ''; S.sel = ''; S.price = 0;
     if (window.RPWorld && RPWorld.online) {
       S.stock = [];
-      RPWorld.send('shop-open', { shop: shop });
+      RPWorld.send('shop-open', { shop: shop, trap: trap ? 1 : 0 });
     } else {
-      S.stock = localStock(shop);
+      S.stock = localStock(shop, trap);
     }
     show();
     if (window.RPWorld && RPWorld.online) render();
@@ -281,7 +289,7 @@
     render();
   }
   function buy(key, n) {
-    if (window.RPWorld && RPWorld.online) { RPWorld.send('shop-buy', { shop: S.shop, key: key, n: n || 1 }); return; }
+    if (window.RPWorld && RPWorld.online) { RPWorld.send('shop-buy', { shop: S.shop, key: key, n: n || 1, trap: S.trap ? 1 : 0 }); return; }
     buyLocal(key);
   }
   function sellableHere(kind, it) {
@@ -291,12 +299,12 @@
     return 0;
   }
   function sell(uid, count) {
-    if (window.RPWorld && RPWorld.online) { RPWorld.send('shop-sell', { shop: S.shop, uid: uid, count: count || 1 }); return; }
+    if (window.RPWorld && RPWorld.online) { RPWorld.send('shop-sell', { shop: S.shop, uid: uid, count: count || 1, trap: S.trap ? 1 : 0 }); return; }
     const R = window.RPInv, st = R.state;
     const at = R.findSlot(st.inv, uid);
     if (at < 0) return;
     const it = st.inv[at];
-    const unit = sellableHere(shopKindOf(S.shop), it);
+    const unit = sellableHere(curKind(), it);
     if (!(unit > 0)) { toast("THEY WON'T BUY THAT"); return; }
     const take = Math.min(it.count || 1, count || 1);
     if ((it.count || 1) > take) it.count -= take; else st.inv[at] = null;
@@ -433,7 +441,7 @@
     if (S.kind === '') return '';
     let html = `<div class="rps-box">${header(S.kindName, 'REAL STOCK · RESTOCKS OVER TIME · $' + money(),
       '')}`;
-    const tabs = S.kindName === 'GUN SHOP' ? ['buy', 'fit', 'sell'] : (S.kindName === 'CLOTHING STORE' ? ['buy', 'sell'] : ['buy', 'sell']);
+    const tabs = (S.kindName === 'GUN SHOP' || S.kindName === 'TRAP HOUSE') ? ['buy', 'fit', 'sell'] : (S.kindName === 'CLOTHING STORE' ? ['buy', 'sell'] : ['buy', 'sell']);
     html += '<div class="rps-tabs">' + tabs.map((t) =>
       `<button class="rps-btn ${S.tab === t ? 'sel' : ''}" data-tab="${t}">${t === 'buy' ? 'BUY' : (t === 'fit' ? 'FIT ATTACHMENTS' : 'SELL')}</button>`).join('') + '</div>';
     if (S.tab === 'buy') {
@@ -494,7 +502,7 @@
       if (!any) html += '<div class="rps-sub">BUY A GUN FIRST</div>';
     } else {
       // sell: green leaf at the buyer (any store) and odd finds at the pawn shop
-      const kind = shopKindOf(S.shop);
+      const kind = curKind();
       let any = false;
       for (let i = 0; i < st.inv.length && i < 30; i++) {
         const it = st.inv[i];
