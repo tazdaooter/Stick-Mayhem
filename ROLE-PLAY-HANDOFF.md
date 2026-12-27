@@ -46,7 +46,7 @@ Studied FiveM phone mods for their camera logic (`Vanta-Core-FiveM/vanta-phone`:
 - Enterable: ground-floor shop → bodega/deli interior (`makeBodega`), otherwise hallway (`makeHall`) with stairwell (opened, shaft built) up to an upper landing with 2 apartment doors; `makeApartment` furnished flat (living room, kitchen, bedroom, bathroom, den).
 - Every interior now has: its own off-map origin `interiorSpot(bld, kind, label)` → `{ox: 3000 + (h%16)*40, oz: 3000 + ((h>>4)%16)*40}` (same room = same origin, others 40 m apart), `kit.ceilings` planes (jump bonks ceiling via `NYCRolePlay.ceilingAbove` hooked in `getCeilingHeightAbove`), interior collisions use half radius (`insideHitObstacle(x,z,rr)`).
 - Kitchen→back room doorway moved east of the table; bar stools moved clear; apartment route from living room → kitchen → back room is clear (verified).
-- Day/night cycle (24 h in 48 min), night lights, minimap + full map with zoom/pan/checkpoint (`#nyc-minimap`, `#nyc-map-overlay`), textures for doors/walls/floors/ceilings (CC0 Poly Haven).
+- Day/night cycle (24 h in 24 min), night lights, minimap + full map with zoom/pan/checkpoint (`#nyc-minimap`, `#nyc-map-overlay`), textures for doors/walls/floors/ceilings (CC0 Poly Haven).
 - GTA third-person body (always third person, `isGtaMoveMode()` returns true), guns, holster/draw, tracers from barrel tip, two-hand hold, flinch; no score.
 - **Online**: Colyseus room `stick_mayhem` (`server/rooms/MatchRoom.js`, `MatchState.js`, `accounts.js`, `server/index.js`). Look code now 2 base-36 digits per slot (all clothes visible online; gender included).
 - **Phase 1–3 done, commit 83d87a1**:

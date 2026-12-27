@@ -4088,8 +4088,8 @@
       promptBtn.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); interact(); });
     }
   }
-  // ---- the day/night cycle (GTA V's clock: 24 in-game hours in 48 real
-  // minutes, 2 real seconds an in-game minute). Sun, sky dome, fog, water,
+  // ---- the day/night cycle (GTA V's clock, sped up: 24 in-game hours in 24
+  // real minutes, 1 real second an in-game minute). Sun, sky dome, fog, water,
   // signs and the night lights all follow it.
   function timeClock() {
     const t = R.time || 0;
@@ -6422,8 +6422,8 @@
     // the sky dome stays centred on her, so the sky is the sky anywhere in the
     // bigger city and never a giant dome sitting off to one side
     if (R.skyMesh && head) { R.skyMesh.position.x = head.position.x; R.skyMesh.position.z = head.position.z; }
-    // GTA V day length: 24 hours in 48 real minutes (2 real seconds a minute)
-    R.time = ((R.time === undefined ? 10.5 : R.time) + dt * (24 / 2880)) % 24;
+    // day length: 24 hours in 24 real minutes (1 real second a minute)
+    R.time = ((R.time === undefined ? 10.5 : R.time) + dt * (24 / 1440)) % 24;
     applyTimeOfDay();
     ensurePrompt();
     ensureMap();
