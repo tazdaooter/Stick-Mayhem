@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-99" />
+<meta name="sm-build" content="20261225-100" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -1611,6 +1611,12 @@
       <button id="btn-duel-map-dojo" class="mode-opt-btn" type="button">DOJO</button>
       <button id="btn-duel-map-alley" class="mode-opt-btn" type="button">BACK ALLEY</button>
     </div>
+    <div class="category-heading">MOVEMENT</div>
+    <div class="mode-toggle-group" style="flex-wrap: wrap;">
+      <button id="btn-duel-move-full" class="mode-opt-btn active" type="button">FULL MOVEMENT</button>
+      <button id="btn-duel-move-basic" class="mode-opt-btn" type="button">NO MOVEMENT</button>
+    </div>
+    <div class="category-desc" id="duel-move-desc">Full movement: slide, grapple hook and wall jump are on. No movement: just walking, sprinting, crouching and jumping, like Role Play.</div>
     <div class="category-desc" id="duel-persp-desc">Third person only: the camera sits behind her shoulder the whole duel.</div>
     <button id="btn-duel-back" class="menu-btn" type="button" style="width: 100%;">DONE</button>
   </div>
@@ -1946,15 +1952,6 @@
         <div class="sens-row">
           <div class="sens-header"><span>FIELD OF VIEW</span><span id="val-fov">78</span></div>
           <input id="slider-fov" class="sens-slider" type="range" min="60" max="110" step="1" value="78" />
-        </div>
-      </div>
-
-      <div class="settings-category">
-        <div class="category-heading">MOVEMENT</div>
-        <div class="category-desc" id="move-mode-desc">Full movement: slide, grapple hook and wall jump are on. No movement turns all three off — walking, sprinting, crouching and jumping only, like Role Play.</div>
-        <div class="mode-toggle-group" style="flex-wrap: wrap;">
-          <button id="btn-move-full" class="mode-opt-btn active" type="button">FULL MOVEMENT</button>
-          <button id="btn-move-basic" class="mode-opt-btn" type="button">NO MOVEMENT</button>
         </div>
       </div>
 
@@ -21766,8 +21763,8 @@ function cutGrappleLine(playSound = true, withLaunchPop = true) {
 
 function startGrappleHold() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.isGrappling) return;
-  // Role Play (and the NO MOVEMENT setting) have no grapple hook
-  if (state.activeMode === 'role-play' || moveModeBasic) return;
+  // Role Play, and a duel set to NO MOVEMENT, have no grapple hook
+  if (state.activeMode === 'role-play' || (state.activeMode === 'duel' && duelNoMovement)) return;
   // Quick Draw: rooted to the mark until the signal
   if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
   // Grapple Trial: unlimited hooks, so the charges never block a shot
@@ -28154,8 +28151,8 @@ function isRegularSprintingNow(inputVec) {
 
 function triggerCrouchOrSlide() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
-  // Role Play (and the NO MOVEMENT setting) have no sliding
-  if (state.activeMode === 'role-play' || moveModeBasic) {
+  // Role Play, and a duel set to NO MOVEMENT, have no sliding
+  if (state.activeMode === 'role-play' || (state.activeMode === 'duel' && duelNoMovement)) {
     state.isSliding = false;
     state.slideAutoStandTimer = 0;
     state.isCrouching = !state.isCrouching;
@@ -28250,8 +28247,8 @@ function findNearbyWallKick() {
 
 function tryWallKickOnTap() {
   if (state.grounded || state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return false;
-  // Role Play (and the NO MOVEMENT setting) have no wall jump / wall kick
-  if (state.activeMode === 'role-play' || moveModeBasic) return false;
+  // Role Play, and a duel set to NO MOVEMENT, have no wall jump / wall kick
+  if (state.activeMode === 'role-play' || (state.activeMode === 'duel' && duelNoMovement)) return false;
   const wall = findNearbyWallKick();
   if (!wall || state.kickedWalls.has(wall.key)) return false;
 
@@ -33942,25 +33939,26 @@ if (typeof document !== 'undefined') {
   if (bd) bd.addEventListener('click', () => setNightLook(false));
   if (bn) bn.addEventListener('click', () => setNightLook(true));
 }
-// ---- movement setting: full movement, or NO MOVEMENT (no slide, no grapple
-// hook, no wall jump — just walking, sprinting, crouching and jumping) --------
-const MOVE_MODE_KEY = 'sketch_fps_move_mode_v1';
-let moveModeBasic = false;
-function loadMoveMode() {
-  try { moveModeBasic = localStorage.getItem(MOVE_MODE_KEY) === '1'; } catch (_) {}
-  syncMoveModeUI();
+// ---- duel movement option: FULL MOVEMENT, or NO MOVEMENT (no slide, no
+// grapple hook, no wall jump — just walking, sprinting, crouching and jumping,
+// like Role Play). A duel-menu choice: it only changes Duel matches. ----------
+const DUEL_MOVE_KEY = 'sketch_fps_duel_nomove_v1';
+let duelNoMovement = false;
+function loadDuelMove() {
+  try { duelNoMovement = localStorage.getItem(DUEL_MOVE_KEY) === '1'; } catch (_) {}
+  syncDuelMoveUI();
 }
-function syncMoveModeUI() {
-  const f = document.getElementById('btn-move-full');
-  const b = document.getElementById('btn-move-basic');
-  if (f) f.classList.toggle('active', !moveModeBasic);
-  if (b) b.classList.toggle('active', moveModeBasic);
+function syncDuelMoveUI() {
+  const f = document.getElementById('btn-duel-move-full');
+  const b = document.getElementById('btn-duel-move-basic');
+  if (f) f.classList.toggle('active', !duelNoMovement);
+  if (b) b.classList.toggle('active', duelNoMovement);
 }
-function setMoveMode(basic) {
-  moveModeBasic = !!basic;
-  try { localStorage.setItem(MOVE_MODE_KEY, moveModeBasic ? '1' : '0'); } catch (_) {}
-  syncMoveModeUI();
-  if (moveModeBasic && typeof state !== 'undefined' && state) {
+function setDuelMove(basic) {
+  duelNoMovement = !!basic;
+  try { localStorage.setItem(DUEL_MOVE_KEY, duelNoMovement ? '1' : '0'); } catch (_) {}
+  syncDuelMoveUI();
+  if (duelNoMovement && typeof state !== 'undefined' && state && state.activeMode === 'duel') {
     // turn off anything the movement tricks left running: a slide, a swing, a kick
     try {
       state.isSliding = false;
@@ -33976,13 +33974,13 @@ function setMoveMode(basic) {
     } catch (_) {}
   }
 }
-(function bindMoveModeButtons() {
-  const f = document.getElementById('btn-move-full');
-  const b = document.getElementById('btn-move-basic');
-  if (f) f.addEventListener('click', () => setMoveMode(false));
-  if (b) b.addEventListener('click', () => setMoveMode(true));
+(function bindDuelMoveButtons() {
+  const f = document.getElementById('btn-duel-move-full');
+  const b = document.getElementById('btn-duel-move-basic');
+  if (f) f.addEventListener('click', () => setDuelMove(false));
+  if (b) b.addEventListener('click', () => setDuelMove(true));
 })();
-loadMoveMode();
+loadDuelMove();
 
 // arena music setting (ON by default): the shuffled songs that play by
 // themselves in an arena match — a local setting, the menu music and Role
@@ -34814,6 +34812,7 @@ function openDuelMenu() {
   rememberDuelPick();
 }
 function refreshDuelUI() {
+  syncDuelMoveUI();
   const size = Math.max(1, Math.min(3, state.duelTeamSize | 0)) || 1;
   [1, 2, 3].forEach((n) => {
     const b = document.getElementById('btn-duel-' + n);
