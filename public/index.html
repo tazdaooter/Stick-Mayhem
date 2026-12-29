@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-100" />
+<meta name="sm-build" content="20261225-101" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -2132,7 +2132,7 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=169"></script>
+<script src="nyc-roleplay.js?v=170"></script>
 <script src="rp-world.js?v=3"></script>
 <script src="rp-inventory.js?v=35"></script>
 <script src="rp-shops.js?v=9"></script>
@@ -32350,9 +32350,25 @@ const SMNet = {
       if (this.mode === 'role-play' && window.RPInv) {
         const saved = this.rpSaved || {};
         window.RPInv.onRolePlayStart(saved);
-        if (typeof saved.x === 'number' && typeof saved.z === 'number') {
-          const sy = getSupportHeightAtPoint(saved.x, saved.z, 0.05);
-          head.position.set(saved.x, sy + 1.65, saved.z);
+        const rpState = (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.state) ? NYCRolePlay.state : null;
+        const inRoom = !!(rpState && rpState.interior);
+        if (!inRoom && typeof saved.x === 'number' && typeof saved.z === 'number') {
+          // the saved street spot can be inside a collider by now (a car, a
+          // prop, an interior whose room could not be rebuilt): land on the
+          // nearest spot she can really stand on, never stuck in a wall
+          let sx = saved.x, sz = saved.z, sy = getSupportHeightAtPoint(saved.x, saved.z, 0.05);
+          if (Math.abs(saved.x) > 2500 || Math.abs(saved.z) > 2500) {
+            // an interior spot whose room did not come back: use the station
+            const st = (rpState && rpState.station) ? rpState.station : { x: 0, z: 0 };
+            sx = st.x; sz = st.z; sy = getSupportHeightAtPoint(sx, sz, 0.05);
+          }
+          try {
+            if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.clearSpot) {
+              const clear = NYCRolePlay.clearSpot(sx, sz);
+              if (clear) { sx = clear.x; sz = clear.z; sy = clear.y; }
+            }
+          } catch (_) {}
+          head.position.set(sx, sy + 1.65, sz);
           state.yaw = typeof saved.yaw === 'number' ? saved.yaw : state.yaw;
           state.bodyYaw = state.yaw;
           state.velX = 0; state.velY = 0; state.velZ = 0; state.grounded = true;
@@ -35469,6 +35485,28 @@ function animate(now) {
   updateKeyLook(dt);
   updatePlayer(dt);
   if (state.activeMode === 'role-play' && typeof NYCRolePlay !== 'undefined') NYCRolePlay.update(dt);
+  // Role Play safety net: if she ever ends up standing inside a collider (a
+  // saved spot a car took, a gap in a doorway) she is stepped out to the
+  // nearest spot she can walk from instead of being stuck on the spot
+  if (state.activeMode === 'role-play' && typeof NYCRolePlay !== 'undefined' && NYCRolePlay.active() &&
+      !state.isPaused && !state.playerDead && state.grounded) {
+    let rpTrying = false;
+    try { const rpMv = getCurrentInputVec(); rpTrying = !!rpMv && rpMv.length() > 0.15; } catch (_) {}
+    if (rpTrying) {
+      const rpFeetY = head.position.y - getEyeHeightForCurrentPose();
+      if (NYCRolePlay.blocksAt(head.position.x, head.position.z, rpFeetY, 0.42)) {
+        state.rpStuckT = (state.rpStuckT || 0) + dt;
+        if (state.rpStuckT > 0.6) {
+          state.rpStuckT = 0;
+          if (NYCRolePlay.unstick) NYCRolePlay.unstick();
+        }
+      } else {
+        state.rpStuckT = 0;
+      }
+    } else {
+      state.rpStuckT = 0;
+    }
+  }
   // Role Play: FiveM-style inventory (HUD ENTER button, saving) and the blunt
   if (window.RPInv) RPInv.frame(dt, typeof SMNet !== 'undefined' ? SMNet : null);
   if (window.RP_SMOKE) RP_SMOKE.frame(dt);

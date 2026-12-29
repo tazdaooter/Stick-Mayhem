@@ -4023,9 +4023,21 @@
     const sp = I.kit.spawn || { x: 0, z: 1 };
     let lx = typeof saved.lx === 'number' ? saved.lx : sp.x;
     let lz = typeof saved.lz === 'number' ? saved.lz : sp.z;
+    // the saved world spot is the truth when there is one: it is measured in
+    // the room's own turned frame (raw lx/lz offsets landed her in a wall in a
+    // room that faces another way)
+    if (typeof saved.x === 'number' && typeof saved.z === 'number') {
+      const lp = kitLocal(I, saved.x, saved.z);
+      lx = lp.x; lz = lp.z;
+    }
     const b = I.kit.bounds;
     if (lx < b.minX || lx > b.maxX || lz < b.minZ || lz > b.maxZ) { lx = sp.x; lz = sp.z; }
-    const w = kitWorld(I, lx, lz);
+    let w = kitWorld(I, lx, lz);
+    // never come back standing inside a wall or a prop: fall back to the room's
+    // own spawn spot, which is always clear
+    if (insideHitObstacle(w.x, w.z, 0.2, I.oy)) {
+      w = kitWorld(I, sp.x, sp.z);
+    }
     head.position.set(w.x, I.oy + EYE, w.z);
     state.yaw = I.yaw + (sp.yaw || 0); state.bodyYaw = state.yaw;
     state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
@@ -6837,9 +6849,55 @@
     return insideObstacle(x, z, r);
   }
 
+  // a spot near (x, z) she can really stand on and walk away from: comes back
+  // empty-handed only when the whole area is water or walls
+  function clearSpot(x, z) {
+    if (!R.active) return null;
+    const y0 = standSpot(x, z);
+    if (y0 !== null) return { x: x, z: z, y: y0 };
+    for (let r = 0.6; r <= 14; r += 0.6) {
+      const steps = Math.max(8, Math.round(r * 4));
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const nx = x + Math.cos(a) * r, nz = z + Math.sin(a) * r;
+        const y = standSpot(nx, nz);
+        if (y !== null) return { x: nx, z: nz, y: y };
+      }
+    }
+    // last chance: any spot that is not blocked, even on the carriageway
+    for (let r = 0.5; r <= 10; r += 0.5) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const nx = x + Math.cos(a) * r, nz = z + Math.sin(a) * r;
+        const y = worldGroundY(nx, nz) + streetTopAt(nx, nz);
+        if (!blocksAt(nx, nz, y, 0.42)) return { x: nx, z: nz, y: y };
+      }
+    }
+    return null;
+  }
+  // a way out when she is somehow standing inside a collider: put her on the
+  // nearest spot she can walk from (or the room's own spawn inside a room)
+  function unstick() {
+    if (!R.active || !head) return false;
+    if (R.interior) {
+      const I = R.interior;
+      const sp = I.kit.spawn || { x: 0, z: 1 };
+      const w = kitWorld(I, sp.x, sp.z);
+      head.position.set(w.x, I.oy + EYE, w.z);
+      state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+      return true;
+    }
+    const spot = clearSpot(head.position.x, head.position.z);
+    if (!spot) return false;
+    head.position.set(spot.x, spot.y + EYE, spot.z);
+    state.velX = 0; state.velZ = 0; state.velY = 0; state.grounded = true;
+    return true;
+  }
+
   global.NYCRolePlay = {
     build: build, reset: reset, update: update, interact: interact,
     restore: restore,
+    clearSpot: clearSpot, unstick: unstick,
     enterHospital: enterHospital, hospitalAt: hospitalAt, isHospital: isHospital,
     active: function () { return R.active; },
     supportY: supportY, blocksAt: blocksAt,
