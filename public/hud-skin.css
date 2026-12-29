@@ -1400,3 +1400,28 @@ body[data-hud-skin].in-match:not(.rp-map) #weapon-label {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+
+/* pause / score become two small icon chips tucked in the corner, so the
+   match bar has the top of the screen to itself */
+body[data-hud-skin] #btn-pause,
+body[data-hud-skin] #btn-scoreboard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+}
+body[data-hud-skin] #btn-pause::before,
+body[data-hud-skin] #btn-scoreboard::before {
+  width: 13px;
+  height: 13px;
+  margin-right: 0;
+  vertical-align: 0;
+}
+body[data-hud-skin] #btn-pause { right: calc(10px + env(safe-area-inset-right, 0px)); }
+body[data-hud-skin] #btn-scoreboard { right: calc(46px + env(safe-area-inset-right, 0px)); }
+body[data-hud-skin].in-match:not(.rp-map) #top-bar { max-width: calc(100vw - 158px); }
