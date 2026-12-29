@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-97" />
+<meta name="sm-build" content="20261225-98" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -5680,9 +5680,9 @@ const WEAPON_CATALOG = {
     reloadTime: 2.8,
     magSize: 6, reserveAmmo: 30, fireInterval: 0.9,
     recoilZHip: 0.12, recoilZAds: 0.09, recoilPitchHip: 0.05, recoilPitchAds: 0.011,
-    pellets: 8, spreadHip: 0.055, spreadAds: 0.038,
-    pointBlank: 3.5, falloffStart: 10, maxRange: 20,
-    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 165,
+    pellets: 10, spreadHip: 0.05, spreadAds: 0.034,
+    pointBlank: 5.5, falloffStart: 12, maxRange: 26,
+    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 190,
     leftHandZ: -0.42,
     build: () => buildShotgunModel(1.0)
   },
@@ -5768,9 +5768,9 @@ const WEAPON_CATALOG = {
     id: 'spas', name: 'SPAS-12', slot: 'primary',
     reloadTime: 2.7, magSize: 7, reserveAmmo: 28, fireInterval: 0.45,
     recoilZHip: 0.11, recoilZAds: 0.085, recoilPitchHip: 0.045, recoilPitchAds: 0.011,
-    pellets: 8, spreadHip: 0.055, spreadAds: 0.04,
-    pointBlank: 3.5, falloffStart: 10, maxRange: 20,
-    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 105,
+    pellets: 9, spreadHip: 0.05, spreadAds: 0.034,
+    pointBlank: 5.5, falloffStart: 12, maxRange: 26,
+    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 175,
     leftHandZ: -0.42,
     build: () => buildSPASModel(1.0)
   },
@@ -5778,9 +5778,9 @@ const WEAPON_CATALOG = {
     id: 'db', name: 'DOUBLE BARREL', slot: 'primary',
     reloadTime: 2.4, magSize: 2, reserveAmmo: 16, fireInterval: 0.35,
     recoilZHip: 0.17, recoilZAds: 0.13, recoilPitchHip: 0.07, recoilPitchAds: 0.016,
-    pellets: 12, spreadHip: 0.07, spreadAds: 0.055,
-    pointBlank: 3.0, falloffStart: 7.5, maxRange: 15,
-    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 165,
+    pellets: 12, spreadHip: 0.06, spreadAds: 0.045,
+    pointBlank: 5.0, falloffStart: 11, maxRange: 22,
+    pointBlankDamage: 300, headBlastDamage: 300, blastDamage: 200,
     leftHandZ: -0.40,
     build: () => buildDoubleBarrelModel(1.0)
   },
@@ -28928,17 +28928,19 @@ function fireShotgun(spec) {
     const max = obj.userData.maxHp;
     const falloff = THREE.MathUtils.clamp((spec.maxRange - t.dist) / (spec.maxRange - spec.falloffStart), 0, 1);
     // Each shotgun carries its own blast damage: a point-blank hit, a full
-    // head blast, and a body blast that drops off with distance. Older guns
-    // with no numbers keep the point-blank / half-health rule.
+    // head blast, and a body blast that stays a one-or-two tap up close before
+    // it drops off with distance. Older guns with no numbers keep the
+    // point-blank / half-health rule.
     const pbDmg = spec.pointBlankDamage || max;
     const headDmg = spec.headBlastDamage || max;
     const blastDmg = spec.blastDamage || Math.ceil(max / 2);
     if (t.dist <= spec.pointBlank && t.pellets >= 2) {
       damageTarget(obj, pbDmg, t.head ? 'head' : 'body', t.point);
-    } else if (t.head >= 3 && t.dist <= spec.falloffStart) {
+    } else if (t.head >= 2 && t.dist <= spec.falloffStart) {
       damageTarget(obj, headDmg, 'head', t.point);
     } else {
-      const dmg = Math.max(1, Math.ceil(blastDmg * Math.min(1, t.pellets / 4) * falloff));
+      // two pellets landing is a full blast, one stray pellet is half of it
+      const dmg = Math.max(1, Math.ceil(blastDmg * Math.min(1, t.pellets / 2) * falloff));
       if (dmg > 0) damageTarget(obj, dmg, 'body', t.point);
     }
   });
