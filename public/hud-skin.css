@@ -63,17 +63,57 @@ body[data-hud-skin="gold"] {
 
 /* ---- touch buttons: dark ringed buttons with a glowing label ----------- */
 body[data-hud-skin] .touch-btn {
+  flex-direction: column;
+  gap: 1px;
   background: var(--hs-panel);
   border: 2px solid var(--hs-edge);
   color: var(--hs-ink);
   font-family: var(--hs-font);
   font-style: italic;
   font-weight: 700;
-  letter-spacing: 0.7px;
+  font-size: 8px;
+  line-height: 1.05;
+  letter-spacing: 0.4px;
   text-transform: uppercase;
   text-shadow: 0 0 8px var(--hs-glow);
   box-shadow: inset 0 0 10px var(--hs-inner), 0 0 10px var(--hs-glow), 0 2px 6px rgba(0, 0, 0, 0.55);
 }
+/* every button carries its own little picture, drawn from a mask so it takes
+   the skin's colour (and the dark ink on the active fill); the button's own
+   text stays underneath as the tiny caption, like the mockups */
+body[data-hud-skin] .touch-btn::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask-image: var(--hs-ico, none);
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  mask-image: var(--hs-ico, none);
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  filter: drop-shadow(0 0 5px var(--hs-glow));
+}
+body[data-hud-skin] .touch-btn:active::before,
+body[data-hud-skin] .touch-btn.active::before { filter: none; }
+body[data-hud-skin] #btn-fire::before { width: 28px; height: 28px; }
+body[data-hud-skin] #btn-fire { font-size: 10px; }
+body[data-hud-skin] #rp-enter-btn::before { width: 18px; height: 18px; }
+body[data-hud-skin] #rp-enter-btn span {
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-hud-skin] #btn-stickpods.off { opacity: 0.55; border-color: rgba(120, 140, 160, 0.5); color: var(--hs-ink-dim); }
 body[data-hud-skin] .touch-btn:active,
 body[data-hud-skin] .touch-btn.active {
   background: var(--hs-grad);
@@ -659,3 +699,57 @@ body[data-hud-skin] .ml-bar { border: 1px solid var(--hs-edge); background: rgba
 body[data-hud-skin] .ml-bar-fill { background: linear-gradient(90deg, var(--hs-accent2), var(--hs-accent)); box-shadow: 0 0 10px var(--hs-glow); }
 body[data-hud-skin] .ml-size { background: var(--hs-panel); border: 1px solid var(--hs-edge); color: var(--hs-accent); }
 body[data-hud-skin] #rotate-msg { background: #04070d; color: var(--hs-ink); font-family: var(--hs-font); border: 2px solid var(--hs-edge); }
+
+
+/* ============================================================================
+   BUTTON PICTURES — each HUD button shows its own icon (like the mockups)
+   ============================================================================ */
+body[data-hud-skin] #btn-inspect,
+body[data-hud-skin] #btn-grapple,
+body[data-hud-skin] #btn-throw,
+body[data-hud-skin] #btn-antibiotic,
+body[data-hud-skin] #btn-reload,
+body[data-hud-skin] #btn-loot { font-size: 8px; }
+
+/* pause / score keep their words, with a small icon in front of them */
+body[data-hud-skin] #btn-pause::before,
+body[data-hud-skin] #btn-scoreboard::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: -2px;
+  background-color: currentColor;
+  -webkit-mask-image: var(--hs-ico, none);
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  mask-image: var(--hs-ico, none);
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+}
+
+/* -- the icons: simple line drawings, tinted by the button's own colour --- */
+body[data-hud-skin] #btn-pause { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M8 4v16M16 4v16'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-scoreboard { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E"); }
+
+body[data-hud-skin] #btn-ads { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 2v4M12 18v4M2 12h4M18 12h4'/%3E%3Ccircle cx='12' cy='12' r='1.4' fill='black'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-fire { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='7.5'/%3E%3Cpath d='M12 1v4M12 19v4M1 12h4M19 12h4'/%3E%3Ccircle cx='12' cy='12' r='2' fill='black'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-jump { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l7-7 7 7M5 20l7-7 7 7'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-crouch { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v10M8 9l4 4 4-4M5 20h14'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-swap { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h14l-3-3M20 16H6l3 3'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-reload { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.3-5.6'/%3E%3Cpath d='M20 4v4.5h-4.5'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-grapple { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 4v9.5a5.5 5.5 0 0 1-11 0'/%3E%3Cpath d='M15 4h-4'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-throw { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='10' y='2' width='4' height='4' rx='1'/%3E%3Ccircle cx='12' cy='14' r='6'/%3E%3Cpath d='M12 8v12M6 14h12'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-antibiotic { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5z'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-loot { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h14l-1.2 13H6.2z'/%3E%3Cpath d='M9 8V6a3 3 0 0 1 6 0v2'/%3E%3Cpath d='M12 12v5M9.8 14.2L12 12l2.2 2.2'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-bag { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='7' width='14' height='14' rx='2'/%3E%3Cpath d='M9 7V5a3 3 0 0 1 6 0v2'/%3E%3Cpath d='M9 13h6'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-phone { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='7' y='2' width='10' height='20' rx='2'/%3E%3Cpath d='M11 18.5h2'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-emote { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8.5 14.5c1.6 2 5.4 2 7 0'/%3E%3Cpath d='M9 9.5h.01M15 9.5h.01' stroke-width='2.8'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-voice { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='2.5' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-passblunt { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15h13v4H3z'/%3E%3Cpath d='M18 15h3v4h-3z'/%3E%3Cpath d='M7 11c1.5-1.5 0-3 0-4M11 11c1.5-1.5 0-3 0-4'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-stickpods { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 14v-2a8 8 0 0 1 16 0v2'/%3E%3Crect x='3' y='13' width='4' height='7' rx='1.6'/%3E%3Crect x='17' y='13' width='4' height='7' rx='1.6'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #btn-inspect { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'/%3E%3Ccircle cx='12' cy='12' r='2.8'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #rp-enter-btn { --hs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3h8v18H5z'/%3E%3Cpath d='M13 12h7M17.5 8.5L21 12l-3.5 3.5'/%3E%3C/svg%3E"); }
