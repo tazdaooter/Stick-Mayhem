@@ -1384,3 +1384,19 @@ body[data-hud-skin].in-match.rp-map #top-bar {
   max-width: 62vw;
   overflow: hidden;
 }
+
+
+/* the match bar leaves room for the score/pause chips in the corner */
+body[data-hud-skin].in-match:not(.rp-map) #top-bar { max-width: calc(100vw - 186px); }
+body[data-hud-skin].in-match:not(.rp-map) #hud-mode-label { flex: 0 1 auto; min-width: 0; max-width: none; }
+body[data-hud-skin].in-match:not(.rp-map) #score-group { flex: none; }
+body[data-hud-skin].in-match:not(.rp-map) #weapon-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 108px;
+  padding: 6px 10px;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
