@@ -1425,3 +1425,19 @@ body[data-hud-skin] #btn-scoreboard::before {
 body[data-hud-skin] #btn-pause { right: calc(10px + env(safe-area-inset-right, 0px)); }
 body[data-hud-skin] #btn-scoreboard { right: calc(46px + env(safe-area-inset-right, 0px)); }
 body[data-hud-skin].in-match:not(.rp-map) #top-bar { max-width: calc(100vw - 158px); }
+
+
+/* ============================================================================
+   ROLE PLAY BUTTONS STAY IN ROLE PLAY
+   ----------------------------------------------------------------------------
+   EMOTE, TALK, PASS BLUNT, STICKPODS, PHONE, BAG and the ENTER prompt belong to
+   the Role Play HUD only: they must never show up in an arena match (in any
+   skin, even before the Role Play modules have loaded their own styles).
+   ============================================================================ */
+body[data-hud-skin].in-match:not(.rp-map) #btn-emote,
+body[data-hud-skin].in-match:not(.rp-map) #btn-voice,
+body[data-hud-skin].in-match:not(.rp-map) #btn-passblunt,
+body[data-hud-skin].in-match:not(.rp-map) #btn-stickpods,
+body[data-hud-skin].in-match:not(.rp-map) #btn-phone,
+body[data-hud-skin].in-match:not(.rp-map) #btn-bag,
+body[data-hud-skin].in-match:not(.rp-map) #rp-enter-btn { display: none !important; }
