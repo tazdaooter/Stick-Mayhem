@@ -913,3 +913,343 @@ body[data-hud-skin] .sb-row.me .sb-num { color: var(--hs-ink); }
 body[data-hud-skin] .sb-row.me .sb-rank { background: var(--hs-grad); color: var(--hs-on-accent); text-shadow: none; border-color: var(--hs-edge-strong); }
 body[data-hud-skin] .sb-row.dead { opacity: 0.5; }
 body[data-hud-skin] .sb-empty { color: var(--hs-ink-dim); font-size: 12px; letter-spacing: 0.8px; padding: 18px 10px; text-align: center; }
+
+
+/* ============================================================================
+   CONCEPT LAYOUT — the cluster arrangement from the HUD mockups
+   ----------------------------------------------------------------------------
+   Compact dark round buttons in the corner clusters, the big glowing FIRE ring,
+   a small match/location bar at the top centre, the weapon card top right (arena)
+   and the utility cluster + minimap top left (Role Play).
+   ============================================================================ */
+
+/* ---- every touch button: small, tight, uniform ------------------------- */
+body[data-hud-skin] .touch-btn {
+  width: 46px;
+  height: 46px;
+  border-width: 1.5px;
+  font-size: 8px;
+}
+body[data-hud-skin] .touch-btn::before { width: 18px; height: 18px; }
+
+/* ---- right combat cluster (both modes) --------------------------------- */
+body[data-hud-skin] #btn-fire {
+  right: calc(90px + env(safe-area-inset-right, 0px));
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+  width: 70px; height: 70px;
+  font-size: 10px;
+  border-width: 2.5px;
+}
+body[data-hud-skin] #btn-fire::before { width: 26px; height: 26px; }
+body[data-hud-skin] #btn-jump {
+  right: calc(170px + env(safe-area-inset-right, 0px));
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+}
+body[data-hud-skin] #btn-crouch {
+  right: calc(170px + env(safe-area-inset-right, 0px));
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+}
+body[data-hud-skin] #btn-swap {
+  right: calc(26px + env(safe-area-inset-right, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+body[data-hud-skin] #btn-reload {
+  right: calc(26px + env(safe-area-inset-right, 0px));
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px; font-size: 8px;
+}
+body[data-hud-skin] #btn-inspect {
+  right: calc(26px + env(safe-area-inset-right, 0px));
+  bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+  width: 44px; height: 44px; font-size: 7px;
+}
+body[data-hud-skin] #btn-grapple {
+  right: calc(166px + env(safe-area-inset-right, 0px));
+  bottom: calc(142px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px; font-size: 8px;
+}
+body[data-hud-skin] #btn-throw {
+  right: calc(100px + env(safe-area-inset-right, 0px));
+  bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px; font-size: 8px;
+}
+body[data-hud-skin] #btn-loot {
+  right: calc(100px + env(safe-area-inset-right, 0px));
+  bottom: calc(188px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px; font-size: 8px;
+}
+body[data-hud-skin] #btn-antibiotic {
+  right: calc(26px + env(safe-area-inset-right, 0px));
+  bottom: calc(196px + env(safe-area-inset-bottom, 0px));
+  width: 44px; height: 44px; font-size: 7px;
+}
+body[data-hud-skin] #btn-ads {
+  left: calc(20px + env(safe-area-inset-left, 0px));
+  top: auto;
+  bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  width: 50px; height: 50px;
+  font-size: 8px;
+}
+body[data-hud-skin] #rp-enter-btn {
+  left: auto;
+  top: auto;
+  right: calc(26px + env(safe-area-inset-right, 0px));
+  bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+  width: 62px; height: 62px;
+  border-radius: 50%;
+  padding: 4px;
+}
+body[data-hud-skin] #rp-enter-btn::before { width: 22px; height: 22px; }
+body[data-hud-skin] #rp-enter-btn span { font-size: 7px; max-width: 52px; }
+
+/* ---- joystick: thin ring, slim knob (like the mockups) ----------------- */
+body[data-hud-skin] #joy-zone {
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: 112px; height: 112px;
+  border: 1.5px solid var(--hs-edge);
+  background: radial-gradient(circle, rgba(8, 16, 30, 0.22) 48%, rgba(6, 12, 24, 0.6) 100%);
+}
+body[data-hud-skin] #joy-tac-layer {
+  border: 1.5px solid var(--hs-edge);
+  background: radial-gradient(circle, rgba(0, 0, 0, 0) 66%, var(--hs-accent-soft) 100%);
+  opacity: 0.8;
+}
+body[data-hud-skin] #joy-knob {
+  width: 36px; height: 36px;
+  margin: -18px 0 0 -18px;
+  background: radial-gradient(circle at 50% 50%, rgba(8, 18, 34, 0.9) 40%, rgba(10, 24, 46, 0.95) 100%);
+  border: 2px solid var(--hs-accent);
+  box-shadow: 0 0 12px var(--hs-glow), inset 0 0 8px var(--hs-inner);
+}
+body[data-hud-skin="gold"] #joy-knob {
+  background: radial-gradient(circle at 50% 50%, rgba(24, 18, 10, 0.92) 40%, rgba(16, 12, 6, 0.96) 100%);
+}
+
+/* ---- top match / location bar: compact, top centre --------------------- */
+body[data-hud-skin] #top-bar {
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  padding: 5px 22px;
+  gap: 9px;
+  max-width: 64vw;
+  font-size: 12.5px;
+  letter-spacing: 1.1px;
+  overflow: hidden;
+}
+body[data-hud-skin="esports"] #top-bar {
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+}
+body[data-hud-skin] #hud-mode-label { padding: 1px 8px; font-size: 12.5px; }
+
+/* ---- pause / score: small corner chips top right ------------------------ */
+body[data-hud-skin] #btn-pause,
+body[data-hud-skin] #btn-scoreboard {
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  padding: 3px 8px;
+  font-size: 9px;
+  letter-spacing: 0.8px;
+}
+body[data-hud-skin] #btn-pause { right: calc(10px + env(safe-area-inset-right, 0px)); }
+body[data-hud-skin] #btn-scoreboard {
+  right: calc(70px + env(safe-area-inset-right, 0px));
+  left: auto;
+}
+body[data-hud-skin] #btn-pause::before,
+body[data-hud-skin] #btn-scoreboard::before { width: 10px; height: 10px; margin-right: 4px; }
+
+/* ---- arena: weapon card top right (chrome) + slimmed top bar/bottom bar - */
+body[data-hud-skin] #hs-chrome { pointer-events: none; }
+body[data-hud-skin] #hs-utility-plate,
+body[data-hud-skin] #hs-util-bar,
+body[data-hud-skin] #hs-weapon-card { display: none; }
+
+body[data-hud-skin] #hs-weapon-card {
+  position: absolute;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  top: calc(42px + env(safe-area-inset-top, 0px));
+  width: 172px;
+  padding: 7px 12px 6px 96px;
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  box-shadow: inset 0 0 12px var(--hs-inner), 0 0 14px var(--hs-glow);
+  font-family: var(--hs-font);
+  font-style: italic;
+  text-transform: uppercase;
+}
+body[data-hud-skin] #hs-weapon-card::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 82px;
+  height: 30px;
+  transform: translateY(-50%);
+  background-color: var(--hs-ink);
+  -webkit-mask: var(--hs-gun-ico) center / contain no-repeat;
+  mask: var(--hs-gun-ico) center / contain no-repeat;
+  filter: drop-shadow(0 0 6px var(--hs-glow));
+}
+body[data-hud-skin] #hs-weapon-card { --hs-gun-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 24'%3E%3Cpath fill='black' d='M1 9h6l3-3h22l2 3h7v-2h4v2h16v4h-9l-2 3h-9l-2 4h-5l1-7H23l-2 6h-5l1-6H9l-2 4H2l2-4H1z'/%3E%3C/svg%3E"); }
+body[data-hud-skin] #hs-weapon-name {
+  display: block;
+  text-align: right;
+  color: var(--hs-ink);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  line-height: 1.15;
+}
+body[data-hud-skin] #hs-weapon-ammo {
+  display: block;
+  text-align: right;
+  color: var(--hs-accent);
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  line-height: 1.1;
+  text-shadow: 0 0 8px var(--hs-glow);
+}
+body[data-hud-skin].in-match:not(.rp-map) #hs-weapon-card { display: block; }
+/* the weapon name and ammo moved into the card, so the bar and bottom slab
+   drop them and stay slim */
+body[data-hud-skin].in-match:not(.rp-map) #top-bar #weapon-label,
+body[data-hud-skin].in-match:not(.rp-map) #top-bar #score-sep,
+body[data-hud-skin].in-match:not(.rp-map) #top-bar > span:not([id]) { display: none; }
+body[data-hud-skin].in-match:not(.rp-map) #bottom-stats #ammo-val,
+body[data-hud-skin].in-match:not(.rp-map) #bottom-stats > span:not([id]) { display: none; }
+
+/* ---- bottom health slab: compact chevron plate -------------------------- */
+body[data-hud-skin] #bottom-stats {
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 5px 24px;
+  gap: 8px;
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+body[data-hud-skin] #hp-bar { width: 118px; height: 9px; }
+body[data-hud-skin] #bottom-stats #hp-val::before { content: "+"; margin-right: 5px; font-style: normal; font-weight: 900; color: var(--hs-accent); }
+
+/* ---- Role Play: utility cluster top left + minimap under it ------------- */
+body[data-hud-skin] #hs-utility-plate {
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  width: 174px;
+  height: 64px;
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut);
+  box-shadow: inset 0 0 12px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+body[data-hud-skin] #hs-util-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  width: 192px;
+  height: 58px;
+  transform: translateX(-50%);
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut);
+  box-shadow: inset 0 0 12px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+body[data-hud-skin].in-match.rp-map #hs-utility-plate,
+body[data-hud-skin].in-match.rp-map #hs-util-bar { display: block; }
+
+body[data-hud-skin] #btn-emote {
+  left: calc(22px + env(safe-area-inset-left, 0px));
+  top: calc(26px + env(safe-area-inset-top, 0px));
+  width: 46px; height: 46px;
+}
+body[data-hud-skin] #btn-phone {
+  left: calc(78px + env(safe-area-inset-left, 0px));
+  top: calc(26px + env(safe-area-inset-top, 0px));
+  width: 46px; height: 46px;
+}
+body[data-hud-skin] #btn-bag {
+  left: calc(134px + env(safe-area-inset-left, 0px));
+  top: calc(26px + env(safe-area-inset-top, 0px));
+  width: 46px; height: 46px;
+}
+body[data-hud-skin] #nyc-minimap {
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  top: calc(90px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  width: 136px;
+  height: 104px;
+  clip-path: var(--hs-cut-sm);
+}
+body[data-hud-skin] #btn-voice {
+  left: calc(50% - 78px);
+  top: auto;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px;
+}
+body[data-hud-skin] #btn-passblunt {
+  left: calc(50% - 23px);
+  top: auto;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  font-size: 7px;
+  overflow: hidden;
+}
+body[data-hud-skin] #btn-stickpods {
+  left: calc(50% + 32px);
+  top: auto;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  font-size: 7px;
+  overflow: hidden;
+  border-color: var(--hs-edge);
+  color: var(--hs-ink);
+  background: var(--hs-panel);
+}
+
+/* ---- Role Play: cash chip + vitals stacked top right -------------------- */
+body[data-hud-skin] #rp-cash {
+  top: calc(42px + env(safe-area-inset-top, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  padding: 4px 12px 3px 10px;
+  font-size: 12px;
+}
+body[data-hud-skin] #rp-cash::before {
+  content: "";
+  display: inline-block;
+  width: 14px; height: 14px;
+  margin-right: 5px;
+  vertical-align: -2px;
+  background-color: #8ef29a;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='2.5' y='6' width='19' height='12' rx='2'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='2.5' y='6' width='19' height='12' rx='2'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+body[data-hud-skin] #rp-life-meters {
+  top: calc(76px + env(safe-area-inset-top, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  width: 132px;
+  gap: 4px;
+}
+body[data-hud-skin] .rl-meter {
+  position: relative;
+  margin-left: 22px;
+  height: 8px;
+  border-radius: 1px;
+}
+body[data-hud-skin] .rl-meter::before {
+  content: "";
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  transform: translateY(-50%);
+  background-color: currentColor;
+  -webkit-mask: var(--rl-ico) center / contain no-repeat;
+  mask: var(--rl-ico) center / contain no-repeat;
+}
+body[data-hud-skin] .rl-meter.h { color: #ff5d6c; --rl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 21s-7.5-4.9-7.5-10.3A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 3.1C19.5 16.1 12 21 12 21z'/%3E%3C/svg%3E"); }
+body[data-hud-skin] .rl-meter.f { color: #ffd24a; --rl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M13 2L5 14h6l-1 8 8-12h-6z'/%3E%3C/svg%3E"); }
+body[data-hud-skin] .rl-meter.w { color: #39b8ff; --rl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 3s6 6.7 6 11a6 6 0 0 1-12 0c0-4.3 6-11 6-11z'/%3E%3C/svg%3E"); }
