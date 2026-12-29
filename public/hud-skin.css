@@ -1,0 +1,661 @@
+/* ============================================================================
+   STICK MAYHEM — HUD SKINS
+   ----------------------------------------------------------------------------
+   Two selectable skins (Settings → HUD STYLE), applied by body[data-hud-skin]:
+     esports — Concept 3 "Esports Modern": black-navy angular panels, cyan glow,
+               cut corners, italic condensed uppercase lettering.
+     gold    — Concept 2 "Black & Gold": black plates with gold trim and warm
+               glow.
+   This file only changes how things look. Every element keeps its own id,
+   position, size and click handler; nothing about gameplay is touched here.
+   ============================================================================ */
+
+/* ---- shared skin tokens ------------------------------------------------ */
+body[data-hud-skin="esports"] {
+  --hs-panel: linear-gradient(160deg, rgba(10, 20, 38, 0.92) 0%, rgba(6, 12, 24, 0.94) 100%);
+  --hs-solid: rgba(8, 16, 30, 0.94);
+  --hs-edge: rgba(56, 189, 248, 0.72);
+  --hs-edge-strong: #38bdf8;
+  --hs-accent: #22d3ee;
+  --hs-accent2: #3b82f6;
+  --hs-accent-soft: rgba(56, 189, 248, 0.2);
+  --hs-ink: #e6f4ff;
+  --hs-ink-dim: #9cc0e4;
+  --hs-warn: #fb7185;
+  --hs-glow: rgba(56, 189, 248, 0.45);
+  --hs-inner: rgba(56, 189, 248, 0.16);
+  --hs-on-accent: #051120;
+  --hs-grad: linear-gradient(90deg, #38bdf8, #3b82f6);
+  --hs-cut: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  --hs-cut-sm: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  --hs-cut-panel: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+  --hs-radius: 0px;
+  --hs-font: 'Barlow Condensed', 'Arial Narrow', 'Helvetica Neue', system-ui, sans-serif;
+  --hs-dim-bg: rgba(4, 9, 18, 0.62);
+}
+
+body[data-hud-skin="gold"] {
+  --hs-panel: linear-gradient(180deg, rgba(28, 22, 13, 0.95) 0%, rgba(11, 9, 6, 0.96) 100%);
+  --hs-solid: rgba(14, 11, 7, 0.95);
+  --hs-edge: rgba(245, 196, 81, 0.66);
+  --hs-edge-strong: #f5c451;
+  --hs-accent: #f5c451;
+  --hs-accent2: #c98f2a;
+  --hs-accent-soft: rgba(245, 196, 81, 0.22);
+  --hs-ink: #f6e9c8;
+  --hs-ink-dim: #bda77a;
+  --hs-warn: #f08a8a;
+  --hs-glow: rgba(245, 196, 81, 0.35);
+  --hs-inner: rgba(245, 196, 81, 0.14);
+  --hs-on-accent: #1a1307;
+  --hs-grad: linear-gradient(90deg, #f8dc8c, #c98f2a);
+  --hs-cut: none;
+  --hs-cut-sm: none;
+  --hs-cut-panel: none;
+  --hs-radius: 4px;
+  --hs-font: 'Barlow Condensed', 'Arial Narrow', 'Helvetica Neue', system-ui, sans-serif;
+  --hs-dim-bg: rgba(8, 6, 3, 0.66);
+}
+
+/* ============================================================================
+   ARENA HUD
+   ============================================================================ */
+
+/* ---- touch buttons: dark ringed buttons with a glowing label ----------- */
+body[data-hud-skin] .touch-btn {
+  background: var(--hs-panel);
+  border: 2px solid var(--hs-edge);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  text-shadow: 0 0 8px var(--hs-glow);
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 10px var(--hs-glow), 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+body[data-hud-skin] .touch-btn:active,
+body[data-hud-skin] .touch-btn.active {
+  background: var(--hs-grad);
+  color: var(--hs-on-accent);
+  border-color: var(--hs-edge-strong);
+  text-shadow: none;
+  box-shadow: 0 0 16px var(--hs-glow), inset 0 0 8px rgba(255, 255, 255, 0.25);
+}
+body[data-hud-skin] #btn-fire {
+  border-width: 3px;
+  border-color: var(--hs-edge-strong);
+  color: var(--hs-ink);
+  box-shadow: inset 0 0 14px var(--hs-inner), 0 0 0 3px rgba(0, 0, 0, 0.35), 0 0 18px var(--hs-glow);
+}
+body[data-hud-skin] #btn-fire.active {
+  background: var(--hs-grad);
+  color: var(--hs-on-accent);
+}
+/* the per-button colour hints from the paper HUD become accent tints */
+body[data-hud-skin] #btn-reload,
+body[data-hud-skin] #btn-grapple,
+body[data-hud-skin] #btn-antibiotic,
+body[data-hud-skin] #btn-throw,
+body[data-hud-skin] #btn-loot,
+body[data-hud-skin] #btn-ads {
+  border-color: var(--hs-edge);
+  color: var(--hs-ink);
+}
+body[data-hud-skin] #btn-reload.active,
+body[data-hud-skin] #btn-grapple.active,
+body[data-hud-skin] #btn-antibiotic.active,
+body[data-hud-skin] #btn-throw.active,
+body[data-hud-skin] #btn-loot.active {
+  background: var(--hs-grad);
+  color: var(--hs-on-accent);
+  border-color: var(--hs-edge-strong);
+}
+body[data-hud-skin] #btn-grapple.cooldown,
+body[data-hud-skin] #btn-antibiotic.empty {
+  border-color: rgba(120, 140, 160, 0.5);
+  color: var(--hs-ink-dim);
+  background: var(--hs-solid);
+  opacity: 0.75;
+}
+
+/* ---- top bar: the angular match strip ---------------------------------- */
+body[data-hud-skin] #top-bar {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  text-shadow: 0 0 10px var(--hs-glow);
+  padding: 6px 24px;
+  box-shadow: inset 0 0 14px var(--hs-inner), 0 0 16px var(--hs-glow);
+}
+body[data-hud-skin] .score-blue { color: var(--hs-accent); }
+body[data-hud-skin] .score-red { color: var(--hs-warn); }
+
+/* ---- bottom stats: health / ammo slab ---------------------------------- */
+body[data-hud-skin] #bottom-stats {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 7px 26px;
+  box-shadow: inset 0 0 14px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+body[data-hud-skin] #bottom-stats #hp-val::before { content: "\2665"; color: var(--hs-accent); margin-right: 5px; font-style: normal; }
+body[data-hud-skin] #hp-bar {
+  width: 104px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--hs-edge);
+  border-radius: 1px;
+}
+body[data-hud-skin] #hp-fill {
+  background: linear-gradient(90deg, var(--hs-accent2), var(--hs-accent));
+  box-shadow: 0 0 10px var(--hs-glow);
+}
+body[data-hud-skin] #hp-fill.healing { background: linear-gradient(90deg, #34d399, #a7f3d0); }
+
+/* ---- pause / score chips ------------------------------------------------- */
+body[data-hud-skin] #btn-pause,
+body[data-hud-skin] #btn-scoreboard {
+  background: var(--hs-panel);
+  color: var(--hs-ink);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  text-shadow: 0 0 8px var(--hs-glow);
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 10px var(--hs-glow);
+}
+body[data-hud-skin] #btn-pause:active,
+body[data-hud-skin] #btn-scoreboard:active { background: var(--hs-grad); color: var(--hs-on-accent); text-shadow: none; }
+body[data-hud-skin] #btn-scoreboard.open { background: var(--hs-grad); color: var(--hs-on-accent); border-color: var(--hs-edge-strong); }
+body[data-hud-skin] #btn-death-report {
+  background: var(--hs-panel);
+  color: var(--hs-ink);
+  border: 1px solid var(--hs-edge);
+  font-family: var(--hs-font);
+  letter-spacing: 0.9px;
+  box-shadow: 0 0 8px var(--hs-glow);
+}
+
+/* ---- minimap ------------------------------------------------------------- */
+body[data-hud-skin] #overhaul-minimap,
+body[data-hud-skin] #nyc-minimap {
+  border: 2px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  clip-path: var(--hs-cut);
+  background: #07111f;
+  box-shadow: inset 0 0 12px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+
+/* ---- joystick ------------------------------------------------------------ */
+body[data-hud-skin] #joy-zone {
+  border: 2px solid var(--hs-edge);
+  background: radial-gradient(circle, rgba(8, 16, 30, 0.2) 52%, rgba(8, 16, 30, 0.62) 100%);
+  box-shadow: inset 0 0 18px var(--hs-inner), 0 0 16px var(--hs-glow);
+}
+body[data-hud-skin] #joy-tac-layer {
+  border: 2px dashed var(--hs-edge);
+  background: radial-gradient(circle, rgba(0, 0, 0, 0) 60%, var(--hs-accent-soft) 100%);
+}
+body[data-hud-skin] #joy-zone.tac-active #joy-tac-layer {
+  border-color: var(--hs-edge-strong);
+  border-style: solid;
+  background: radial-gradient(circle, rgba(0, 0, 0, 0) 58%, var(--hs-accent-soft) 100%);
+}
+body[data-hud-skin] #joy-knob {
+  background: radial-gradient(circle at 35% 30%, var(--hs-accent), var(--hs-accent2));
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 0 14px var(--hs-glow), inset 0 0 8px rgba(255, 255, 255, 0.2);
+}
+
+/* ---- kill / death cards, loot prompt ------------------------------------ */
+body[data-hud-skin] #kill-card,
+body[data-hud-skin] #death-card {
+  background: var(--hs-panel);
+  color: var(--hs-ink);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  box-shadow: inset 0 0 12px var(--hs-inner), 0 0 16px var(--hs-glow);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  text-shadow: 0 0 8px var(--hs-glow);
+  font-size: 14px;
+  padding: 8px 22px;
+}
+body[data-hud-skin] #kill-card-sub,
+body[data-hud-skin] #death-card-sub { color: var(--hs-accent); font-size: 11px; }
+body[data-hud-skin] #death-card { border-color: var(--hs-warn); }
+body[data-hud-skin] #death-card-sub { color: var(--hs-warn); }
+
+body[data-hud-skin] #loot-prompt {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  box-shadow: inset 0 0 12px var(--hs-inner), 0 0 16px var(--hs-glow);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+}
+body[data-hud-skin] #loot-prompt-rarity { color: var(--hs-accent); letter-spacing: 1.2px; }
+body[data-hud-skin] #loot-prompt-name,
+body[data-hud-skin] #loot-prompt-xp { font-family: var(--hs-font); font-style: italic; letter-spacing: 0.8px; }
+body[data-hud-skin] #loot-prompt-ammo { color: var(--hs-ink-dim); }
+body[data-hud-skin] #loot-prompt-icon { background: var(--hs-ink); }
+
+body[data-hud-skin] #hud-custom-bar {
+  background: var(--hs-panel);
+  border: 2px solid var(--hs-edge);
+  clip-path: var(--hs-cut);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  letter-spacing: 1px;
+  box-shadow: inset 0 0 12px var(--hs-inner), 0 0 16px var(--hs-glow);
+}
+body[data-hud-skin] #hud-custom-bar .menu-btn { background: transparent; }
+body[data-hud-skin] #hud-custom-bar .menu-btn:active { background: var(--hs-grad); color: var(--hs-on-accent); }
+
+/* ============================================================================
+   ROLE PLAY HUD
+   ============================================================================ */
+
+/* cash plate (top right) */
+body[data-hud-skin] #rp-cash {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  color: var(--hs-accent);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  padding: 5px 18px 4px 12px;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 12px var(--hs-glow);
+  text-shadow: 0 0 8px var(--hs-glow);
+}
+
+/* health / food / water meters */
+body[data-hud-skin] #rp-life-meters {
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  width: 112px;
+  gap: 4px;
+}
+body[data-hud-skin] .rl-meter {
+  height: 7px;
+  border-radius: 1px;
+  background: rgba(8, 16, 30, 0.75);
+  border: 1px solid var(--hs-edge);
+  overflow: hidden;
+}
+body[data-hud-skin] .rl-meter.h i { background: linear-gradient(90deg, #fb7185, var(--hs-accent)); }
+body[data-hud-skin] .rl-meter.f i { background: linear-gradient(90deg, #f59e0b, var(--hs-accent)); }
+body[data-hud-skin] .rl-meter.w i { background: linear-gradient(90deg, #3b82f6, var(--hs-accent)); }
+
+/* toasts, life card, subway plate, car HUD */
+body[data-hud-skin] #rp-toast {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  color: var(--hs-accent);
+  font-family: var(--hs-font);
+  font-style: italic;
+  letter-spacing: 1.2px;
+  padding: 8px 20px;
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+body[data-hud-skin] #rp-life-card {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-panel);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 14px var(--hs-inner), 0 0 20px var(--hs-glow);
+  padding: 16px 28px;
+}
+body[data-hud-skin] #rp-life-card .t { color: var(--hs-accent); font-style: italic; letter-spacing: 1.6px; font-size: 15px; }
+body[data-hud-skin] #rp-life-card .s { color: var(--hs-ink-dim); }
+
+body[data-hud-skin] #nyc-subway-hud {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+body[data-hud-skin] #nyc-subway-hud .sub-small { color: var(--hs-ink-dim); }
+body[data-hud-skin] #nyc-subway-hud .sub-next { color: var(--hs-accent); }
+
+body[data-hud-skin] #rp-car-hud {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-sm);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+
+/* ============================================================================
+   ROLE PLAY PANELS + PROMPTS (.rp-*, .rl-*, .re-*, .rpp-*)
+   ============================================================================ */
+body[data-hud-skin] .rp-box,
+body[data-hud-skin] .rl-box,
+body[data-hud-skin] .rpp-box,
+body[data-hud-skin] #rp-police-panel .rpp-box {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-panel);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 14px var(--hs-inner), 0 0 22px var(--hs-glow), 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+body[data-hud-skin] .rp-title,
+body[data-hud-skin] .rl-title,
+body[data-hud-skin] .rpp-title,
+body[data-hud-skin] #rp-police-panel .rpp-title {
+  color: var(--hs-accent);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  text-shadow: 0 0 10px var(--hs-glow);
+  font-size: 14px;
+}
+body[data-hud-skin] .rp-sub,
+body[data-hud-skin] .rl-sub,
+body[data-hud-skin] .rpp-sub,
+body[data-hud-skin] #rp-police-panel .rpp-sub { color: var(--hs-ink-dim); font-family: var(--hs-font); letter-spacing: 0.8px; }
+body[data-hud-skin] .rpp-state { color: var(--hs-accent); font-family: var(--hs-font); }
+
+body[data-hud-skin] .rp-cell {
+  background: rgba(10, 18, 34, 0.92);
+  border: 1px solid rgba(120, 170, 220, 0.18);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+}
+body[data-hud-skin="gold"] .rp-cell { background: rgba(24, 19, 11, 0.94); border-color: rgba(245, 196, 81, 0.16); }
+body[data-hud-skin] .rp-cell.hot { border-color: var(--hs-edge); }
+body[data-hud-skin] .rp-cell.hotrow { border-color: rgba(255, 255, 255, 0.08); }
+body[data-hud-skin] .rp-cell.on { border-color: var(--hs-accent); box-shadow: 0 0 0 1px var(--hs-accent) inset, 0 0 10px var(--hs-glow); }
+body[data-hud-skin] .rp-cell .k { color: var(--hs-ink-dim); }
+body[data-hud-skin] .rp-weight { background: rgba(255, 255, 255, 0.07); border: 1px solid var(--hs-edge); border-radius: 1px; height: 7px; }
+body[data-hud-skin] .rp-weight i { background: linear-gradient(90deg, var(--hs-accent2), var(--hs-accent)); }
+body[data-hud-skin] .rp-box .rp-grid::-webkit-scrollbar-thumb { background: var(--hs-edge); }
+
+body[data-hud-skin] .rp-close,
+body[data-hud-skin] .rl-btn,
+body[data-hud-skin] .rpp-box button {
+  background: rgba(12, 22, 40, 0.9);
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 8px var(--hs-inner), 0 0 8px var(--hs-glow);
+}
+body[data-hud-skin="gold"] .rp-close,
+body[data-hud-skin="gold"] .rl-btn,
+body[data-hud-skin="gold"] .rpp-box button { background: rgba(26, 20, 11, 0.92); }
+body[data-hud-skin] .rp-close:active,
+body[data-hud-skin] .rl-btn:active {
+  background: var(--hs-grad);
+  color: var(--hs-on-accent);
+}
+body[data-hud-skin] .rl-btn.red { border-color: rgba(251, 113, 133, 0.7); color: #ffb3bf; }
+body[data-hud-skin] .rl-row { border-bottom: 1px solid var(--hs-accent-soft); }
+body[data-hud-skin] .rl-name { color: var(--hs-ink); font-family: var(--hs-font); }
+body[data-hud-skin] .rl-meta { color: var(--hs-ink-dim); }
+body[data-hud-skin] .rl-tag .n { font-family: var(--hs-font); letter-spacing: 0.8px; }
+body[data-hud-skin] .rl-bubble {
+  background: var(--hs-panel);
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: 0 0 10px var(--hs-glow);
+}
+body[data-hud-skin] .re-btn,
+body[data-hud-skin] .re-center {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+body[data-hud-skin] .re-btn:active { border-color: var(--hs-accent); color: var(--hs-accent); }
+body[data-hud-skin] .re-center { color: var(--hs-ink-dim); }
+
+/* the old bottom-centre prompt button keeps its shape but takes the skin */
+body[data-hud-skin] #nyc-prompt button {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 14px var(--hs-glow);
+}
+
+/* ============================================================================
+   MENUS, PAUSE, SETTINGS, SCOREBOARD, LOADING
+   ============================================================================ */
+body[data-hud-skin] #pause-overlay,
+body[data-hud-skin] #scoreboard-overlay,
+body[data-hud-skin] #br-end-overlay,
+body[data-hud-skin] #mm-overlay,
+body[data-hud-skin] #private-overlay { background: var(--hs-dim-bg); }
+body[data-hud-skin] #br-end-overlay,
+body[data-hud-skin] #mm-overlay,
+body[data-hud-skin] #private-overlay { background: var(--hs-dim-bg); }
+
+body[data-hud-skin] .menu-panel,
+body[data-hud-skin] .title-panel {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-panel);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 18px var(--hs-inner), 0 0 26px var(--hs-glow), 0 16px 44px rgba(0, 0, 0, 0.6);
+}
+body[data-hud-skin] .menu-title {
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  text-shadow: 0 0 12px var(--hs-glow);
+  border-bottom: 1px solid var(--hs-edge);
+  padding-bottom: 8px;
+}
+body[data-hud-skin] .title-heading { color: var(--hs-ink); font-family: var(--hs-font); font-style: italic; text-transform: uppercase; border-bottom: 1px solid var(--hs-edge); text-shadow: 0 0 12px var(--hs-glow); }
+body[data-hud-skin] .title-sub,
+body[data-hud-skin] .category-desc,
+body[data-hud-skin] #mm-status,
+body[data-hud-skin] #mm-mode-line,
+body[data-hud-skin] #private-mode-line,
+body[data-hud-skin] #private-note,
+body[data-hud-skin] #br-end-sub { color: var(--hs-ink-dim); font-family: var(--hs-font); letter-spacing: 0.4px; }
+body[data-hud-skin] #mm-counts .mm-count {
+  background: rgba(10, 18, 34, 0.85);
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+}
+body[data-hud-skin="gold"] #mm-counts .mm-count { background: rgba(24, 19, 11, 0.88); }
+body[data-hud-skin] .mm-count small { color: var(--hs-ink-dim); }
+body[data-hud-skin] #mm-timer { color: var(--hs-accent); }
+body[data-hud-skin] #private-code { color: var(--hs-accent); text-shadow: 0 0 14px var(--hs-glow); }
+
+body[data-hud-skin] .menu-btn {
+  background: rgba(12, 22, 40, 0.85);
+  border: 1.5px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 8px var(--hs-inner), 0 0 8px var(--hs-glow);
+}
+body[data-hud-skin="gold"] .menu-btn { background: rgba(26, 20, 11, 0.9); }
+body[data-hud-skin] .menu-btn:active { background: var(--hs-grad); color: var(--hs-on-accent); border-color: var(--hs-edge-strong); }
+body[data-hud-skin] .title-play-btn {
+  background: var(--hs-grad);
+  color: var(--hs-on-accent);
+  border-color: var(--hs-edge-strong);
+  text-shadow: none;
+}
+
+body[data-hud-skin] .mode-opt-btn {
+  background: rgba(12, 22, 40, 0.85);
+  border: 1.5px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink-dim);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 6px var(--hs-inner);
+}
+body[data-hud-skin="gold"] .mode-opt-btn { background: rgba(26, 20, 11, 0.9); }
+body[data-hud-skin] .mode-opt-btn.active {
+  background: var(--hs-grad);
+  color: var(--hs-on-accent);
+  border-color: var(--hs-edge-strong);
+  box-shadow: 0 0 10px var(--hs-glow);
+}
+
+body[data-hud-skin] .settings-category {
+  background: rgba(8, 15, 28, 0.72);
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+}
+body[data-hud-skin="gold"] .settings-category { background: rgba(22, 17, 9, 0.8); }
+body[data-hud-skin] .category-heading {
+  color: var(--hs-accent);
+  font-family: var(--hs-font);
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  border-bottom: 1px dashed var(--hs-edge);
+  text-shadow: 0 0 8px var(--hs-glow);
+}
+body[data-hud-skin] .mode-switch-label,
+body[data-hud-skin] .sens-header { color: var(--hs-ink); font-family: var(--hs-font); letter-spacing: 0.6px; }
+body[data-hud-skin] .sens-slider { accent-color: var(--hs-accent); }
+body[data-hud-skin] .hud-target-select,
+body[data-hud-skin] .account-input,
+body[data-hud-skin] #input-server-url {
+  background: rgba(8, 15, 28, 0.9);
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+}
+body[data-hud-skin="gold"] .hud-target-select,
+body[data-hud-skin="gold"] .account-input { background: rgba(22, 17, 9, 0.92); }
+body[data-hud-skin] .reticle-color-input { border: 1px solid var(--hs-edge); border-radius: var(--hs-radius); background: rgba(8, 15, 28, 0.9); }
+body[data-hud-skin] .account-msg { color: var(--hs-accent); }
+
+/* scoreboard */
+body[data-hud-skin] #scoreboard-panel {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  clip-path: var(--hs-cut-panel);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 16px var(--hs-inner), 0 0 24px var(--hs-glow), 0 22px 54px rgba(0, 0, 0, 0.62);
+}
+body[data-hud-skin] #scoreboard-title { color: var(--hs-ink); font-family: var(--hs-font); font-style: italic; letter-spacing: 2px; text-shadow: 0 0 10px var(--hs-glow); }
+body[data-hud-skin] #scoreboard-sub { color: var(--hs-ink-dim); font-family: var(--hs-font); letter-spacing: 1px; }
+body[data-hud-skin] .sb-row { border-bottom: 1px solid var(--hs-accent-soft); color: var(--hs-ink); }
+body[data-hud-skin] .sb-row.sb-head { color: var(--hs-accent); border-bottom: 1px solid var(--hs-edge); font-family: var(--hs-font); }
+body[data-hud-skin] .sb-row.me { background: linear-gradient(90deg, var(--hs-accent-soft) 0%, rgba(0, 0, 0, 0) 100%); border-left: 3px solid var(--hs-accent); }
+body[data-hud-skin] .sb-rank { color: var(--hs-accent); }
+body[data-hud-skin] .sb-name,
+body[data-hud-skin] .sb-num { color: var(--hs-ink); }
+body[data-hud-skin] .sb-empty { color: var(--hs-ink-dim); }
+
+/* title / lobby chrome picks up the accent so it doesn't clash */
+body[data-hud-skin] .sm-logo { color: var(--hs-accent); text-shadow: 0 0 14px var(--hs-glow); }
+body[data-hud-skin] .sm-tab { color: var(--hs-ink-dim); font-family: var(--hs-font); letter-spacing: 1px; text-transform: uppercase; }
+body[data-hud-skin] .sm-tab.active { background: var(--hs-grad); color: var(--hs-on-accent); border-radius: var(--hs-radius); }
+body[data-hud-skin] .sm-card-btn {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 10px var(--hs-inner);
+}
+body[data-hud-skin] .sm-music-btn {
+  border: 1px solid var(--hs-edge);
+  color: var(--hs-accent);
+  background: var(--hs-accent-soft);
+}
+body[data-hud-skin] .mode-card-btn {
+  background: var(--hs-panel);
+  border: 1.5px solid var(--hs-edge);
+  border-radius: var(--hs-radius);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+  box-shadow: inset 0 0 10px var(--hs-inner), 0 0 10px var(--hs-glow);
+}
+body[data-hud-skin] .mode-card-btn:active { background: var(--hs-grad); color: var(--hs-on-accent); }
+body[data-hud-skin] .category-heading + .mode-opt-btn { margin-top: 0; }
+
+/* loading screen and map briefing */
+body[data-hud-skin] #map-loading-overlay {
+  background: radial-gradient(ellipse at 50% 42%, rgba(12, 24, 44, 0.75) 0%, rgba(5, 9, 16, 0.96) 62%, #04070d 100%);
+  color: var(--hs-ink);
+  font-family: var(--hs-font);
+}
+body[data-hud-skin="gold"] #map-loading-overlay {
+  background: radial-gradient(ellipse at 50% 42%, rgba(44, 32, 14, 0.72) 0%, rgba(14, 11, 7, 0.96) 62%, #080604 100%);
+}
+body[data-hud-skin] .ml-bar { border: 1px solid var(--hs-edge); background: rgba(255, 255, 255, 0.06); }
+body[data-hud-skin] .ml-bar-fill { background: linear-gradient(90deg, var(--hs-accent2), var(--hs-accent)); box-shadow: 0 0 10px var(--hs-glow); }
+body[data-hud-skin] .ml-size { background: var(--hs-panel); border: 1px solid var(--hs-edge); color: var(--hs-accent); }
+body[data-hud-skin] #rotate-msg { background: #04070d; color: var(--hs-ink); font-family: var(--hs-font); border: 2px solid var(--hs-edge); }

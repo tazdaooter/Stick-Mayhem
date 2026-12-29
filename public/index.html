@@ -11,10 +11,15 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-88" />
+<meta name="sm-build" content="20261225-89" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
+<!-- HUD skins (Settings → HUD STYLE): Concept 3 Esports Modern + Concept 2 Black & Gold -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,600;1,700;1,900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="hud-skin.css?v=1" />
 <title>Stick Mayhem</title>
 <!-- build: reticle colour settings (crosshair & hit marker colours in Settings) -->
 <style>
@@ -2022,6 +2027,15 @@
       </div>
 
       <div class="settings-category">
+        <div class="category-heading">HUD STYLE</div>
+        <div class="category-desc" id="hudskin-desc">Esports Modern: sharp cut-corner black panels, cyan glow rings and clean condensed labels. Same buttons, same game.</div>
+        <div class="mode-toggle-group" style="flex-wrap: wrap;">
+          <button id="btn-hudskin-esports" class="mode-opt-btn active" type="button">ESPORTS MODERN</button>
+          <button id="btn-hudskin-gold" class="mode-opt-btn" type="button">BLACK &amp; GOLD</button>
+        </div>
+      </div>
+
+      <div class="settings-category">
         <div class="category-heading">HUD LAYOUT</div>
         <div class="category-desc">Customize button position, size, and transparency individually.</div>
         <div class="sens-row">
@@ -2122,6 +2136,7 @@
 <script src="rp-police.js?v=18"></script>
 <script src="rp-school.js?v=1"></script>
 <script src="rp-subway.js?v=45"></script>
+<script src="hud-skin.js?v=1"></script>
 <script>
 
 let audioCtx = null;

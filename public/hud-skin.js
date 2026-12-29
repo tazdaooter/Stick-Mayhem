@@ -1,0 +1,64 @@
+// ============================================================================
+// STICK MAYHEM — HUD SKIN SWITCH
+// ----------------------------------------------------------------------------
+// Settings → HUD STYLE picks the look of the whole HUD and every prompt:
+//   esports — Concept 3 "Esports Modern" (black-navy angular panels, cyan glow)
+//   gold    — Concept 2 "Black & Gold" (black plates, gold trim)
+// The choice is saved on the phone (localStorage) and is a look only: the
+// skin is a data attribute on <body> that hud-skin.css keys off; no element,
+// id or game function changes.
+// ============================================================================
+(function () {
+  const KEY = 'smHudSkin';
+  const SKINS = ['esports', 'gold'];
+  const BLURB = {
+    esports: 'Esports Modern: sharp cut-corner black panels, cyan glow rings and clean condensed labels. Same buttons, same game.',
+    gold: 'Black & Gold: black plates with gold trim, warm glow and premium condensed lettering. Same buttons, same game.'
+  };
+  let current = 'esports';
+
+  function readSaved() {
+    try {
+      const v = localStorage.getItem(KEY);
+      if (SKINS.indexOf(v) >= 0) return v;
+    } catch (_) {}
+    return 'esports';
+  }
+
+  function paintButtons() {
+    const be = document.getElementById('btn-hudskin-esports');
+    const bg = document.getElementById('btn-hudskin-gold');
+    if (be) be.classList.toggle('active', current === 'esports');
+    if (bg) bg.classList.toggle('active', current === 'gold');
+    const d = document.getElementById('hudskin-desc');
+    if (d) d.textContent = BLURB[current];
+  }
+
+  function apply(skin, save) {
+    current = SKINS.indexOf(skin) >= 0 ? skin : 'esports';
+    if (document.body) document.body.setAttribute('data-hud-skin', current);
+    if (save !== false) {
+      try { localStorage.setItem(KEY, current); } catch (_) {}
+    }
+    paintButtons();
+  }
+
+  window.HUDSkin = {
+    get: function () { return current; },
+    set: function (skin) { apply(skin); },
+    skins: SKINS.slice()
+  };
+
+  // set the attribute as early as possible so the first paint is already skinned
+  apply(readSaved(), false);
+
+  function wire() {
+    const be = document.getElementById('btn-hudskin-esports');
+    const bg = document.getElementById('btn-hudskin-gold');
+    if (be) be.addEventListener('click', function () { apply('esports'); });
+    if (bg) bg.addEventListener('click', function () { apply('gold'); });
+    apply(readSaved(), false);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();
