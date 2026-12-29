@@ -73,25 +73,7 @@
     wrap.id = 'hs-chrome';
     wrap.innerHTML =
       '<div id="hs-utility-plate"></div>' +
-      '<div id="hs-util-bar"></div>' +
-      '<div id="hs-weapon-card"><span id="hs-weapon-name"></span><span id="hs-weapon-ammo"></span></div>';
+      '<div id="hs-util-bar"></div>';
     hud.insertBefore(wrap, hud.firstChild);
-    // the card repeats what the real HUD says (weapon name + ammo), kept in
-    // step whenever the game updates those two labels
-    const nameEl = document.getElementById('hs-weapon-name');
-    const ammoEl = document.getElementById('hs-weapon-ammo');
-    const srcName = document.getElementById('weapon-label');
-    const srcAmmo = document.getElementById('ammo-val');
-    function sync() {
-      if (srcName && nameEl.textContent !== srcName.textContent) nameEl.textContent = srcName.textContent;
-      if (srcAmmo && ammoEl.textContent !== srcAmmo.textContent) ammoEl.textContent = srcAmmo.textContent;
-    }
-    sync();
-    if (window.MutationObserver) {
-      const mo = new MutationObserver(sync);
-      if (srcName) mo.observe(srcName, { childList: true, characterData: true, subtree: true });
-      if (srcAmmo) mo.observe(srcAmmo, { childList: true, characterData: true, subtree: true });
-    }
-    setInterval(sync, 500);
   }
 })();
