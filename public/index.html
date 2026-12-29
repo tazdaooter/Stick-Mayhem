@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-96" />
+<meta name="sm-build" content="20261225-97" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -30513,7 +30513,8 @@ function updatePlayer(dt) {
   // the view seat: her eyes in first person, behind her shoulder in third
   updatePerspectiveCamera(dt);
 
-  document.getElementById('crosshair').style.opacity = state.isADS ? '0' : '1';
+  // the crosshair is for guns only: empty hands and a melee weapon don't aim
+  document.getElementById('crosshair').style.opacity = (state.isADS || state.usingKnife) ? '0' : '1';
   document.getElementById('ads-dot').style.opacity = state.isADS ? '1' : '0';
 
   if (state.muzzleFlashTimer > 0) {
