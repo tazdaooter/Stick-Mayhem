@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-98" />
+<meta name="sm-build" content="20261225-99" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -1946,6 +1946,15 @@
         <div class="sens-row">
           <div class="sens-header"><span>FIELD OF VIEW</span><span id="val-fov">78</span></div>
           <input id="slider-fov" class="sens-slider" type="range" min="60" max="110" step="1" value="78" />
+        </div>
+      </div>
+
+      <div class="settings-category">
+        <div class="category-heading">MOVEMENT</div>
+        <div class="category-desc" id="move-mode-desc">Full movement: slide, grapple hook and wall jump are on. No movement turns all three off — walking, sprinting, crouching and jumping only, like Role Play.</div>
+        <div class="mode-toggle-group" style="flex-wrap: wrap;">
+          <button id="btn-move-full" class="mode-opt-btn active" type="button">FULL MOVEMENT</button>
+          <button id="btn-move-basic" class="mode-opt-btn" type="button">NO MOVEMENT</button>
         </div>
       </div>
 
@@ -21757,8 +21766,8 @@ function cutGrappleLine(playSound = true, withLaunchPop = true) {
 
 function startGrappleHold() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead || state.isGrappling) return;
-  // Role Play has no grapple hook
-  if (state.activeMode === 'role-play') return;
+  // Role Play (and the NO MOVEMENT setting) have no grapple hook
+  if (state.activeMode === 'role-play' || moveModeBasic) return;
   // Quick Draw: rooted to the mark until the signal
   if (state.activeMode === 'quick-draw' && quickDraw.phase !== 'draw') return;
   // Grapple Trial: unlimited hooks, so the charges never block a shot
@@ -28145,8 +28154,8 @@ function isRegularSprintingNow(inputVec) {
 
 function triggerCrouchOrSlide() {
   if (state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return;
-  // Role Play: crouch only — no sliding in Role Play
-  if (state.activeMode === 'role-play') {
+  // Role Play (and the NO MOVEMENT setting) have no sliding
+  if (state.activeMode === 'role-play' || moveModeBasic) {
     state.isSliding = false;
     state.slideAutoStandTimer = 0;
     state.isCrouching = !state.isCrouching;
@@ -28241,8 +28250,8 @@ function findNearbyWallKick() {
 
 function tryWallKickOnTap() {
   if (state.grounded || state.isPaused || state.isCustomizingHUD || !state.activeMode || state.playerDead) return false;
-  // Role Play has no wall jump / wall kick
-  if (state.activeMode === 'role-play') return false;
+  // Role Play (and the NO MOVEMENT setting) have no wall jump / wall kick
+  if (state.activeMode === 'role-play' || moveModeBasic) return false;
   const wall = findNearbyWallKick();
   if (!wall || state.kickedWalls.has(wall.key)) return false;
 
@@ -33933,6 +33942,48 @@ if (typeof document !== 'undefined') {
   if (bd) bd.addEventListener('click', () => setNightLook(false));
   if (bn) bn.addEventListener('click', () => setNightLook(true));
 }
+// ---- movement setting: full movement, or NO MOVEMENT (no slide, no grapple
+// hook, no wall jump — just walking, sprinting, crouching and jumping) --------
+const MOVE_MODE_KEY = 'sketch_fps_move_mode_v1';
+let moveModeBasic = false;
+function loadMoveMode() {
+  try { moveModeBasic = localStorage.getItem(MOVE_MODE_KEY) === '1'; } catch (_) {}
+  syncMoveModeUI();
+}
+function syncMoveModeUI() {
+  const f = document.getElementById('btn-move-full');
+  const b = document.getElementById('btn-move-basic');
+  if (f) f.classList.toggle('active', !moveModeBasic);
+  if (b) b.classList.toggle('active', moveModeBasic);
+}
+function setMoveMode(basic) {
+  moveModeBasic = !!basic;
+  try { localStorage.setItem(MOVE_MODE_KEY, moveModeBasic ? '1' : '0'); } catch (_) {}
+  syncMoveModeUI();
+  if (moveModeBasic && typeof state !== 'undefined' && state) {
+    // turn off anything the movement tricks left running: a slide, a swing, a kick
+    try {
+      state.isSliding = false;
+      state.slideAutoStandTimer = 0;
+      state.wallKickActive = false;
+      state.wallPushTimer = 0;
+      if (state.isCrouching) {
+        state.isCrouching = false;
+        const bc = document.getElementById('btn-crouch');
+        if (bc) bc.classList.remove('active');
+      }
+      if (state.isGrappling && typeof cutGrappleLine === 'function') cutGrappleLine(false, false);
+    } catch (_) {}
+  }
+}
+(function bindMoveModeButtons() {
+  const f = document.getElementById('btn-move-full');
+  const b = document.getElementById('btn-move-basic');
+  if (f) f.addEventListener('click', () => setMoveMode(false));
+  if (b) b.addEventListener('click', () => setMoveMode(true));
+})();
+loadMoveMode();
+
 // arena music setting (ON by default): the shuffled songs that play by
 // themselves in an arena match — a local setting, the menu music and Role
 // Play's STICKPODS are unaffected
