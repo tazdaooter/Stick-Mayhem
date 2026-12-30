@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-124" />
+<meta name="sm-build" content="20261225-125" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35966,15 +35966,39 @@ function resGridColliders(parts, box, cuts, doors) {
       if (iz < nz - 1) q.push(id + nx);
     }
   }
-  // the rooms: free cells walled off from the outside (before any doorway is
-  // cut), with a bbox for the floor and clear spots for furniture
+  // the rooms: free floor enclosed by the walls with every doorway treated as
+  // shut, so a room is found whichever way the opened door leaks; each room
+  // gets a bbox for its floor and clear spots for furniture
   const rooms = [];
   {
+    const cutBlock = new Uint8Array(nx * nz);
+    if (cuts) {
+      for (let ci = 0; ci < cuts.length; ci++) {
+        const c = cuts[ci];
+        const ix0 = Math.max(0, Math.floor((c.minX - minX) / CELL)), ix1 = Math.min(nx - 1, Math.floor((c.maxX - minX) / CELL));
+        const iz0 = Math.max(0, Math.floor((c.minZ - minZ) / CELL)), iz1 = Math.min(nz - 1, Math.floor((c.maxZ - minZ) / CELL));
+        for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) cutBlock[iz * nx + ix] = 1;
+      }
+    }
+    const RO = new Uint8Array(nx * nz);
+    const q2 = [];
+    for (let ix = 0; ix < nx; ix++) { q2.push(ix); q2.push((nz - 1) * nx + ix); }
+    for (let iz = 0; iz < nz; iz++) { q2.push(iz * nx); q2.push(iz * nx + nx - 1); }
+    for (let qi = 0; qi < q2.length; qi++) {
+      const id = q2[qi];
+      if (RO[id] || occ[id] || cutBlock[id]) continue;
+      RO[id] = 1;
+      const ix = id % nx, iz = (id / nx) | 0;
+      if (ix > 0) q2.push(id - 1);
+      if (ix < nx - 1) q2.push(id + 1);
+      if (iz > 0) q2.push(id - nx);
+      if (iz < nz - 1) q2.push(id + nx);
+    }
     const seenR = new Uint8Array(nx * nz);
     for (let iz = 0; iz < nz; iz++) {
       for (let ix = 0; ix < nx; ix++) {
         const id0 = iz * nx + ix;
-        if (occ[id0] || outside[id0] || seenR[id0]) continue;
+        if (occ[id0] || cutBlock[id0] || RO[id0] || seenR[id0]) continue;
         const stack = [id0];
         seenR[id0] = 1;
         const cells = [];
@@ -35982,10 +36006,10 @@ function resGridColliders(parts, box, cuts, doors) {
           const cur = stack.pop();
           const cx2 = cur % nx, cz2 = (cur / nx) | 0;
           cells.push([cx2, cz2]);
-          if (cx2 > 0 && !occ[cur - 1] && !outside[cur - 1] && !seenR[cur - 1]) { seenR[cur - 1] = 1; stack.push(cur - 1); }
-          if (cx2 < nx - 1 && !occ[cur + 1] && !outside[cur + 1] && !seenR[cur + 1]) { seenR[cur + 1] = 1; stack.push(cur + 1); }
-          if (cz2 > 0 && !occ[cur - nx] && !outside[cur - nx] && !seenR[cur - nx]) { seenR[cur - nx] = 1; stack.push(cur - nx); }
-          if (cz2 < nz - 1 && !occ[cur + nx] && !outside[cur + nx] && !seenR[cur + nx]) { seenR[cur + nx] = 1; stack.push(cur + nx); }
+          if (cx2 > 0 && !occ[cur - 1] && !cutBlock[cur - 1] && !RO[cur - 1] && !seenR[cur - 1]) { seenR[cur - 1] = 1; stack.push(cur - 1); }
+          if (cx2 < nx - 1 && !occ[cur + 1] && !cutBlock[cur + 1] && !RO[cur + 1] && !seenR[cur + 1]) { seenR[cur + 1] = 1; stack.push(cur + 1); }
+          if (cz2 > 0 && !occ[cur - nx] && !cutBlock[cur - nx] && !RO[cur - nx] && !seenR[cur - nx]) { seenR[cur - nx] = 1; stack.push(cur - nx); }
+          if (cz2 < nz - 1 && !occ[cur + nx] && !cutBlock[cur + nx] && !RO[cur + nx] && !seenR[cur + nx]) { seenR[cur + nx] = 1; stack.push(cur + nx); }
         }
         if (cells.length < 8) continue;
         let x0 = nx, x1 = -1, z0 = nz, z1 = -1;
