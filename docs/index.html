@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-144" />
+<meta name="sm-build" content="20261225-145" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -9879,6 +9879,10 @@ function attachCharacterKnife(arm, weaponId) {
   if (weaponId === 'tomahawk') {
     // the axe lies along the forearm with the head past the hand, so it points
     // up when the arm is cocked to throw and forward as the arm whips out
+    model.rotation.set(-Math.PI * 0.5, 0, 0);
+  } else if (weaponId === 'scythe') {
+    // the Harvester is carried head-down: the shaft angles forward from her
+    // fist and the blade sweeps down toward the ground ahead of her
     model.rotation.set(-Math.PI * 0.5, 0, 0);
   } else {
     model.rotation.y = Math.PI;
