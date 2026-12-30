@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-111" />
+<meta name="sm-build" content="20261225-112" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35785,6 +35785,8 @@ function resBake(gltfScene) {
     if (mat.isMeshStandardMaterial) { mat.metalness = 0; mat.roughness = 0.92; }
     parts.push({ geo: g, mat: mat });
   });
+  // the source scenes are merged now: let their buffers go before the next model
+  gltfScene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
   return { parts: parts, box: box };
 }
 
@@ -35989,34 +35991,37 @@ async function buildResurgenceMap(isOnline) {
   const cityModels = [
     'city/brick-city-apartment.glb', 'city/brick-fire-station.glb',
     'city/low-poly-city-cafe.glb', 'city/low-poly-corner-shop.glb',
-    'city/subway-entrance.glb', 'city/scaffolding-kit.glb',
-    'city/low-poly-rooftop-props.glb', 'city/low-poly-playground-set.glb',
-    'city/low-poly-rooftop-props.glb', 'city/street-market-tents.glb',
-    'city/park-fish-fountain.glb', 'city/construction-site-props.glb',
+    'city/scaffolding-kit.glb',
+    'city/low-poly-playground-set.glb',
+    'city/street-market-tents.glb',
+    'city/park-fish-fountain.glb',
     'city/city-bike-props.glb', 'city/ladder-fire-truck.glb',
     'city/low-poly-park-props.glb', 'city/low-poly-taxi-cab.glb',
     'city/street-hot-dog-cart.glb', 'city/green-newsstand-kiosk.glb',
     'city/city-dumpster.glb', 'city/street-vending-machine.glb',
-    'city/low-poly-traffic-props.glb', 'city/red-phone-booth.glb',
-    'city/roadside-billboard.glb', 'city/basketball-half-court.glb',
+    'city/red-phone-booth.glb',
+    'city/basketball-half-court.glb',
     'city/low-poly-city-bus.glb', 'city/low-poly-food-truck.glb'
   ];
   const sciFiModels = [
     'sci-fi/space-habitat-module.glb', 'sci-fi/sci-fi-corridor-kit.glb',
     'sci-fi/energy-reactor-core.glb', 'sci-fi/hex-spaceship-landing-pad.glb',
     'sci-fi/sci-fi-comms-tower.glb', 'sci-fi/futuristic-cargo-container-set.glb',
-    'sci-fi/sci-fi-cargo-crates.glb', 'sci-fi/sci-fi-command-console.glb',
+    'sci-fi/sci-fi-cargo-crates.glb',
     'sci-fi/sci-fi-med-bay.glb', 'sci-fi/sci-fi-airlock-door.glb',
     'sci-fi/sci-fi-teleporter-pad.glb', 'sci-fi/satellite-dish-array.glb',
-    'sci-fi/holographic-war-table.glb', 'sci-fi/six-wheeled-planetary-rover.glb',
     'sci-fi/low-poly-space-fighter.glb', 'sci-fi/low-poly-escape-pod.glb',
-    'sci-fi/low-poly-cryo-pod.glb', 'sci-fi/defence-laser-turret.glb',
-    'sci-fi/alien-bioluminescent-plants.glb', 'sci-fi/sci-fi-vending-machine.glb',
-    'sci-fi/asteroid-mining-drill-rig.glb'
+    'sci-fi/defence-laser-turret.glb',
+    'sci-fi/alien-bioluminescent-plants.glb', 'sci-fi/sci-fi-vending-machine.glb'
   ];
   const M = {};
   const allNames = cityModels.concat(sciFiModels);
-  await Promise.all(allNames.map(async (n) => { M[n] = await resLoadModel(n, true); }));
+  // loaded a few at a time so the phone's memory never spikes on the whole kit
+  for (let i = 0; i < allNames.length; i += 3) {
+    const batch = allNames.slice(i, i + 3);
+    await Promise.all(batch.map(async (n) => { M[n] = await resLoadModel(n, true); }));
+    await new Promise((r) => setTimeout(r, 0));
+  }
   const panelHouse = await resLoadModel(RES_PANEL_URL, false);
   const extraModel = await resLoadModel(RES_EXTRA_URL, false);
   const md = (key) => M[key];
