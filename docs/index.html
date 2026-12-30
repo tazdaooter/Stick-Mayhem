@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-102" />
+<meta name="sm-build" content="20261225-103" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -26976,7 +26976,8 @@ function dressCharacter(character, look) {
         if (vTmp.y < minY) minY = vTmp.y;
       }
       const knee = m.parent === (d.leftLeg && d.leftLeg.jointPivot) || m.parent === (d.rightLeg && d.rightLeg.jointPivot);
-      const drop = knee ? (minY + S.legLower) : (minY + S.legUpper + S.legLower);
+      // how far below the planted ankle this piece's lowest corner hangs
+      const drop = knee ? -(minY + S.legLower) : -(minY + S.legUpper + S.legLower);
       if (drop > soleDepth) soleDepth = drop;
     }
     d.ankleGroundY = THREE.MathUtils.clamp(soleDepth, 0.03, 0.26);
