@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-140" />
+<meta name="sm-build" content="20261225-141" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36073,6 +36073,24 @@ function resGridColliders(parts, box, cuts, doors) {
   }
   // each door: find which side of it is the outside, then keep the doorway and
   // a short approach path in front of it clear of colliders
+  // (outside is measured with every doorway shut, so the flood can't leak in
+  // through an open door and flip which side is outdoors)
+  const outShut = new Uint8Array(nx * nz);
+  {
+    const q3 = [];
+    for (let ix = 0; ix < nx; ix++) { q3.push(ix); q3.push((nz - 1) * nx + ix); }
+    for (let iz = 0; iz < nz; iz++) { q3.push(iz * nx); q3.push(iz * nx + nx - 1); }
+    for (let qi = 0; qi < q3.length; qi++) {
+      const id = q3[qi];
+      if (outShut[id] || occ[id] || cutCell[id]) continue;
+      outShut[id] = 1;
+      const ix = id % nx, iz = (id / nx) | 0;
+      if (ix > 0) q3.push(id - 1);
+      if (ix < nx - 1) q3.push(id + 1);
+      if (iz > 0) q3.push(id - nx);
+      if (iz < nz - 1) q3.push(id + nx);
+    }
+  }
   if (doors) {
     for (let di = 0; di < doors.length; di++) {
       const d = doors[di];
@@ -36096,7 +36114,7 @@ function resGridColliders(parts, box, cuts, doors) {
           const qx = d.axis === 'x' ? cx : cx + sgn * pr;
           const qz = d.axis === 'x' ? cz + sgn * pr : cz;
           const qix = Math.floor((qx - minX) / CELL), qiz = Math.floor((qz - minZ) / CELL);
-          if (qix >= 0 && qiz >= 0 && qix < nx && qiz < nz && outside[qiz * nx + qix]) {
+          if (qix >= 0 && qiz >= 0 && qix < nx && qiz < nz && outShut[qiz * nx + qix]) {
             if (sgn > 0) outPlus = true; else outMinus = true;
             break;
           }
