@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-107" />
+<meta name="sm-build" content="20261225-108" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -24685,7 +24685,6 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.BoxGeometry(0.15, 0.014, 0.34), clothMat(C.courtBlack), 0, -0.568, 0.07);
         add(l.jointPivot, ball(0.08), clothMat(C.court), 0, -0.485, 0.185).scale.set(1.06, 0.8, 1.32);
         add(l.jointPivot, new THREE.BoxGeometry(0.145, 0.02, 0.075), clothMat(C.courtBlack), 0, -0.522, 0.238, 0.2);
-        add(l.jointPivot, new THREE.BoxGeometry(0.03, 0.12, 0.18), clothMat(C.courtBlack), side * 0.07, -0.44, 0.09, -0.25);
         add(l.jointPivot, ball(0.078), clothMat(C.courtBlack), 0, -0.47, -0.055).scale.set(1.0, 0.95, 0.85);
         add(l.jointPivot, new THREE.CylinderGeometry(0.092, 0.1, 0.3, 14), clothMat(C.court), 0, -0.37, 0.005);
         add(l.jointPivot, new THREE.TorusGeometry(0.095, 0.02, 8, 18), clothMat(C.courtRed), 0, -0.225, 0.005, Math.PI * 0.5);
@@ -24695,8 +24694,6 @@ function dressCharacter(character, look) {
         [-0.3, -0.335, -0.37, -0.405, -0.44].forEach((ly, i) => {
           add(l.jointPivot, new THREE.BoxGeometry(0.075, 0.01, 0.012), clothMat(C.court), 0, ly, 0.104 + i * 0.006);
         });
-        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.03, 0.1), clothMat(C.courtBlack), side * 0.095, -0.4, -0.01);
-        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.02, 0.06), clothMat(C.courtBlack), side * 0.095, -0.36, 0.02, 0, 0, side * 0.2);
       });
     }
 
