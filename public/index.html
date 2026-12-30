@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-104" />
+<meta name="sm-build" content="20261225-105" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -20587,7 +20587,10 @@ function applyCharacterSnapshot(character, snap, dt) {
     }
     return;
   }
-  character.position.set(snap.x, snap.y, snap.z);
+  // stand her on the drawn floor: the floor plane is at snap.y, her soles hang
+  // soleLift below the standing origin (pose and leg IK unchanged)
+  const soleLift = (character.userData && character.userData.soleLift) || 0;
+  character.position.set(snap.x, snap.y + soleLift, snap.z);
   character.rotation.y = snap.yaw + Math.PI; // bots face +Z, the camera faces -Z
 
   const d = character.userData;
@@ -23892,6 +23895,7 @@ function dressCharacter(character, look) {
   const key = JSON.stringify(L) + '|h' + hairRev;
   if (d.lookKey === key) return;
   d.lookKey = key;
+  d.soleLift = 0.064;   // the bare foot's own sole below the ankle
   (d.extras || []).forEach((m) => m.parent && m.parent.remove(m));
   d.extras = [];
 
@@ -26948,6 +26952,37 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.006, 0.01, 8, 16), clothMat(ankleCol), 0, -S.legLower * 0.83, 0, Math.PI * 0.5);
       });
     }
+  }
+
+  // Floor contact: how far the bottom of her footwear hangs below the standing
+  // plane, so the game stands her on the drawn floor (pavement, road, deck)
+  // instead of the floor swallowing her feet. Her walk/leg pose is untouched.
+  {
+    const legSet = new Set();
+    [d.leftLeg, d.rightLeg].forEach((l) => {
+      if (!l) return;
+      if (l.rootPivot) legSet.add(l.rootPivot);
+      if (l.jointPivot) legSet.add(l.jointPivot);
+    });
+    let soleDepth = d.soleLift || 0.064;
+    const vTmp = new THREE.Vector3();
+    const mTmp = new THREE.Matrix4();
+    for (const m of d.extras) {
+      if (!m || !m.isMesh || !m.geometry || !legSet.has(m.parent)) continue;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const bb = m.geometry.boundingBox;
+      if (!bb) continue;
+      mTmp.compose(m.position, m.quaternion, m.scale);
+      let minY = Infinity;
+      for (let c = 0; c < 8; c++) {
+        vTmp.set(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyMatrix4(mTmp);
+        if (vTmp.y < minY) minY = vTmp.y;
+      }
+      const knee = m.parent === (d.leftLeg && d.leftLeg.jointPivot) || m.parent === (d.rightLeg && d.rightLeg.jointPivot);
+      const drop = knee ? -(minY + S.legLower) : -(minY + S.legUpper + S.legLower);
+      if (drop > soleDepth) soleDepth = drop;
+    }
+    d.soleLift = THREE.MathUtils.clamp(soleDepth, 0.064, 0.26);
   }
 
   // Draw-call pass: clothing pieces that share a parent (torso, each arm, each
