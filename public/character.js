@@ -190,8 +190,8 @@
   // pair of soft lobes either side of the centre line, so the surface stays one
   // continuous body instead of balls stuck on a cylinder.
   const CURVE = {
-    bust: { y: TORSO_Y + 0.072, sigmaY: 0.078, theta: 0.50, sigmaA: 0.36, max: 0.080 },
-    butt: { y: RIG_Y + 0.050, sigmaY: 0.080, theta: 0.50, sigmaA: 0.42, max: 0.074 }
+    bust: { y: TORSO_Y + 0.072, sigmaY: 0.078, theta: 0.50, sigmaA: 0.36, max: 0.095 },
+    butt: { y: RIG_Y + 0.050, sigmaY: 0.080, theta: 0.50, sigmaA: 0.42, max: 0.088 }
   };
 
   // ------------------------------------------------------------------ builder
