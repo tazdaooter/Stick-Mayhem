@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-119" />
+<meta name="sm-build" content="20261225-120" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -16901,7 +16901,7 @@ function applyDrawDistance() {
   if (state.activeMap === 'harbor' || state.activeMap === 'resurgence') {
     const resMap = state.activeMap === 'resurgence';
     scene.fog.near = Math.max(18, dd * (resMap ? 0.5 : 0.2));
-    scene.fog.far = dd * (resMap ? 2.0 : 1);
+    scene.fog.far = dd * (resMap ? 1.9 : 1);
     // keep the far plane out past the storm wall so the ring can be seen
     let wantFar = dd + 60;
     if (state.stormActive) wantFar = Math.max(wantFar, (state.stormRadius || 0) + 140);
@@ -36177,7 +36177,7 @@ function resChunkFor(x, z) {
       mesh: g,
       x: (ix + 0.5) * CS - RESURGENCE_HALF,
       z: (iz + 0.5) * CS - RESURGENCE_HALF,
-      r: 170
+      r: 150
     });
   }
   return g;
@@ -36640,11 +36640,11 @@ async function buildResurgenceMap(isOnline) {
         if (!blocksPointAt(lx, lz, 0.2, 1.8, 0.3)) spawnLootCase(lx, lz, 0.12);
       }
       resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, corners[1][0], corners[1][1], RES_STUD, rng() < 0.5);
-      if (rng() < 0.8) {
+      if (rng() < 0.55) {
         const thirdKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
         resStreetPlace(md(thirdKey), bx, bz, corners[2][0], corners[2][1], RES_STUD * 0.95, rng() < 0.5);
       }
-      if (rng() < 0.65) {
+      if (rng() < 0.45) {
         const onX = rng() < 0.5, edge = rng() < 0.5 ? -1 : 1;
         const pk = rng() < 0.28 ? vehicleKeys[Math.floor(rng() * vehicleKeys.length)] : lightProps[Math.floor(rng() * lightProps.length)];
         const px = onX ? bx + edge * 64 : bx + (rng() - 0.5) * 34;
@@ -36723,25 +36723,46 @@ async function buildResurgenceMap(isOnline) {
     }
   }
 
-  // ---- Battle Royale bots spread over the map (offline only)
+  // ---- Battle Royale bots spread over the map (offline only). Only the bots
+  // near the player are drawn: each one is a full character rig, and forty of
+  // them would cost more than the whole city.
   if (!isOnline) {
     const br = resRng(0xb07f11);
+    const brBots = [];
     let placedBots = 0, guard = 0;
-    while (placedBots < 44 && guard < 6000) {
+    const wantBots = 30;
+    while (placedBots < wantBots && guard < 6000) {
       guard++;
       const ang = placedBots * 2.399963229728653 + br() * 0.4;
-      const rad = 40 + 520 * Math.sqrt((placedBots + 0.4) / 44);
+      const rad = 40 + 520 * Math.sqrt((placedBots + 0.4) / wantBots);
       const bx = Math.sin(ang) * rad, bz = Math.cos(ang) * rad;
       const y = getSupportHeightAtPoint(bx, bz, 1.0);
       if (y > 1.2) continue;
       if (blocksPointAt(bx, bz, y + 0.2, y + 1.9, 0.5)) continue;
-      spawnTarget(bx, bz, 'roam', {
+      const bot = spawnTarget(bx, bz, 'roam', {
         maxHp: 300, isPvP: true, startWithMelee: true,
         name: 'BOT-' + String.fromCharCode(65 + (placedBots % 26)) + (placedBots >= 26 ? placedBots : '')
       });
+      brBots.push(bot);
       placedBots++;
     }
     state.brAliveCount = placedBots;
+    if (state._resBotCull) clearInterval(state._resBotCull);
+    state._resBotCull = setInterval(() => {
+      if (state.activeMode !== 'battle-royale' || state.activeMap !== 'resurgence') {
+        clearInterval(state._resBotCull); state._resBotCull = null; return;
+      }
+      for (let i = 0; i < brBots.length; i++) {
+        const b = brBots[i];
+        if (!b || !b.userData || b.userData.isDead) continue;
+        const dx = b.position.x - head.position.x, dz = b.position.z - head.position.z;
+        if (dx * dx + dz * dz > 120 * 120) {
+          if (b.visible) { b.visible = false; b.userData._resCulled = true; }
+        } else if (b.userData._resCulled) {
+          b.visible = true; b.userData._resCulled = false;
+        }
+      }
+    }, 200);
   }
   return { spawn: resFindClear(0, 300, 100, null) || [0, 300] };
 }
