@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-109" />
+<meta name="sm-build" content="20261225-110" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -1567,6 +1567,13 @@
       </div>
       <div class="mode-card-sub">No guns in anyone's hands: one axe to throw. Tag a runner and they come back with an axe of their own and join the hunt. First to 15 tags wins.</div>
     </button>
+    <button id="btn-mode-battle-royale" class="mode-card-btn" type="button">
+      <div class="mode-card-top">
+        <span>BATTLE ROYALE</span>
+        <span class="mode-card-tag">25 PLAYERS · STORM · RESURGENCE CITY</span>
+      </div>
+      <div class="mode-card-sub">Drop in with only your fists on the 1.8 km Resurgence City map: loot cases indoors and out, a storm closing in stages, 44 bots, no respawn. Last one standing wins.</div>
+    </button>
     <button id="btn-mode-role-play" class="mode-card-btn" type="button">
       <div class="mode-card-top">
         <span>ROLE PLAY</span>
@@ -1681,6 +1688,15 @@
           <span class="mode-card-tag">CLAY MANHATTAN + THE BRONX</span>
         </div>
         <div class="mode-card-sub">Clay New York from the city's own public data: real streets, real buildings, real hills, and every building enterable with hallways and furnished apartments.</div>
+      </button>
+    </div>
+    <div id="map-select-br" style="display: none; flex-direction: column; gap: 10px;">
+      <button id="btn-map-resurgence" class="mode-card-btn" type="button">
+        <div class="mode-card-top">
+          <span>RESURGENCE CITY</span>
+          <span class="mode-card-tag">BATTLE ROYALE · 1.8 KM</span>
+        </div>
+        <div class="mode-card-sub">A 1.8 km warzone city built from the city and sci-fi kits: street grid of kit buildings, a landed sci-fi outpost, enterable buildings holding loot, and a storm that closes in stages.</div>
       </button>
     </div>
     <button id="btn-maps-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
@@ -12128,8 +12144,9 @@ function initStorm() {
 
   const isHarbor = state.activeMap === 'harbor';
   const isOverhaul = state.activeMap === 'overhaul';
-  const mapHalf = isHarbor ? HARBOR_HALF : (isOverhaul ? OVERHAUL_HALF : 190);
-  const height = isHarbor ? 90 : (isOverhaul ? 26 : 50);
+  const isResurgence = state.activeMap === 'resurgence';
+  const mapHalf = isHarbor ? HARBOR_HALF : (isOverhaul ? OVERHAUL_HALF : (isResurgence ? RESURGENCE_HALF : 190));
+  const height = isHarbor ? 90 : (isOverhaul ? 26 : (isResurgence ? 130 : 50));
   const startR = mapHalf * stormFactorsFor(state.activeMap)[0];
 
   // the wall of the storm: a big open cylinder, yellow and slightly see-through
@@ -12200,7 +12217,7 @@ function updateStorm(dt) {
 
   // The Projects map has a short far plane: push it out past the ring so the
   // yellow wall shows. (Harbor City does the same in applyDrawDistance.)
-  if (state.activeMap !== 'harbor') {
+  if (state.activeMap !== 'harbor' && state.activeMap !== 'resurgence') {
     const wantFar = Math.max(130, R + 140);
     if (Math.abs(camera.far - wantFar) > 4) {
       camera.far = wantFar;
@@ -16876,7 +16893,7 @@ function applyDrawDistance() {
   const ddCap = state.graphicsQuality === 'low' ? 180 : 460;
   const dd = Math.max(80, Math.min(ddCap, state.drawDistance || 220));
   if (harborSky) harborSky.scale.setScalar(Math.max(60, dd + 30));
-  if (state.activeMap === 'harbor') {
+  if (state.activeMap === 'harbor' || state.activeMap === 'resurgence') {
     scene.fog.near = Math.max(18, dd * 0.2);
     scene.fog.far = dd;
     // keep the far plane out past the storm wall so the ring can be seen
@@ -22002,7 +22019,7 @@ function openMapSelectForMode(modeKey) {
 const PICK_STORAGE_KEY = 'sketch_fps_pick_v1';
 const PICK_MODE_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'free-for-all': 'FREE FOR ALL',
-  'duel': 'DUEL',
+  'duel': 'DUEL', 'battle-royale': 'BATTLE ROYALE',
   'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
   'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT',
   'tomahawk-tag': 'TOMAHAWK TAG', 'role-play': 'ROLE PLAY'
@@ -22011,7 +22028,7 @@ const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
   'overhaul': 'OVERHAUL', 'neon': 'NEON',
   'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY',
-  'sakura': 'SAKURA', 'roleplay': 'NEW YORK'
+  'sakura': 'SAKURA', 'roleplay': 'NEW YORK', 'resurgence': 'RESURGENCE CITY'
 };
 // Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
 // keep their marks on it, the free-for-all ones their lanes
@@ -22024,7 +22041,8 @@ PICK_MODE_NAMES['gun-roulette'] = 'GUN ROULETTE';
 // Each of the newest modes plays on a map of its own, built for its rules.
 const MODE_OWN_MAP = {
   'quick-draw': 'dustline', 'juggernaut': 'foundry',
-  'tomahawk-tag': 'sakura', 'role-play': 'roleplay'
+  'tomahawk-tag': 'sakura', 'role-play': 'roleplay',
+  'battle-royale': 'resurgence'
 };
 const MODE_MAP_CARDS = {
   dustline: 'btn-map-dustline', foundry: 'btn-map-foundry',
@@ -22048,6 +22066,7 @@ function isGtaMoveMode(m) { return true; }
 function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
 // the map a mode must play on (the newest modes always use their own map)
 function modePickMap(mode, map) {
+  if (mode === 'battle-royale') return 'resurgence';
   if (isArenaPoolMap(map) && isSakuraMode(mode)) return map;
   if (MODE_OWN_MAP[mode]) return MODE_OWN_MAP[mode];
   if (mode === 'gun-roulette') return 'overhaul';
@@ -22377,6 +22396,9 @@ function showMapLoadingScreen(mapKey) {
   if (mapKey === 'harbor') {
     if (desc) desc.textContent = 'A fast-paced urban battleground. Fight for control across the rooftops, streets, and buildings.';
     if (size) size.textContent = 'LARGE';
+  } else if (mapKey === 'resurgence') {
+    if (desc) desc.textContent = 'Resurgence City: a 1.8 km warzone built from the city and sci-fi kits. Loot cases indoors and out, a storm closing in stages, last one standing wins.';
+    if (size) size.textContent = 'LARGE';
   } else if (mapKey === 'overhaul') {
     if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
     if (size) size.textContent = 'TINY';
@@ -22442,8 +22464,9 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   state.screen = mapKey === 'city-lights' ? 'city-lights'
     : (mapKey === 'projects' ? 'projects'
     : (mapKey === 'harbor' ? 'harbor'
+    : (mapKey === 'resurgence' ? 'resurgence'
     : (mapKey === 'overhaul' ? 'overhaul'
-    : (mapKey === 'neon' ? 'neon' : 'range'))));
+    : (mapKey === 'neon' ? 'neon' : 'range')))));
   state.brNoBots = false;
   state.xpMatchAwarded = false;
   state.spawnProtectTimer = 0;
@@ -22631,6 +22654,21 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     head.position.set(ds[0], ds[1] + 1.65, ds[2]);
     state.yaw = team === 0 ? 0 : Math.PI;    // look across the map at the other team
     state.pitch = 0;
+  } else if (modeKey === 'battle-royale') {
+    // BATTLE ROYALE on Resurgence City: no guns at the drop (melee only), the
+    // storm is up, bots fill the map offline, last one standing wins
+    const resInfo = await buildResurgenceMap(!!(net && net.online));
+    state.brHasPrimary = false;
+    state.brHasSecondary = false;
+    state.brHeals = 0;
+    loadoutState.activeSlot = 'melee';
+    state.ammo = 0;
+    const resSp = (resInfo && resInfo.spawn) ? resInfo.spawn : [0, 560];
+    const resSy = getSupportHeightAtPoint(resSp[0], resSp[1], 0.05);
+    head.position.set(resSp[0], resSy + 1.65, resSp[1]);
+    state.yaw = 0;
+    state.pitch = 0;
+    initStorm();
   } else if (mapKey === 'roleplay') {
     // ROLE PLAY: the clay New York map (real Manhattan + Bronx data); a few
     // bots walk around at the train station and there is no kill objective
@@ -22719,6 +22757,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   if (brOverlay) brOverlay.classList.remove('open');
 
   const modeTitles = {
+    'battle-royale': 'BATTLE ROYALE',
     'gun-game': 'GUN GAME', 'one-chamber': 'ONE IN THE CHAMBER',
     'quick-draw': 'QUICK DRAW', 'juggernaut': 'JUGGERNAUT',
     'gun-roulette': 'GUN ROULETTE', 'tomahawk-tag': 'TOMAHAWK TAG',
@@ -22728,7 +22767,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const mapTitleNames = {
     'city-lights': 'CITY LIGHTS', overhaul: 'OVERHAUL',
     neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY',
-    roleplay: 'NEW YORK'
+    roleplay: 'NEW YORK', resurgence: 'RESURGENCE CITY'
   };
   const mapTitle = ARENA_MAP_DEFS[mapKey] ? ARENA_MAP_DEFS[mapKey].name : (mapTitleNames[mapKey] || 'SHOOTING RANGE');
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
@@ -27586,6 +27625,8 @@ bindAction(document.getElementById('btn-mode-quick-draw'), () => openMapSelectFo
 bindAction(document.getElementById('btn-mode-juggernaut'), () => openMapSelectForMode('juggernaut'));
 bindAction(document.getElementById('btn-mode-gun-roulette'), () => openMapSelectForMode('gun-roulette'));
 bindAction(document.getElementById('btn-mode-tomahawk-tag'), () => openMapSelectForMode('tomahawk-tag'));
+bindAction(document.getElementById('btn-mode-battle-royale'), () => openMapSelectForMode('battle-royale'));
+bindAction(document.getElementById('btn-map-resurgence'), () => pickMatch('battle-royale', 'resurgence'));
 bindAction(document.getElementById('btn-mode-role-play'), () => openMapSelectForMode('role-play'));
 // the six themed arenas each get their own map card (picked in the map screen)
 Object.keys(ARENA_MAP_DEFS).forEach((k) => {
@@ -31581,6 +31622,23 @@ function smSpawnFor(mapKey, slot, total) {
     if (y > 0.7) return false;
     return !blocksPointAt(x, z, y + 0.2, y + 1.9, 0.5);
   };
+  if (mapKey === 'resurgence') {
+    // Resurgence City spawn slots: a 560 m ring round the middle, snapped to the
+    // nearest street line of the 150 m grid so everyone is on open road
+    const ring = 560;
+    for (let pass = 0; pass < 8; pass++) {
+      const ang = (s / n) * Math.PI * 2 + pass * 0.37;
+      const r = ring - pass * 45;
+      let x = Math.sin(ang) * r;
+      let z = Math.cos(ang) * r;
+      const gx = Math.round(x / 150) * 150;
+      const gz = Math.round(z / 150) * 150;
+      if (Math.abs(x - gx) < Math.abs(z - gz)) x = Math.max(-750, Math.min(750, gx));
+      else z = Math.max(-750, Math.min(750, gz));
+      if (isClear(x, z)) return [x, z];
+    }
+    return [0, 560];
+  }
   if (mapKey === 'harbor') {
     // spawn slots sit in a 620 m ring round the middle (the first storm ring),
     // snapped to the nearest street so everyone is on open road
@@ -35629,6 +35687,526 @@ if (window.screen && screen.orientation && screen.orientation.addEventListener) 
 if (window.visualViewport) {
   try { window.visualViewport.addEventListener('resize', () => { applyHudRelativePositions(); }); } catch (_) {}
 }
+// ============================================================================
+// RESURGENCE — the Battle Royale city (1.8 km): built from the uploaded city
+// and sci-fi low-poly kits (Shuriken Studio), the enterable panel house and the
+// extra building. Street grid of kit buildings, a landed sci-fi outpost, real
+// enterable buildings with loot inside and loot cases across the whole map.
+// ============================================================================
+const RESURGENCE_SIZE = 1800;
+const RESURGENCE_HALF = 900;
+const RES_STUD = 0.35;                 // Roblox studs -> metres
+const RES_ZIP_URL = 'models/br/resurgence.zip';
+const RES_PANEL_URL = 'models/br/panel_house.glb';
+const RES_EXTRA_URL = 'models/br/extra.glb';
+const resModelCache = {};
+let resZipData = null;
+
+function resRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+async function resGetZip() {
+  if (resZipData) return resZipData;
+  const r = await fetch(RES_ZIP_URL, { cache: 'force-cache' });
+  if (!r.ok) throw new Error('res zip ' + r.status);
+  const ab = await r.arrayBuffer();
+  const u = new Uint8Array(ab), dv = new DataView(ab);
+  let eo = -1;
+  for (let i = u.length - 22; i >= 0; i--) { if (dv.getUint32(i, true) === 0x06054b50) { eo = i; break; } }
+  if (eo < 0) throw new Error('res zip eocd');
+  const cnt = dv.getUint16(eo + 10, true), cdOff = dv.getUint32(eo + 16, true);
+  let p = cdOff; const map = {};
+  for (let k = 0; k < cnt; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const lho = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nlen));
+    map[name] = { method: method, csize: csize, lho: lho };
+    p += 46 + nlen + elen + clen;
+  }
+  resZipData = { u: u, dv: dv, map: map };
+  return resZipData;
+}
+
+async function resZipBytes(name) {
+  const z = await resGetZip();
+  const e = z.map[name];
+  if (!e) return null;
+  const lh = e.lho;
+  const nlen = z.dv.getUint16(lh + 26, true), elen = z.dv.getUint16(lh + 28, true);
+  const start = lh + 30 + nlen + elen;
+  const data = z.u.subarray(start, start + e.csize);
+  if (e.method === 0) return data.slice();
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// One GLB baked to a few meshes (one per material), positions straight in the
+// kit's own studs; instances share that geometry and only differ by transform.
+function resBake(gltfScene) {
+  gltfScene.updateMatrixWorld(true);
+  const byMat = new Map();
+  const v = new THREE.Vector3();
+  gltfScene.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+    const mat = o.material || new THREE.MeshLambertMaterial({ color: 0x999999 });
+    let arr = byMat.get(mat);
+    if (!arr) { arr = { pos: [], nor: [], uv: [] }; byMat.set(mat, arr); }
+    const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+    const p = geo.attributes.position, n = geo.attributes.normal, t = geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      arr.pos.push(v.x, v.y, v.z);
+      if (n) { v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); arr.nor.push(v.x, v.y, v.z); }
+      else arr.nor.push(0, 1, 0);
+      if (t) arr.uv.push(t.getX(i), t.getY(i)); else arr.uv.push(0, 0);
+    }
+    if (geo !== o.geometry) geo.dispose();
+  });
+  const parts = [];
+  const box = new THREE.Box3();
+  byMat.forEach((arr, mat) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(arr.uv, 2));
+    g.computeBoundingBox();
+    if (g.boundingBox) box.union(g.boundingBox);
+    if (mat.isMeshStandardMaterial) { mat.metalness = 0; mat.roughness = 0.92; }
+    parts.push({ geo: g, mat: mat });
+  });
+  return { parts: parts, box: box };
+}
+
+async function resLoadModel(name, fromZip) {
+  if (resModelCache[name] !== undefined) return resModelCache[name];
+  try {
+    let ab;
+    if (fromZip) {
+      const bytes = await resZipBytes(name);
+      ab = bytes ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : null;
+    } else {
+      const r = await fetch(name);
+      ab = r.ok ? await r.arrayBuffer() : null;
+    }
+    if (!ab) throw new Error('missing ' + name);
+    const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
+    const baked = resBake(gltf.scene);
+    resModelCache[name] = baked;
+    return baked;
+  } catch (err) {
+    resModelCache[name] = null;
+    return null;
+  }
+}
+
+// Resurgence is one big map: its pieces live in 300 m chunks that are only drawn
+// within the draw distance (the same harborChunks culling the harbor map uses).
+const resChunksMap = new Map();
+let resChunkNow = null;
+function resChunkFor(x, z) {
+  const CS = 300;
+  const ix = Math.floor((x + RESURGENCE_HALF) / CS), iz = Math.floor((z + RESURGENCE_HALF) / CS);
+  const key = ix + '|' + iz;
+  let g = resChunksMap.get(key);
+  if (!g) {
+    g = new THREE.Group();
+    mapWorldGroup.add(g);
+    resChunksMap.set(key, g);
+    harborChunks.push({
+      mesh: g,
+      x: (ix + 0.5) * CS - RESURGENCE_HALF,
+      z: (iz + 0.5) * CS - RESURGENCE_HALF,
+      r: 250
+    });
+  }
+  return g;
+}
+
+function resPlace(model, x, y, z, rotY, collide, scale) {
+  if (!model) return null;
+  resChunkNow = resChunkFor(x, z);
+  const g = new THREE.Group();
+  for (let i = 0; i < model.parts.length; i++) g.add(new THREE.Mesh(model.parts[i].geo, model.parts[i].mat));
+  const s = scale || RES_STUD;
+  g.scale.setScalar(s);
+  g.position.set(x, y || 0, z);
+  g.rotation.y = rotY || 0;
+  if (resChunkNow) resChunkNow.add(g); else mapWorldGroup.add(g);
+  if (collide !== false) {
+    const size = new THREE.Vector3();
+    model.box.getSize(size);
+    const c = Math.abs(Math.cos(rotY || 0)), sn = Math.abs(Math.sin(rotY || 0));
+    const w = (size.x * c + size.z * sn) * s;
+    const d = (size.x * sn + size.z * c) * s;
+    const h = Math.max(0.6, size.y * s);
+    const y0 = (y || 0) + Math.min(0, model.box.min.y * s);
+    addBoxCollider(w * 0.92, h, d * 0.92, x, y0 + h / 2, z);
+  }
+  return g;
+}
+
+const resMatCache = {};
+function resMat(hex) {
+  if (!resMatCache[hex]) resMatCache[hex] = new THREE.MeshLambertMaterial({ color: hex });
+  return resMatCache[hex];
+}
+function resBox(w, h, d, x, y, z, hex, collide) {
+  resChunkNow = resChunkFor(x, z);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), resMat(hex));
+  m.position.set(x, y, z);
+  (resChunkNow || mapWorldGroup).add(m);
+  if (collide) addBoxCollider(w, h, d, x, y, z);
+  return m;
+}
+
+// An enterable building made for Resurgence: a doorway on the street side, two
+// rooms with an inner doorway, a solid roof, crates for cover and loot cases
+// sitting on the floor inside.
+function resEnterable(x, z, w, d, h, wallHex, lootRand) {
+  const t = 0.4;
+  const door = 2.6;
+  const wallY = h * 0.5;
+  resBox(w, h, t, x, wallY, z - d / 2, wallHex, true);                  // street wall (south)
+  resBox(w, h, t, x, wallY, z + d / 2, wallHex, true);                  // back wall (north)
+  resBox(t, h, d, x - w / 2, wallY, z, wallHex, true);                  // west wall
+  resBox(t, h, d, x + w / 2, wallY, z, wallHex, true);                  // east wall
+  // the front doorway is cut: rebuild the south wall in two pieces either side
+  // (the south wall above is replaced by the two pieces + a lintel)
+  // (handled by cutting the first wall: see resEnterableShell below)
+  return null;
+}
+// (the actual shell builder — walls with a real doorway opening and a roof)
+function resShell(x, z, w, d, h, wallHex, lootRand, floorHex) {
+  const t = 0.45;
+  const door = 3.0;
+  const yMid = h / 2;
+  // south wall with a door opening in the middle
+  const sideLen = (w - door) / 2;
+  resBox(sideLen, h, t, x - (door / 2 + sideLen / 2), yMid, z - d / 2, wallHex, true);
+  resBox(sideLen, h, t, x + (door / 2 + sideLen / 2), yMid, z - d / 2, wallHex, true);
+  resBox(door, h - 2.9, t, x, h - (h - 2.9) / 2, z - d / 2, wallHex, true); // lintel above the door
+  resBox(w + t, h, t, x, yMid, z + d / 2, wallHex, true);               // back wall
+  resBox(t, h, d, x - w / 2, yMid, z, wallHex, true);                   // west wall
+  resBox(t, h, d, x + w / 2, yMid, z, wallHex, true);                   // east wall
+  // an inner divider with its own doorway, so it reads as rooms
+  const divLen = (d - 2.8) / 2;
+  resBox(t, h, divLen, x - w * 0.08, yMid, z + (2.8 / 2 + divLen / 2), wallHex, true);
+  resBox(t, h, divLen, x - w * 0.08, yMid, z - (2.8 / 2 + divLen / 2), wallHex, true);
+  resBox(t, h - 2.8, 2.8, x - w * 0.08, h - (h - 2.8) / 2, z, wallHex, true);
+  // roof (walkable, blocks jumping out of the top)
+  resBox(w + 0.4, 0.35, d + 0.4, x, h + 0.175, z, 0x4b4d4c, true);
+  // a concrete floor pad so the room reads as inside
+  if (floorHex) resBox(w - 0.3, 0.08, d - 0.3, x, 0.04, z, floorHex, false);
+  // crates inside for cover
+  const cr = lootRand || Math.random;
+  const crateSpots = [[-w * 0.3, -d * 0.28], [w * 0.28, d * 0.26], [w * 0.3, -d * 0.3]];
+  for (let i = 0; i < crateSpots.length; i++) {
+    if (cr() < 0.25) continue;
+    const cx = x + crateSpots[i][0], cz = z + crateSpots[i][1];
+    resBox(1.1, 1.1, 1.1, cx, 0.55, cz, 0x7a5a36, true);
+    if (cr() < 0.5) resBox(0.9, 0.8, 0.9, cx + 0.1, 1.5, cz - 0.05, 0x86643c, true);
+  }
+  // loot cases inside (on the floor of the rooms)
+  const n = 2 + (cr() < 0.45 ? 1 : 0);
+  const caseSpots = [[-w * 0.24, -d * 0.2], [w * 0.26, d * 0.24], [-w * 0.3, d * 0.28], [w * 0.22, -d * 0.26]];
+  for (let i = 0; i < n && i < caseSpots.length; i++) {
+    const lx = x + caseSpots[i][0] + (cr() - 0.5) * 0.8;
+    const lz = z + caseSpots[i][1] + (cr() - 0.5) * 0.8;
+    spawnLootCase(lx, lz, 0.12);
+  }
+}
+
+function resFindClear(x, z, rMax, rnd) {
+  for (let r = 0; r <= (rMax || 40); r += 1.5) {
+    const steps = r === 0 ? 1 : Math.max(8, Math.round(r * 2));
+    for (let i = 0; i < steps; i++) {
+      const a = rnd ? rnd() * Math.PI * 2 : (i / steps) * Math.PI * 2;
+      const nx = x + Math.cos(a) * r, nz = z + Math.sin(a) * r;
+      if (Math.abs(nx) > RESURGENCE_HALF - 12 || Math.abs(nz) > RESURGENCE_HALF - 12) continue;
+      const y = getSupportHeightAtPoint(nx, nz, 1.0);
+      if (y > 1.2) continue;
+      if (blocksPointAt(nx, nz, y + 0.15, y + 1.85, 0.5)) continue;
+      return [nx, nz];
+    }
+  }
+  return null;
+}
+
+async function buildResurgenceMap(isOnline) {
+  clearCurrentMap();
+  lootCases.length = 0;
+  groundLoot.length = 0;
+  harborChunks.length = 0;
+  resChunksMap.clear();
+  applyHarborLighting(false);
+  scene.background = new THREE.Color(0x8e97a0);
+  if (scene.fog) scene.fog.color.setHex(0x8e97a0);
+  state.drawDistance = state.drawDistance || 220;
+  applyDrawDistance();
+
+  // ---- the ground: asphalt over the whole map, the road grid painted on it
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(RESURGENCE_SIZE, RESURGENCE_SIZE),
+    new THREE.MeshLambertMaterial({ color: 0x3a3d3c })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0;
+  mapWorldGroup.add(ground);
+  const roadMat = new THREE.MeshLambertMaterial({ color: 0x282a2c });
+  const walkMat = new THREE.MeshLambertMaterial({ color: 0x5f615f });
+  const GRID_STEP = 150;
+  const ROAD_W = 12;
+  const GRID0 = -750;
+  for (let i = 0; i < 11; i++) {
+    const g = GRID0 + i * GRID_STEP;
+    const r1 = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, RESURGENCE_SIZE), roadMat);
+    r1.rotation.x = -Math.PI / 2; r1.position.set(g, 0.02, 0); mapWorldGroup.add(r1);
+    const r2 = new THREE.Mesh(new THREE.PlaneGeometry(RESURGENCE_SIZE, ROAD_W), roadMat);
+    r2.rotation.x = -Math.PI / 2; r2.position.set(0, 0.02, g); mapWorldGroup.add(r2);
+  }
+  // sidewalk pads under the blocks (a light kerb round each block's pavement)
+  for (let ix = 0; ix < 10; ix++) {
+    for (let iz = 0; iz < 10; iz++) {
+      const bx = GRID0 + (ix + 0.5) * GRID_STEP, bz = GRID0 + (iz + 0.5) * GRID_STEP;
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(GRID_STEP - ROAD_W - 2, GRID_STEP - ROAD_W - 2), walkMat);
+      pad.rotation.x = -Math.PI / 2; pad.position.set(bx, 0.035, bz);
+      mapWorldGroup.add(pad);
+    }
+  }
+
+  // ---- load the kits (zip) + the two extra buildings
+  const cityModels = [
+    'city/brick-city-apartment.glb', 'city/brick-fire-station.glb',
+    'city/low-poly-city-cafe.glb', 'city/low-poly-corner-shop.glb',
+    'city/subway-entrance.glb', 'city/scaffolding-kit.glb',
+    'city/low-poly-rooftop-props.glb', 'city/low-poly-playground-set.glb',
+    'city/low-poly-rooftop-props.glb', 'city/street-market-tents.glb',
+    'city/park-fish-fountain.glb', 'city/construction-site-props.glb',
+    'city/city-bike-props.glb', 'city/ladder-fire-truck.glb',
+    'city/low-poly-park-props.glb', 'city/low-poly-taxi-cab.glb',
+    'city/street-hot-dog-cart.glb', 'city/green-newsstand-kiosk.glb',
+    'city/city-dumpster.glb', 'city/street-vending-machine.glb',
+    'city/low-poly-traffic-props.glb', 'city/red-phone-booth.glb',
+    'city/roadside-billboard.glb', 'city/basketball-half-court.glb',
+    'city/low-poly-city-bus.glb', 'city/low-poly-food-truck.glb'
+  ];
+  const sciFiModels = [
+    'sci-fi/space-habitat-module.glb', 'sci-fi/sci-fi-corridor-kit.glb',
+    'sci-fi/energy-reactor-core.glb', 'sci-fi/hex-spaceship-landing-pad.glb',
+    'sci-fi/sci-fi-comms-tower.glb', 'sci-fi/futuristic-cargo-container-set.glb',
+    'sci-fi/sci-fi-cargo-crates.glb', 'sci-fi/sci-fi-command-console.glb',
+    'sci-fi/sci-fi-med-bay.glb', 'sci-fi/sci-fi-airlock-door.glb',
+    'sci-fi/sci-fi-teleporter-pad.glb', 'sci-fi/satellite-dish-array.glb',
+    'sci-fi/holographic-war-table.glb', 'sci-fi/six-wheeled-planetary-rover.glb',
+    'sci-fi/low-poly-space-fighter.glb', 'sci-fi/low-poly-escape-pod.glb',
+    'sci-fi/low-poly-cryo-pod.glb', 'sci-fi/defence-laser-turret.glb',
+    'sci-fi/alien-bioluminescent-plants.glb', 'sci-fi/sci-fi-vending-machine.glb',
+    'sci-fi/asteroid-mining-drill-rig.glb'
+  ];
+  const M = {};
+  const allNames = cityModels.concat(sciFiModels);
+  await Promise.all(allNames.map(async (n) => { M[n] = await resLoadModel(n, true); }));
+  const panelHouse = await resLoadModel(RES_PANEL_URL, false);
+  const extraModel = await resLoadModel(RES_EXTRA_URL, false);
+  const md = (key) => M[key];
+
+  // ---- the street grid of blocks
+  const rng = resRng(0x5e7a2b1);
+  const buildingKeys = ['city/brick-city-apartment.glb', 'city/low-poly-corner-shop.glb', 'city/low-poly-city-cafe.glb', 'city/brick-fire-station.glb'];
+  const propKeys = ['city/red-phone-booth.glb', 'city/street-vending-machine.glb', 'city/green-newsstand-kiosk.glb',
+    'city/street-hot-dog-cart.glb', 'city/city-dumpster.glb', 'city/street-market-tents.glb', 'city/city-bike-props.glb'];
+  const vehicleKeys = ['city/low-poly-taxi-cab.glb', 'city/low-poly-city-bus.glb', 'city/low-poly-food-truck.glb', 'city/ladder-fire-truck.glb'];
+  const panelBlocks = { '2,2': 1, '7,3': 1, '4,7': 1, '8,8': 1 };
+  const scifiBlocks = { '6,1': 1, '7,1': 1, '6,2': 1, '7,2': 1 };
+  const parkBlocks = { '1,7': 1, '2,8': 1 };
+  const openLotBlocks = { '5,5': 1, '8,4': 1, '3,4': 1 };
+  const enterableBlocks = { '1,1': [22, 16, 7, 0x8d5a44], '3,2': [18, 14, 6, 0xa59a86], '4,3': [26, 18, 8, 0x7c7f7e],
+    '5,1': [20, 15, 7, 0x9a5636], '7,5': [24, 16, 7, 0x6f7372], '2,5': [18, 15, 6, 0x8d5a44],
+    '9,6': [22, 16, 7, 0xa59a86], '6,8': [26, 18, 8, 0x7c7f7e], '0,4': [20, 14, 6, 0x9a5636], '8,0': [22, 15, 7, 0x6f7372] };
+
+  for (let ix = 0; ix < 10; ix++) {
+    for (let iz = 0; iz < 10; iz++) {
+      const key = ix + ',' + iz;
+      const bx = GRID0 + (ix + 0.5) * GRID_STEP, bz = GRID0 + (iz + 0.5) * GRID_STEP;
+      if (scifiBlocks[key]) continue;                    // the outpost is laid out below
+      if (enterableBlocks[key]) {
+        const e = enterableBlocks[key];
+        resShell(bx, bz, e[0], e[1], e[2], e[3], rng, 0x55534f);
+        // a couple of street props outside the door
+        if (rng() < 0.7) resPlace(md(propKeys[Math.floor(rng() * propKeys.length)]), bx + e[0] * 0.5 + 6, 0, bz - e[1] * 0.5 - 5, rng() * 6.28, true);
+        continue;
+      }
+      if (panelBlocks[key]) {
+        // the enterable panel house: its own walls are the collider, the inside
+        // is left open so you can walk in through the front
+        resChunkNow = resChunkFor(bx, bz);
+        if (panelHouse) {
+          const g = new THREE.Group();
+          for (let i = 0; i < panelHouse.parts.length; i++) g.add(new THREE.Mesh(panelHouse.parts[i].geo, panelHouse.parts[i].mat));
+          g.position.set(bx, 0, bz);
+          g.rotation.y = (ix + iz) % 2 ? Math.PI : 0;
+          resChunkNow.add(g);
+          // perimeter walls only, with a door gap on the south side: walk-in
+          const pw = 10.5, pd = 21.5, ph = 13;
+          resBox(pw, ph, 0.5, bx, ph / 2, bz + pd / 2, 0x8a8d8c, true);
+          resBox(0.5, ph, pd, bx - pw / 2, ph / 2, bz, 0x8a8d8c, true);
+          resBox(0.5, ph, pd, bx + pw / 2, ph / 2, bz, 0x8a8d8c, true);
+          resBox((pw - 3.2) / 2, ph, 0.5, bx - (1.6 + (pw - 3.2) / 4), ph / 2, bz - pd / 2, 0x8a8d8c, true);
+          resBox((pw - 3.2) / 2, ph, 0.5, bx + (1.6 + (pw - 3.2) / 4), ph / 2, bz - pd / 2, 0x8a8d8c, true);
+          resBox(pw, 0.35, pd, bx, ph + 0.175, bz, 0x4b4d4c, true);
+          spawnLootCase(bx - 2.2, bz + 2.5, 0.12);
+          spawnLootCase(bx + 2.4, bz - 1.6, 0.12);
+          spawnLootCase(bx + 0.5, bz + 4.2, 0.12);
+        }
+        if (rng() < 0.6) resPlace(md('city/low-poly-park-props.glb'), bx + 24, 0, bz + 20, rng() * 6.28, true);
+        continue;
+      }
+      if (parkBlocks[key]) {
+        resPlace(md('city/park-fish-fountain.glb'), bx, 0, bz, rng() * 6.28, true);
+        resPlace(md('city/low-poly-playground-set.glb'), bx + 30, 0, bz + 18, rng() * 6.28, true);
+        resPlace(md('city/basketball-half-court.glb'), bx - 30, 0, bz - 18, rng() * 6.28, false);
+        resPlace(md('city/low-poly-park-props.glb'), bx - 28, 0, bz + 26, rng() * 6.28, true);
+        spawnLootCase(bx + 18, bz - 30, 0.12);
+        spawnLootCase(bx - 20, bz + 6, 0.12);
+        continue;
+      }
+      if (openLotBlocks[key]) {
+        // a parking / yard block: vehicles and cover instead of a building
+        for (let k = 0; k < 3; k++) {
+          const vk = vehicleKeys[Math.floor(rng() * vehicleKeys.length)];
+          const vx = bx + (rng() - 0.5) * 60, vz = bz + (rng() - 0.5) * 60;
+          resPlace(md(vk), vx, 0, vz, (rng() < 0.5 ? 0 : Math.PI / 2) + (rng() - 0.5) * 0.3, true);
+        }
+        resPlace(md('city/scaffolding-kit.glb'), bx + 30, 0, bz + 32, Math.floor(rng() * 4) * Math.PI / 2, true);
+        if (extraModel) resPlace(extraModel, bx - 28, 0, bz + 24, rng() * 6.28, true, 1);
+        spawnLootCase(bx + 4, bz - 10, 0.12);
+        continue;
+      }
+      // normal city block: one main building facing a street, sometimes a
+      // smaller one beside it, plus a bit of street dressing
+      const mainKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
+      const rot = Math.floor(rng() * 4) * Math.PI / 2;
+      const ox = (rng() - 0.5) * 18, oz = (rng() - 0.5) * 18;
+      const placedMain = resPlace(md(mainKey), bx + ox, 0, bz + oz, rot, true);
+      if (placedMain) {
+        // the main building's own roof is an open top: crates / props on some
+      }
+      if (rng() < 0.42) {
+        const secondKey = buildingKeys[Math.floor(rng() * 2) + 2]; // cafe / corner shop (smaller)
+        const sx = (rng() < 0.5 ? -1 : 1) * (34 + rng() * 10);
+        const sz = (rng() < 0.5 ? -1 : 1) * (26 + rng() * 12);
+        if (Math.hypot(ox - sx, oz - sz) > 26) resPlace(md(secondKey), bx + sx, 0, bz + sz, Math.floor(rng() * 4) * Math.PI / 2, true);
+      }
+      // a street prop or a car by the kerb
+      if (rng() < 0.55) {
+        const pk = (rng() < 0.5 ? vehicleKeys : propKeys)[Math.floor(rng() * (rng() < 0.5 ? 4 : propKeys.length))];
+        resPlace(md(pk), bx + (rng() < 0.5 ? -1 : 1) * 56, 0, bz + (rng() - 0.5) * 44,
+          pk === 'city/red-phone-booth.glb' ? 0 : (rng() - 0.5) * 0.6, true);
+      }
+    }
+  }
+  resChunkNow = null;
+
+  // ---- the sci-fi outpost: a landed station cluster on the reserved blocks
+  {
+    const ox = GRID0 + 6.5 * GRID_STEP, oz = GRID0 + 1.5 * GRID_STEP + 75; // centre of blocks 6-7, 1-2
+    const cx = GRID0 + 7 * GRID_STEP, cz = GRID0 + 1.5 * GRID_STEP + 75;
+    resPlace(md('sci-fi/hex-spaceship-landing-pad.glb'), cx, 0, cz, 0, false);
+    resPlace(md('sci-fi/low-poly-space-fighter.glb'), cx, 0.2, cz, 0.6, true);
+    resPlace(md('sci-fi/space-habitat-module.glb'), cx - 72, 0, cz - 56, 0.3, true);
+    resPlace(md('sci-fi/space-habitat-module.glb'), cx - 26, 0, cz - 56, 0.0, true);
+    resPlace(md('sci-fi/space-habitat-module.glb'), cx + 26, 0, cz - 56, 0.0, true);
+    resPlace(md('sci-fi/sci-fi-corridor-kit.glb'), cx - 50, 0, cz - 20, 0.4, true);
+    resPlace(md('sci-fi/energy-reactor-core.glb'), cx - 84, 0, cz + 12, 0, true);
+    resPlace(md('sci-fi/sci-fi-comms-tower.glb'), cx + 72, 0, cz - 70, 0, true);
+    resPlace(md('sci-fi/sci-fi-med-bay.glb'), cx + 62, 0, cz + 24, Math.PI * 0.5, true);
+    resPlace(md('sci-fi/sci-fi-command-console.glb'), cx - 10, 0, cz + 42, Math.PI, true);
+    resPlace(md('sci-fi/holographic-war-table.glb'), cx + 16, 0, cz + 40, 0.2, true);
+    resPlace(md('sci-fi/sci-fi-airlock-door.glb'), cx - 46, 0, cz + 30, 0.2, true);
+    resPlace(md('sci-fi/sci-fi-teleporter-pad.glb'), cx + 86, 0, cz - 16, 0, true);
+    resPlace(md('sci-fi/futuristic-cargo-container-set.glb'), cx - 80, 0, cz + 62, 0.15, true);
+    resPlace(md('sci-fi/futuristic-cargo-container-set.glb'), cx + 40, 0, cz + 76, 1.55, true);
+    resPlace(md('sci-fi/sci-fi-cargo-crates.glb'), cx - 30, 0, cz + 70, 0.8, true);
+    resPlace(md('sci-fi/sci-fi-cargo-crates.glb'), cx + 72, 0, cz + 58, 2.2, true);
+    resPlace(md('sci-fi/defence-laser-turret.glb'), cx - 60, 0, cz - 84, 0.4, true);
+    resPlace(md('sci-fi/defence-laser-turret.glb'), cx + 58, 0, cz - 92, 2.1, true);
+    resPlace(md('sci-fi/satellite-dish-array.glb'), cx + 96, 0, cz + 62, 0.7, true);
+    resPlace(md('sci-fi/six-wheeled-planetary-rover.glb'), cx - 108, 0, cz - 34, 1.1, true);
+    resPlace(md('sci-fi/low-poly-escape-pod.glb'), cx - 28, 0, cz + 88, 0.5, true);
+    resPlace(md('sci-fi/low-poly-cryo-pod.glb'), cx + 8, 0, cz - 34, 0.2, true);
+    resPlace(md('sci-fi/asteroid-mining-drill-rig.glb'), cx + 112, 0, cz + 26, 0.9, true);
+    resPlace(md('sci-fi/sci-fi-vending-machine.glb'), cx - 20, 0, cz - 30, 0, true);
+    for (let i = 0; i < 10; i++) {
+      const a = i * 0.7 + 0.3, rr = 50 + (i % 3) * 26;
+      resPlace(md('sci-fi/alien-bioluminescent-plants.glb'), cx + Math.cos(a) * rr * 1.3, 0, cz + Math.sin(a) * rr, i * 1.3, false);
+    }
+    // loot inside the outpost (by the modules, pads and consoles)
+    spawnLootCase(cx - 22, cz - 30, 0.12);
+    spawnLootCase(cx + 12, cz + 22, 0.12);
+    spawnLootCase(cx - 66, cz + 28, 0.12);
+    spawnLootCase(cx + 46, cz + 38, 0.12);
+    spawnLootCase(cx + 78, cz - 32, 0.12);
+    spawnLootCase(cx - 2, cz - 14, 0.12);
+  }
+
+  // ---- extra loot in smart spots across the whole map (spread out, clear of
+  // walls, on streets, kerbs, courtyards and around landmarks)
+  {
+    const cr = resRng(0x41c0de);
+    const chosen = [];
+    const tryAdd = (x, z) => {
+      if (Math.abs(x) > RESURGENCE_HALF - 30 || Math.abs(z) > RESURGENCE_HALF - 30) return false;
+      const y = getSupportHeightAtPoint(x, z, 1.0);
+      if (y > 1.2) return false;
+      if (blocksPointAt(x, z, y + 0.2, y + 1.7, 0.42)) return false;
+      for (let i = 0; i < chosen.length; i++) if (Math.hypot(chosen[i][0] - x, chosen[i][1] - z) < 42) return false;
+      chosen.push([x, z]);
+      spawnLootCase(x, z, 0.12);
+      return true;
+    };
+    let guard = 0;
+    const want = 78;
+    while (chosen.length < want && guard < 3000) {
+      guard++;
+      const ang = chosen.length * 2.399963229728653 + cr() * 0.25;
+      const rad = 70 + 730 * Math.sqrt((chosen.length + 0.5) / want);
+      tryAdd(Math.sin(ang) * rad, Math.cos(ang) * rad);
+    }
+  }
+
+  // ---- Battle Royale bots spread over the map (offline only)
+  if (!isOnline) {
+    const br = resRng(0xb07f11);
+    let placedBots = 0, guard = 0;
+    while (placedBots < 44 && guard < 6000) {
+      guard++;
+      const ang = placedBots * 2.399963229728653 + br() * 0.4;
+      const rad = 40 + 520 * Math.sqrt((placedBots + 0.4) / 44);
+      const bx = Math.sin(ang) * rad, bz = Math.cos(ang) * rad;
+      const y = getSupportHeightAtPoint(bx, bz, 1.0);
+      if (y > 1.2) continue;
+      if (blocksPointAt(bx, bz, y + 0.2, y + 1.9, 0.5)) continue;
+      spawnTarget(bx, bz, 'roam', {
+        maxHp: 300, isPvP: true, startWithMelee: true,
+        name: 'BOT-' + String.fromCharCode(65 + (placedBots % 26)) + (placedBots >= 26 ? placedBots : '')
+      });
+      placedBots++;
+    }
+    state.brAliveCount = placedBots;
+  }
+  return { spawn: resFindClear(0, 560, 120, null) || [0, 560] };
+}
+
 </script>
 <script src="rp-clothes-wb.js?v=3"></script>
 <!-- a cached game page (Safari keeps the old HTML for minutes after a push)
