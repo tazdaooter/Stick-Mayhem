@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-148" />
+<meta name="sm-build" content="20261225-149" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35816,7 +35816,7 @@ function resMergeMeshes(meshList, cuts) {
   for (let mi = 0; mi < meshList.length; mi++) {
     const o = meshList[mi];
     if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) continue;
-    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+    const src = o.geometry;
     const mat = o.material || new THREE.MeshLambertMaterial({ color: 0x999999 });
     // the kits are flat colours with no texture maps: plain coloured parts merge
     // into one vertex-coloured mesh; only mapped, glass or glowing ones stay apart
@@ -35826,15 +35826,21 @@ function resMergeMeshes(meshList, cuts) {
     if (!arr) { arr = { pos: [], nor: [], uv: [], col: flat ? [] : null, flat: flat, mat: mat }; byMat.set(key, arr); }
     const cr = mat.color ? mat.color.r : 1, cg = mat.color ? mat.color.g : 1, cb = mat.color ? mat.color.b : 1;
     const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
-    const p = geo.attributes.position, n = geo.attributes.normal, t = geo.attributes.uv;
-    for (let i = 0; i + 2 < p.count; i += 3) {
+    const p = src.attributes.position, n = src.attributes.normal, t = src.attributes.uv;
+    const idx = src.index;
+    // read vertices through the accessors instead of calling toNonIndexed():
+    // some models (extra.glb) keep their buffers interleaved, and r128's
+    // toNonIndexed scrambles those into a mangled rainbow heap
+    const vcount = idx ? idx.count : p.count;
+    for (let i = 0; i + 2 < vcount; i += 3) {
       const tv = [];
       let tminX = Infinity, tmaxX = -Infinity, tminY = Infinity, tmaxY = -Infinity, tminZ = Infinity, tmaxZ = -Infinity;
       for (let k = 0; k < 3; k++) {
-        v.fromBufferAttribute(p, i + k).applyMatrix4(o.matrixWorld);
+        const vi = idx ? idx.getX(i + k) : (i + k);
+        v.set(p.getX(vi), p.getY(vi), p.getZ(vi)).applyMatrix4(o.matrixWorld);
         const q = [v.x, v.y, v.z, 0, 1, 0, 0, 0, cr, cg, cb];
-        if (n) { v.fromBufferAttribute(n, i + k).applyMatrix3(nm).normalize(); q[3] = v.x; q[4] = v.y; q[5] = v.z; }
-        if (t) { q[6] = t.getX(i + k); q[7] = t.getY(i + k); }
+        if (n) { v.set(n.getX(vi), n.getY(vi), n.getZ(vi)).applyMatrix3(nm).normalize(); q[3] = v.x; q[4] = v.y; q[5] = v.z; }
+        if (t) { q[6] = t.getX(vi); q[7] = t.getY(vi); }
         tv.push(q);
         if (q[0] < tminX) tminX = q[0]; if (q[0] > tmaxX) tmaxX = q[0];
         if (q[1] < tminY) tminY = q[1]; if (q[1] > tmaxY) tmaxY = q[1];
@@ -35864,7 +35870,6 @@ function resMergeMeshes(meshList, cuts) {
         pushTri(arr, tv[0], tv[1], tv[2]);
       }
     }
-    if (geo !== o.geometry) geo.dispose();
   }
   const parts = [];
   byMat.forEach((arr) => {
@@ -36479,8 +36484,9 @@ const RES_OPEN_MODELS = {
   'sci-fi/sci-fi-corridor-kit.glb': 0x59626c,
   'models/br/panel_house.glb': 0x9b8b73
 };
-// no door node in the model: a doorway is cut into its street face
-const RES_SYNTH_DOOR = { 'models/br/extra.glb': 1 };
+// (models/br/extra.glb turned out to be a pair of cars, not a building, so it
+// is placed as a street prop now rather than cut with a doorway)
+const RES_SYNTH_DOOR = {};
 async function resLoadModel(name, fromZip) {
   if (resModelCache[name] !== undefined) return resModelCache[name];
   try {
@@ -37050,18 +37056,52 @@ async function buildResurgenceMap(isOnline) {
     '9,6': [22, 16, 7, 0xa59a86], '6,8': [26, 18, 8, 0x7c7f7e], '0,4': [20, 14, 6, 0x9a5636], '8,0': [22, 15, 7, 0x6f7372] };
   const BLOCK_EDGE = 69;
   const BSCALE = 0.9;   // kit studs -> metres, tuned so real-scale doors and storeys
-  // puts a building right against the block's street edge on the given corner,
-  // turned so its door faces one of the two streets it stands on
-  function resStreetPlace(model, bx, bz, cx, cz, scale, faceX) {
-    if (!model) return null;
-    const s = scale || RES_STUD;
-    const size = new THREE.Vector3();
-    model.box.getSize(size);
-    let bestRot = 0;
-    let dnx = 0, dnz = 0;
-    if (model.doors && model.doors.length) {
-      // the model's street face is the side most of its doors look out of
-      let bestC = -1;
+  // Every building and prop placed on a block is boxed in that block's list of
+  // footprints, so extra buildings and props stay inside the pavement (never
+  // in a road) and never sit inside each other or float off the ground.
+  const resTakes = new Map();
+  function takeList(bx, bz) {
+    const k = bx + ',' + bz;
+    let a = resTakes.get(k);
+    if (!a) { a = []; resTakes.set(k, a); }
+    return a;
+  }
+  function takeAdd(bx, bz, x0, x1, z0, z1) {
+    takeList(bx, bz).push({ x0: x0, x1: x1, z0: z0, z1: z1 });
+  }
+  function takeFree(bx, bz, x0, x1, z0, z1, margin) {
+    const m = margin === undefined ? 1.2 : margin;
+    const list = takeList(bx, bz);
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if (x1 + m > t.x0 && x0 - m < t.x1 && z1 + m > t.z0 && z0 - m < t.z1) return false;
+    }
+    return true;
+  }
+  // Where a model's box lands around its own origin at this scale and turn:
+  // the kit models are not all centred on their origin (the panel house sits a
+  // long way behind it, the apartment a few metres in front), so every place
+  // that hugs a kerb or a neighbour asks this first.
+  function resExtent(model, s, ry) {
+    const b = model.box;
+    const cs = Math.cos(ry || 0), sn = Math.sin(ry || 0);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      const lx = (i & 1) ? b.max.x : b.min.x;
+      const lz = (i & 2) ? b.max.z : b.min.z;
+      const wx = (lx * cs + lz * sn) * s;
+      const wz = (-lx * sn + lz * cs) * s;
+      if (wx < minX) minX = wx;
+      if (wx > maxX) maxX = wx;
+      if (wz < minZ) minZ = wz;
+      if (wz > maxZ) maxZ = wz;
+    }
+    return { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ };
+  }
+  // the side most of a model's doors look out of
+  function resFaceRot(model, wantX, wantZ) {
+    let dnx = 0, dnz = 0, bestC = -1;
+    if (model && model.doors && model.doors.length) {
       for (let i = 0; i < model.doors.length; i++) {
         const a = model.doors[i], nx = a.nx || 0, nz = a.nz || 0;
         let cnt = 0;
@@ -37071,40 +37111,188 @@ async function buildResurgenceMap(isOnline) {
         if (cnt > bestC) { bestC = cnt; dnx = nx; dnz = nz; }
       }
     }
-    if (dnx || dnz) {
-      const wantX = faceX ? cx : 0, wantZ = faceX ? 0 : cz;
-      let bestDot = -2;
-      for (let k = 0; k < 4; k++) {
-        const ry = k * Math.PI / 2;
-        const cs = Math.cos(ry), sn = Math.sin(ry);
-        const wx = dnx * cs + dnz * sn;
-        const wz = -dnx * sn + dnz * cs;
-        const dot = wx * wantX + wz * wantZ;
-        if (dot > bestDot) { bestDot = dot; bestRot = ry; }
+    if (!dnx && !dnz) return 0;
+    let bestDot = -2, bestRot = 0;
+    for (let k = 0; k < 4; k++) {
+      const ry = k * Math.PI / 2;
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      const wx = dnx * cs + dnz * sn;
+      const wz = -dnx * sn + dnz * cs;
+      const dot = wx * wantX + wz * wantZ;
+      if (dot > bestDot) { bestDot = dot; bestRot = ry; }
+    }
+    return bestRot;
+  }
+  // puts a model down with its footprint centred on (cxW, czW), resting on the
+  // ground (its own box bottom), remembered in the block's footprints
+  function resCentered(model, bx, bz, cxW, czW, rotY, collide, scale) {
+    if (!model) return null;
+    const s = scale || RES_STUD * resScaleMul;
+    const ry = rotY || 0;
+    const ext = resExtent(model, s, ry);
+    const px = cxW - (ext.minX + ext.maxX) / 2;
+    const pz = czW - (ext.minZ + ext.maxZ) / 2;
+    const y = -model.box.min.y * s;
+    const g = resPlace(model, px, y, pz, ry, collide, s);
+    takeAdd(bx, bz, px + ext.minX, px + ext.maxX, pz + ext.minZ, pz + ext.maxZ);
+    return g;
+  }
+  // puts a building right against the block's street edge on the given corner,
+  // turned so its door faces one of the two streets it stands on
+  function resStreetPlace(model, bx, bz, cx, cz, scale, faceX) {
+    if (!model) return null;
+    const s = scale || RES_STUD;
+    const bestRot = resFaceRot(model, faceX ? cx : 0, faceX ? 0 : cz);
+    const ext = resExtent(model, s, bestRot);
+    const edge = BLOCK_EDGE - 1.4;
+    const px = cx > 0 ? bx + edge - ext.maxX : bx - edge - ext.minX;
+    const pz = cz > 0 ? bz + edge - ext.maxZ : bz - edge - ext.minZ;
+    const y = -model.box.min.y * s;
+    const g = resPlace(model, px, y, pz, bestRot, true, s);
+    takeAdd(bx, bz, px + ext.minX, px + ext.maxX, pz + ext.minZ, pz + ext.maxZ);
+    if (g) {
+      g.userData.resTake = {
+        x0: px + ext.minX, x1: px + ext.maxX, z0: pz + ext.minZ, z1: pz + ext.maxZ,
+        side: faceX ? (cx > 0 ? 0 : 1) : (cz > 0 ? 2 : 3)
+      };
+    }
+    return g;
+  }
+  // another building along a free stretch of a block's street edge: slides it
+  // along the pavement until it fits clear of every footprint already taken
+  function resEdgeBuilding(model, bx, bz, side, scale, rnd) {
+    if (!model) return null;
+    const s = scale || RES_STUD;
+    const wantX = side === 0 ? 1 : side === 1 ? -1 : 0;
+    const wantZ = side === 2 ? 1 : side === 3 ? -1 : 0;
+    const bestRot = resFaceRot(model, wantX, wantZ);
+    const ext = resExtent(model, s, bestRot);
+    const edge = BLOCK_EDGE - 1.4;
+    const acrossSize = side < 2 ? ext.maxX - ext.minX : ext.maxZ - ext.minZ;
+    const spanSize = side < 2 ? ext.maxZ - ext.minZ : ext.maxX - ext.minX;
+    const across = edge - acrossSize / 2;
+    const alongMax = edge - spanSize / 2;
+    if (across < 6 || alongMax < 6) return null;
+    const tries = [];
+    for (let a = -alongMax; a <= alongMax + 0.01; a += 4.5) tries.push(a);
+    const start = rnd ? Math.floor(rnd() * tries.length) : 0;
+    for (let ti = 0; ti < tries.length; ti++) {
+      const a = tries[(start + ti) % tries.length];
+      const cxW = side < 2 ? bx + wantX * across : bx + a;
+      const czW = side < 2 ? bz + a : bz + wantZ * across;
+      const hw = side < 2 ? acrossSize / 2 : spanSize / 2;
+      const hd = side < 2 ? spanSize / 2 : acrossSize / 2;
+      if (Math.abs(cxW - bx) + hw > edge || Math.abs(czW - bz) + hd > edge) continue;
+      if (!takeFree(bx, bz, cxW - hw, cxW + hw, czW - hd, czW + hd, 1.8)) continue;
+      return resCentered(model, bx, bz, cxW, czW, bestRot, true, s);
+    }
+    return null;
+  }
+  // a street prop set against the block's kerb line (not in the road), clear of
+  // every building and other prop
+  function resEdgeProp(model, bx, bz, side, along, rotY, scale) {
+    if (!model) return null;
+    const s = scale || RES_STUD * resScaleMul;
+    const ry = rotY || 0;
+    const ext = resExtent(model, s, ry);
+    const edge = BLOCK_EDGE - 2.0;
+    const wantX = side === 0 ? 1 : side === 1 ? -1 : 0;
+    const wantZ = side === 2 ? 1 : side === 3 ? -1 : 0;
+    const acrossSize = side < 2 ? ext.maxX - ext.minX : ext.maxZ - ext.minZ;
+    const spanSize = side < 2 ? ext.maxZ - ext.minZ : ext.maxX - ext.minX;
+    const across = edge - acrossSize / 2;
+    const alongMax = edge - spanSize / 2;
+    if (across < 4 || alongMax < 1) return null;
+    const a = Math.max(-alongMax, Math.min(alongMax, along));
+    const cxW = side < 2 ? bx + wantX * across : bx + a;
+    const czW = side < 2 ? bz + a : bz + wantZ * across;
+    const hw = side < 2 ? acrossSize / 2 : spanSize / 2;
+    const hd = side < 2 ? spanSize / 2 : acrossSize / 2;
+    if (Math.abs(cxW - bx) + hw > edge || Math.abs(czW - bz) + hd > edge) return null;
+    if (!takeFree(bx, bz, cxW - hw, cxW + hw, czW - hd, czW + hd, 0.7)) return null;
+    return resCentered(model, bx, bz, cxW, czW, ry, true, s);
+  }
+  // the little shop-front kit that belongs beside a placed corner shop or cafe:
+  // a vending machine, newsstand, bike rack, phone booth or hot-dog cart right
+  // next to its street face, on the same pavement edge
+  function resStorefront(bx, bz, shopGroup, rnd) {
+    if (!shopGroup || !shopGroup.userData.resTake) return null;
+    const t = shopGroup.userData.resTake;
+    const r = rnd();
+    const model = r < 0.26 ? md('city/street-vending-machine.glb')
+      : r < 0.5 ? md('city/green-newsstand-kiosk.glb')
+      : r < 0.72 ? md('city/city-bike-props.glb')
+      : r < 0.9 ? md('city/red-phone-booth.glb')
+      : md('city/street-hot-dog-cart.glb');
+    if (!model) return null;
+    const s = RES_STUD;
+    const side = t.side;
+    const rotY = side === 0 ? Math.PI / 2 : side === 1 ? -Math.PI / 2 : side === 2 ? 0 : Math.PI;
+    const ext = resExtent(model, s, rotY);
+    const pad = 1.8;
+    const span = side < 2 ? ext.maxZ - ext.minZ : ext.maxX - ext.minX;
+    const offs = side < 2
+      ? [t.z1 - bz + span / 2 + pad, t.z0 - bz - span / 2 - pad]
+      : [t.x1 - bx + span / 2 + pad, t.x0 - bx - span / 2 - pad];
+    for (let i = 0; i < offs.length; i++) {
+      const g = resEdgeProp(model, bx, bz, side, offs[i], rotY, s);
+      if (g) return g;
+    }
+    return null;
+  }
+  // a substring-free helper for the extra buildings: once a block has its
+  // corner buildings down, line the remaining street edges with more homes and
+  // shops until the asked number fit
+  const extraBuildingKeys = ['city/brick-city-apartment.glb', 'city/low-poly-corner-shop.glb', 'city/low-poly-city-cafe.glb'];
+  function resFillBlock(bx, bz, want, rnd) {
+    const sides = [0, 1, 2, 3];
+    for (let i = 3; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      const t = sides[i]; sides[i] = sides[j]; sides[j] = t;
+    }
+    let added = 0;
+    for (let si = 0; si < 4 && added < want; si++) {
+      for (let k = 0; k < 2 && added < want; k++) {
+        const mk = extraBuildingKeys[Math.floor(rnd() * extraBuildingKeys.length)];
+        const sc = mk === 'city/brick-city-apartment.glb' ? RES_STUD * 1.05 * BSCALE : RES_STUD;
+        if (resEdgeBuilding(md(mk), bx, bz, sides[si], sc, rnd)) added++;
+        else break;
       }
     }
-    const cs2 = Math.abs(Math.cos(bestRot)), sn2 = Math.abs(Math.sin(bestRot));
-    const hw = (size.x * cs2 + size.z * sn2) * s / 2;
-    const hd = (size.x * sn2 + size.z * cs2) * s / 2;
-    const px = bx + cx * (BLOCK_EDGE - hw - 1.4);
-    const pz = bz + cz * (BLOCK_EDGE - hd - 1.4);
-    return resPlace(model, px, 0, pz, bestRot, true, s);
+    return added;
   }
-  // a row of the enterable panel houses along a block's north street edge:
-  // the model comes with its own rooms, floor and porch, so it is placed as it
-  // is and only its own geometry becomes the colliders
-  function placePanelHouse(px, pz, withLoot) {
-    if (!panelHouse) return;
+  // a row of the enterable panel houses along a block's street edge: the model
+  // comes with its own rooms, floor and porch, so it is placed as it is and
+  // only its own geometry becomes the colliders
+  function placePanelHouse(cxW, czW, bx, bz, rotY, withLoot) {
+    if (!panelHouse) return null;
     const PS = 1.15;
-    resPlace(panelHouse, px, 0, pz, 0, true, PS);
+    const ry = rotY || 0;
+    const ext = resExtent(panelHouse, PS, ry);
+    const edge = BLOCK_EDGE - 1.4;
+    if (Math.abs(cxW - bx) + (ext.maxX - ext.minX) / 2 > edge) return null;
+    if (Math.abs(czW - bz) + (ext.maxZ - ext.minZ) / 2 > edge) return null;
+    const x0 = cxW - (ext.maxX - ext.minX) / 2, x1 = cxW + (ext.maxX - ext.minX) / 2;
+    const z0 = czW - (ext.maxZ - ext.minZ) / 2, z1 = czW + (ext.maxZ - ext.minZ) / 2;
+    if (!takeFree(bx, bz, x0, x1, z0, z1, 1.6)) return null;
+    const g = resCentered(panelHouse, bx, bz, cxW, czW, ry, true, PS);
+    if (!g) return null;
     if (withLoot !== false) {
-      const spots = [[-2.2, 2.5], [2.4, -1.6], [0.5, 4.2]];
+      const px = cxW - (ext.minX + ext.maxX) / 2;
+      const pz = czW - (ext.minZ + ext.maxZ) / 2;
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      // inside the house's own floor, just past the front door
+      const spots = [[-6.0, -4.0], [-2.4, -8.6], [-5.2, -14.5]];
       for (let i = 0; i < spots.length; i++) {
-        const lx = px + spots[i][0], lz = pz + spots[i][1];
+        const lx = px + (spots[i][0] * cs + spots[i][1] * sn) * PS;
+        const lz = pz + (-spots[i][0] * sn + spots[i][1] * cs) * PS;
         const sy = getSupportHeightAtPoint(lx, lz, 1.5);
+        if (sy > 2.4) continue;
+        if (blocksPointAt(lx, lz, sy + 0.2, sy + 1.4, 0.3)) continue;
         spawnLootCase(lx, lz, sy + 0.12);
       }
     }
+    return g;
   }
 
   // grass: one merged vertex-coloured mesh per block for its lawns, dirt paths
@@ -37157,9 +37345,12 @@ async function buildResurgenceMap(isOnline) {
       if (enterableBlocks[key]) {
         const e = enterableBlocks[key];
         resShell(bx, bz - 52, e[0], e[1], e[2], e[3], rng, 0x55534f);
-        // a street prop outside the door, and a corner shop across the yard
-        if (rng() < 0.7) resPlace(md(lightProps[Math.floor(rng() * lightProps.length)]), bx + e[0] * 0.5 + 6, 0, bz - 52 - e[1] * 0.5 - 5, rng() * 6.28, true);
-        resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, 1, 1, RES_STUD, true);
+        takeAdd(bx, bz, bx - e[0] / 2 - 0.6, bx + e[0] / 2 + 0.6, bz - 52 - e[1] / 2 - 0.6, bz - 52 + e[1] / 2 + 0.6);
+        // a street prop against the side kerb, and a corner shop across the yard
+        if (rng() < 0.7) resEdgeProp(md(lightProps[Math.floor(rng() * lightProps.length)]), bx, bz, rng() < 0.5 ? 0 : 1, -52 + (rng() - 0.5) * 18, 0);
+        const shopG = resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, 1, 1, RES_STUD, true);
+        resFillBlock(bx, bz, 2, rng);
+        resStorefront(bx, bz, shopG, rng);
         {
           const gr = makeGrass();
           gr.lawn(bx - 58, bz - 34, bx + 58, bz + 58, 0x4f7a3c);
@@ -37170,28 +37361,33 @@ async function buildResurgenceMap(isOnline) {
         continue;
       }
       if (panelBlocks[key]) {
-        // a row of the enterable panel houses along the block's north street
-        placePanelHouse(bx - 34, bz - 54, true);
-        placePanelHouse(bx, bz - 54, true);
-        placePanelHouse(bx + 34, bz - 54, false);
-        resPlace(md('city/city-dumpster.glb'), bx - 52, 0, bz - 40, 0.4, true);
-        resPlace(md('city/low-poly-park-props.glb'), bx + 20, 0, bz - 26, rng() * 6.28, true);
+        // rows of the enterable panel houses along the block's north and south
+        // streets, with the corner shop and a yard between them
+        const northZ = bz - (BLOCK_EDGE - 1.4) + 12.19;
+        placePanelHouse(bx - 34, northZ, bx, bz, Math.PI, true);
+        placePanelHouse(bx, northZ, bx, bz, Math.PI, true);
+        placePanelHouse(bx + 34, northZ, bx, bz, Math.PI, false);
+        const southZ = bz + (BLOCK_EDGE - 1.4) - 12.19;
+        placePanelHouse(bx - 30, southZ, bx, bz, 0, true);
+        placePanelHouse(bx + 10, southZ, bx, bz, 0, false);
         resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD);
+        resCentered(md('city/city-dumpster.glb'), bx, bz, bx - 50, bz - 30, 0.4, true);
+        resCentered(md('city/low-poly-park-props.glb'), bx, bz, bx + 22, bz - 26, rng() * 6.28, true);
         {
           const gr = makeGrass();
-          gr.lawn(bx - 62, bz - 38, bx + 62, bz + 60, 0x4c763b);
-          gr.lawn(bx - 8, bz - 65, bx + 8, bz - 40, 0x56843f);
-          gr.dirt(bx - 2.0, bz - 36, bx + 2.0, bz + 20, 0xb29a74);
-          gr.tufts(bx - 60, bz - 36, bx + 60, bz + 58, 36, rng, (x, z) => Math.abs(x - bx) < 2.8);
+          gr.lawn(bx - 62, bz - 36, bx + 62, bz + 40, 0x4c763b);
+          gr.dirt(bx - 2.0, bz - 34, bx + 2.0, bz + 18, 0xb29a74);
+          gr.tufts(bx - 60, bz - 34, bx + 60, bz + 38, 30, rng, (x, z) => Math.abs(x - bx) < 2.8);
           gr.flush(bx, bz);
         }
         continue;
       }
       if (parkBlocks[key]) {
-        resPlace(md('city/park-fish-fountain.glb'), bx, 0, bz, rng() * 6.28, true);
-        resPlace(md('city/low-poly-playground-set.glb'), bx + 30, 0, bz + 18, rng() * 6.28, true);
-        resPlace(md('city/basketball-half-court.glb'), bx - 30, 0, bz - 18, rng() * 6.28, false);
-        resPlace(md('city/low-poly-park-props.glb'), bx - 28, 0, bz + 26, rng() * 6.28, true);
+        resCentered(md('city/park-fish-fountain.glb'), bx, bz, bx, bz, rng() * 6.28, true);
+        resCentered(md('city/low-poly-playground-set.glb'), bx, bz, bx + 32, bz + 18, rng() * 6.28, true);
+        resCentered(md('city/basketball-half-court.glb'), bx, bz, bx - 30, bz - 20, rng() * 6.28, false);
+        resCentered(md('city/low-poly-park-props.glb'), bx, bz, bx - 28, bz + 26, rng() * 6.28, true);
+        resFillBlock(bx, bz, 2, rng);
         spawnLootCase(bx + 18, bz - 30, 0.12);
         spawnLootCase(bx - 20, bz + 6, 0.12);
         {
@@ -37209,9 +37405,11 @@ async function buildResurgenceMap(isOnline) {
       if (key === '5,6') {
         // the fire house on the spawn corner, its gear bays open to the crossroads
         resStreetPlace(md('city/brick-fire-station.glb'), bx, bz, -1, 1, RES_STUD * 1.25 * BSCALE, false);
-        resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD, true);
+        const shopG = resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD, true);
         resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, -1, -1, RES_STUD, false);
-        resPlace(md('city/low-poly-taxi-cab.glb'), bx - 26, 0, bz + 6, 0.2, true);
+        resStreetPlace(md('city/brick-city-apartment.glb'), bx, bz, 1, -1, RES_STUD * 1.05 * BSCALE, true);
+        resCentered(md('city/low-poly-taxi-cab.glb'), bx, bz, bx - 26, bz + 6, 0.2, true);
+        resStorefront(bx, bz, shopG, rng);
         spawnLootCase(bx - 8, bz + 22, 0.12);
         if (!blocksPointAt(bx + 8, bz + 24, 0.2, 1.9, 0.5)) {
           const gr = makeGrass();
@@ -37222,13 +37420,11 @@ async function buildResurgenceMap(isOnline) {
         continue;
       }
       if (openLotBlocks[key]) {
-        // a parking / yard block: vehicles and cover instead of a building
-        for (let k = 0; k < 2; k++) {
-          const vk = vehicleKeys[Math.floor(rng() * vehicleKeys.length)];
-          const vx = bx + (rng() - 0.5) * 60, vz = bz + (rng() - 0.5) * 60;
-          resPlace(md(vk), vx, 0, vz, (rng() < 0.5 ? 0 : Math.PI / 2) + (rng() - 0.5) * 0.3, true);
-        }
-        resPlace(md('city/scaffolding-kit.glb'), bx + 28, 0, bz + 28, Math.floor(rng() * 4) * Math.PI / 2, true);
+        // a parking / yard block: parked vehicles, cover and a workshop corner
+        resCentered(md(vehicleKeys[Math.floor(rng() * vehicleKeys.length)]), bx, bz, bx - 16, bz + 10, (rng() - 0.5) * 0.2, true);
+        resCentered(md(vehicleKeys[Math.floor(rng() * vehicleKeys.length)]), bx, bz, bx + 20, bz - 14, Math.PI / 2 + (rng() - 0.5) * 0.2, true);
+        resCentered(md('city/scaffolding-kit.glb'), bx, bz, bx + 34, bz + 32, Math.floor(rng() * 4) * Math.PI / 2, true);
+        resFillBlock(bx, bz, 2, rng);
         spawnLootCase(bx + 4, bz - 10, 0.12);
         {
           const gr = makeGrass();
@@ -37241,22 +37437,27 @@ async function buildResurgenceMap(isOnline) {
         continue;
       }
       if (marketBlocks[key]) {
-        // the plaza market: a fountain in the middle, stalls, food trucks and a cafe
-        resPlace(md('city/park-fish-fountain.glb'), bx, 0, bz, rng() * 6.28, true);
-        resPlace(md('city/street-market-tents.glb'), bx - 22, 0, bz - 20, 0.4, true);
-        resPlace(md('city/street-market-tents.glb'), bx + 24, 0, bz - 16, 2.0, true);
+        // the plaza market: a fountain in the middle, rows of stalls, carts and a cafe
+        resCentered(md('city/park-fish-fountain.glb'), bx, bz, bx, bz, rng() * 6.28, true);
+        resCentered(md('city/street-market-tents.glb'), bx, bz, bx - 24, bz - 24, 0.4, true);
+        resCentered(md('city/street-market-tents.glb'), bx, bz, bx + 26, bz - 20, 2.0, true);
+        resCentered(md('city/street-market-tents.glb'), bx, bz, bx - 26, bz + 24, 1.2, true);
+        let cafeG = null;
         if (key === '4,6') {
           // the cafe stands on the corner facing the spawn crossroads
-          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD * 1.05, false);
-          resPlace(md('city/low-poly-food-truck.glb'), bx - 42, 0, bz + 40, Math.PI * 0.5 + 0.15, true);
-          resPlace(md('city/street-hot-dog-cart.glb'), bx - 26, 0, bz + 28, 1.0, true);
-          resPlace(md('city/green-newsstand-kiosk.glb'), bx + 20, 0, bz + 30, 2.4, true);
-          resPlace(md('city/red-phone-booth.glb'), bx - 8, 0, bz + 44, 0, true);
+          cafeG = resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD * 1.05, false);
+          resCentered(md('city/low-poly-food-truck.glb'), bx, bz, bx - 44, bz + 38, Math.PI * 0.5 + 0.15, true);
+          resCentered(md('city/street-hot-dog-cart.glb'), bx, bz, bx - 24, bz + 30, 1.0, true);
+          resCentered(md('city/street-hot-dog-cart.glb'), bx, bz, bx + 6, bz + 34, 2.2, true);
+          resCentered(md('city/green-newsstand-kiosk.glb'), bx, bz, bx + 22, bz + 30, 2.4, true);
+          resCentered(md('city/red-phone-booth.glb'), bx, bz, bx - 8, bz + 44, 0, true);
         } else {
-          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD, false);
-          resPlace(md('city/low-poly-food-truck.glb'), bx - 34, 0, bz + (rng() - 0.5) * 30, 1.6, true);
-          resPlace(md('city/street-hot-dog-cart.glb'), bx + 26, 0, bz - 38, 0.3, true);
+          cafeG = resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD, false);
+          resCentered(md('city/low-poly-food-truck.glb'), bx, bz, bx - 34, bz + 26, 1.6, true);
+          resCentered(md('city/street-hot-dog-cart.glb'), bx, bz, bx + 26, bz - 34, 0.3, true);
         }
+        resFillBlock(bx, bz, 2, rng);
+        resStorefront(bx, bz, cafeG, rng);
         spawnLootCase(bx - 14, bz + 6, 0.12);
         spawnLootCase(bx + 20, bz + 14, 0.12);
         spawnLootCase(bx + 4, bz - 26, 0.12);
@@ -37275,17 +37476,20 @@ async function buildResurgenceMap(isOnline) {
         continue;
       }
       if (terraceBlocks[key]) {
-        // the apartments: one line of brick houses facing the street on the south edge
+        // the brick apartments: a row facing the south street, another row
+        // across the yard facing the north street
         for (const ox2 of [-32, 0, 32]) {
-          const px = bx + ox2 + (rng() - 0.5) * 1.5, pz = bz + 54;
-          resPlace(md('city/brick-city-apartment.glb'), px, 0, pz, 0, true, RES_STUD * 1.15);
-          if (rng() < 0.5) {
-            const lx = px + (rng() - 0.5) * 3, lz = pz + 3.2;
+          const gA = resCentered(md('city/brick-city-apartment.glb'), bx, bz, bx + ox2, bz + 54, 0, true, RES_STUD * 1.15);
+          if (gA && rng() < 0.5) {
+            const lx = bx + ox2 + (rng() - 0.5) * 3, lz = bz + 54 + 3.2;
             if (!blocksPointAt(lx, lz, 0.2, 1.8, 0.3)) spawnLootCase(lx, lz, 0.12);
           }
         }
-        resPlace(md('city/city-dumpster.glb'), bx - 18, 0, bz + 44, 0.4, true);
-        resPlace(md('city/low-poly-park-props.glb'), bx + 18, 0, bz + 30, 1.2, true);
+        for (const ox2 of [-24, 14]) {
+          resCentered(md('city/brick-city-apartment.glb'), bx, bz, bx + ox2, bz - 58, Math.PI, true, RES_STUD * 1.15);
+        }
+        resCentered(md('city/city-dumpster.glb'), bx, bz, bx - 52, bz - 20, 0.4, true);
+        resCentered(md('city/low-poly-park-props.glb'), bx, bz, bx + 44, bz + 4, 1.2, true);
         spawnLootCase(bx, bz + 28, 0.12);
         {
           const gr = makeGrass();
@@ -37298,12 +37502,14 @@ async function buildResurgenceMap(isOnline) {
         continue;
       }
       if (siteBlocks[key]) {
-        // the construction site: scaffolds, a site cabin, bins and a parked cab
-        resPlace(md('city/scaffolding-kit.glb'), bx - 22, 0, bz - 18, 0, true);
-        resPlace(md('city/scaffolding-kit.glb'), bx + 24, 0, bz + 14, Math.PI / 2, true);
-        if (extraModel) resPlace(extraModel, bx + 6, -extraModel.box.min.y * 1.3, bz + 44, 0, true, 1.3);
-        resPlace(md('city/city-dumpster.glb'), bx - 34, 0, bz + 30, 0.7, true);
-        resPlace(md('city/low-poly-taxi-cab.glb'), bx + 36, 0, bz - 26, 1.2, true);
+        // the construction site: scaffolds, a site cabin, bins, a parked cab
+        // and the pair of cars parked on the dirt
+        resCentered(md('city/scaffolding-kit.glb'), bx, bz, bx - 26, bz - 20, 0, true);
+        resCentered(md('city/scaffolding-kit.glb'), bx, bz, bx + 28, bz + 16, Math.PI / 2, true);
+        if (extraModel) resCentered(extraModel, bx, bz, bx + 8, bz + 42, 0.5, true, 1.3);
+        resCentered(md('city/city-dumpster.glb'), bx, bz, bx - 36, bz + 30, 0.7, true);
+        resCentered(md('city/low-poly-taxi-cab.glb'), bx, bz, bx + 38, bz - 28, 1.2, true);
+        resFillBlock(bx, bz, 1, rng);
         spawnLootCase(bx + 10, bz - 8, 0.12);
         spawnLootCase(bx - 12, bz + 34, 0.12);
         {
@@ -37315,8 +37521,9 @@ async function buildResurgenceMap(isOnline) {
         }
         continue;
       }
-      // ordinary block: three buildings standing flush on the street corners,
-      // doors facing the streets, around a shared back yard
+      // ordinary block: buildings standing flush on the street corners and
+      // along every free stretch of street edge, doors facing the streets,
+      // around a shared back yard
       const corners = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
       for (let ci = 3; ci > 0; ci--) {
         const j = Math.floor(rng() * (ci + 1));
@@ -37328,10 +37535,29 @@ async function buildResurgenceMap(isOnline) {
         const lx = pg1.position.x + (rng() - 0.5) * 4, lz = pg1.position.z + (rng() - 0.5) * 4;
         if (!blocksPointAt(lx, lz, 0.2, 1.8, 0.3)) spawnLootCase(lx, lz, 0.12);
       }
-      resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, corners[1][0], corners[1][1], RES_STUD, rng() < 0.5);
+      const shopG = resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, corners[1][0], corners[1][1], RES_STUD, rng() < 0.5);
       if (rng() < 0.55) {
         const thirdKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
         resStreetPlace(md(thirdKey), bx, bz, corners[2][0], corners[2][1], RES_STUD * 0.95, rng() < 0.5);
+      }
+      // double the block up: more homes and shops along the free street edges
+      resFillBlock(bx, bz, 3, rng);
+      // the shop-front kit: one prop right beside the corner shop's street face
+      resStorefront(bx, bz, rng() < 0.5 ? shopG : pg1, rng);
+      // a dumpster tucked in the back yard corner
+      if (rng() < 0.45) {
+        const dx2 = (rng() < 0.5 ? -1 : 1) * (26 + rng() * 8);
+        const dz2 = (rng() < 0.5 ? -1 : 1) * (26 + rng() * 8);
+        const px = bx + dx2, pz = bz + dz2;
+        if (takeFree(bx, bz, px - 3, px + 3, pz - 2.5, pz + 2.5, 1.0)) {
+          resCentered(md('city/city-dumpster.glb'), bx, bz, px, pz, rng() * 3, true);
+        }
+      }
+      // a parked car by the kerb every few blocks
+      if (rng() < 0.3) {
+        const vk = vehicleKeys[Math.floor(rng() * vehicleKeys.length)];
+        const vs = Math.floor(rng() * 4);
+        resEdgeProp(md(vk), bx, bz, vs, (rng() - 0.5) * 44, (vs < 2 ? Math.PI / 2 : 0) + (rng() - 0.5) * 0.2, RES_STUD);
       }
       // a grass back yard in the middle of the block, between the buildings
       if (!blocksPointAt(bx, bz, 0.2, 1.9, 0.6)) {
@@ -37340,60 +37566,152 @@ async function buildResurgenceMap(isOnline) {
         gr.tufts(bx - 13, bz - 13, bx + 13, bz + 13, 12, rng);
         gr.flush(bx, bz);
       }
-      if (rng() < 0.45) {
-        const onX = rng() < 0.5, edge = rng() < 0.5 ? -1 : 1;
-        const pk = rng() < 0.28 ? vehicleKeys[Math.floor(rng() * vehicleKeys.length)] : lightProps[Math.floor(rng() * lightProps.length)];
-        const px = onX ? bx + edge * 58 : bx + (rng() - 0.5) * 34;
-        const pz = onX ? bz + (rng() - 0.5) * 34 : bz + edge * 58;
-        resPlace(md(pk), px, 0, pz,
-          pk === 'city/red-phone-booth.glb' ? 0 : (onX ? Math.PI / 2 : 0) + (rng() - 0.5) * 0.4, true);
-      }
     }
   }
   resChunkNow = null;
 
-  // ---- the sci-fi outpost: a landed station cluster on the reserved blocks
+  // ---- the sci-fi outpost: a landed station district on the four reserved
+  // blocks — landing pad, habitat row, command post and vehicle bay — with
+  // every piece inside its own block, clear of the streets
   {
     resScaleMul = 1.1;   // its modules at real-world proportions
-    const ox = GRID0 + 6.5 * GRID_STEP, oz = GRID0 + 1.5 * GRID_STEP + 75; // centre of blocks 6-7, 1-2
-    const cx = GRID0 + 7 * GRID_STEP, cz = GRID0 + 1.5 * GRID_STEP + 75;
-    resPlace(md('sci-fi/hex-spaceship-landing-pad.glb'), cx, 0, cz, 0, false);
-    resPlace(md('sci-fi/low-poly-space-fighter.glb'), cx, 0.2, cz, 0.6, true);
-    resPlace(md('sci-fi/space-habitat-module.glb'), cx - 72, 0, cz - 56, 0.3, true);
-    resPlace(md('sci-fi/space-habitat-module.glb'), cx - 26, 0, cz - 56, 0.0, true);
-    resPlace(md('sci-fi/space-habitat-module.glb'), cx + 26, 0, cz - 56, 0.0, true);
-    resPlace(md('sci-fi/sci-fi-corridor-kit.glb'), cx - 50, 0, cz - 20, 0.4, true);
-    resPlace(md('sci-fi/energy-reactor-core.glb'), cx - 84, 0, cz + 12, 0, true);
-    resPlace(md('sci-fi/sci-fi-comms-tower.glb'), cx + 72, 0, cz - 70, 0, true);
-    resPlace(md('sci-fi/sci-fi-med-bay.glb'), cx + 62, 0, cz + 24, Math.PI * 0.5, true);
-    resPlace(md('sci-fi/sci-fi-command-console.glb'), cx - 10, 0, cz + 42, Math.PI, true);
-    resPlace(md('sci-fi/holographic-war-table.glb'), cx + 16, 0, cz + 40, 0.2, true);
-    resPlace(md('sci-fi/sci-fi-airlock-door.glb'), cx - 46, 0, cz + 30, 0.2, true);
-    resPlace(md('sci-fi/sci-fi-teleporter-pad.glb'), cx + 86, 0, cz - 16, 0, true);
-    resPlace(md('sci-fi/futuristic-cargo-container-set.glb'), cx - 80, 0, cz + 62, 0.15, true);
-    resPlace(md('sci-fi/futuristic-cargo-container-set.glb'), cx + 40, 0, cz + 76, 1.55, true);
-    resPlace(md('sci-fi/sci-fi-cargo-crates.glb'), cx - 30, 0, cz + 70, 0.8, true);
-    resPlace(md('sci-fi/sci-fi-cargo-crates.glb'), cx + 72, 0, cz + 58, 2.2, true);
-    resPlace(md('sci-fi/defence-laser-turret.glb'), cx - 60, 0, cz - 84, 0.4, true);
-    resPlace(md('sci-fi/defence-laser-turret.glb'), cx + 58, 0, cz - 92, 2.1, true);
-    resPlace(md('sci-fi/satellite-dish-array.glb'), cx + 96, 0, cz + 62, 0.7, true);
-    resPlace(md('sci-fi/six-wheeled-planetary-rover.glb'), cx - 108, 0, cz - 34, 1.1, true);
-    resPlace(md('sci-fi/low-poly-escape-pod.glb'), cx - 28, 0, cz + 88, 0.5, true);
-    resPlace(md('sci-fi/low-poly-cryo-pod.glb'), cx + 8, 0, cz - 34, 0.2, true);
-    resPlace(md('sci-fi/asteroid-mining-drill-rig.glb'), cx + 112, 0, cz + 26, 0.9, true);
-    resPlace(md('sci-fi/sci-fi-vending-machine.glb'), cx - 20, 0, cz - 30, 0, true);
-    for (let i = 0; i < 6; i++) {
-      const a = i * 1.1 + 0.3, rr = 54 + (i % 3) * 26;
-      resPlace(md('sci-fi/alien-bioluminescent-plants.glb'), cx + Math.cos(a) * rr * 1.3, 0, cz + Math.sin(a) * rr, i * 1.3, false);
-    }
-    // loot inside the outpost (by the modules, pads and consoles)
-    spawnLootCase(cx - 22, cz - 30, 0.12);
-    spawnLootCase(cx + 12, cz + 22, 0.12);
-    spawnLootCase(cx - 66, cz + 28, 0.12);
-    spawnLootCase(cx + 46, cz + 38, 0.12);
-    spawnLootCase(cx + 78, cz - 32, 0.12);
-    spawnLootCase(cx - 2, cz - 14, 0.12);
+    const ob = (ix, iz) => [GRID0 + (ix + 0.5) * GRID_STEP, GRID0 + (iz + 0.5) * GRID_STEP];
+    const A = ob(6, 1), B = ob(7, 1), C = ob(6, 2), D = ob(7, 2);
+    const put = (key, bx, bz, x, z, ry, collide, sc) => resCentered(md(key), bx, bz, x, z, ry, collide, sc);
+    // landing zone
+    put('sci-fi/hex-spaceship-landing-pad.glb', A[0], A[1], A[0], A[1], 0, false);
+    put('sci-fi/low-poly-space-fighter.glb', A[0], A[1], A[0], A[1], 0.6, true);
+    put('sci-fi/futuristic-cargo-container-set.glb', A[0], A[1], A[0] - 40, A[1] + 34, 0.15, true);
+    put('sci-fi/futuristic-cargo-container-set.glb', A[0], A[1], A[0] + 38, A[1] - 28, 1.55, true);
+    put('sci-fi/sci-fi-cargo-crates.glb', A[0], A[1], A[0] + 30, A[1] + 34, 0.8, true);
+    put('sci-fi/defence-laser-turret.glb', A[0], A[1], A[0] - 34, A[1] - 36, 0.4, true);
+    put('sci-fi/defence-laser-turret.glb', A[0], A[1], A[0] + 40, A[1] + 18, 2.1, true);
+    put('sci-fi/sci-fi-vending-machine.glb', A[0], A[1], A[0] + 14, A[1] + 40, 0, true);
+    put('sci-fi/alien-bioluminescent-plants.glb', A[0], A[1], A[0] - 46, A[1] - 10, 0.4, false);
+    put('sci-fi/alien-bioluminescent-plants.glb', A[0], A[1], A[0] + 20, A[1] - 46, 1.7, false);
+    // habitat row
+    put('sci-fi/space-habitat-module.glb', B[0], B[1], B[0] - 30, B[1] - 32, 0.3, true);
+    put('sci-fi/space-habitat-module.glb', B[0], B[1], B[0] + 4, B[1] - 36, 0.0, true);
+    put('sci-fi/space-habitat-module.glb', B[0], B[1], B[0] + 38, B[1] - 30, -0.3, true);
+    put('sci-fi/sci-fi-med-bay.glb', B[0], B[1], B[0] - 38, B[1] + 32, Math.PI * 0.5, true);
+    put('sci-fi/sci-fi-airlock-door.glb', B[0], B[1], B[0] - 8, B[1] + 26, 0.2, true);
+    put('sci-fi/sci-fi-teleporter-pad.glb', B[0], B[1], B[0] + 30, B[1] + 24, 0, true);
+    put('sci-fi/low-poly-cryo-pod.glb', B[0], B[1], B[0] - 22, B[1] + 2, 0.2, true);
+    put('sci-fi/low-poly-cryo-pod.glb', B[0], B[1], B[0] - 14, B[1] + 2, 0.2, true);
+    put('sci-fi/alien-bioluminescent-plants.glb', B[0], B[1], B[0] + 52, B[1] + 40, 0.9, false);
+    // command post
+    put('sci-fi/energy-reactor-core.glb', C[0], C[1], C[0] - 34, C[1] - 30, 0, true);
+    put('sci-fi/sci-fi-corridor-kit.glb', C[0], C[1], C[0] + 32, C[1] - 30, 0.4, true);
+    put('sci-fi/holographic-war-table.glb', C[0], C[1], C[0], C[1] - 4, 0.2, true);
+    put('sci-fi/sci-fi-command-console.glb', C[0], C[1], C[0], C[1] - 34, 0, true);
+    put('sci-fi/sci-fi-comms-tower.glb', C[0], C[1], C[0] + 38, C[1] + 34, 0, true);
+    put('sci-fi/satellite-dish-array.glb', C[0], C[1], C[0] - 38, C[1] + 32, 0.7, true);
+    put('sci-fi/asteroid-mining-drill-rig.glb', C[0], C[1], C[0] - 2, C[1] + 40, 0.9, true);
+    put('sci-fi/alien-bioluminescent-plants.glb', C[0], C[1], C[0] - 52, C[1] - 6, 0.3, false);
+    // vehicle bay
+    put('sci-fi/six-wheeled-planetary-rover.glb', D[0], D[1], D[0] - 30, D[1] - 28, 1.1, true);
+    put('sci-fi/futuristic-cargo-container-set.glb', D[0], D[1], D[0] - 32, D[1] + 32, 0.15, true);
+    put('sci-fi/sci-fi-cargo-crates.glb', D[0], D[1], D[0] + 26, D[1] - 6, 2.2, true);
+    put('sci-fi/low-poly-escape-pod.glb', D[0], D[1], D[0] + 28, D[1] + 30, 0.5, true);
+    put('sci-fi/defence-laser-turret.glb', D[0], D[1], D[0] + 30, D[1] - 34, 2.1, true);
+    put('sci-fi/alien-bioluminescent-plants.glb', D[0], D[1], D[0] - 8, D[1] - 46, 1.4, false);
+    // loot cases by the pads, consoles and the rover
+    spawnLootCase(A[0] + 16, A[1] - 20, 0.12);
+    spawnLootCase(B[0] - 4, B[1] - 12, 0.12);
+    spawnLootCase(C[0] + 10, C[1] - 16, 0.12);
+    spawnLootCase(D[0] - 8, D[1] + 10, 0.12);
+    spawnLootCase(D[0] + 12, D[1] + 40, 0.12);
     resScaleMul = 1;
+  }
+
+  // ---- mesh the city together: every chunk's static pieces (kit buildings,
+  // props, shells, crates, grass) are baked into one vertex-coloured mesh for
+  // all flat colours, plus one mesh per remaining glowing/textured material,
+  // so a whole block of town costs a couple of draw calls instead of a
+  // hundred. Positions are stored in centimetres and normals/colours as bytes,
+  // keeping the merged buffers small enough for a phone. The original pieces
+  // stay in the tree hidden: the grapple hook and the bots' line of sight keep
+  // raycasting those small meshes.
+  {
+    mapWorldGroup.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4();
+    const m4 = new THREE.Matrix4();
+    const nm = new THREE.Matrix3();
+    const v = new THREE.Vector3();
+    const nv = new THREE.Vector3();
+    const col = new THREE.Color();
+    resChunksMap.forEach((chunk) => {
+      chunk.updateMatrixWorld(true);
+      inv.copy(chunk.matrixWorld).invert();
+      const sources = [];
+      chunk.traverse((o) => {
+        if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position && o.visible !== false) sources.push(o);
+      });
+      if (!sources.length) return;
+      const buckets = new Map();
+      for (let si = 0; si < sources.length; si++) {
+        const o = sources[si];
+        const mat = o.material;
+        if (!mat || Array.isArray(mat)) continue;
+        const flat = !mat.map && !mat.transparent && !(mat.emissive && mat.emissive.getHex() !== 0);
+        const key = flat ? resFlatMat : mat;
+        let b = buckets.get(key);
+        if (!b) { b = { flat: flat, mat: mat, pos: [], nor: [], col: flat ? [] : null, uv: flat ? null : [] }; buckets.set(key, b); }
+        const g = o.geometry;
+        const p = g.attributes.position;
+        const n = g.attributes.normal;
+        const t = g.attributes.uv;
+        const gc = g.attributes.color;
+        const idx = g.index;
+        const count = idx ? idx.count : p.count;
+        m4.multiplyMatrices(inv, o.matrixWorld);
+        nm.getNormalMatrix(m4);
+        if (flat) col.set(mat.color ? mat.color.getHex() : 0xffffff);
+        for (let i = 0; i + 2 < count; i += 3) {
+          for (let k = 0; k < 3; k++) {
+            const vi = idx ? idx.getX(i + k) : (i + k);
+            v.set(p.getX(vi), p.getY(vi), p.getZ(vi)).applyMatrix4(m4);
+            b.pos.push(v.x, v.y, v.z);
+            if (n) { nv.set(n.getX(vi), n.getY(vi), n.getZ(vi)).applyMatrix3(nm).normalize(); b.nor.push(nv.x, nv.y, nv.z); }
+            else b.nor.push(0, 1, 0);
+            if (flat) {
+              if (gc) b.col.push(gc.getX(vi), gc.getY(vi), gc.getZ(vi));
+              else b.col.push(col.r, col.g, col.b);
+            } else if (t) b.uv.push(t.getX(vi), t.getY(vi)); else b.uv.push(0, 0);
+          }
+        }
+      }
+      buckets.forEach((b) => {
+        const vc = b.pos.length / 3;
+        if (!vc) return;
+        const g = new THREE.BufferGeometry();
+        if (b.flat) {
+          const P = new Int16Array(vc * 3), N = new Int8Array(vc * 3), C = new Uint8Array(vc * 3);
+          for (let i = 0; i < vc * 3; i++) {
+            P[i] = Math.max(-32000, Math.min(32000, Math.round(b.pos[i] * 100)));
+            N[i] = Math.max(-127, Math.min(127, Math.round(b.nor[i] * 127)));
+            C[i] = Math.max(0, Math.min(255, Math.round(b.col[i] * 255)));
+          }
+          g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+          g.setAttribute('normal', new THREE.BufferAttribute(N, 3, true));
+          g.setAttribute('color', new THREE.BufferAttribute(C, 3, true));
+          const mesh = new THREE.Mesh(g, resFlatMat);
+          mesh.scale.set(0.01, 0.01, 0.01);
+          mesh.frustumCulled = false;
+          chunk.add(mesh);
+        } else {
+          const P = new Float32Array(b.pos), N = new Float32Array(b.nor), U = new Float32Array(b.uv);
+          g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+          g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+          if (b.mat.map) g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+          g.computeBoundingSphere();
+          const mesh = new THREE.Mesh(g, b.mat);
+          mesh.frustumCulled = false;
+          chunk.add(mesh);
+        }
+      });
+      for (let si = 0; si < sources.length; si++) sources[si].visible = false;
+    });
   }
 
   // ---- extra loot in smart spots across the whole map (spread out, clear of
