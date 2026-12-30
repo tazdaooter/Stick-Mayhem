@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-110" />
+<meta name="sm-build" content="20261225-111" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -16894,8 +16894,9 @@ function applyDrawDistance() {
   const dd = Math.max(80, Math.min(ddCap, state.drawDistance || 220));
   if (harborSky) harborSky.scale.setScalar(Math.max(60, dd + 30));
   if (state.activeMap === 'harbor' || state.activeMap === 'resurgence') {
-    scene.fog.near = Math.max(18, dd * 0.2);
-    scene.fog.far = dd;
+    const resMap = state.activeMap === 'resurgence';
+    scene.fog.near = Math.max(18, dd * (resMap ? 0.42 : 0.2));
+    scene.fog.far = dd * (resMap ? 1.7 : 1);
     // keep the far plane out past the storm wall so the ring can be seen
     let wantFar = dd + 60;
     if (state.stormActive) wantFar = Math.max(wantFar, (state.stormRadius || 0) + 140);
@@ -22663,7 +22664,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     state.brHeals = 0;
     loadoutState.activeSlot = 'melee';
     state.ammo = 0;
-    const resSp = (resInfo && resInfo.spawn) ? resInfo.spawn : [0, 560];
+    const resSp = (resInfo && resInfo.spawn) ? resInfo.spawn : [0, 300];
     const resSy = getSupportHeightAtPoint(resSp[0], resSp[1], 0.05);
     head.position.set(resSp[0], resSy + 1.65, resSp[1]);
     state.yaw = 0;
@@ -36101,10 +36102,10 @@ async function buildResurgenceMap(isOnline) {
       if (placedMain) {
         // the main building's own roof is an open top: crates / props on some
       }
-      if (rng() < 0.42) {
+      if (rng() < 0.82) {
         const secondKey = buildingKeys[Math.floor(rng() * 2) + 2]; // cafe / corner shop (smaller)
-        const sx = (rng() < 0.5 ? -1 : 1) * (34 + rng() * 10);
-        const sz = (rng() < 0.5 ? -1 : 1) * (26 + rng() * 12);
+        const sx = (ox >= 0 ? -1 : 1) * (30 + rng() * 12);
+        const sz = (oz >= 0 ? -1 : 1) * (24 + rng() * 10);
         if (Math.hypot(ox - sx, oz - sz) > 26) resPlace(md(secondKey), bx + sx, 0, bz + sz, Math.floor(rng() * 4) * Math.PI / 2, true);
       }
       // a street prop or a car by the kerb
@@ -36204,7 +36205,7 @@ async function buildResurgenceMap(isOnline) {
     }
     state.brAliveCount = placedBots;
   }
-  return { spawn: resFindClear(0, 560, 120, null) || [0, 560] };
+  return { spawn: resFindClear(0, 300, 100, null) || [0, 300] };
 }
 
 </script>
