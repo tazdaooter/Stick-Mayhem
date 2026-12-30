@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-139" />
+<meta name="sm-build" content="20261225-140" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35927,6 +35927,22 @@ function resGridColliders(parts, box, cuts, doors) {
   if (nx * nz > 12000) return [];
   const occ = new Uint8Array(nx * nz);
   const topH = new Float32Array(nx * nz);
+  // doorway cells stay open to the roof in the wall map (the door's lintel
+  // collider closes the wall above the door again), so a taller wall scan can
+  // never plug a doorway
+  const cutCell = new Uint8Array(nx * nz);
+  if (cuts) {
+    for (let ci = 0; ci < cuts.length; ci++) {
+      const c = cuts[ci];
+      const cx0 = Math.max(0, Math.floor((c.minX - minX) / CELL));
+      const cx1 = Math.min(nx - 1, Math.floor((c.maxX - minX) / CELL));
+      const cz0 = Math.max(0, Math.floor((c.minZ - minZ) / CELL));
+      const cz1 = Math.min(nz - 1, Math.floor((c.maxZ - minZ) / CELL));
+      for (let iz = cz0; iz <= cz1; iz++) {
+        for (let ix = cx0; ix <= cx1; ix++) cutCell[iz * nx + ix] = 1;
+      }
+    }
+  }
   const yLo = 0.4, yHi = 8.5;
   for (let pi = 0; pi < parts.length; pi++) {
     const p = parts[pi].geo.attributes.position.array;
@@ -35948,7 +35964,7 @@ function resGridColliders(parts, box, cuts, doors) {
       for (let iz = bz0; iz <= bz1; iz++) {
         for (let ix = bx0; ix <= bx1; ix++) {
           const id = iz * nx + ix;
-          if (occ[id]) continue;
+          if (occ[id] || cutCell[id]) continue;
           const cx0 = minX + ix * CELL, cz0 = minZ + iz * CELL;
           if (resTriRectHit(x0, z0, x1, z1, x2, z2, cx0, cz0, cx0 + CELL, cz0 + CELL)) {
             occ[id] = 1;
