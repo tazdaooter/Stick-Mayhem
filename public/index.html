@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-131" />
+<meta name="sm-build" content="20261225-132" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36583,10 +36583,13 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
         const yb = y0 + model.box.min.y * s;
         addBoxCollider(mxx - mnx, h, mxz - mnz, (mnx + mxx) / 2, yb + h / 2, (mnz + mxz) / 2);
       }
-      // the model's own floors and porch steps are walkable surfaces
+      // the model's own floors and porch steps are walkable surfaces (ground
+      // level only: higher ledges and awnings are not stepped onto on foot)
       if (model.floors && model.floors.length) {
         for (let ri = 0; ri < model.floors.length; ri++) {
           const f = model.floors[ri];
+          const heightAbove = (f.top - model.box.min.y) * s;
+          if (heightAbove > 1.6 || heightAbove < 0.03) continue;
           const fa = toWorld(f.minX, f.minZ), fb = toWorld(f.maxX, f.minZ);
           const fc = toWorld(f.maxX, f.maxZ), fd = toWorld(f.minX, f.maxZ);
           const fmnx = Math.min(fa[0], fb[0], fc[0], fd[0]), fmxx = Math.max(fa[0], fb[0], fc[0], fd[0]);
