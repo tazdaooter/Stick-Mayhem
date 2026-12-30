@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-143" />
+<meta name="sm-build" content="20261225-144" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -20574,7 +20574,7 @@ function getPlayerSnapshot() {
     weapon: state.unarmed
       ? ((state.throwHolding || state.throwAnimTimer > 0) ? 'tomahawk' : 'hands')
       : ((state.activeMode === 'role-play' && state.rpHands) ? 'hands'
-        : (state.usingKnife ? 'knife' : getEquippedWeaponSpec().id)),
+        : getEquippedWeaponSpec().id),
     shots: state.shotCount || 0,
     // the body's own action poses, so a reload or a throw reads from outside
     reload: state.isReloading
