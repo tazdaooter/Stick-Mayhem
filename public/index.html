@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-151" />
+<meta name="sm-build" content="20261225-152" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37632,6 +37632,58 @@ async function buildResurgenceMap(isOnline) {
     }
   }
   resChunkNow = null;
+
+  // ---- parked cars along the kerbs: every street gets a few abandoned cars
+  // in its outer lane (never in the middle of the road, never in a crossing),
+  // giving the avenues cover and life
+  {
+    const cr = resRng(0xca75b0);
+    const carKeys = ['city/low-poly-taxi-cab.glb', 'city/low-poly-taxi-cab.glb', 'city/low-poly-city-bus.glb', 'city/ladder-fire-truck.glb'];
+    const distLine = (v) => { const m = (((v + 750) % 150) + 150) % 150; return Math.min(m, 150 - m); };
+    const placed = [];
+    const parkCar = (line, along, vertical) => {
+      const model = md(carKeys[Math.floor(cr() * carKeys.length)]);
+      if (!model) return;
+      const s = RES_STUD;
+      const ry = vertical ? (cr() < 0.5 ? 0 : Math.PI) : (cr() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+      const ext = resExtent(model, s, ry);
+      const width = ext.maxX - ext.minX, length = ext.maxZ - ext.minZ;
+      if (width > 7.4 || length > 13) return;
+      const lane = 6 - width * 0.5 - 0.3;
+      if (lane < 2.4) return;
+      const side = cr() < 0.5 ? 1 : -1;
+      const off = side * lane;
+      const x = vertical ? line + off : along;
+      const z = vertical ? along : line + off;
+      if (Math.abs(x) > RESURGENCE_HALF - 20 || Math.abs(z) > RESURGENCE_HALF - 20) return;
+      for (let i = 0; i < placed.length; i++) {
+        if (Math.hypot(placed[i][0] - x, placed[i][1] - z) < 12) return;
+      }
+      if (blocksPointAt(x, z, 0.25, 1.5, Math.max(width, length) * 0.35)) return;
+      placed.push([x, z]);
+      resPlace(model, x, -model.box.min.y * s, z, ry, true, s);
+    };
+    for (let gi = 0; gi < 11; gi++) {
+      const line = GRID0 + gi * GRID_STEP;
+      for (let k = 0; k < 10; k++) {
+        const a0 = GRID0 + k * GRID_STEP, a1 = a0 + GRID_STEP;
+        // vertical street (cars on it run along z)
+        if (cr() < 0.42) {
+          for (let tries = 0; tries < 4; tries++) {
+            const along = a0 + 18 + cr() * (GRID_STEP - 36);
+            if (distLine(along) > 16) { const before = placed.length; parkCar(line, along, true); if (placed.length > before) break; }
+          }
+        }
+        // horizontal street (cars on it run along x)
+        if (cr() < 0.42) {
+          for (let tries = 0; tries < 4; tries++) {
+            const along = a0 + 18 + cr() * (GRID_STEP - 36);
+            if (distLine(along) > 16) { const before = placed.length; parkCar(line, along, false); if (placed.length > before) break; }
+          }
+        }
+      }
+    }
+  }
 
   // ---- the sci-fi outpost: a landed station district on the four reserved
   // blocks — landing pad, habitat row, command post and vehicle bay — with
