@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-138" />
+<meta name="sm-build" content="20261225-139" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35927,7 +35927,7 @@ function resGridColliders(parts, box, cuts, doors) {
   if (nx * nz > 12000) return [];
   const occ = new Uint8Array(nx * nz);
   const topH = new Float32Array(nx * nz);
-  const yLo = 0.4, yHi = 4.4;
+  const yLo = 0.4, yHi = 8.5;
   for (let pi = 0; pi < parts.length; pi++) {
     const p = parts[pi].geo.attributes.position.array;
     for (let i = 0; i + 8 < p.length; i += 9) {
