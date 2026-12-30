@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-125" />
+<meta name="sm-build" content="20261225-126" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36327,8 +36327,9 @@ function resDressRooms(model, x, z, y0, ry, s) {
       doorPts.push(W((dc.minX + dc.maxX) / 2, (dc.minZ + dc.maxZ) / 2));
     }
   }
-  for (let ri = 0; ri < Math.min(2, model.rooms.length); ri++) {
+  for (let ri = 0; ri < Math.min(3, model.rooms.length); ri++) {
     const room = model.rooms[ri];
+    if (!room.spots || room.spots.length < 3) continue;
     const c0 = W(room.minX, room.minZ), c1 = W(room.maxX, room.minZ), c2 = W(room.maxX, room.maxZ), c3 = W(room.minX, room.maxZ);
     const rx0 = Math.min(c0[0], c1[0], c2[0], c3[0]), rx1 = Math.max(c0[0], c1[0], c2[0], c3[0]);
     const rz0 = Math.min(c0[1], c1[1], c2[1], c3[1]), rz1 = Math.max(c0[1], c1[1], c2[1], c3[1]);
