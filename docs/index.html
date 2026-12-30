@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-141" />
+<meta name="sm-build" content="20261225-142" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36960,6 +36960,21 @@ async function buildResurgenceMap(isOnline) {
       mapWorldGroup.add(pad);
     }
   }
+  // grass across the land outside the city grid, so the map doesn't stop at bare grey
+  {
+    const arr = { pos: [], nor: [], col: [] };
+    const gy = 0.04;
+    resTintBox(arr, RESURGENCE_SIZE, 0.05, 140, 0, gy, -830, 0x466b36);
+    resTintBox(arr, RESURGENCE_SIZE, 0.05, 140, 0, gy, 830, 0x466b36);
+    resTintBox(arr, 140, 0.05, 1520, -830, gy, 0, 0x466b36);
+    resTintBox(arr, 140, 0.05, 1520, 830, gy, 0, 0x466b36);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(arr.col, 3));
+    g.computeBoundingSphere();
+    mapWorldGroup.add(new THREE.Mesh(g, resFlatMat));
+  }
   // dashed centre lines down every street, all in one mesh
   {
     const pos = [];
@@ -37103,6 +37118,48 @@ async function buildResurgenceMap(isOnline) {
     }
   }
 
+  // grass: one merged vertex-coloured mesh per block for its lawns, dirt paths
+  // and grass tufts, in the city's flat low-poly palette
+  function makeGrass() {
+    const arr = { pos: [], nor: [], col: [] };
+    const tmpC = new THREE.Color();
+    const quad = (p, n, hex) => {
+      tmpC.set(hex);
+      const order = [p[0], p[1], p[2], p[0], p[2], p[3]];
+      for (let k = 0; k < 6; k++) {
+        const q = order[k];
+        arr.pos.push(q[0], q[1], q[2]);
+        arr.nor.push(n[0], n[1], n[2]);
+        arr.col.push(tmpC.r, tmpC.g, tmpC.b);
+      }
+    };
+    return {
+      lawn(x0, z0, x1, z1, hex) { resTintBox(arr, x1 - x0, 0.04, z1 - z0, (x0 + x1) / 2, 0.045, (z0 + z1) / 2, hex || 0x4f7a3c); },
+      dirt(x0, z0, x1, z1, hex) { resTintBox(arr, x1 - x0, 0.03, z1 - z0, (x0 + x1) / 2, 0.072, (z0 + z1) / 2, hex || 0xb29a74); },
+      tufts(x0, z0, x1, z1, count, rng, avoid) {
+        for (let i = 0; i < count; i++) {
+          const x = x0 + rng() * (x1 - x0), z = z0 + rng() * (z1 - z0);
+          if (avoid && avoid(x, z)) continue;
+          if (blocksPointAt(x, z, 0.15, 0.8, 0.2)) continue;
+          const h = 0.28 + rng() * 0.26, w = 0.24 + rng() * 0.16;
+          const hex = rng() < 0.5 ? 0x3c6a30 : 0x5c8f48;
+          quad([[x - w / 2, 0.06, z], [x + w / 2, 0.06, z], [x + w / 2, 0.06 + h, z], [x - w / 2, 0.06 + h, z]], [0, 0, 1], hex);
+          quad([[x, 0.06, z - w / 2], [x, 0.06, z + w / 2], [x, 0.06 + h, z + w / 2], [x, 0.06 + h, z - w / 2]], [1, 0, 0], hex);
+        }
+      },
+      flush(bx, bz) {
+        if (!arr.pos.length) return;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nor, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(arr.col, 3));
+        g.computeBoundingBox();
+        g.computeBoundingSphere();
+        resChunkFor(bx, bz).add(new THREE.Mesh(g, resFlatMat));
+      }
+    };
+  }
+
   for (let ix = 0; ix < 10; ix++) {
     for (let iz = 0; iz < 10; iz++) {
       const key = ix + ',' + iz;
@@ -37114,6 +37171,13 @@ async function buildResurgenceMap(isOnline) {
         // a street prop outside the door, and a corner shop across the yard
         if (rng() < 0.7) resPlace(md(lightProps[Math.floor(rng() * lightProps.length)]), bx + e[0] * 0.5 + 6, 0, bz - 52 - e[1] * 0.5 - 5, rng() * 6.28, true);
         resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, 1, 1, RES_STUD, true);
+        {
+          const gr = makeGrass();
+          gr.lawn(bx - 58, bz - 34, bx + 58, bz + 58, 0x4f7a3c);
+          gr.dirt(bx - 2.0, bz - 44, bx + 2.0, bz + 10, 0xb29a74);
+          gr.tufts(bx - 56, bz - 32, bx + 56, bz + 56, 26, rng, (x, z) => Math.abs(x - bx) < 2.8);
+          gr.flush(bx, bz);
+        }
         continue;
       }
       if (panelBlocks[key]) {
@@ -37124,6 +37188,14 @@ async function buildResurgenceMap(isOnline) {
         resPlace(md('city/city-dumpster.glb'), bx - 52, 0, bz - 40, 0.4, true);
         resPlace(md('city/low-poly-park-props.glb'), bx + 20, 0, bz - 26, rng() * 6.28, true);
         resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD);
+        {
+          const gr = makeGrass();
+          gr.lawn(bx - 62, bz - 38, bx + 62, bz + 60, 0x4c763b);
+          gr.lawn(bx - 8, bz - 65, bx + 8, bz - 40, 0x56843f);
+          gr.dirt(bx - 2.0, bz - 36, bx + 2.0, bz + 20, 0xb29a74);
+          gr.tufts(bx - 60, bz - 36, bx + 60, bz + 58, 36, rng, (x, z) => Math.abs(x - bx) < 2.8);
+          gr.flush(bx, bz);
+        }
         continue;
       }
       if (parkBlocks[key]) {
@@ -37133,6 +37205,16 @@ async function buildResurgenceMap(isOnline) {
         resPlace(md('city/low-poly-park-props.glb'), bx - 28, 0, bz + 26, rng() * 6.28, true);
         spawnLootCase(bx + 18, bz - 30, 0.12);
         spawnLootCase(bx - 20, bz + 6, 0.12);
+        {
+          const gr = makeGrass();
+          gr.lawn(bx - 67, bz - 67, bx + 67, bz + 67, 0x4f7c3c);
+          gr.lawn(bx - 44, bz - 40, bx - 14, bz - 14, 0x5a8a45);
+          gr.lawn(bx + 16, bz + 22, bx + 52, bz + 54, 0x477238);
+          gr.dirt(bx - 2.2, bz - 67, bx + 2.2, bz + 67, 0xb29a74);
+          gr.dirt(bx - 67, bz - 2.2, bx + 67, bz + 2.2, 0xb29a74);
+          gr.tufts(bx - 64, bz - 64, bx + 64, bz + 64, 70, rng, (x, z) => (Math.abs(x - bx) < 3.4 || Math.abs(z - bz) < 3.4));
+          gr.flush(bx, bz);
+        }
         continue;
       }
       if (key === '5,6') {
@@ -37142,6 +37224,12 @@ async function buildResurgenceMap(isOnline) {
         resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, -1, -1, RES_STUD, false);
         resPlace(md('city/low-poly-taxi-cab.glb'), bx - 26, 0, bz + 6, 0.2, true);
         spawnLootCase(bx - 8, bz + 22, 0.12);
+        if (!blocksPointAt(bx + 8, bz + 24, 0.2, 1.9, 0.5)) {
+          const gr = makeGrass();
+          gr.lawn(bx - 8, bz + 14, bx + 26, bz + 38, 0x548042);
+          gr.tufts(bx - 6, bz + 16, bx + 24, bz + 36, 12, rng);
+          gr.flush(bx, bz);
+        }
         continue;
       }
       if (openLotBlocks[key]) {
@@ -37153,6 +37241,14 @@ async function buildResurgenceMap(isOnline) {
         }
         resPlace(md('city/scaffolding-kit.glb'), bx + 28, 0, bz + 28, Math.floor(rng() * 4) * Math.PI / 2, true);
         spawnLootCase(bx + 4, bz - 10, 0.12);
+        {
+          const gr = makeGrass();
+          gr.lawn(bx - 66, bz - 66, bx - 14, bz - 46, 0x4f7a3c);
+          gr.lawn(bx + 16, bz + 44, bx + 64, bz + 64, 0x477238);
+          gr.tufts(bx - 64, bz - 64, bx - 16, bz - 48, 12, rng);
+          gr.tufts(bx + 18, bz + 46, bx + 62, bz + 62, 10, rng);
+          gr.flush(bx, bz);
+        }
         continue;
       }
       if (marketBlocks[key]) {
@@ -37175,6 +37271,18 @@ async function buildResurgenceMap(isOnline) {
         spawnLootCase(bx - 14, bz + 6, 0.12);
         spawnLootCase(bx + 20, bz + 14, 0.12);
         spawnLootCase(bx + 4, bz - 26, 0.12);
+        {
+          const gr = makeGrass();
+          for (const sgn of [-1, 1]) {
+            for (const sgn2 of [-1, 1]) {
+              const cx2 = bx + sgn * 56, cz2 = bz + sgn2 * 56;
+              if (blocksPointAt(cx2, cz2, 0.2, 1.9, 0.6)) continue;
+              gr.lawn(cx2 - 6, cz2 - 6, cx2 + 6, cz2 + 6, 0x4f7a3c);
+              gr.tufts(cx2 - 5, cz2 - 5, cx2 + 5, cz2 + 5, 6, rng);
+            }
+          }
+          gr.flush(bx, bz);
+        }
         continue;
       }
       if (terraceBlocks[key]) {
@@ -37190,6 +37298,14 @@ async function buildResurgenceMap(isOnline) {
         resPlace(md('city/city-dumpster.glb'), bx - 18, 0, bz + 44, 0.4, true);
         resPlace(md('city/low-poly-park-props.glb'), bx + 18, 0, bz + 30, 1.2, true);
         spawnLootCase(bx, bz + 28, 0.12);
+        {
+          const gr = makeGrass();
+          gr.lawn(bx - 64, bz - 60, bx + 64, bz + 40, 0x4a7539);
+          gr.lawn(bx - 30, bz - 24, bx + 30, bz + 10, 0x56843f);
+          gr.dirt(bx - 2.0, bz - 50, bx + 2.0, bz + 20, 0xb29a74);
+          gr.tufts(bx - 62, bz - 58, bx + 62, bz + 38, 46, rng, (x, z) => Math.abs(x - bx) < 2.8);
+          gr.flush(bx, bz);
+        }
         continue;
       }
       if (siteBlocks[key]) {
@@ -37201,6 +37317,13 @@ async function buildResurgenceMap(isOnline) {
         resPlace(md('city/low-poly-taxi-cab.glb'), bx + 36, 0, bz - 26, 1.2, true);
         spawnLootCase(bx + 10, bz - 8, 0.12);
         spawnLootCase(bx - 12, bz + 34, 0.12);
+        {
+          const gr = makeGrass();
+          gr.dirt(bx - 30, bz - 6, bx + 30, bz + 34, 0x8d6f4d);
+          gr.lawn(bx - 66, bz - 66, bx - 40, bz - 40, 0x4f7a3c);
+          gr.tufts(bx - 66, bz - 66, bx + 66, bz + 62, 16, rng, (x, z) => x > bx - 32 && x < bx + 32 && z > bz - 8 && z < bz + 36);
+          gr.flush(bx, bz);
+        }
         continue;
       }
       // ordinary block: three buildings standing flush on the street corners,
@@ -37220,6 +37343,13 @@ async function buildResurgenceMap(isOnline) {
       if (rng() < 0.55) {
         const thirdKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
         resStreetPlace(md(thirdKey), bx, bz, corners[2][0], corners[2][1], RES_STUD * 0.95, rng() < 0.5);
+      }
+      // a grass back yard in the middle of the block, between the buildings
+      if (!blocksPointAt(bx, bz, 0.2, 1.9, 0.6)) {
+        const gr = makeGrass();
+        gr.lawn(bx - 14, bz - 14, bx + 14, bz + 14, 0x4f7a3c);
+        gr.tufts(bx - 13, bz - 13, bx + 13, bz + 13, 12, rng);
+        gr.flush(bx, bz);
       }
       if (rng() < 0.45) {
         const onX = rng() < 0.5, edge = rng() < 0.5 ? -1 : 1;
