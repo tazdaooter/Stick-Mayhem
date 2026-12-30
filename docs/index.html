@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-129" />
+<meta name="sm-build" content="20261225-130" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35814,8 +35814,9 @@ function resTriRectHit(x0, z0, x1, z1, x2, z2, rx0, rz0, rx1, rz1) {
 }
 
 // shared material for every flat-coloured kit piece: all of a model's plain
-// colour materials collapse into one vertex-coloured mesh (one draw call)
-const resFlatMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+// colour materials collapse into one vertex-coloured mesh (one draw call).
+// Double-sided so the kit walls and roofs still show from inside a building.
+const resFlatMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 function resMergeMeshes(meshList, cuts) {
   const byMat = new Map();
   const v = new THREE.Vector3();
