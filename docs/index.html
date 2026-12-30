@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-113" />
+<meta name="sm-build" content="20261225-114" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35750,32 +35750,127 @@ async function resZipBytes(name) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+// ---- baking kit models ----------------------------------------------------
 // One GLB baked to a few meshes (one per material), positions straight in the
 // kit's own studs; instances share that geometry and only differ by transform.
-function resBake(gltfScene) {
-  gltfScene.updateMatrixWorld(true);
+// For buildings with a door assembly the door is kept as its own little mesh
+// (it swings open on its hinge), the wall behind it is cut through so there is
+// a real doorway, and the walls are turned into walk-around colliders so the
+// player can step inside instead of bumping into one solid box.
+const RES_DOOR_ROOT = /^(Door|GarageDoor_\d+)$/i;
+
+function resSplitPoly(poly, pl) {
+  const inside = [], outside = [];
+  const d = (p) => pl.sign * (p[pl.axis] - pl.val);
+  for (let i = 0; i < poly.length; i++) {
+    const A = poly[i], B = poly[(i + 1) % poly.length];
+    const da = d(A), db = d(B);
+    if (da >= 0) inside.push(A); else outside.push(A);
+    if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+      const t = da / (da - db);
+      const P = new Array(A.length);
+      for (let k = 0; k < A.length; k++) P[k] = A[k] + (B[k] - A[k]) * t;
+      inside.push(P); outside.push(P);
+    }
+  }
+  return { inside: inside.length >= 3 ? inside : null, outside: outside.length >= 3 ? outside : null };
+}
+
+function resClipPolyOutsideBox(poly, box) {
+  const planes = [
+    { axis: 0, sign: 1, val: box.minX }, { axis: 0, sign: -1, val: box.maxX },
+    { axis: 1, sign: 1, val: box.minY }, { axis: 1, sign: -1, val: box.maxY },
+    { axis: 2, sign: 1, val: box.minZ }, { axis: 2, sign: -1, val: box.maxZ }
+  ];
+  let remaining = poly;
+  const out = [];
+  for (let i = 0; i < planes.length && remaining; i++) {
+    const parts = resSplitPoly(remaining, planes[i]);
+    if (parts.outside) out.push(parts.outside);
+    remaining = parts.inside;
+  }
+  return out;
+}
+
+function resTriRectHit(x0, z0, x1, z1, x2, z2, rx0, rz0, rx1, rz1) {
+  const tx = [x0, x1, x2], tz = [z0, z1, z2];
+  const qx = [rx0, rx1, rx1, rx0], qz = [rz0, rz0, rz1, rz1];
+  const axes = [[1, 0], [0, 1], [-(z1 - z0), x1 - x0], [-(z2 - z1), x2 - x1], [-(z0 - z2), x0 - x2]];
+  for (let a = 0; a < axes.length; a++) {
+    const ax = axes[a][0], az = axes[a][1];
+    if (ax === 0 && az === 0) continue;
+    let tmin = Infinity, tmax = -Infinity, rmin = Infinity, rmax = -Infinity;
+    for (let i = 0; i < 3; i++) { const p = tx[i] * ax + tz[i] * az; if (p < tmin) tmin = p; if (p > tmax) tmax = p; }
+    for (let i = 0; i < 4; i++) { const p = qx[i] * ax + qz[i] * az; if (p < rmin) rmin = p; if (p > rmax) rmax = p; }
+    if (tmax < rmin || rmax < tmin) return false;
+  }
+  return true;
+}
+
+function resMergeMeshes(meshList, cuts) {
   const byMat = new Map();
   const v = new THREE.Vector3();
-  gltfScene.traverse((o) => {
-    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+  const box = new THREE.Box3();
+  const pushTri = (arr, a, b, c) => {
+    const tri = [a, b, c];
+    for (let k = 0; k < 3; k++) {
+      const q = tri[k];
+      arr.pos.push(q[0], q[1], q[2]);
+      arr.nor.push(q[3], q[4], q[5]);
+      arr.uv.push(q[6], q[7]);
+    }
+  };
+  for (let mi = 0; mi < meshList.length; mi++) {
+    const o = meshList[mi];
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) continue;
     const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
     const mat = o.material || new THREE.MeshLambertMaterial({ color: 0x999999 });
     let arr = byMat.get(mat);
     if (!arr) { arr = { pos: [], nor: [], uv: [] }; byMat.set(mat, arr); }
     const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
     const p = geo.attributes.position, n = geo.attributes.normal, t = geo.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
-      arr.pos.push(v.x, v.y, v.z);
-      if (n) { v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); arr.nor.push(v.x, v.y, v.z); }
-      else arr.nor.push(0, 1, 0);
-      if (t) arr.uv.push(t.getX(i), t.getY(i)); else arr.uv.push(0, 0);
+    for (let i = 0; i + 2 < p.count; i += 3) {
+      const tv = [];
+      let tminX = Infinity, tmaxX = -Infinity, tminY = Infinity, tmaxY = -Infinity, tminZ = Infinity, tmaxZ = -Infinity;
+      for (let k = 0; k < 3; k++) {
+        v.fromBufferAttribute(p, i + k).applyMatrix4(o.matrixWorld);
+        const q = [v.x, v.y, v.z, 0, 1, 0, 0, 0];
+        if (n) { v.fromBufferAttribute(n, i + k).applyMatrix3(nm).normalize(); q[3] = v.x; q[4] = v.y; q[5] = v.z; }
+        if (t) { q[6] = t.getX(i + k); q[7] = t.getY(i + k); }
+        tv.push(q);
+        if (q[0] < tminX) tminX = q[0]; if (q[0] > tmaxX) tmaxX = q[0];
+        if (q[1] < tminY) tminY = q[1]; if (q[1] > tmaxY) tmaxY = q[1];
+        if (q[2] < tminZ) tminZ = q[2]; if (q[2] > tmaxZ) tmaxZ = q[2];
+      }
+      let polys = null;
+      if (cuts && cuts.length) {
+        for (let ci = 0; ci < cuts.length; ci++) {
+          const c = cuts[ci];
+          if (tmaxX < c.minX || tminX > c.maxX || tmaxY < c.minY || tminY > c.maxY || tmaxZ < c.minZ || tminZ > c.maxZ) continue;
+          const cur = polys || [tv];
+          const next = [];
+          for (let pi = 0; pi < cur.length; pi++) {
+            const pieces = resClipPolyOutsideBox(cur[pi], c);
+            for (let k = 0; k < pieces.length; k++) next.push(pieces[k]);
+          }
+          polys = next;
+          if (!polys.length) break;
+        }
+      }
+      if (polys) {
+        for (let pi = 0; pi < polys.length; pi++) {
+          const poly = polys[pi];
+          for (let k = 1; k + 1 < poly.length; k++) pushTri(arr, poly[0], poly[k], poly[k + 1]);
+        }
+      } else {
+        pushTri(arr, tv[0], tv[1], tv[2]);
+      }
     }
     if (geo !== o.geometry) geo.dispose();
-  });
+  }
   const parts = [];
-  const box = new THREE.Box3();
   byMat.forEach((arr, mat) => {
+    if (!arr.pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nor, 3));
@@ -35785,11 +35880,171 @@ function resBake(gltfScene) {
     if (mat.isMeshStandardMaterial) { mat.metalness = 0; mat.roughness = 0.92; }
     parts.push({ geo: g, mat: mat });
   });
-  // the source scenes are merged now: let their buffers go before the next model
-  gltfScene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
   return { parts: parts, box: box };
 }
 
+// walls at walking height become collider boxes, merged into as few as possible;
+// floor/roof faces are ignored and the door openings are left clear
+function resGridColliders(parts, box, cuts) {
+  const CELL = 1.2;
+  const minX = box.min.x, minZ = box.min.z;
+  const nx = Math.max(1, Math.ceil((box.max.x - minX) / CELL));
+  const nz = Math.max(1, Math.ceil((box.max.z - minZ) / CELL));
+  if (nx * nz > 12000) return [];
+  const occ = new Uint8Array(nx * nz);
+  const yLo = 0.5, yHi = 6.0;
+  for (let pi = 0; pi < parts.length; pi++) {
+    const p = parts[pi].geo.attributes.position.array;
+    for (let i = 0; i + 8 < p.length; i += 9) {
+      const x0 = p[i], y0 = p[i + 1], z0 = p[i + 2];
+      const x1 = p[i + 3], y1 = p[i + 4], z1 = p[i + 5];
+      const x2 = p[i + 6], y2 = p[i + 7], z2 = p[i + 8];
+      const ty0 = Math.min(y0, y1, y2), ty1 = Math.max(y0, y1, y2);
+      if (ty1 < yLo || ty0 > yHi) continue;
+      const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0, wx = x2 - x0, wy = y2 - y0, wz = z2 - z0;
+      const cnx = uy * wz - uz * wy, cny = uz * wx - ux * wz, cnz = ux * wy - uy * wx;
+      const nl = Math.hypot(cnx, cny, cnz);
+      if (nl < 1e-9) continue;
+      if (Math.abs(cny) / nl > 0.8) continue;
+      const bx0 = Math.max(0, Math.floor((Math.min(x0, x1, x2) - minX) / CELL));
+      const bx1 = Math.min(nx - 1, Math.floor((Math.max(x0, x1, x2) - minX) / CELL));
+      const bz0 = Math.max(0, Math.floor((Math.min(z0, z1, z2) - minZ) / CELL));
+      const bz1 = Math.min(nz - 1, Math.floor((Math.max(z0, z1, z2) - minZ) / CELL));
+      for (let iz = bz0; iz <= bz1; iz++) {
+        for (let ix = bx0; ix <= bx1; ix++) {
+          const id = iz * nx + ix;
+          if (occ[id]) continue;
+          const cx0 = minX + ix * CELL, cz0 = minZ + iz * CELL;
+          if (resTriRectHit(x0, z0, x1, z1, x2, z2, cx0, cz0, cx0 + CELL, cz0 + CELL)) occ[id] = 1;
+        }
+      }
+    }
+  }
+  if (cuts) {
+    for (let ci = 0; ci < cuts.length; ci++) {
+      const c = cuts[ci];
+      const ix0 = Math.max(0, Math.floor((c.minX - minX) / CELL));
+      const ix1 = Math.min(nx - 1, Math.floor((c.maxX - minX) / CELL));
+      const iz0 = Math.max(0, Math.floor((c.minZ - minZ) / CELL));
+      const iz1 = Math.min(nz - 1, Math.floor((c.maxZ - minZ) / CELL));
+      for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) occ[iz * nx + ix] = 0;
+    }
+  }
+  const rects = [];
+  const active = new Map();
+  for (let iz = 0; iz < nz; iz++) {
+    const seen = new Set();
+    let ix = 0;
+    while (ix < nx) {
+      if (!occ[iz * nx + ix]) { ix++; continue; }
+      let ix1 = ix;
+      while (ix1 + 1 < nx && occ[iz * nx + ix1 + 1]) ix1++;
+      const key = ix + ',' + ix1;
+      seen.add(key);
+      const cur = active.get(key);
+      if (cur) cur.z1 = iz;
+      else { const r = { x0: ix, x1: ix1, z0: iz, z1: iz }; active.set(key, r); rects.push(r); }
+      ix = ix1 + 1;
+    }
+    for (const key of Array.from(active.keys())) if (!seen.has(key)) active.delete(key);
+  }
+  return rects.map((r) => ({
+    minX: minX + r.x0 * CELL, maxX: minX + (r.x1 + 1) * CELL,
+    minZ: minZ + r.z0 * CELL, maxZ: minZ + (r.z1 + 1) * CELL
+  }));
+}
+
+function resBake(gltfScene, allowDoors) {
+  gltfScene.updateMatrixWorld(true);
+  const allMeshes = [];
+  gltfScene.traverse((o) => {
+    if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) allMeshes.push(o);
+  });
+  let doors = [];
+  let cuts = [];
+  const leafSet = new Set();
+  try {
+    if (allowDoors) {
+      const roots = [];
+      gltfScene.traverse((o) => { if (o.name && RES_DOOR_ROOT.test(o.name)) roots.push(o); });
+      const isUnder = (o, r) => { let p = o.parent; while (p) { if (p === r) return true; p = p.parent; } return false; };
+      const topRoots = roots.filter((r) => !roots.some((other) => other !== r && isUnder(r, other)));
+      for (let ri = 0; ri < topRoots.length; ri++) {
+        const root = topRoots[ri];
+        const meshes = [];
+        root.traverse((o) => {
+          if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) { meshes.push(o); leafSet.add(o); }
+        });
+        if (!meshes.length) continue;
+        const b = new THREE.Box3();
+        for (let i = 0; i < meshes.length; i++) b.union(new THREE.Box3().setFromObject(meshes[i]));
+        if (b.isEmpty()) continue;
+        const s = new THREE.Vector3(); b.getSize(s);
+        const c = new THREE.Vector3(); b.getCenter(c);
+        // hinge on the side away from the handle, free end toward it
+        const handleC = new THREE.Vector3();
+        let hasHandle = false;
+        for (let i = 0; i < meshes.length; i++) {
+          let p = meshes[i];
+          let isH = false;
+          while (p && p !== root.parent) { if (/handle/i.test(p.name || '')) { isH = true; break; } p = p.parent; }
+          if (isH) { new THREE.Box3().setFromObject(meshes[i]).getCenter(handleC); hasHandle = true; break; }
+        }
+        const alongX = s.x >= s.z;
+        const hingeX = alongX ? (hasHandle && handleC.x >= c.x ? b.min.x : (hasHandle ? b.max.x : b.min.x)) : c.x;
+        const hingeZ = alongX ? c.z : (hasHandle && handleC.z >= c.z ? b.min.z : (hasHandle ? b.max.z : b.min.z));
+        const dir = alongX ? (hingeX === b.min.x ? 1 : -1) : (hingeZ === b.min.z ? 1 : -1);
+        const halfW = (alongX ? s.x : s.z) * 0.44;
+        const depthHalf = (alongX ? s.z : s.x) / 2 + 1.6;
+        const cut = alongX
+          ? { minX: c.x - halfW, maxX: c.x + halfW, minY: -1, maxY: b.max.y * 0.96, minZ: c.z - depthHalf, maxZ: c.z + depthHalf }
+          : { minX: c.x - depthHalf, maxX: c.x + depthHalf, minY: -1, maxY: b.max.y * 0.96, minZ: c.z - halfW, maxZ: c.z + halfW };
+        const leafBaked = resMergeMeshes(meshes, null);
+        doors.push({ parts: leafBaked.parts, box: leafBaked.box, cut: cut, axis: alongX ? 'x' : 'z', dir: dir, hinge: [hingeX, hingeZ] });
+        cuts.push(cut);
+      }
+      // a back face panel sitting beside a door belongs to that door
+      gltfScene.traverse((o) => {
+        if (!o.isMesh || !/^Door_Back$/i.test(o.name || '')) return;
+        let best = null, bestD = 9;
+        const hc = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+        for (let i = 0; i < doors.length; i++) {
+          const dc = new THREE.Vector3(); doors[i].box.getCenter(dc);
+          const dd = Math.hypot(dc.x - hc.x, dc.z - hc.z);
+          if (dd < bestD) { bestD = dd; best = i; }
+        }
+        if (best === null || bestD > 6) return;
+        leafSet.add(o);
+        const extra = resMergeMeshes([o], null);
+        const d = doors[best];
+        const merged = d.parts.concat(extra.parts);
+        d.parts = merged;
+        d.box.union(extra.box);
+      });
+    }
+  } catch (err) {
+    doors = []; cuts = []; leafSet.clear();
+  }
+  const staticMeshes = allMeshes.filter((m) => !leafSet.has(m));
+  const baked = resMergeMeshes(staticMeshes, cuts.length ? cuts : null);
+  let collideRects = null;
+  try {
+    if (allowDoors) {
+      const rects = resGridColliders(baked.parts, baked.box, cuts);
+      if (rects.length) collideRects = rects;
+    }
+  } catch (err) {
+    collideRects = null;
+  }
+  // the source scenes are merged now: let their buffers go before the next model
+  gltfScene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+  return { parts: baked.parts, box: baked.box, doors: doors, collideRects: collideRects };
+}
+
+const RES_ENTERABLE = {
+  'city/brick-city-apartment.glb': 1, 'city/low-poly-corner-shop.glb': 1,
+  'city/low-poly-city-cafe.glb': 1, 'city/brick-fire-station.glb': 1
+};
 async function resLoadModel(name, fromZip) {
   if (resModelCache[name] !== undefined) return resModelCache[name];
   try {
@@ -35803,7 +36058,7 @@ async function resLoadModel(name, fromZip) {
     }
     if (!ab) throw new Error('missing ' + name);
     const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
-    const baked = resBake(gltf.scene);
+    const baked = resBake(gltf.scene, !!RES_ENTERABLE[name]);
     resModelCache[name] = baked;
     return baked;
   } catch (err) {
@@ -35841,19 +36096,66 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
   const g = new THREE.Group();
   for (let i = 0; i < model.parts.length; i++) g.add(new THREE.Mesh(model.parts[i].geo, model.parts[i].mat));
   const s = scale || RES_STUD;
+  const ry = rotY || 0;
+  const y0 = y || 0;
   g.scale.setScalar(s);
-  g.position.set(x, y || 0, z);
-  g.rotation.y = rotY || 0;
+  g.position.set(x, y0, z);
+  g.rotation.y = ry;
   if (resChunkNow) resChunkNow.add(g); else mapWorldGroup.add(g);
+  const cs = Math.cos(ry), sn = Math.sin(ry);
+  const toWorld = (lx, lz) => [x + (lx * cs + lz * sn) * s, z + (-lx * sn + lz * cs) * s];
+  // the building's doors stand open, hinged where the kit hinges them, so the
+  // doorway cut in the wall reads as a way in
+  if (model.doors && model.doors.length) {
+    const mcx = (model.box.min.x + model.box.max.x) / 2;
+    const mcz = (model.box.min.z + model.box.max.z) / 2;
+    for (let di = 0; di < model.doors.length; di++) {
+      const d = model.doors[di];
+      if (!d.parts || !d.parts.length) continue;
+      const piv = new THREE.Group();
+      piv.scale.setScalar(s);
+      const hw = toWorld(d.hinge[0], d.hinge[1]);
+      piv.position.set(hw[0], y0, hw[1]);
+      for (let i = 0; i < d.parts.length; i++) {
+        const m = new THREE.Mesh(d.parts[i].geo, d.parts[i].mat);
+        m.position.set(-d.hinge[0], 0, -d.hinge[1]);
+        piv.add(m);
+      }
+      const cut = d.cut;
+      const outX = cut.minX + cut.maxX > 2 * mcx ? 1 : -1;
+      const outZ = cut.minZ + cut.maxZ > 2 * mcz ? 1 : -1;
+      const fx = d.axis === 'x' ? d.dir : 0, fz = d.axis === 'x' ? 0 : d.dir;
+      const ox = d.axis === 'x' ? 0 : outX, oz = d.axis === 'x' ? outZ : 0;
+      const dotAt = (a) => (fx * Math.cos(a) + fz * Math.sin(a)) * ox + (-fx * Math.sin(a) + fz * Math.cos(a)) * oz;
+      let swing = 1.95;
+      if (dotAt(-swing) > dotAt(swing)) swing = -swing;
+      piv.rotation.y = ry + swing;
+      if (resChunkNow) resChunkNow.add(piv); else mapWorldGroup.add(piv);
+    }
+  }
   if (collide !== false) {
-    const size = new THREE.Vector3();
-    model.box.getSize(size);
-    const c = Math.abs(Math.cos(rotY || 0)), sn = Math.abs(Math.sin(rotY || 0));
-    const w = (size.x * c + size.z * sn) * s;
-    const d = (size.x * sn + size.z * c) * s;
-    const h = Math.max(0.6, size.y * s);
-    const y0 = (y || 0) + Math.min(0, model.box.min.y * s);
-    addBoxCollider(w * 0.92, h, d * 0.92, x, y0 + h / 2, z);
+    if (model.collideRects && model.collideRects.length) {
+      // the walls themselves, as boxes, with the doorways left open
+      const h = Math.max(0.8, (model.box.max.y - model.box.min.y) * s);
+      const yMid = y0 + model.box.min.y * s + h / 2;
+      for (let ri = 0; ri < model.collideRects.length; ri++) {
+        const r = model.collideRects[ri];
+        const a = toWorld(r.minX, r.minZ), b = toWorld(r.maxX, r.minZ);
+        const c = toWorld(r.maxX, r.maxZ), dd = toWorld(r.minX, r.maxZ);
+        const mnx = Math.min(a[0], b[0], c[0], dd[0]), mxx = Math.max(a[0], b[0], c[0], dd[0]);
+        const mnz = Math.min(a[1], b[1], c[1], dd[1]), mxz = Math.max(a[1], b[1], c[1], dd[1]);
+        addBoxCollider(mxx - mnx, h, mxz - mnz, (mnx + mxx) / 2, yMid, (mnz + mxz) / 2);
+      }
+    } else {
+      const size = new THREE.Vector3();
+      model.box.getSize(size);
+      const c = Math.abs(Math.cos(ry)), sn2 = Math.abs(Math.sin(ry));
+      const w = (size.x * c + size.z * sn2) * s;
+      const d = (size.x * sn2 + size.z * c) * s;
+      const h = Math.max(0.6, size.y * s);
+      const yb = y0 + Math.min(0, model.box.min.y * s);
+      addBoxCollider(w * 0.92, h, d * 0.92, x, yb + h / 2, z);
+    }
   }
   return g;
 }
@@ -36100,26 +36402,41 @@ async function buildResurgenceMap(isOnline) {
         spawnLootCase(bx + 4, bz - 10, 0.12);
         continue;
       }
-      // normal city block: buildings hug the block's street corners so every
-      // street reads as a row of facades instead of an empty lot
-      const mainKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
-      const rot = Math.floor(rng() * 4) * Math.PI / 2;
-      const cornerX = rng() < 0.5 ? -1 : 1, cornerZ = rng() < 0.5 ? -1 : 1;
-      const ox = cornerX * (36 + rng() * 12), oz = cornerZ * (36 + rng() * 12);
-      const placedMain = resPlace(md(mainKey), bx + ox, 0, bz + oz, rot, true, RES_STUD * 1.3);
-      if (placedMain) {
-        // the main building's own roof is an open top: crates / props on some
+      // normal city block: buildings fill all four street corners (and often a
+      // mid-block row behind them) so every street is a wall of facades
+      const corners = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
+      for (let ci = 3; ci > 0; ci--) {
+        const j = Math.floor(rng() * (ci + 1));
+        const tc = corners[ci]; corners[ci] = corners[j]; corners[j] = tc;
       }
-      if (rng() < 0.82) {
-        const secondKey = buildingKeys[Math.floor(rng() * 2) + 2]; // cafe / corner shop (smaller)
-        const sx2 = -cornerX * (28 + rng() * 12), sz2 = -cornerZ * (28 + rng() * 12);
-        resPlace(md(secondKey), bx + sx2, 0, bz + sz2, Math.floor(rng() * 4) * Math.PI / 2, true, RES_STUD * 1.1);
+      const blockSpots = [
+        { c: corners[0], off: 36 + rng() * 12, key: buildingKeys[Math.floor(rng() * buildingKeys.length)], sc: RES_STUD * 1.3, p: 1 },
+        { c: corners[1], off: 30 + rng() * 12, key: buildingKeys[2 + Math.floor(rng() * 2)], sc: RES_STUD * 1.1, p: 0.92 },
+        { c: corners[2], off: 30 + rng() * 12, key: buildingKeys[2 + Math.floor(rng() * 2)], sc: RES_STUD * 1.05, p: 0.85 },
+        { c: corners[3], off: 30 + rng() * 12, key: buildingKeys[2 + Math.floor(rng() * 2)], sc: RES_STUD, p: 0.55 }
+      ];
+      for (let si = 0; si < blockSpots.length; si++) {
+        const sp = blockSpots[si];
+        if (rng() > sp.p) continue;
+        const px = bx + sp.c[0] * sp.off, pz = bz + sp.c[1] * sp.off;
+        resPlace(md(sp.key), px, 0, pz, Math.floor(rng() * 4) * Math.PI / 2, true, sp.sc);
+        // sometimes a loot case sits inside one of the rooms
+        if (rng() < 0.3) {
+          const lx = px + (rng() - 0.5) * 5, lz = pz + (rng() - 0.5) * 5;
+          if (!blocksPointAt(lx, lz, 0.2, 1.8, 0.3)) spawnLootCase(lx, lz, 0.12);
+        }
       }
-      // a street prop or a car by the kerb, along the middle of a block edge
-      if (rng() < 0.55) {
-        const pk = (rng() < 0.5 ? vehicleKeys : propKeys)[Math.floor(rng() * (rng() < 0.5 ? 4 : propKeys.length))];
-        resPlace(md(pk), bx + (rng() < 0.5 ? -1 : 1) * 61, 0, bz + (rng() - 0.5) * 20,
-          pk === 'city/red-phone-booth.glb' ? 0 : (rng() - 0.5) * 0.6, true);
+      // street dressing: kerbside cars, booths, carts and bins
+      const nDress = 1 + (rng() < 0.6 ? 1 : 0) + (rng() < 0.3 ? 1 : 0);
+      for (let di2 = 0; di2 < nDress; di2++) {
+        const useCar = rng() < 0.45;
+        const pk = useCar ? vehicleKeys[Math.floor(rng() * vehicleKeys.length)] : propKeys[Math.floor(rng() * propKeys.length)];
+        const edge = rng() < 0.5 ? -1 : 1;
+        const onXEdge = rng() < 0.5;
+        const px = onXEdge ? bx + edge * 61 : bx + (rng() - 0.5) * 28;
+        const pz = onXEdge ? bz + (rng() - 0.5) * 28 : bz + edge * 61;
+        resPlace(md(pk), px, 0, pz,
+          pk === 'city/red-phone-booth.glb' ? 0 : (useCar ? (onXEdge ? Math.PI / 2 : 0) : (rng() - 0.5) * 0.8), true);
       }
     }
   }
