@@ -547,6 +547,9 @@
       const x = a[0] + nx * off * side, z = a[1] + nz * off * side;
       try {
         if (typeof NYCRolePlay.blocksAt === 'function' && NYCRolePlay.blocksAt(x, z, 0, 0.6)) continue;
+        // no parked cars on a bridge deck or over the water
+        if (typeof NYCRolePlay.onBridge === 'function' && NYCRolePlay.onBridge(x, z, 2.2)) continue;
+        if (typeof NYCRolePlay.inLand === 'function' && !NYCRolePlay.inLand(x, z)) continue;
       } catch (_) { continue; }
       const seed = hashStr('car|' + i + '|' + Math.round(x) + '|' + Math.round(z));
       const pool = (Math.abs(seed) % 3 === 0) ? skip : CARS;

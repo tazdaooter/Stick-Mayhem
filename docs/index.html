@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-101" />
+<meta name="sm-build" content="20261225-102" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -2132,12 +2132,12 @@
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
 <script src="character.js?v=3"></script>
-<script src="nyc-roleplay.js?v=170"></script>
+<script src="nyc-roleplay.js?v=171"></script>
 <script src="rp-world.js?v=3"></script>
-<script src="rp-inventory.js?v=35"></script>
+<script src="rp-inventory.js?v=36"></script>
 <script src="rp-shops.js?v=9"></script>
 <script src="rp-phone.js?v=20"></script>
-<script src="rp-cars.js?v=20"></script>
+<script src="rp-cars.js?v=21"></script>
 <script src="rp-life.js?v=7"></script>
 <script src="rp-police.js?v=18"></script>
 <script src="rp-school.js?v=1"></script>
@@ -8165,7 +8165,7 @@ function gtaPlaceFoot(d, leg, sideSign, zLocal, liftY, lateral, k) {
   const S = CHARACTER_SPEC;
   const L1 = S.legUpper, L2 = S.legLower;
   // target in the root's own space (the floor is root y = 0)
-  gtaFootV.set(lateral, GTA_MOVE.ankleGroundY + liftY, zLocal);
+  gtaFootV.set(lateral, (d.ankleGroundY != null ? d.ankleGroundY : GTA_MOVE.ankleGroundY) + liftY, zLocal);
   // undo the pelvis lean / pelvis drop so the target is in bodyRig space
   gtaFootV.sub(d.bodyRig.position).applyQuaternion(gtaInvQ.copy(d.bodyRig.quaternion).invert());
   // from the hip pivot to the ankle
@@ -23892,6 +23892,7 @@ function dressCharacter(character, look) {
   const key = JSON.stringify(L) + '|h' + hairRev;
   if (d.lookKey === key) return;
   d.lookKey = key;
+  d.ankleGroundY = 0.063;   // the bare foot's own sole below the ankle
   (d.extras || []).forEach((m) => m.parent && m.parent.remove(m));
   d.extras = [];
 
@@ -26948,6 +26949,37 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.TorusGeometry(S.legRadius + 0.006, 0.01, 8, 16), clothMat(ankleCol), 0, -S.legLower * 0.83, 0, Math.PI * 0.5);
       });
     }
+  }
+
+  // Foot plant depth: how far below the ankle the bottom of what she wears hangs.
+  // The leg IK plants her ankles at this height, so her feet rest ON the map floor
+  // (sidewalk, road, bridge deck, interior) instead of sinking the soles into it.
+  {
+    const legSet = new Set();
+    [d.leftLeg, d.rightLeg].forEach((l) => {
+      if (!l) return;
+      if (l.rootPivot) legSet.add(l.rootPivot);
+      if (l.jointPivot) legSet.add(l.jointPivot);
+    });
+    let soleDepth = d.ankleGroundY || 0.063;
+    const vTmp = new THREE.Vector3();
+    const mTmp = new THREE.Matrix4();
+    for (const m of d.extras) {
+      if (!m || !m.isMesh || !m.geometry || !legSet.has(m.parent)) continue;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const bb = m.geometry.boundingBox;
+      if (!bb) continue;
+      mTmp.compose(m.position, m.quaternion, m.scale);
+      let minY = Infinity;
+      for (let c = 0; c < 8; c++) {
+        vTmp.set(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyMatrix4(mTmp);
+        if (vTmp.y < minY) minY = vTmp.y;
+      }
+      const knee = m.parent === (d.leftLeg && d.leftLeg.jointPivot) || m.parent === (d.rightLeg && d.rightLeg.jointPivot);
+      const drop = knee ? (minY + S.legLower) : (minY + S.legUpper + S.legLower);
+      if (drop > soleDepth) soleDepth = drop;
+    }
+    d.ankleGroundY = THREE.MathUtils.clamp(soleDepth, 0.03, 0.26);
   }
 
   // Draw-call pass: clothing pieces that share a parent (torso, each arm, each

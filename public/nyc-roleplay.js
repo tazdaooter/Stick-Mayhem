@@ -6520,6 +6520,22 @@
     }
     return null;
   }
+  // true when (x, z) lies on a bridge deck (or within pad metres of its edge)
+  function onBridge(x, z, pad) {
+    const list = R.bridges;
+    if (!list || !list.length) return false;
+    const p = pad || 0;
+    for (let i = 0; i < list.length; i++) {
+      const br = list[i];
+      const dx = br.bx - br.ax, dz = br.bz - br.az;
+      const l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      const t = Math.max(0, Math.min(1, ((x - br.ax) * dx + (z - br.az) * dz) / l2));
+      const px = br.ax + dx * t, pz = br.az + dz * t;
+      if (Math.hypot(x - px, z - pz) <= br.w / 2 + p) return true;
+    }
+    return false;
+  }
   // the street / sidewalk surface height above the hill ground (so her feet
   // stand ON the pavement, never sunk in it)
   function streetTopAt(x, z) {
@@ -6898,6 +6914,7 @@
     build: build, reset: reset, update: update, interact: interact,
     restore: restore,
     clearSpot: clearSpot, unstick: unstick,
+    onBridge: onBridge,
     enterHospital: enterHospital, hospitalAt: hospitalAt, isHospital: isHospital,
     active: function () { return R.active; },
     supportY: supportY, blocksAt: blocksAt,
