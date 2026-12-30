@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-153" />
+<meta name="sm-build" content="20261225-154" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37039,14 +37039,17 @@ async function buildResurgenceMap(isOnline) {
   ];
   const M = {};
   const allNames = cityModels.concat(sciFiModels);
+  // the two loose models load alongside the first zip batch instead of after it
+  const panelP = resLoadModel(RES_PANEL_URL, false);
+  const extraP = resLoadModel(RES_EXTRA_URL, false);
   // loaded a few at a time so the phone's memory never spikes on the whole kit
-  for (let i = 0; i < allNames.length; i += 3) {
-    const batch = allNames.slice(i, i + 3);
+  for (let i = 0; i < allNames.length; i += 4) {
+    const batch = allNames.slice(i, i + 4);
     await Promise.all(batch.map(async (n) => { M[n] = await resLoadModel(n, true); }));
     await new Promise((r) => setTimeout(r, 0));
   }
-  const panelHouse = await resLoadModel(RES_PANEL_URL, false);
-  const extraModel = await resLoadModel(RES_EXTRA_URL, false);
+  const panelHouse = await panelP;
+  const extraModel = await extraP;
   const md = (key) => M[key];
 
   // ---- the street grid of blocks: a laid-out city with its own districts,
@@ -37760,113 +37763,11 @@ async function buildResurgenceMap(isOnline) {
     resScaleMul = 1;
   }
 
-  // ---- mesh the city together: every chunk's static pieces (kit buildings,
-  // props, shells, crates, grass) are baked into one vertex-coloured mesh for
-  // all flat colours, plus one mesh per remaining glowing/textured material,
-  // so a whole block of town costs a couple of draw calls instead of a
-  // hundred. Positions are stored in centimetres and normals/colours as bytes,
-  // keeping the merged buffers small enough for a phone. The original pieces
-  // stay in the tree hidden: the grapple hook and the bots' line of sight keep
-  // raycasting those small meshes.
-  {
-    mapWorldGroup.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4();
-    const m4 = new THREE.Matrix4();
-    const nm = new THREE.Matrix3();
-    const v = new THREE.Vector3();
-    const nv = new THREE.Vector3();
-    const col = new THREE.Color();
-    resChunksMap.forEach((chunk) => {
-      chunk.updateMatrixWorld(true);
-      inv.copy(chunk.matrixWorld).invert();
-      const sources = [];
-      chunk.traverse((o) => {
-        if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position || o.visible === false) return;
-        // loot cases keep their own meshes: their lids swing open
-        if (o.parent && o.parent.userData && o.parent.userData.isCase) return;
-        sources.push(o);
-      });
-      if (!sources.length) return;
-      const buckets = new Map();
-      for (let si = 0; si < sources.length; si++) {
-        const o = sources[si];
-        const mat = o.material;
-        if (!mat || Array.isArray(mat)) continue;
-        const flat = !mat.map && !mat.transparent && !(mat.emissive && mat.emissive.getHex() !== 0);
-        const key = flat ? resFlatMat : mat;
-        let b = buckets.get(key);
-        if (!b) { b = { flat: flat, mat: mat, pos: [], nor: [], col: flat ? [] : null, uv: flat ? null : [] }; buckets.set(key, b); }
-        const g = o.geometry;
-        const p = g.attributes.position;
-        const n = g.attributes.normal;
-        const t = g.attributes.uv;
-        const gc = g.attributes.color;
-        const idx = g.index;
-        const count = idx ? idx.count : p.count;
-        m4.multiplyMatrices(inv, o.matrixWorld);
-        nm.getNormalMatrix(m4);
-        if (flat) col.set(mat.color ? mat.color.getHex() : 0xffffff);
-        for (let i = 0; i + 2 < count; i += 3) {
-          for (let k = 0; k < 3; k++) {
-            const vi = idx ? idx.getX(i + k) : (i + k);
-            v.set(p.getX(vi), p.getY(vi), p.getZ(vi)).applyMatrix4(m4);
-            b.pos.push(v.x, v.y, v.z);
-            if (n) { nv.set(n.getX(vi), n.getY(vi), n.getZ(vi)).applyMatrix3(nm).normalize(); b.nor.push(nv.x, nv.y, nv.z); }
-            else b.nor.push(0, 1, 0);
-            if (flat) {
-              if (gc) b.col.push(gc.getX(vi), gc.getY(vi), gc.getZ(vi));
-              else b.col.push(col.r, col.g, col.b);
-            } else if (t) b.uv.push(t.getX(vi), t.getY(vi)); else b.uv.push(0, 0);
-          }
-        }
-      }
-      buckets.forEach((b) => {
-        const vc = b.pos.length / 3;
-        if (!vc) return;
-        const g = new THREE.BufferGeometry();
-        if (b.flat) {
-          const P = new Int16Array(vc * 3), N = new Int8Array(vc * 3), C = new Uint8Array(vc * 3);
-          for (let i = 0; i < vc * 3; i++) {
-            P[i] = Math.max(-32000, Math.min(32000, Math.round(b.pos[i] * 100)));
-            N[i] = Math.max(-127, Math.min(127, Math.round(b.nor[i] * 127)));
-            C[i] = Math.max(0, Math.min(255, Math.round(b.col[i] * 255)));
-          }
-          g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-          g.setAttribute('normal', new THREE.BufferAttribute(N, 3, true));
-          g.setAttribute('color', new THREE.BufferAttribute(C, 3, true));
-          // a real bounding sphere (in centimetres, its own units) so a chunk
-          // that is behind the camera is culled as a whole
-          let sx = Infinity, sX = -Infinity, sy = Infinity, sY = -Infinity, sz = Infinity, sZ = -Infinity;
-          for (let i = 0; i < vc * 3; i += 3) {
-            const px = b.pos[i], py = b.pos[i + 1], pz = b.pos[i + 2];
-            if (px < sx) sx = px; if (px > sX) sX = px;
-            if (py < sy) sy = py; if (py > sY) sY = py;
-            if (pz < sz) sz = pz; if (pz > sZ) sZ = pz;
-          }
-          const cx = (sx + sX) / 2, cy = (sy + sY) / 2, cz = (sz + sZ) / 2;
-          let rad = 0;
-          for (let i = 0; i < vc * 3; i += 3) {
-            const dx = b.pos[i] - cx, dy = b.pos[i + 1] - cy, dz = b.pos[i + 2] - cz;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > rad) rad = d2;
-          }
-          g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx * 100, cy * 100, cz * 100), Math.sqrt(rad) * 100 + 1);
-          const mesh = new THREE.Mesh(g, resFlatMat);
-          mesh.scale.set(0.01, 0.01, 0.01);
-          chunk.add(mesh);
-        } else {
-          const P = new Float32Array(b.pos), N = new Float32Array(b.nor), U = new Float32Array(b.uv);
-          g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-          g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-          if (b.mat.map) g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
-          g.computeBoundingSphere();
-          const mesh = new THREE.Mesh(g, b.mat);
-          chunk.add(mesh);
-        }
-      });
-      for (let si = 0; si < sources.length; si++) sources[si].visible = false;
-    });
-  }
+  // (The whole-map chunk bake that used to live here duplicated every instance
+  // into unique buffers — 16M vertices of typed arrays and GPU memory — which
+  // made the first Resurgence load slow and could crash a phone's browser. The
+  // kit models already share one geometry per model, so they stay as shared
+  // meshes in their chunks; only the loot cases ride the chunk culling.)
 
   // ---- extra loot in smart spots across the whole map (spread out, clear of
   // walls, on streets, kerbs, courtyards and around landmarks)
