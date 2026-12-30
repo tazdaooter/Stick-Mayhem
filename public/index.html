@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-126" />
+<meta name="sm-build" content="20261225-127" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35762,7 +35762,7 @@ async function resZipBytes(name) {
 // (it swings open on its hinge), the wall behind it is cut through so there is
 // a real doorway, and the walls are turned into walk-around colliders so the
 // player can step inside instead of bumping into one solid box.
-const RES_DOOR_ROOT = /^(Door|GarageDoor_\d+)$/i;
+const RES_DOOR_ROOT = /^(Door|GarageDoor_\d+|AirlockDoor)$/i;
 
 function resSplitPoly(poly, pl) {
   const inside = [], outside = [];
@@ -35896,6 +35896,11 @@ function resMergeMeshes(meshList, cuts) {
     g.computeBoundingBox();
     if (g.boundingBox) box.union(g.boundingBox);
     const mat = arr.flat ? resFlatMat : arr.mat;
+    if (mat !== resFlatMat && mat.map && mat.color && mat.color.r + mat.color.g + mat.color.b < 0.05) {
+      // a textured glTF material whose base colour factor came out black would
+      // draw as a black blob: let the texture show
+      mat.color.setRGB(1, 1, 1);
+    }
     if (mat !== resFlatMat && mat.isMeshStandardMaterial) { mat.metalness = 0; mat.roughness = 0.92; }
     parts.push({ geo: g, mat: mat });
   });
@@ -36135,7 +36140,7 @@ function resGridColliders(parts, box, cuts, doors) {
   return { rects: rectOut, rooms: rooms };
 }
 
-function resBake(gltfScene, allowDoors) {
+function resBake(gltfScene, allowDoors, synthDoor) {
   gltfScene.updateMatrixWorld(true);
   const allMeshes = [];
   gltfScene.traverse((o) => {
@@ -36145,7 +36150,7 @@ function resBake(gltfScene, allowDoors) {
   let cuts = [];
   const leafSet = new Set();
   try {
-    if (allowDoors) {
+    if (allowDoors === 'doors') {
       const roots = [];
       gltfScene.traverse((o) => { if (o.name && RES_DOOR_ROOT.test(o.name)) roots.push(o); });
       const isUnder = (o, r) => { let p = o.parent; while (p) { if (p === r) return true; p = p.parent; } return false; };
@@ -36202,6 +36207,20 @@ function resBake(gltfScene, allowDoors) {
         d.parts = merged;
         d.box.union(extra.box);
       });
+      if (synthDoor && doors.length === 0) {
+        // no door in the model: cut a doorway into the middle of its front face
+        const mb = new THREE.Box3().setFromObject(gltfScene);
+        if (!mb.isEmpty()) {
+          const cx = (mb.min.x + mb.max.x) / 2;
+          const cut = {
+            minX: cx - 0.75, maxX: cx + 0.75,
+            minY: mb.min.y - 0.5, maxY: Math.min(mb.max.y - 0.2, mb.min.y + 2.1),
+            minZ: mb.max.z - 1.5, maxZ: mb.max.z + 0.9
+          };
+          cuts.push(cut);
+          doors.push({ parts: [], box: new THREE.Box3(), cut: cut, axis: 'x', dir: 1, hinge: [cx, mb.max.z], nz: 1, nx: 0, synth: true });
+        }
+      }
     }
   } catch (err) {
     doors = []; cuts = []; leafSet.clear();
@@ -36227,8 +36246,16 @@ function resBake(gltfScene, allowDoors) {
 
 const RES_ENTERABLE = {
   'city/brick-city-apartment.glb': 0x7b5f42, 'city/low-poly-corner-shop.glb': 0xa9a49a,
-  'city/low-poly-city-cafe.glb': 0xb8b2a4, 'city/brick-fire-station.glb': 0x7f8486
+  'city/low-poly-city-cafe.glb': 0xb8b2a4, 'city/brick-fire-station.glb': 0x7f8486,
+  'sci-fi/space-habitat-module.glb': 0x6f7d8c,
+  'sci-fi/futuristic-cargo-container-set.glb': 0x59626c
 };
+// enterable with its openings already there (no doors to cut)
+const RES_OPEN_MODELS = {
+  'sci-fi/sci-fi-corridor-kit.glb': 0x59626c
+};
+// no door node in the model: a doorway is cut into its street face
+const RES_SYNTH_DOOR = { 'models/br/extra.glb': 1 };
 async function resLoadModel(name, fromZip) {
   if (resModelCache[name] !== undefined) return resModelCache[name];
   try {
@@ -36242,8 +36269,10 @@ async function resLoadModel(name, fromZip) {
     }
     if (!ab) throw new Error('missing ' + name);
     const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
-    const baked = resBake(gltf.scene, !!RES_ENTERABLE[name]);
-    if (RES_ENTERABLE[name]) baked.floorHex = RES_ENTERABLE[name];
+    const enterable = !!(RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || RES_SYNTH_DOOR[name]);
+    const mode = enterable ? ((RES_ENTERABLE[name] || RES_SYNTH_DOOR[name]) ? 'doors' : 'open') : false;
+    const baked = resBake(gltf.scene, mode, !!RES_SYNTH_DOOR[name]);
+    if (enterable) baked.floorHex = RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || 0x8a8d8c;
     resModelCache[name] = baked;
     return baked;
   } catch (err) {
@@ -36343,8 +36372,6 @@ function resDressRooms(model, x, z, y0, ry, s) {
       resTintBox(arr, Math.min(2.6, rw * 0.5), 0.02, Math.min(1.8, rd * 0.45),
         cx + (rng() - 0.5) * 1.2, y0 + 0.095, cz + (rng() - 0.5) * 1.2, rng() < 0.6 ? 0x7c2f2a : 0x2f4f66);
     }
-    // a hanging lamp over the middle of the room
-    resTintBox(arr, 0.38, 0.16, 0.38, cx, y0 + 2.55, cz, 0xfff4d2);
     // furniture on the clear floor spots, spread apart
     const spots = room.spots ? room.spots.slice() : [];
     for (let i = spots.length - 1; i > 0; i--) {
@@ -36399,6 +36426,15 @@ function resDressRooms(model, x, z, y0, ry, s) {
         }
       }
     }
+    // a standing floor lamp beside the first piece of furniture, on the floor
+    if (placedAt.length) {
+      const lp = [placedAt[0][0] + 0.95, placedAt[0][1] + 0.35];
+      if (!blocksPointAt(lp[0], lp[1], y0 + 0.2, y0 + 1.9, 0.3)) {
+        resTintBox(arr, 0.08, 1.5, 0.08, lp[0], y0 + 0.75, lp[1], 0x50565c);
+        resTintBox(arr, 0.30, 0.05, 0.30, lp[0], y0 + 0.025, lp[1], 0x50565c);
+        resTintBox(arr, 0.34, 0.26, 0.34, lp[0], y0 + 1.62, lp[1], 0xfff4d2);
+      }
+    }
   }
   if (!arr.pos.length) return;
   const g = new THREE.BufferGeometry();
@@ -36414,7 +36450,11 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
   if (!model) return null;
   resChunkNow = resChunkFor(x, z);
   const g = new THREE.Group();
-  for (let i = 0; i < model.parts.length; i++) g.add(new THREE.Mesh(model.parts[i].geo, model.parts[i].mat));
+  for (let i = 0; i < model.parts.length; i++) {
+    const pm = new THREE.Mesh(model.parts[i].geo, model.parts[i].mat);
+    g.add(pm);
+    grappleableMeshes.push(pm);
+  }
   const s = scale || RES_STUD;
   const ry = rotY || 0;
   const y0 = y || 0;
@@ -36438,6 +36478,7 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
         const m = new THREE.Mesh(d.parts[i].geo, d.parts[i].mat);
         m.position.set(-d.hinge[0], 0, -d.hinge[1]);
         piv.add(m);
+        grappleableMeshes.push(m);
       }
       const fx = d.axis === 'x' ? d.dir : 0, fz = d.axis === 'x' ? 0 : d.dir;
       const ox = d.nx || 0, oz = d.nz || 0;
@@ -36472,7 +36513,7 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
       addBoxCollider(w * 0.92, h, d * 0.92, x, yb + h / 2, z);
     }
   }
-  if (model.rooms && model.rooms.length) resDressRooms(model, x, z, y0, ry, s);
+  if (model.rooms && model.rooms.length) resDressRooms(model, x, z, y0 + model.box.min.y * s, ry, s);
   return g;
 }
 
@@ -36486,6 +36527,7 @@ function resBox(w, h, d, x, y, z, hex, collide) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), resMat(hex));
   m.position.set(x, y, z);
   (resChunkNow || mapWorldGroup).add(m);
+  grappleableMeshes.push(m);
   if (collide) addBoxCollider(w, h, d, x, y, z);
   return m;
 }
@@ -36555,9 +36597,13 @@ function resShell(x, z, w, d, h, wallHex, lootRand, floorHex) {
   const rugS = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.4, w * 0.3), 0.02, Math.min(1.7, d * 0.2)), cr() < 0.5 ? resRugMat : resRugMat2);
   rugS.position.set(x + w * 0.05, 0.1, z);
   resChunkNow.add(rugS);
-  for (const lz2 of [z - d * 0.22, z + d * 0.24]) {
-    const lampS = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.36), resLampMat);
-    lampS.position.set(x + w * 0.04, h - 0.55, lz2);
+  for (const lz2 of [[x - w * 0.22, z - d * 0.06], [x + w * 0.32, z - d * 0.08]]) {
+    // standing floor lamps beside the walls
+    resBox(0.09, 1.5, 0.09, lz2[0], 0.75, lz2[1], 0x50565c, false);
+    resBox(0.32, 0.05, 0.32, lz2[0], 0.045, lz2[1], 0x50565c, false);
+    const lampS = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.34), resLampMat);
+    lampS.position.set(lz2[0], 1.62, lz2[1]);
+    resChunkNow = resChunkFor(lz2[0], lz2[1]);
     resChunkNow.add(lampS);
   }
 }
@@ -36777,9 +36823,13 @@ async function buildResurgenceMap(isOnline) {
       resBox(1.7, 1.95, 0.42, px - 3.4, 0.975, pz + 5.6, 0x5b4630, true);
       resBox(2.0, 0.82, 0.95, px + 2.1, 0.41, pz - 5.2, 0x8a3a32, true);
       resBox(2.0, 0.34, 0.2, px + 2.1, 0.98, pz - 5.56, 0x6e2d28, false);
-      for (const lzp of [pz + 5, pz - 6]) {
-        const pLamp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.36), resLampMat);
-        pLamp.position.set(px, ph - 0.55, lzp);
+      for (const lzp of [[px - 2.4, pz - 1.2], [px + 2.9, pz + 1.8]]) {
+        // standing floor lamps inside the unit
+        resBox(0.09, 1.5, 0.09, lzp[0], 0.75, lzp[1], 0x50565c, false);
+        resBox(0.32, 0.05, 0.32, lzp[0], 0.045, lzp[1], 0x50565c, false);
+        const pLamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.34), resLampMat);
+        pLamp.position.set(lzp[0], 1.62, lzp[1]);
+        resChunkNow = resChunkFor(lzp[0], lzp[1]);
         resChunkNow.add(pLamp);
       }
       resChunkNow = null;
@@ -36879,7 +36929,7 @@ async function buildResurgenceMap(isOnline) {
         // the construction site: scaffolds, a site cabin, bins and a parked cab
         resPlace(md('city/scaffolding-kit.glb'), bx - 22, 0, bz - 18, 0, true);
         resPlace(md('city/scaffolding-kit.glb'), bx + 24, 0, bz + 14, Math.PI / 2, true);
-        if (extraModel) resPlace(extraModel, bx + 6, 0, bz + 44, rng() * 6.28, true, 1);
+        if (extraModel) resPlace(extraModel, bx + 6, -extraModel.box.min.y, bz + 44, rng() * 6.28, true, 1);
         resPlace(md('city/city-dumpster.glb'), bx - 34, 0, bz + 30, 0.7, true);
         resPlace(md('city/low-poly-taxi-cab.glb'), bx + 36, 0, bz - 26, 1.2, true);
         spawnLootCase(bx + 10, bz - 8, 0.12);
