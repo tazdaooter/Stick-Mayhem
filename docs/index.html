@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-152" />
+<meta name="sm-build" content="20261225-153" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36939,7 +36939,12 @@ async function buildResurgenceMap(isOnline) {
   ground.position.y = 0;
   mapWorldGroup.add(ground);
   const roadMat = new THREE.MeshLambertMaterial({ color: 0x282a2c });
-  const walkMat = new THREE.MeshLambertMaterial({ color: 0x5f615f });
+  // every block is a lawn: the open ground between the buildings is grass, in
+  // two close greens that alternate like mown lots
+  const padGrassMats = [
+    new THREE.MeshLambertMaterial({ color: 0x4c7a3a }),
+    new THREE.MeshLambertMaterial({ color: 0x457136 })
+  ];
   const GRID_STEP = 150;
   const ROAD_W = 12;
   const GRID0 = -750;
@@ -36950,11 +36955,12 @@ async function buildResurgenceMap(isOnline) {
     const r2 = new THREE.Mesh(new THREE.PlaneGeometry(RESURGENCE_SIZE, ROAD_W), roadMat);
     r2.rotation.x = -Math.PI / 2; r2.position.set(0, 0.02, g); mapWorldGroup.add(r2);
   }
-  // sidewalk pads under the blocks (a light kerb round each block's pavement)
+  // grassy lots under every block
   for (let ix = 0; ix < 10; ix++) {
     for (let iz = 0; iz < 10; iz++) {
       const bx = GRID0 + (ix + 0.5) * GRID_STEP, bz = GRID0 + (iz + 0.5) * GRID_STEP;
-      const pad = new THREE.Mesh(new THREE.PlaneGeometry(GRID_STEP - ROAD_W - 2, GRID_STEP - ROAD_W - 2), walkMat);
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(GRID_STEP - ROAD_W - 2, GRID_STEP - ROAD_W - 2),
+        padGrassMats[(ix + iz) & 1]);
       pad.rotation.x = -Math.PI / 2; pad.position.set(bx, 0.035, bz);
       mapWorldGroup.add(pad);
     }
@@ -37632,6 +37638,17 @@ async function buildResurgenceMap(isOnline) {
     }
   }
   resChunkNow = null;
+
+  // ---- grass tufts scattered over the open lawns of every block (clear of
+  // buildings and props, they only take on the bare grass)
+  for (let ix = 0; ix < 10; ix++) {
+    for (let iz = 0; iz < 10; iz++) {
+      const bx = GRID0 + (ix + 0.5) * GRID_STEP, bz = GRID0 + (iz + 0.5) * GRID_STEP;
+      const gr = makeGrass();
+      gr.tufts(bx - 64, bz - 64, bx + 64, bz + 64, 16, rng);
+      gr.flush(bx, bz);
+    }
+  }
 
   // ---- parked cars along the kerbs: every street gets a few abandoned cars
   // in its outer lane (never in the middle of the road, never in a crossing),
