@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-120" />
+<meta name="sm-build" content="20261225-121" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -35812,6 +35812,9 @@ function resTriRectHit(x0, z0, x1, z1, x2, z2, rx0, rz0, rx1, rz1) {
   return true;
 }
 
+// shared material for every flat-coloured kit piece: all of a model's plain
+// colour materials collapse into one vertex-coloured mesh (one draw call)
+const resFlatMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 function resMergeMeshes(meshList, cuts) {
   const byMat = new Map();
   const v = new THREE.Vector3();
@@ -35823,6 +35826,7 @@ function resMergeMeshes(meshList, cuts) {
       arr.pos.push(q[0], q[1], q[2]);
       arr.nor.push(q[3], q[4], q[5]);
       arr.uv.push(q[6], q[7]);
+      if (arr.col) arr.col.push(q[8], q[9], q[10]);
     }
   };
   for (let mi = 0; mi < meshList.length; mi++) {
@@ -35830,8 +35834,13 @@ function resMergeMeshes(meshList, cuts) {
     if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) continue;
     const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
     const mat = o.material || new THREE.MeshLambertMaterial({ color: 0x999999 });
-    let arr = byMat.get(mat);
-    if (!arr) { arr = { pos: [], nor: [], uv: [] }; byMat.set(mat, arr); }
+    // the kits are flat colours with no texture maps: plain coloured parts merge
+    // into one vertex-coloured mesh; only mapped, glass or glowing ones stay apart
+    const flat = !mat.map && !mat.transparent && !(mat.emissive && mat.emissive.getHex() !== 0);
+    const key = flat ? resFlatMat : mat;
+    let arr = byMat.get(key);
+    if (!arr) { arr = { pos: [], nor: [], uv: [], col: flat ? [] : null, flat: flat, mat: mat }; byMat.set(key, arr); }
+    const cr = mat.color ? mat.color.r : 1, cg = mat.color ? mat.color.g : 1, cb = mat.color ? mat.color.b : 1;
     const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
     const p = geo.attributes.position, n = geo.attributes.normal, t = geo.attributes.uv;
     for (let i = 0; i + 2 < p.count; i += 3) {
@@ -35839,7 +35848,7 @@ function resMergeMeshes(meshList, cuts) {
       let tminX = Infinity, tmaxX = -Infinity, tminY = Infinity, tmaxY = -Infinity, tminZ = Infinity, tmaxZ = -Infinity;
       for (let k = 0; k < 3; k++) {
         v.fromBufferAttribute(p, i + k).applyMatrix4(o.matrixWorld);
-        const q = [v.x, v.y, v.z, 0, 1, 0, 0, 0];
+        const q = [v.x, v.y, v.z, 0, 1, 0, 0, 0, cr, cg, cb];
         if (n) { v.fromBufferAttribute(n, i + k).applyMatrix3(nm).normalize(); q[3] = v.x; q[4] = v.y; q[5] = v.z; }
         if (t) { q[6] = t.getX(i + k); q[7] = t.getY(i + k); }
         tv.push(q);
@@ -35874,15 +35883,20 @@ function resMergeMeshes(meshList, cuts) {
     if (geo !== o.geometry) geo.dispose();
   }
   const parts = [];
-  byMat.forEach((arr, mat) => {
+  byMat.forEach((arr) => {
     if (!arr.pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(arr.uv, 2));
+    if (arr.flat) {
+      g.setAttribute('color', new THREE.Float32BufferAttribute(arr.col, 3));
+    } else {
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(arr.uv, 2));
+    }
     g.computeBoundingBox();
     if (g.boundingBox) box.union(g.boundingBox);
-    if (mat.isMeshStandardMaterial) { mat.metalness = 0; mat.roughness = 0.92; }
+    const mat = arr.flat ? resFlatMat : arr.mat;
+    if (mat !== resFlatMat && mat.isMeshStandardMaterial) { mat.metalness = 0; mat.roughness = 0.92; }
     parts.push({ geo: g, mat: mat });
   });
   return { parts: parts, box: box };
