@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-130" />
+<meta name="sm-build" content="20261225-131" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -3620,6 +3620,12 @@ function collidersNear(px, pz, radius) {
   return colliderCandidates;
 }
 
+// How high a step the player can walk straight up. Resurgence City's porches
+// and door stoops have real steps of about half a metre, so its step-up is
+// higher than the arena maps'.
+function stepUpAllowance() {
+  return (typeof state !== 'undefined' && state && state.activeMap === 'resurgence') ? 0.62 : 0.35;
+}
 function getSupportHeightAtPoint(px, pz, currentFeetY = 999) {
   // Role Play's clay New York: real hills, the street slab and interiors
   if (typeof NYCRolePlay !== 'undefined') {
@@ -3627,11 +3633,12 @@ function getSupportHeightAtPoint(px, pz, currentFeetY = 999) {
     if (ny !== null) return ny;
   }
   let supportY = 0;
+  const stepUp = stepUpAllowance();
   const list = collidersNear(px, pz, 0.6);
   for (let n = 0; n < list.length; n++) {
     const c = colliders[list[n]];
     if (px + 0.36 > c.minX && px - 0.36 < c.maxX && pz + 0.36 > c.minZ && pz - 0.36 < c.maxZ) {
-      if (c.maxY <= currentFeetY + 0.35 && c.maxY > supportY) {
+      if (c.maxY <= currentFeetY + stepUp && c.maxY > supportY) {
         supportY = c.maxY;
       }
     }
@@ -3661,11 +3668,12 @@ function getCeilingHeightAbove(px, pz, feetY, radius = 0.34) {
 
 function blocksPointAt(testX, testZ, feetY, headTopY, radius = 0.42) {
   if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.blocksAt(testX, testZ, feetY, radius)) return true;
+  const stepUp = stepUpAllowance();
   const list = collidersNear(testX, testZ, radius + 0.6);
   for (let n = 0; n < list.length; n++) {
     const c = colliders[list[n]];
     if (testX + radius > c.minX && testX - radius < c.maxX && testZ + radius > c.minZ && testZ - radius < c.maxZ) {
-      if (feetY + 0.35 >= c.maxY && feetY < c.maxY) {
+      if (feetY + stepUp >= c.maxY && feetY < c.maxY) {
         continue;
       }
       if (feetY < c.maxY && headTopY > c.minY) {
