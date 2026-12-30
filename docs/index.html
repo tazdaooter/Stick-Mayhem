@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-136" />
+<meta name="sm-build" content="20261225-137" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36220,10 +36220,10 @@ function resGridColliders(parts, box, cuts, doors) {
   // roof's real height and outline, so bodies stand on the roof — and can never
   // drop or "phase" through it, from above or from inside the building below.
   const roofRects = [];
+  const rHas = new Uint8Array(nx * nz);
+  const rTop = new Float32Array(nx * nz);
   try {
     const ROOF_B = 0.12;
-    const rHas = new Uint8Array(nx * nz);
-    const rTop = new Float32Array(nx * nz);
     for (let pi = 0; pi < parts.length; pi++) {
       const p = parts[pi].geo.attributes.position.array;
       for (let i = 0; i + 8 < p.length; i += 9) {
@@ -36297,7 +36297,56 @@ function resGridColliders(parts, box, cuts, doors) {
   } catch (err) {
     roofRects.length = 0;
   }
-  return { rects: rectOut, rooms: rooms, floors: floorRects, roofs: roofRects };
+  // seal the walls to the roof: each wall collider reaches the roof over its
+  // cells, and a lintel fills the slot above every door, so nothing can slip in
+  // between wall tops and roof
+  for (let ri = 0; ri < rectOut.length; ri++) {
+    const r = rectOut[ri];
+    const ix0 = Math.max(0, Math.floor((r.minX - minX) / CELL));
+    const ix1 = Math.min(nx - 1, Math.floor((r.maxX - minX) / CELL));
+    const iz0 = Math.max(0, Math.floor((r.minZ - minZ) / CELL));
+    const iz1 = Math.min(nz - 1, Math.floor((r.maxZ - minZ) / CELL));
+    let roof = 0;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const id = iz * nx + ix;
+        if (rHas[id] && rTop[id] > roof) roof = rTop[id];
+      }
+    }
+    if (roof <= 0) roof = box.max.y;
+    r.top = Math.max(r.top, roof);
+  }
+  const lintels = [];
+  if (doors && doors.length) {
+    for (let di = 0; di < doors.length; di++) {
+      const d = doors[di];
+      if (!d.cut) continue;
+      const c = d.cut;
+      const cx = (c.minX + c.maxX) / 2, cz = (c.minZ + c.maxZ) / 2;
+      const halfW = d.axis === 'x' ? (c.maxX - c.minX) / 2 : (c.maxZ - c.minZ) / 2;
+      const latHalf = halfW * 0.92 + 0.5;
+      let mx0, mx1, mz0, mz1;
+      if (!d.axis || d.axis === 'x') {
+        mx0 = cx - latHalf; mx1 = cx + latHalf; mz0 = c.minZ; mz1 = c.maxZ;
+      } else {
+        mx0 = c.minX; mx1 = c.maxX; mz0 = cz - latHalf; mz1 = cz + latHalf;
+      }
+      const qix = Math.floor((cx - minX) / CELL), qiz = Math.floor((cz - minZ) / CELL);
+      let roof = 0;
+      for (let iz = Math.max(0, qiz - 3); iz <= Math.min(nz - 1, qiz + 3); iz++) {
+        for (let ix = Math.max(0, qix - 3); ix <= Math.min(nx - 1, qix + 3); ix++) {
+          const id = iz * nx + ix;
+          if (rHas[id] && rTop[id] > roof) roof = rTop[id];
+        }
+      }
+      if (roof <= 0) roof = box.max.y;
+      const bottom = c.maxY;
+      if (roof > bottom + 0.1) {
+        lintels.push({ minX: mx0, maxX: mx1, minZ: mz0, maxZ: mz1, bottom: bottom, top: roof });
+      }
+    }
+  }
+  return { rects: rectOut, rooms: rooms, floors: floorRects, roofs: roofRects, lintels: lintels };
 }
 
 function resBake(gltfScene, allowDoors, synthDoor) {
@@ -36391,6 +36440,7 @@ function resBake(gltfScene, allowDoors, synthDoor) {
   let rooms = null;
   let floorRects = null;
   let roofColliders = null;
+  let lintelColliders = null;
   try {
     if (allowDoors) {
       const gr = resGridColliders(baked.parts, baked.box, cuts, doors);
@@ -36398,6 +36448,7 @@ function resBake(gltfScene, allowDoors, synthDoor) {
       if (gr.rooms && gr.rooms.length) rooms = gr.rooms;
       if (gr.floors && gr.floors.length) floorRects = gr.floors;
       if (gr.roofs && gr.roofs.length) roofColliders = gr.roofs;
+      if (gr.lintels && gr.lintels.length) lintelColliders = gr.lintels;
     }
   } catch (err) {
     collideRects = null;
@@ -36405,7 +36456,7 @@ function resBake(gltfScene, allowDoors, synthDoor) {
   }
   // the source scenes are merged now: let their buffers go before the next model
   gltfScene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
-  return { parts: baked.parts, box: baked.box, doors: doors, collideRects: collideRects, rooms: rooms, floors: floorRects, roofs: roofColliders };
+  return { parts: baked.parts, box: baked.box, doors: doors, collideRects: collideRects, rooms: rooms, floors: floorRects, roofs: roofColliders, lintels: lintelColliders };
 }
 
 const RES_ENTERABLE = {
@@ -36694,6 +36745,22 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
           const rmnz = Math.min(fa[1], fb[1], fc[1], fd[1]), rmxz = Math.max(fa[1], fb[1], fc[1], fd[1]);
           const topW = y0 + r.top * s;
           addBoxCollider(rmxx - rmnx, 0.3, rmxz - rmnz, (rmnx + rmxx) / 2, topW - 0.15, (rmnz + rmxz) / 2);
+        }
+      }
+      // the lintel above each doorway, from the door top up to the roof, so the
+      // wall is closed above the door too
+      if (model.lintels && model.lintels.length) {
+        for (let li = 0; li < model.lintels.length; li++) {
+          const l = model.lintels[li];
+          const fa = toWorld(l.minX, l.minZ), fb = toWorld(l.maxX, l.minZ);
+          const fc = toWorld(l.maxX, l.maxZ), fd = toWorld(l.minX, l.maxZ);
+          const lmnx = Math.min(fa[0], fb[0], fc[0], fd[0]), lmxx = Math.max(fa[0], fb[0], fc[0], fd[0]);
+          const lmnz = Math.min(fa[1], fb[1], fc[1], fd[1]), lmxz = Math.max(fa[1], fb[1], fc[1], fd[1]);
+          const botW = y0 + l.bottom * s;
+          const topW = y0 + l.top * s;
+          if (topW > botW + 0.05) {
+            addBoxCollider(lmxx - lmnx, topW - botW, lmxz - lmnz, (lmnx + lmxx) / 2, (botW + topW) / 2, (lmnz + lmxz) / 2);
+          }
         }
       }
     } else {
