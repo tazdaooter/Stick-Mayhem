@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-127" />
+<meta name="sm-build" content="20261225-128" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -12003,7 +12003,8 @@ function countAliveBots() {
   let n = 0;
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i];
-    if (t.visible && !t.userData.isDead) n++;
+    // bots hidden only because they are far from the player still count as alive
+    if ((t.visible || t.userData._resCulled) && !t.userData.isDead) n++;
   }
   return n;
 }
@@ -36929,7 +36930,7 @@ async function buildResurgenceMap(isOnline) {
         // the construction site: scaffolds, a site cabin, bins and a parked cab
         resPlace(md('city/scaffolding-kit.glb'), bx - 22, 0, bz - 18, 0, true);
         resPlace(md('city/scaffolding-kit.glb'), bx + 24, 0, bz + 14, Math.PI / 2, true);
-        if (extraModel) resPlace(extraModel, bx + 6, -extraModel.box.min.y, bz + 44, rng() * 6.28, true, 1);
+        if (extraModel) resPlace(extraModel, bx + 6, -extraModel.box.min.y, bz + 44, 0, true, 1);
         resPlace(md('city/city-dumpster.glb'), bx - 34, 0, bz + 30, 0.7, true);
         resPlace(md('city/low-poly-taxi-cab.glb'), bx + 36, 0, bz - 26, 1.2, true);
         spawnLootCase(bx + 10, bz - 8, 0.12);
