@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-147" />
+<meta name="sm-build" content="20261225-146" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -2147,7 +2147,7 @@
      is not there the game falls back to the CDN bundle in SMNet.loadSdk(). -->
 <script src="vendor/colyseus.js"></script>
 <!-- the 24-bone skinned character rig (StickCharacter.build) -->
-<script src="character.js?v=9"></script>
+<script src="character.js?v=3"></script>
 <script src="nyc-roleplay.js?v=171"></script>
 <script src="rp-world.js?v=3"></script>
 <script src="rp-inventory.js?v=36"></script>
@@ -23944,63 +23944,6 @@ function hairAttach(headMesh, id, d) {
   return wrap;
 }
 
-// The chosen girl curves (from the curve preview): bust 1.00, butt 0.78. Boys
-// keep the flat rig; a girl's body and every piece of clothing she wears are
-// sculpted with the same swell so tops hug her chest and trousers/skirts hug
-// the seat instead of clipping through it.
-const GIRL_CURVES = { bust: 1.0, butt: 0.78 };
-
-// Pushes each clothing piece outward with the same curve field the body uses,
-// in the rig's rest pose (feet on the floor, front +Z), so the clothes stay on
-// top of the curved body. Pieces on the head (hats, hair) are left alone.
-function applyGirlCurvesToDressedCharacter(character, curves) {
-  const d = character && character.userData;
-  if (!d) return;
-  const rigAdapter = d.skinnedRig || (d.bodyRig && d.bodyRig.userData && d.bodyRig.userData.skinnedRig);
-  const sc = rigAdapter && rigAdapter.char;
-  if (sc && typeof sc.setCurves === 'function') sc.setCurves(curves);
-  const bust = curves && curves.bust > 0 ? curves.bust : 0;
-  const butt = curves && curves.butt > 0 ? curves.butt : 0;
-  if ((!bust && !butt) || typeof StickCharacter === 'undefined' || typeof StickCharacter.curveOffset !== 'function') return;
-  const off = [0, 0, 0];
-  const v = new THREE.Vector3();
-  const inv = new THREE.Matrix4();
-  const seen = new Set();
-  const list = d.extras || [];
-  for (let k = 0; k < list.length; k++) {
-    const mesh = list[k];
-    if (!mesh || !mesh.isMesh || !mesh.geometry || !mesh.geometry.attributes) continue;
-    const pos = mesh.geometry.attributes.position;
-    if (!pos || seen.has(mesh.geometry)) continue;
-    // rest-pose spot of this piece's parent group, summed up to the character
-    let node = mesh.parent, ox = 0, oy = 0, oz = 0, onHead = false;
-    while (node && node !== character) {
-      if (node === d.headMesh) { onHead = true; break; }
-      ox += node.position.x; oy += node.position.y; oz += node.position.z;
-      node = node.parent;
-    }
-    if (onHead) continue;
-    seen.add(mesh.geometry);
-    mesh.updateMatrix();
-    inv.copy(mesh.matrix).invert();
-    let touched = false;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrix);
-      StickCharacter.curveOffset(v.x + ox, v.y + oy, v.z + oz, curves, off);
-      if (off[0] !== 0 || off[1] !== 0 || off[2] !== 0) {
-        v.set(v.x + off[0], v.y + off[1], v.z + off[2]).applyMatrix4(inv);
-        pos.setXYZ(i, v.x, v.y, v.z);
-        touched = true;
-      }
-    }
-    if (touched) {
-      pos.needsUpdate = true;
-      mesh.geometry.computeVertexNormals();
-      mesh.geometry.computeBoundingSphere();
-    }
-  }
-}
-
 // Puts clothes or a skin on a full character (yours, a preview, or an online player).
 function dressCharacter(character, look) {
   const d = character.userData;
@@ -27111,9 +27054,6 @@ function dressCharacter(character, look) {
       for (const a of res.added) d.extras.push(a);
     });
   }
-
-  // the girl curves shape the body and every piece of clothing hugging it
-  applyGirlCurvesToDressedCharacter(character, L.gender === 'girl' ? GIRL_CURVES : null);
 
   // New pieces must use the same layer as the body, so your own camera never draws them.
   const hidden = character === playerCharacter && !MIRROR_TEST;

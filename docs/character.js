@@ -150,7 +150,7 @@
       (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
   }
   function torsoShellGeometry() {
-    const sampleCount = 72, radialSegments = 48;
+    const sampleCount = 64, radialSegments = 32;
     const minY = TORSO_CONTROLS[0].y;
     const maxY = TORSO_CONTROLS[TORSO_CONTROLS.length - 1].y;
     const positions = [], indices = [];
@@ -183,61 +183,6 @@
     geo.setIndex(indices);
     geo.computeVertexNormals();
     return geo;
-  }
-
-  // The woman curves: two smooth swells sculpted into the torso shell itself,
-  // one on the chest (bust) and one on the back of the hips (seat). Each is a
-  // pair of soft lobes either side of the centre line, so the surface stays one
-  // continuous body instead of balls stuck on a cylinder.
-  const CURVE = {
-    bust: { y: TORSO_Y + 0.072, sigmaY: 0.078, theta: 0.50, sigmaA: 0.36, max: 0.095 },
-    butt: { y: RIG_Y + 0.050, sigmaY: 0.080, theta: 0.50, sigmaA: 0.42, max: 0.088 }
-  };
-  // The displacement the curves give a point in character space (feet on the
-  // floor, front +Z). The body sculpt and the clothes both use this same field,
-  // so whatever she wears moves with her curves instead of clipping them.
-  function curveOffset(x, y, z, curves, out) {
-    out = out || [0, 0, 0];
-    out[0] = 0; out[1] = 0; out[2] = 0;
-    const clamp = (v) => (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(1, v)) : 0;
-    const bust = curves ? clamp(curves.bust) : 0;
-    const butt = curves ? clamp(curves.butt) : 0;
-    if (!bust && !butt) return out;
-    const r = Math.hypot(x, z);
-    if (r < 1e-5) return out;
-    // fade the push out on the pinched bottom/top poles of the shell
-    const mask = Math.max(0, Math.min(1, (r - 0.02) / 0.04));
-    if (mask <= 0) return out;
-    const th = Math.abs(Math.atan2(x, z)); // 0 = front (+Z), PI = back
-    const gauss = (t) => Math.exp(-t * t);
-    let dr = 0, dy = 0;
-    if (bust > 0) {
-      const C = CURVE.bust;
-      const gy = (y - C.y) / C.sigmaY;
-      if (Math.abs(gy) < 3.2) {
-        const lobe = gauss((th - C.theta) / C.sigmaA) + gauss((th + C.theta) / C.sigmaA);
-        // the swell lifts a little as it grows, like a real chest
-        const w = C.max * bust * lobe * gauss(gy);
-        dr += w; dy += w * 0.14;
-      }
-    }
-    if (butt > 0) {
-      const C = CURVE.butt;
-      const gy = (y - C.y) / C.sigmaY;
-      if (Math.abs(gy) < 3.2) {
-        const phi = Math.PI - th; // 0 = back (-Z)
-        const lobe = gauss((phi - C.theta) / C.sigmaA) + gauss((phi + C.theta) / C.sigmaA);
-        const w = C.max * butt * lobe * gauss(gy);
-        dr += w; dy += w * 0.10;
-      }
-    }
-    if (dr !== 0) {
-      const d = dr * mask;
-      out[0] = (x / r) * d;
-      out[1] = dy * mask;
-      out[2] = (z / r) * d;
-    }
-    return out;
   }
 
   // ------------------------------------------------------------------ builder
@@ -283,9 +228,6 @@
     };
 
     // pelvis: the slim horizontal capsule under the torso
-    // (the pelvis and the torso shell below are one sculptable range: the
-    // curves reshape both — the bust on the chest and the seat on the hips)
-    const sculptStart = pile.positions.length / 3;
     collect(pile, new THREE.CylinderGeometry(0.09, 0.09, 0.12, 20, 1), m4(0, RIG_Y + 0.05, 0), rigid('hips'));
     collect(pile, new THREE.SphereGeometry(0.09, 20, 14), m4(-0.06, RIG_Y + 0.05, 0), rigid('hips'));
     collect(pile, new THREE.SphereGeometry(0.09, 20, 14), m4(0.06, RIG_Y + 0.05, 0), rigid('hips'));
@@ -310,7 +252,6 @@
       return [[stops[stops.length - 1][1], 1]];
     };
     collect(pile, torsoShellGeometry(), new THREE.Matrix4(), torsoWeights);
-    const sculptEnd = pile.positions.length / 3;
 
     // neck sleeve and head
     collect(pile, new THREE.CylinderGeometry(0.065, 0.065, 0.12, 20, 1), m4(0, RIG_Y + 0.61, 0), wIndex('neck'));
@@ -376,16 +317,6 @@
       collect(pile, foot.geo, m4(x, ankleY - SPEC.legRadius * 0.03, 0.06, foot.scale[0], foot.scale[1], foot.scale[2]), footWeights);
     });
 
-    // ------------------------------------------------------- optional curves
-    // The woman curves reshape the torso itself: the shell and the pelvis are
-    // swelled outward by a smooth pair of lobes on the chest (bust) and on the
-    // back of the hips (seat), so the figure stays one continuous sculpted
-    // surface. Curves at 0 leave the body exactly as it was; setCurves()
-    // reshapes it live.
-    const basePositions = new Float32Array(pile.positions);
-    let curveAmount = { bust: 0, butt: 0 };
-    let curveWasActive = false;
-
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pile.positions, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(pile.normals, 3));
@@ -393,32 +324,6 @@
     geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(pile.skinWeight, 4));
     geo.setIndex(pile.indices);
     geo.computeBoundingSphere();
-
-    function setCurves(curves) {
-      const c = curves || {};
-      const clamp = (v) => Math.max(0, Math.min(1, (typeof v === 'number' && isFinite(v)) ? v : 0));
-      curveAmount = { bust: clamp(c.bust), butt: clamp(c.butt) };
-      const active = curveAmount.bust > 0 || curveAmount.butt > 0;
-      const pos = geo.attributes.position.array;
-      const off = [0, 0, 0];
-      for (let v = sculptStart; v < sculptEnd; v++) {
-        const i = v * 3;
-        const bx = basePositions[i], by = basePositions[i + 1], bz = basePositions[i + 2];
-        if (active) curveOffset(bx, by, bz, curveAmount, off);
-        else { off[0] = 0; off[1] = 0; off[2] = 0; }
-        pos[i] = bx + off[0];
-        pos[i + 1] = by + off[1];
-        pos[i + 2] = bz + off[2];
-      }
-      geo.attributes.position.needsUpdate = true;
-      if (active || curveWasActive) {
-        geo.computeVertexNormals();
-        geo.attributes.normal.needsUpdate = true;
-      }
-      curveWasActive = active;
-      geo.computeBoundingSphere();
-    }
-    setCurves(opts.curves);
 
     const material = new THREE.MeshLambertMaterial({ color });
     // three.js r128 only skins a mesh when the material asks for it
@@ -692,9 +597,9 @@
       root, mesh, skeleton, bones, list, material, watch, face: faceGroup, eyes,
       lipsMat, mouth,
       pose, preset, update, presets: Object.keys(PRESETS), grip, toeRoll, blink, jaw,
-      setCurves, SPEC, BIND
+      SPEC, BIND
     };
   }
 
-  global.StickCharacter = { build, SPEC, BIND, curveOffset };
+  global.StickCharacter = { build, SPEC, BIND };
 })(window);
