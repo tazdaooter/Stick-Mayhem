@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-150" />
+<meta name="sm-build" content="20261225-151" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37011,7 +37011,10 @@ async function buildResurgenceMap(isOnline) {
     'city/city-dumpster.glb', 'city/street-vending-machine.glb',
     'city/red-phone-booth.glb',
     'city/basketball-half-court.glb',
-    'city/low-poly-city-bus.glb', 'city/low-poly-food-truck.glb'
+    'city/low-poly-city-bus.glb', 'city/low-poly-food-truck.glb',
+    'city/construction-site-props.glb', 'city/low-poly-rooftop-props.glb',
+    'city/low-poly-traffic-props.glb', 'city/roadside-billboard.glb',
+    'city/subway-entrance.glb'
   ];
   const sciFiModels = [
     'sci-fi/space-habitat-module.glb', 'sci-fi/sci-fi-corridor-kit.glb',
@@ -37024,7 +37027,9 @@ async function buildResurgenceMap(isOnline) {
     'sci-fi/low-poly-space-fighter.glb', 'sci-fi/low-poly-escape-pod.glb',
     'sci-fi/low-poly-cryo-pod.glb', 'sci-fi/defence-laser-turret.glb',
     'sci-fi/alien-bioluminescent-plants.glb', 'sci-fi/sci-fi-vending-machine.glb',
-    'sci-fi/asteroid-mining-drill-rig.glb'
+    'sci-fi/asteroid-mining-drill-rig.glb',
+    'sci-fi/robot-companion-pet.glb', 'sci-fi/sci-fi-blaster-set.glb',
+    'sci-fi/sci-fi-gear-set.glb', 'sci-fi/waving-green-alien.glb'
   ];
   const M = {};
   const allNames = cityModels.concat(sciFiModels);
@@ -37216,6 +37221,11 @@ async function buildResurgenceMap(isOnline) {
     if (!takeFree(bx, bz, cxW - hw, cxW + hw, czW - hd, czW + hd, 0.7)) return null;
     return resCentered(model, bx, bz, cxW, czW, ry, true, s);
   }
+  // the turn that makes a kit prop's front face out toward the street on a
+  // given block side (0 east, 1 west, 2 south (+z), 3 north (-z))
+  function resSideRot(side) {
+    return side === 0 ? Math.PI / 2 : side === 1 ? -Math.PI / 2 : side === 2 ? 0 : Math.PI;
+  }
   // the little shop-front kit that belongs beside a placed corner shop or cafe:
   // a vending machine, newsstand, bike rack, phone booth or hot-dog cart right
   // next to its street face, on the same pavement edge
@@ -37231,7 +37241,7 @@ async function buildResurgenceMap(isOnline) {
     if (!model) return null;
     const s = RES_STUD;
     const side = t.side;
-    const rotY = side === 0 ? Math.PI / 2 : side === 1 ? -Math.PI / 2 : side === 2 ? 0 : Math.PI;
+    const rotY = resSideRot(side);
     const ext = resExtent(model, s, rotY);
     const pad = 1.8;
     const span = side < 2 ? ext.maxZ - ext.minZ : ext.maxX - ext.minX;
@@ -37264,6 +37274,24 @@ async function buildResurgenceMap(isOnline) {
       }
     }
     return added;
+  }
+  // a couple of street-life pieces for a block: a billboard facing the street,
+  // a subway entrance at a corner, traffic cones/barriers by the kerb — only
+  // where the pavement is free, never in the road
+  function resStreetLife(bx, bz, rnd) {
+    const pickSide = () => Math.floor(rnd() * 4);
+    if (rnd() < 0.4) {
+      const ss = pickSide();
+      resEdgeProp(md('city/subway-entrance.glb'), bx, bz, ss, (rnd() < 0.5 ? -1 : 1) * (34 + rnd() * 18), resSideRot(ss), RES_STUD);
+    }
+    if (rnd() < 0.5) {
+      const bs = pickSide();
+      resEdgeProp(md('city/roadside-billboard.glb'), bx, bz, bs, (rnd() - 0.5) * 58, resSideRot(bs), RES_STUD);
+    }
+    if (rnd() < 0.42) {
+      const ts = pickSide();
+      resEdgeProp(md('city/low-poly-traffic-props.glb'), bx, bz, ts, (rnd() - 0.5) * 50, resSideRot(ts), RES_STUD);
+    }
   }
   // a row of the enterable panel houses along a block's street edge: the model
   // comes with its own rooms, floor and porch, so it is placed as it is and
@@ -37355,6 +37383,19 @@ async function buildResurgenceMap(isOnline) {
         const shopG = resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, 1, 1, RES_STUD, true);
         resFillBlock(bx, bz, 2, rng);
         resStorefront(bx, bz, shopG, rng);
+        resStreetLife(bx, bz, rng);
+        // rooftop clutter on the shell's flat roof: water tank and vents
+        {
+          const rp = md('city/low-poly-rooftop-props.glb');
+          if (rp) {
+            const s = 0.3;
+            const ry = rng() * 6.28;
+            const ext = resExtent(rp, s, ry);
+            const px = bx - (ext.minX + ext.maxX) / 2;
+            const pz = (bz - 52) - (ext.minZ + ext.maxZ) / 2;
+            resPlace(rp, px, e[2] + 0.35, pz, ry, false, s);
+          }
+        }
         {
           const gr = makeGrass();
           gr.lawn(bx - 58, bz - 34, bx + 58, bz + 58, 0x4f7a3c);
@@ -37377,6 +37418,7 @@ async function buildResurgenceMap(isOnline) {
         resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD);
         resCentered(md('city/city-dumpster.glb'), bx, bz, bx - 50, bz - 30, 0.4, true);
         resCentered(md('city/low-poly-park-props.glb'), bx, bz, bx + 22, bz - 26, rng() * 6.28, true);
+        resStreetLife(bx, bz, rng);
         {
           const gr = makeGrass();
           gr.lawn(bx - 62, bz - 36, bx + 62, bz + 40, 0x4c763b);
@@ -37392,6 +37434,7 @@ async function buildResurgenceMap(isOnline) {
         resCentered(md('city/basketball-half-court.glb'), bx, bz, bx - 30, bz - 20, rng() * 6.28, false);
         resCentered(md('city/low-poly-park-props.glb'), bx, bz, bx - 28, bz + 26, rng() * 6.28, true);
         resFillBlock(bx, bz, 2, rng);
+        resStreetLife(bx, bz, rng);
         spawnLootCase(bx + 18, bz - 30, 0.12);
         spawnLootCase(bx - 20, bz + 6, 0.12);
         {
@@ -37414,6 +37457,7 @@ async function buildResurgenceMap(isOnline) {
         resStreetPlace(md('city/brick-city-apartment.glb'), bx, bz, 1, -1, RES_STUD * 1.05 * BSCALE, true);
         resCentered(md('city/low-poly-taxi-cab.glb'), bx, bz, bx - 26, bz + 6, 0.2, true);
         resStorefront(bx, bz, shopG, rng);
+        resStreetLife(bx, bz, rng);
         spawnLootCase(bx - 8, bz + 22, 0.12);
         if (!blocksPointAt(bx + 8, bz + 24, 0.2, 1.9, 0.5)) {
           const gr = makeGrass();
@@ -37429,6 +37473,7 @@ async function buildResurgenceMap(isOnline) {
         resCentered(md(vehicleKeys[Math.floor(rng() * vehicleKeys.length)]), bx, bz, bx + 20, bz - 14, Math.PI / 2 + (rng() - 0.5) * 0.2, true);
         resCentered(md('city/scaffolding-kit.glb'), bx, bz, bx + 34, bz + 32, Math.floor(rng() * 4) * Math.PI / 2, true);
         resFillBlock(bx, bz, 2, rng);
+        resStreetLife(bx, bz, rng);
         spawnLootCase(bx + 4, bz - 10, 0.12);
         {
           const gr = makeGrass();
@@ -37462,6 +37507,7 @@ async function buildResurgenceMap(isOnline) {
         }
         resFillBlock(bx, bz, 2, rng);
         resStorefront(bx, bz, cafeG, rng);
+        resStreetLife(bx, bz, rng);
         spawnLootCase(bx - 14, bz + 6, 0.12);
         spawnLootCase(bx + 20, bz + 14, 0.12);
         spawnLootCase(bx + 4, bz - 26, 0.12);
@@ -37494,6 +37540,7 @@ async function buildResurgenceMap(isOnline) {
         }
         resCentered(md('city/city-dumpster.glb'), bx, bz, bx - 52, bz - 20, 0.4, true);
         resCentered(md('city/low-poly-park-props.glb'), bx, bz, bx + 44, bz + 4, 1.2, true);
+        resStreetLife(bx, bz, rng);
         spawnLootCase(bx, bz + 28, 0.12);
         {
           const gr = makeGrass();
@@ -37513,6 +37560,8 @@ async function buildResurgenceMap(isOnline) {
         if (extraModel) resCentered(extraModel, bx, bz, bx + 8, bz + 42, 0.5, true, 1.3);
         resCentered(md('city/city-dumpster.glb'), bx, bz, bx - 36, bz + 30, 0.7, true);
         resCentered(md('city/low-poly-taxi-cab.glb'), bx, bz, bx + 38, bz - 28, 1.2, true);
+        resCentered(md('city/construction-site-props.glb'), bx, bz, bx - 4, bz + 14, 0.2, true);
+        resEdgeProp(md('city/low-poly-traffic-props.glb'), bx, bz, 0, 12, resSideRot(0), RES_STUD);
         resFillBlock(bx, bz, 1, rng);
         spawnLootCase(bx + 10, bz - 8, 0.12);
         spawnLootCase(bx - 12, bz + 34, 0.12);
@@ -37563,6 +37612,16 @@ async function buildResurgenceMap(isOnline) {
         const vs = Math.floor(rng() * 4);
         resEdgeProp(md(vk), bx, bz, vs, (rng() - 0.5) * 44, (vs < 2 ? Math.PI / 2 : 0) + (rng() - 0.5) * 0.2, RES_STUD);
       }
+      // billboards, a subway entrance or traffic cones by the kerb
+      resStreetLife(bx, bz, rng);
+      // a small planted corner with park props in the back yard
+      if (rng() < 0.35) {
+        const px = bx + (rng() < 0.5 ? -1 : 1) * (27 + rng() * 6);
+        const pz = bz + (rng() < 0.5 ? -1 : 1) * (27 + rng() * 6);
+        if (takeFree(bx, bz, px - 4.5, px + 4.5, pz - 4, pz + 4, 1.0)) {
+          resCentered(md('city/low-poly-park-props.glb'), bx, bz, px, pz, rng() * 6.28, true);
+        }
+      }
       // a grass back yard in the middle of the block, between the buildings
       if (!blocksPointAt(bx, bz, 0.2, 1.9, 0.6)) {
         const gr = makeGrass();
@@ -37603,6 +37662,9 @@ async function buildResurgenceMap(isOnline) {
     put('sci-fi/low-poly-cryo-pod.glb', B[0], B[1], B[0] - 22, B[1] + 2, 0.2, true);
     put('sci-fi/low-poly-cryo-pod.glb', B[0], B[1], B[0] - 14, B[1] + 2, 0.2, true);
     put('sci-fi/alien-bioluminescent-plants.glb', B[0], B[1], B[0] + 52, B[1] + 40, 0.9, false);
+    put('sci-fi/robot-companion-pet.glb', B[0], B[1], B[0] + 12, B[1] - 12, 0.6, false);
+    put('sci-fi/sci-fi-gear-set.glb', B[0], B[1], B[0] - 8, B[1] + 12, 0.5, true);
+    put('sci-fi/waving-green-alien.glb', A[0], A[1], A[0] - 14, A[1] + 16, 0.4, false);
     // command post
     put('sci-fi/energy-reactor-core.glb', C[0], C[1], C[0] - 34, C[1] - 30, 0, true);
     put('sci-fi/sci-fi-corridor-kit.glb', C[0], C[1], C[0] + 32, C[1] - 30, 0.4, true);
@@ -37612,6 +37674,7 @@ async function buildResurgenceMap(isOnline) {
     put('sci-fi/satellite-dish-array.glb', C[0], C[1], C[0] - 38, C[1] + 32, 0.7, true);
     put('sci-fi/asteroid-mining-drill-rig.glb', C[0], C[1], C[0] - 2, C[1] + 40, 0.9, true);
     put('sci-fi/alien-bioluminescent-plants.glb', C[0], C[1], C[0] - 52, C[1] - 6, 0.3, false);
+    put('sci-fi/sci-fi-blaster-set.glb', C[0], C[1], C[0] + 8, C[1] - 30, 0.3, true);
     // vehicle bay
     put('sci-fi/six-wheeled-planetary-rover.glb', D[0], D[1], D[0] - 30, D[1] - 28, 1.1, true);
     put('sci-fi/futuristic-cargo-container-set.glb', D[0], D[1], D[0] - 32, D[1] + 32, 0.15, true);
