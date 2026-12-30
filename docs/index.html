@@ -23956,7 +23956,8 @@ const GIRL_CURVES = { bust: 1.0, butt: 0.78 };
 function applyGirlCurvesToDressedCharacter(character, curves) {
   const d = character && character.userData;
   if (!d) return;
-  const sc = d.skinnedRig && d.skinnedRig.char;
+  const rigAdapter = d.skinnedRig || (d.bodyRig && d.bodyRig.userData && d.bodyRig.userData.skinnedRig);
+  const sc = rigAdapter && rigAdapter.char;
   if (sc && typeof sc.setCurves === 'function') sc.setCurves(curves);
   const bust = curves && curves.bust > 0 ? curves.bust : 0;
   const butt = curves && curves.butt > 0 ? curves.butt : 0;
