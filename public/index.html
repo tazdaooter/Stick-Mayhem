@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-105" />
+<meta name="sm-build" content="20261225-106" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -25371,8 +25371,6 @@ function dressCharacter(character, look) {
         add(l.jointPivot, new THREE.BoxGeometry(0.05, 0.09, 0.02), clothMat(C.courtBlack), 0, -0.29, -0.092);
         add(l.jointPivot, new THREE.BoxGeometry(0.06, 0.17, 0.02), clothMat(C.court), 0, -0.36, 0.098);
         add(l.jointPivot, new THREE.BoxGeometry(0.036, 0.022, 0.014), clothMat(C.courtBlack), 0, -0.3, 0.108);
-        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.08, 0.19), clothMat(C.court), side * 0.094, -0.42, 0.05, 0, 0, side * 0.15);
-        add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.055, 0.16), clothMat(C.courtBlack), side * 0.096, -0.44, -0.02, 0, 0, side * 0.32);
         [-0.3, -0.335, -0.37, -0.405, -0.44].forEach((ly, i) => add(l.jointPivot, new THREE.BoxGeometry(0.075, 0.01, 0.012), clothMat(C.courtBlack), 0, ly, 0.104 + i * 0.006));
       });
     }
@@ -26158,10 +26156,7 @@ function dressCharacter(character, look) {
         if (c.collar) add(l.jointPivot, new THREE.TorusGeometry(0.095, 0.02, 8, 18), clothMat(c.collar), 0, c.collarY === undefined ? -0.225 : c.collarY, 0.005, Math.PI * 0.5);
         add(l.jointPivot, new THREE.BoxGeometry(0.06, c.tongueH || 0.17, 0.02), clothMat(c.tongue || c.up), 0, c.tongueY === undefined ? -0.36 : c.tongueY, 0.098);
         (c.laceYs || [-0.3, -0.335, -0.37, -0.405, -0.44]).forEach((ly, i) => add(l.jointPivot, new THREE.BoxGeometry(0.075, 0.01, 0.012), clothMat(c.lace || c.up), 0, ly, 0.104 + i * 0.006));
-        if (c.side) add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.12, 0.19), clothMat(c.side), side * 0.094, -0.44, 0.09, 0, 0, side * 0.16);
-        if (c.stripe) add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.05, 0.21), clothMat(c.stripe), side * 0.098, -0.43, 0.04, 0, 0, side * 0.2);
         if (c.heelTab) add(l.jointPivot, new THREE.BoxGeometry(0.05, 0.06, 0.016), clothMat(c.heelTab), 0, -0.31, -0.095);
-        if (c.wing) add(l.jointPivot, new THREE.BoxGeometry(0.014, 0.035, 0.13), clothMat(c.wing), side * 0.097, -0.425, 0.02, 0, 0, side * 0.28);
         if (c.air) add(l.jointPivot, new THREE.BoxGeometry(0.03, 0.03, 0.085), clothMat(c.air), side * 0.068, -0.548, -0.03);
         if (c.pullTab) add(l.jointPivot, new THREE.BoxGeometry(0.03, 0.05, 0.016), clothMat(c.pullTab), 0, -0.275, -0.095);
       });
