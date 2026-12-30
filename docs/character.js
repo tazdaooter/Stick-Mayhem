@@ -150,7 +150,7 @@
       (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
   }
   function torsoShellGeometry() {
-    const sampleCount = 64, radialSegments = 32;
+    const sampleCount = 72, radialSegments = 48;
     const minY = TORSO_CONTROLS[0].y;
     const maxY = TORSO_CONTROLS[TORSO_CONTROLS.length - 1].y;
     const positions = [], indices = [];
@@ -184,6 +184,15 @@
     geo.computeVertexNormals();
     return geo;
   }
+
+  // The woman curves: two smooth swells sculpted into the torso shell itself,
+  // one on the chest (bust) and one on the back of the hips (seat). Each is a
+  // pair of soft lobes either side of the centre line, so the surface stays one
+  // continuous body instead of balls stuck on a cylinder.
+  const CURVE = {
+    bust: { y: TORSO_Y + 0.072, sigmaY: 0.078, theta: 0.50, sigmaA: 0.36, max: 0.080 },
+    butt: { y: RIG_Y + 0.050, sigmaY: 0.080, theta: 0.50, sigmaA: 0.42, max: 0.074 }
+  };
 
   // ------------------------------------------------------------------ builder
   function build(options) {
@@ -228,6 +237,9 @@
     };
 
     // pelvis: the slim horizontal capsule under the torso
+    // (the pelvis and the torso shell below are one sculptable range: the
+    // curves reshape both — the bust on the chest and the seat on the hips)
+    const sculptStart = pile.positions.length / 3;
     collect(pile, new THREE.CylinderGeometry(0.09, 0.09, 0.12, 20, 1), m4(0, RIG_Y + 0.05, 0), rigid('hips'));
     collect(pile, new THREE.SphereGeometry(0.09, 20, 14), m4(-0.06, RIG_Y + 0.05, 0), rigid('hips'));
     collect(pile, new THREE.SphereGeometry(0.09, 20, 14), m4(0.06, RIG_Y + 0.05, 0), rigid('hips'));
@@ -252,6 +264,7 @@
       return [[stops[stops.length - 1][1], 1]];
     };
     collect(pile, torsoShellGeometry(), new THREE.Matrix4(), torsoWeights);
+    const sculptEnd = pile.positions.length / 3;
 
     // neck sleeve and head
     collect(pile, new THREE.CylinderGeometry(0.065, 0.065, 0.12, 20, 1), m4(0, RIG_Y + 0.61, 0), wIndex('neck'));
@@ -318,38 +331,13 @@
     });
 
     // ------------------------------------------------------- optional curves
-    // Two soft bumps on the woman rig — the bust on the chest front and the
-    // seat on the back of the hips — added as extra skinned vertices of the
-    // same body so they move with the bones like the rest of her. Curves at 0
-    // leave the body exactly as it was; setCurves() resizes them live.
-    const curveBumps = [];
-    const addCurveBump = (key, center, axes) => {
-      const geo = new THREE.SphereGeometry(1, 20, 14);
-      const upos = geo.attributes.position;
-      const base = pile.positions.length / 3;
-      const unit = new Float32Array(upos.count * 3);
-      for (let i = 0; i < upos.count; i++) {
-        const ux = upos.getX(i), uy = upos.getY(i), uz = upos.getZ(i);
-        unit[i * 3] = ux; unit[i * 3 + 1] = uy; unit[i * 3 + 2] = uz;
-        pile.positions.push(center[0], center[1], center[2]);
-        pile.normals.push(0, 1, 0);
-        // the same weight blend the torso shell has at that height, so the bump
-        // bends with the spine exactly like the skin it grows out of
-        const w = torsoWeights(0, center[1] + uy * axes[1]);
-        pile.skinIndex.push(w[0][0], w[1] ? w[1][0] : 0, 0, 0);
-        pile.skinWeight.push(w[0][1], w[1] ? w[1][1] : 0, 0, 0);
-      }
-      const idx = geo.index;
-      for (let i = 0; i < idx.count; i++) pile.indices.push(base + idx.getX(i));
-      geo.dispose();
-      curveBumps.push({ key, base, count: upos.count, unit, center, axes });
-    };
-    [-1, 1].forEach((side) => {
-      // bust: on the front of the chest, just under the collar bones
-      addCurveBump('bust', [side * 0.061, TORSO_Y + 0.072, 0.100], [0.055, 0.055, 0.080]);
-      // seat: two rounded cheeks on the back of the hips
-      addCurveBump('butt', [side * 0.060, RIG_Y + 0.065, -0.078], [0.060, 0.068, 0.085]);
-    });
+    // The woman curves reshape the torso itself: the shell and the pelvis are
+    // swelled outward by a smooth pair of lobes on the chest (bust) and on the
+    // back of the hips (seat), so the figure stays one continuous sculpted
+    // surface. Curves at 0 leave the body exactly as it was; setCurves()
+    // reshapes it live.
+    const basePositions = new Float32Array(pile.positions);
+    let curveAmount = { bust: 0, butt: 0 };
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pile.positions, 3));
@@ -362,26 +350,50 @@
     function setCurves(curves) {
       const c = curves || {};
       const clamp = (v) => Math.max(0, Math.min(1, (typeof v === 'number' && isFinite(v)) ? v : 0));
-      const amount = { bust: clamp(c.bust), butt: clamp(c.butt) };
+      curveAmount = { bust: clamp(c.bust), butt: clamp(c.butt) };
       const pos = geo.attributes.position.array;
-      const nrm = geo.attributes.normal.array;
-      for (let k = 0; k < curveBumps.length; k++) {
-        const b = curveBumps[k];
-        const t = Math.max(amount[b.key], 0.0001);
-        const sx = b.axes[0] * t, sy = b.axes[1] * t, sz = b.axes[2] * t;
-        for (let i = 0; i < b.count; i++) {
-          const ux = b.unit[i * 3], uy = b.unit[i * 3 + 1], uz = b.unit[i * 3 + 2];
-          const vi = (b.base + i) * 3;
-          pos[vi] = b.center[0] + ux * sx;
-          pos[vi + 1] = b.center[1] + uy * sy;
-          pos[vi + 2] = b.center[2] + uz * sz;
-          // ellipsoid normal: the unit sphere point divided by the axes
-          let nx = ux / b.axes[0], ny = uy / b.axes[1], nz = uz / b.axes[2];
-          const len = Math.hypot(nx, ny, nz) || 1;
-          nrm[vi] = nx / len; nrm[vi + 1] = ny / len; nrm[vi + 2] = nz / len;
+      const gauss = (t) => Math.exp(-t * t);
+      for (let v = sculptStart; v < sculptEnd; v++) {
+        const i = v * 3;
+        const bx = basePositions[i], by = basePositions[i + 1], bz = basePositions[i + 2];
+        let x = bx, y = by, z = bz;
+        const r = Math.hypot(bx, bz);
+        if (r > 1e-5) {
+          // fade the push out on the pinched bottom/top poles of the shell
+          const mask = Math.max(0, Math.min(1, (r - 0.02) / 0.04));
+          const th = Math.abs(Math.atan2(bx, bz)); // 0 = front (+Z), PI = back
+          let dr = 0, dy = 0;
+          if (curveAmount.bust > 0) {
+            const C = CURVE.bust;
+            const gy = (by - C.y) / C.sigmaY;
+            if (Math.abs(gy) < 3.2) {
+              const lobe = gauss((th - C.theta) / C.sigmaA) + gauss((th + C.theta) / C.sigmaA);
+              // the swell lifts a little as it grows, like a real chest
+              const w = C.max * curveAmount.bust * lobe * gauss(gy);
+              dr += w; dy += w * 0.14;
+            }
+          }
+          if (curveAmount.butt > 0) {
+            const C = CURVE.butt;
+            const gy = (by - C.y) / C.sigmaY;
+            if (Math.abs(gy) < 3.2) {
+              const phi = Math.PI - th; // 0 = back (-Z)
+              const lobe = gauss((phi - C.theta) / C.sigmaA) + gauss((phi + C.theta) / C.sigmaA);
+              const w = C.max * curveAmount.butt * lobe * gauss(gy);
+              dr += w; dy += w * 0.10;
+            }
+          }
+          if (dr !== 0) {
+            const d = dr * mask;
+            x = bx + (bx / r) * d;
+            y = by + dy * mask;
+            z = bz + (bz / r) * d;
+          }
         }
+        pos[i] = x; pos[i + 1] = y; pos[i + 2] = z;
       }
       geo.attributes.position.needsUpdate = true;
+      geo.computeVertexNormals();
       geo.attributes.normal.needsUpdate = true;
       geo.computeBoundingSphere();
     }
