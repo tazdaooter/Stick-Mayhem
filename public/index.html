@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-114" />
+<meta name="sm-build" content="20261225-115" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -12108,8 +12108,13 @@ const STORM_RING_FACTORS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 // square (its corners too, at 1.42 x 190 m) and then it closes in on the
 // middle of the district.
 const STORM_RING_FACTORS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
+// Resurgence City is a 1.5 km square: its opening ring holds the whole city
+// (the outer blocks and the corners too), then closes in.
+const STORM_RING_FACTORS_RESURGENCE = [1.18, 0.88, 0.64, 0.44, 0.28, 0.16, 0.07];
 function stormFactorsFor(mapKey) {
-  return mapKey === 'projects' ? STORM_RING_FACTORS_PROJECTS : STORM_RING_FACTORS;
+  if (mapKey === 'projects') return STORM_RING_FACTORS_PROJECTS;
+  if (mapKey === 'resurgence') return STORM_RING_FACTORS_RESURGENCE;
+  return STORM_RING_FACTORS;
 }
 const stormGroup = new THREE.Group();
 stormGroup.visible = false;
@@ -35885,14 +35890,15 @@ function resMergeMeshes(meshList, cuts) {
 
 // walls at walking height become collider boxes, merged into as few as possible;
 // floor/roof faces are ignored and the door openings are left clear
-function resGridColliders(parts, box, cuts) {
+function resGridColliders(parts, box, cuts, doors) {
   const CELL = 1.2;
   const minX = box.min.x, minZ = box.min.z;
   const nx = Math.max(1, Math.ceil((box.max.x - minX) / CELL));
   const nz = Math.max(1, Math.ceil((box.max.z - minZ) / CELL));
   if (nx * nz > 12000) return [];
   const occ = new Uint8Array(nx * nz);
-  const yLo = 0.5, yHi = 6.0;
+  const topH = new Float32Array(nx * nz);
+  const yLo = 0.4, yHi = 4.4;
   for (let pi = 0; pi < parts.length; pi++) {
     const p = parts[pi].geo.attributes.position.array;
     for (let i = 0; i + 8 < p.length; i += 9) {
@@ -35915,19 +35921,66 @@ function resGridColliders(parts, box, cuts) {
           const id = iz * nx + ix;
           if (occ[id]) continue;
           const cx0 = minX + ix * CELL, cz0 = minZ + iz * CELL;
-          if (resTriRectHit(x0, z0, x1, z1, x2, z2, cx0, cz0, cx0 + CELL, cz0 + CELL)) occ[id] = 1;
+          if (resTriRectHit(x0, z0, x1, z1, x2, z2, cx0, cz0, cx0 + CELL, cz0 + CELL)) {
+            occ[id] = 1;
+            if (ty1 > topH[id]) topH[id] = ty1;
+          }
         }
       }
     }
   }
-  if (cuts) {
-    for (let ci = 0; ci < cuts.length; ci++) {
-      const c = cuts[ci];
-      const ix0 = Math.max(0, Math.floor((c.minX - minX) / CELL));
-      const ix1 = Math.min(nx - 1, Math.floor((c.maxX - minX) / CELL));
-      const iz0 = Math.max(0, Math.floor((c.minZ - minZ) / CELL));
-      const iz1 = Math.min(nz - 1, Math.floor((c.maxZ - minZ) / CELL));
-      for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) occ[iz * nx + ix] = 0;
+  const cellOcc = (x, z) => {
+    const ix = Math.floor((x - minX) / CELL), iz = Math.floor((z - minZ) / CELL);
+    if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) return 0;
+    return occ[iz * nx + ix];
+  };
+  // each door: find which side of it is the outside (fewer walls), then keep
+  // the doorway and a short approach path in front of it clear of colliders
+  if (doors) {
+    for (let di = 0; di < doors.length; di++) {
+      const d = doors[di];
+      const c = d.cut;
+      const cx = (c.minX + c.maxX) / 2, cz = (c.minZ + c.maxZ) / 2;
+      const halfW = d.axis === 'x' ? (c.maxX - c.minX) / 2 : (c.maxZ - c.minZ) / 2;
+      const halfD = d.axis === 'x' ? (c.maxZ - c.minZ) / 2 : (c.maxX - c.minX) / 2;
+      let bestSgn = 1, bestCount = Infinity;
+      for (const sgn of [1, -1]) {
+        let cnt = 0;
+        for (let t = 1.2; t <= 10; t += 1.2) {
+          for (let w = -halfW - 1; w <= halfW + 1; w += 1.2) {
+            const px = d.axis === 'x' ? cx + w : cx + sgn * t;
+            const pz = d.axis === 'x' ? cz + sgn * t : cz + w;
+            if (cellOcc(px, pz)) cnt++;
+          }
+        }
+        if (cnt < bestCount) { bestCount = cnt; bestSgn = sgn; }
+      }
+      d.nx = d.axis === 'x' ? 0 : bestSgn;
+      d.nz = d.axis === 'x' ? bestSgn : 0;
+      // clear the doorway itself and the approach corridor outside it
+      const latHalf = halfW * 0.92 + 0.5;
+      const ix0 = Math.max(0, Math.floor((c.minX - minX) / CELL) - 1);
+      const ix1 = Math.min(nx - 1, Math.floor((c.maxX - minX) / CELL) + 1);
+      const iz0 = Math.max(0, Math.floor((c.minZ - minZ) / CELL) - 1);
+      const iz1 = Math.min(nz - 1, Math.floor((c.maxZ - minZ) / CELL) + 1);
+      let regX0 = Math.min(ix0, Math.floor((cx + d.nx * 16 - latHalf - minX) / CELL) - 1);
+      let regX1 = Math.max(ix1, Math.ceil((cx + d.nx * 16 + latHalf - minX) / CELL) + 1);
+      let regZ0 = Math.min(iz0, Math.floor((cz + d.nz * 16 - latHalf - minZ) / CELL) - 1);
+      let regZ1 = Math.max(iz1, Math.ceil((cz + d.nz * 16 + latHalf - minZ) / CELL) + 1);
+      regX0 = Math.max(0, regX0); regX1 = Math.min(nx - 1, regX1);
+      regZ0 = Math.max(0, regZ0); regZ1 = Math.min(nz - 1, regZ1);
+      for (let iz = regZ0; iz <= regZ1; iz++) {
+        for (let ix = regX0; ix <= regX1; ix++) {
+          const px = minX + (ix + 0.5) * CELL, pz = minZ + (iz + 0.5) * CELL;
+          const dx = px - cx, dz = pz - cz;
+          const lat = d.axis === 'x' ? dx : dz;
+          const nor = d.axis === 'x' ? dz : dx;
+          if (Math.abs(lat) > latHalf) continue;
+          const out = nor * bestSgn;
+          if (out < -halfD - 0.3 || out > halfD + 16) continue;
+          occ[iz * nx + ix] = 0;
+        }
+      }
     }
   }
   const rects = [];
@@ -35948,10 +36001,20 @@ function resGridColliders(parts, box, cuts) {
     }
     for (const key of Array.from(active.keys())) if (!seen.has(key)) active.delete(key);
   }
-  return rects.map((r) => ({
-    minX: minX + r.x0 * CELL, maxX: minX + (r.x1 + 1) * CELL,
-    minZ: minZ + r.z0 * CELL, maxZ: minZ + (r.z1 + 1) * CELL
-  }));
+  return rects.map((r) => {
+    let top = 0;
+    for (let iz = r.z0; iz <= r.z1; iz++) {
+      for (let ix = r.x0; ix <= r.x1; ix++) {
+        const th = topH[iz * nx + ix];
+        if (th > top) top = th;
+      }
+    }
+    return {
+      minX: minX + r.x0 * CELL, maxX: minX + (r.x1 + 1) * CELL,
+      minZ: minZ + r.z0 * CELL, maxZ: minZ + (r.z1 + 1) * CELL,
+      top: Math.max(1.6, top)
+    };
+  });
 }
 
 function resBake(gltfScene, allowDoors) {
@@ -36030,7 +36093,7 @@ function resBake(gltfScene, allowDoors) {
   let collideRects = null;
   try {
     if (allowDoors) {
-      const rects = resGridColliders(baked.parts, baked.box, cuts);
+      const rects = resGridColliders(baked.parts, baked.box, cuts, doors);
       if (rects.length) collideRects = rects;
     }
   } catch (err) {
@@ -36107,8 +36170,6 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
   // the building's doors stand open, hinged where the kit hinges them, so the
   // doorway cut in the wall reads as a way in
   if (model.doors && model.doors.length) {
-    const mcx = (model.box.min.x + model.box.max.x) / 2;
-    const mcz = (model.box.min.z + model.box.max.z) / 2;
     for (let di = 0; di < model.doors.length; di++) {
       const d = model.doors[di];
       if (!d.parts || !d.parts.length) continue;
@@ -36121,11 +36182,8 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
         m.position.set(-d.hinge[0], 0, -d.hinge[1]);
         piv.add(m);
       }
-      const cut = d.cut;
-      const outX = cut.minX + cut.maxX > 2 * mcx ? 1 : -1;
-      const outZ = cut.minZ + cut.maxZ > 2 * mcz ? 1 : -1;
       const fx = d.axis === 'x' ? d.dir : 0, fz = d.axis === 'x' ? 0 : d.dir;
-      const ox = d.axis === 'x' ? 0 : outX, oz = d.axis === 'x' ? outZ : 0;
+      const ox = d.nx || 0, oz = d.nz || 0;
       const dotAt = (a) => (fx * Math.cos(a) + fz * Math.sin(a)) * ox + (-fx * Math.sin(a) + fz * Math.cos(a)) * oz;
       let swing = 1.95;
       if (dotAt(-swing) > dotAt(swing)) swing = -swing;
@@ -36136,15 +36194,15 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
   if (collide !== false) {
     if (model.collideRects && model.collideRects.length) {
       // the walls themselves, as boxes, with the doorways left open
-      const h = Math.max(0.8, (model.box.max.y - model.box.min.y) * s);
-      const yMid = y0 + model.box.min.y * s + h / 2;
       for (let ri = 0; ri < model.collideRects.length; ri++) {
         const r = model.collideRects[ri];
         const a = toWorld(r.minX, r.minZ), b = toWorld(r.maxX, r.minZ);
         const c = toWorld(r.maxX, r.maxZ), dd = toWorld(r.minX, r.maxZ);
         const mnx = Math.min(a[0], b[0], c[0], dd[0]), mxx = Math.max(a[0], b[0], c[0], dd[0]);
         const mnz = Math.min(a[1], b[1], c[1], dd[1]), mxz = Math.max(a[1], b[1], c[1], dd[1]);
-        addBoxCollider(mxx - mnx, h, mxz - mnz, (mnx + mxx) / 2, yMid, (mnz + mxz) / 2);
+        const h = Math.max(0.5, (r.top - model.box.min.y) * s);
+        const yb = y0 + model.box.min.y * s;
+        addBoxCollider(mxx - mnx, h, mxz - mnz, (mnx + mxx) / 2, yb + h / 2, (mnz + mxz) / 2);
       }
     } else {
       const size = new THREE.Vector3();

@@ -130,11 +130,16 @@ const STORM_RINGS = [0.74, 0.55, 0.40, 0.28, 0.18, 0.10, 0.05];
 // The Projects district is a 380 m square: its opening ring holds the whole
 // square (corners too), then closes in (same shape as the client's storm).
 const STORM_RINGS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
-const MAP_HALF = { roleplay: 170, projects: 190, harbor: 1450, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24, bazaar: 24, vault: 22, dockyard: 24, railyard: 24, station: 22, courtyard: 22, dojo: 18, alley: 19,
+// Resurgence City is a 1.5 km square: its opening ring holds the whole city
+// (the outer blocks and the corners too), then closes in (same as the client).
+const STORM_RINGS_RESURGENCE = [1.18, 0.88, 0.64, 0.44, 0.28, 0.16, 0.07];
+const MAP_HALF = { roleplay: 170, projects: 190, harbor: 1450, resurgence: 900, "city-lights": 44, "shooting-range": 22, overhaul: 22, neon: 22, dustline: 20, foundry: 24, skyline: 24, vertical: 34, sakura: 24, bazaar: 24, vault: 22, dockyard: 24, railyard: 24, station: 22, courtyard: 22, dojo: 18, alley: 19,
   rooftop: 18, warehouse: 20, motel: 20, ferry: 16, greenhouse: 17, subway: 13 };
 
 function stormRingsFor(mapKey) {
-  return mapKey === "projects" ? STORM_RINGS_PROJECTS : STORM_RINGS;
+  if (mapKey === "projects") return STORM_RINGS_PROJECTS;
+  if (mapKey === "resurgence") return STORM_RINGS_RESURGENCE;
+  return STORM_RINGS;
 }
 
 // ---- validation limits -----------------------------------------------------
