@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-118" />
+<meta name="sm-build" content="20261225-119" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -16900,8 +16900,8 @@ function applyDrawDistance() {
   if (harborSky) harborSky.scale.setScalar(Math.max(60, dd + 30));
   if (state.activeMap === 'harbor' || state.activeMap === 'resurgence') {
     const resMap = state.activeMap === 'resurgence';
-    scene.fog.near = Math.max(18, dd * (resMap ? 0.42 : 0.2));
-    scene.fog.far = dd * (resMap ? 1.7 : 1);
+    scene.fog.near = Math.max(18, dd * (resMap ? 0.5 : 0.2));
+    scene.fog.far = dd * (resMap ? 2.0 : 1);
     // keep the far plane out past the storm wall so the ring can be seen
     let wantFar = dd + 60;
     if (state.stormActive) wantFar = Math.max(wantFar, (state.stormRadius || 0) + 140);
@@ -36177,7 +36177,7 @@ function resChunkFor(x, z) {
       mesh: g,
       x: (ix + 0.5) * CS - RESURGENCE_HALF,
       z: (iz + 0.5) * CS - RESURGENCE_HALF,
-      r: 140
+      r: 170
     });
   }
   return g;
@@ -36460,6 +36460,71 @@ async function buildResurgenceMap(isOnline) {
   const enterableBlocks = { '1,1': [22, 16, 7, 0x8d5a44], '3,2': [18, 14, 6, 0xa59a86], '4,3': [26, 18, 8, 0x7c7f7e],
     '5,1': [20, 15, 7, 0x9a5636], '7,5': [24, 16, 7, 0x6f7372], '2,5': [18, 15, 6, 0x8d5a44],
     '9,6': [22, 16, 7, 0xa59a86], '6,8': [26, 18, 8, 0x7c7f7e], '0,4': [20, 14, 6, 0x9a5636], '8,0': [22, 15, 7, 0x6f7372] };
+  const BLOCK_EDGE = 69;
+  // puts a building right against the block's street edge on the given corner,
+  // turned so its door faces one of the two streets it stands on
+  function resStreetPlace(model, bx, bz, cx, cz, scale, faceX) {
+    if (!model) return null;
+    const s = scale || RES_STUD;
+    const size = new THREE.Vector3();
+    model.box.getSize(size);
+    let bestRot = 0;
+    let dnx = 0, dnz = 0;
+    if (model.doors && model.doors.length) {
+      // the model's street face is the side most of its doors look out of
+      let bestC = -1;
+      for (let i = 0; i < model.doors.length; i++) {
+        const a = model.doors[i], nx = a.nx || 0, nz = a.nz || 0;
+        let cnt = 0;
+        for (let j = 0; j < model.doors.length; j++) {
+          if ((model.doors[j].nx || 0) === nx && (model.doors[j].nz || 0) === nz) cnt++;
+        }
+        if (cnt > bestC) { bestC = cnt; dnx = nx; dnz = nz; }
+      }
+    }
+    if (dnx || dnz) {
+      const wantX = faceX ? cx : 0, wantZ = faceX ? 0 : cz;
+      let bestDot = -2;
+      for (let k = 0; k < 4; k++) {
+        const ry = k * Math.PI / 2;
+        const cs = Math.cos(ry), sn = Math.sin(ry);
+        const wx = dnx * cs + dnz * sn;
+        const wz = -dnx * sn + dnz * cs;
+        const dot = wx * wantX + wz * wantZ;
+        if (dot > bestDot) { bestDot = dot; bestRot = ry; }
+      }
+    }
+    const cs2 = Math.abs(Math.cos(bestRot)), sn2 = Math.abs(Math.sin(bestRot));
+    const hw = (size.x * cs2 + size.z * sn2) * s / 2;
+    const hd = (size.x * sn2 + size.z * cs2) * s / 2;
+    const px = bx + cx * (BLOCK_EDGE - hw - 1.4);
+    const pz = bz + cz * (BLOCK_EDGE - hd - 1.4);
+    return resPlace(model, px, 0, pz, bestRot, true, s);
+  }
+  // a row of the enterable panel houses along a block's north street edge
+  function placePanelHouse(px, pz, withLoot) {
+    resChunkNow = resChunkFor(px, pz);
+    if (panelHouse) {
+      const g = new THREE.Group();
+      for (let i = 0; i < panelHouse.parts.length; i++) g.add(new THREE.Mesh(panelHouse.parts[i].geo, panelHouse.parts[i].mat));
+      g.position.set(px, 0, pz);
+      resChunkNow.add(g);
+      // its perimeter walls with a front doorway on the street side
+      const pw = 10.5, pd = 21.5, ph = 13;
+      resBox(pw, ph, 0.5, px, ph / 2, pz + pd / 2, 0x8a8d8c, true);
+      resBox(0.5, ph, pd, px - pw / 2, ph / 2, pz, 0x8a8d8c, true);
+      resBox(0.5, ph, pd, px + pw / 2, ph / 2, pz, 0x8a8d8c, true);
+      resBox((pw - 3.2) / 2, ph, 0.5, px - (1.6 + (pw - 3.2) / 4), ph / 2, pz - pd / 2, 0x8a8d8c, true);
+      resBox((pw - 3.2) / 2, ph, 0.5, px + (1.6 + (pw - 3.2) / 4), ph / 2, pz - pd / 2, 0x8a8d8c, true);
+      resBox(pw, 0.35, pd, px, ph + 0.175, pz, 0x4b4d4c, true);
+      if (withLoot !== false) {
+        spawnLootCase(px - 2.2, pz + 2.5, 0.12);
+        spawnLootCase(px + 2.4, pz - 1.6, 0.12);
+        spawnLootCase(px + 0.5, pz + 4.2, 0.12);
+      }
+      resChunkNow = null;
+    }
+  }
 
   for (let ix = 0; ix < 10; ix++) {
     for (let iz = 0; iz < 10; iz++) {
@@ -36468,34 +36533,20 @@ async function buildResurgenceMap(isOnline) {
       if (scifiBlocks[key]) continue;                    // the outpost is laid out below
       if (enterableBlocks[key]) {
         const e = enterableBlocks[key];
-        resShell(bx, bz, e[0], e[1], e[2], e[3], rng, 0x55534f);
-        // a street prop outside the door
-        if (rng() < 0.7) resPlace(md(lightProps[Math.floor(rng() * lightProps.length)]), bx + e[0] * 0.5 + 6, 0, bz - e[1] * 0.5 - 5, rng() * 6.28, true);
+        resShell(bx, bz - 52, e[0], e[1], e[2], e[3], rng, 0x55534f);
+        // a street prop outside the door, and a corner shop across the yard
+        if (rng() < 0.7) resPlace(md(lightProps[Math.floor(rng() * lightProps.length)]), bx + e[0] * 0.5 + 6, 0, bz - 52 - e[1] * 0.5 - 5, rng() * 6.28, true);
+        resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, 1, 1, RES_STUD, true);
         continue;
       }
       if (panelBlocks[key]) {
-        // the enterable panel house: its own walls are the collider, the inside
-        // is left open so you can walk in through the front
-        resChunkNow = resChunkFor(bx, bz);
-        if (panelHouse) {
-          const g = new THREE.Group();
-          for (let i = 0; i < panelHouse.parts.length; i++) g.add(new THREE.Mesh(panelHouse.parts[i].geo, panelHouse.parts[i].mat));
-          g.position.set(bx, 0, bz);
-          g.rotation.y = (ix + iz) % 2 ? Math.PI : 0;
-          resChunkNow.add(g);
-          // perimeter walls only, with a door gap on the south side: walk-in
-          const pw = 10.5, pd = 21.5, ph = 13;
-          resBox(pw, ph, 0.5, bx, ph / 2, bz + pd / 2, 0x8a8d8c, true);
-          resBox(0.5, ph, pd, bx - pw / 2, ph / 2, bz, 0x8a8d8c, true);
-          resBox(0.5, ph, pd, bx + pw / 2, ph / 2, bz, 0x8a8d8c, true);
-          resBox((pw - 3.2) / 2, ph, 0.5, bx - (1.6 + (pw - 3.2) / 4), ph / 2, bz - pd / 2, 0x8a8d8c, true);
-          resBox((pw - 3.2) / 2, ph, 0.5, bx + (1.6 + (pw - 3.2) / 4), ph / 2, bz - pd / 2, 0x8a8d8c, true);
-          resBox(pw, 0.35, pd, bx, ph + 0.175, bz, 0x4b4d4c, true);
-          spawnLootCase(bx - 2.2, bz + 2.5, 0.12);
-          spawnLootCase(bx + 2.4, bz - 1.6, 0.12);
-          spawnLootCase(bx + 0.5, bz + 4.2, 0.12);
-        }
-        if (rng() < 0.6) resPlace(md('city/low-poly-park-props.glb'), bx + 24, 0, bz + 20, rng() * 6.28, true);
+        // a row of the enterable panel houses along the block's north street
+        placePanelHouse(bx - 34, bz - 54, true);
+        placePanelHouse(bx, bz - 54, true);
+        placePanelHouse(bx + 34, bz - 54, false);
+        resPlace(md('city/city-dumpster.glb'), bx - 52, 0, bz - 40, 0.4, true);
+        resPlace(md('city/low-poly-park-props.glb'), bx + 20, 0, bz - 26, rng() * 6.28, true);
+        resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD);
         continue;
       }
       if (parkBlocks[key]) {
@@ -36508,13 +36559,12 @@ async function buildResurgenceMap(isOnline) {
         continue;
       }
       if (key === '5,6') {
-        // the fire house facing the spawn crossroads, gear bays open to the street
-        resPlace(md('city/brick-fire-station.glb'), bx, 0, bz - 6, 0, true, RES_STUD * 1.35);
-        resPlace(md('city/low-poly-corner-shop.glb'), bx - 44, 0, bz + 32, Math.PI / 2, true, RES_STUD);
-        resPlace(md('city/low-poly-city-cafe.glb'), bx + 42, 0, bz + 34, -Math.PI / 2, true, RES_STUD);
-        resPlace(md('city/low-poly-taxi-cab.glb'), bx - 22, 0, bz + 46, 0.2, true);
-        spawnLootCase(bx - 4, bz + 8, 0.12);
-        spawnLootCase(bx + 26, bz - 2, 0.12);
+        // the fire house on the spawn corner, its gear bays open to the crossroads
+        resStreetPlace(md('city/brick-fire-station.glb'), bx, bz, -1, 1, RES_STUD * 1.25, false);
+        resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD, true);
+        resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, -1, -1, RES_STUD, false);
+        resPlace(md('city/low-poly-taxi-cab.glb'), bx - 26, 0, bz + 6, 0.2, true);
+        spawnLootCase(bx - 8, bz + 22, 0.12);
         continue;
       }
       if (openLotBlocks[key]) {
@@ -36531,16 +36581,17 @@ async function buildResurgenceMap(isOnline) {
       if (marketBlocks[key]) {
         // the plaza market: a fountain in the middle, stalls, food trucks and a cafe
         resPlace(md('city/park-fish-fountain.glb'), bx, 0, bz, rng() * 6.28, true);
-        resPlace(md('city/street-market-tents.glb'), bx - 26, 0, bz - 24, 0.4, true);
-        resPlace(md('city/street-market-tents.glb'), bx + 28, 0, bz - 18, 2.0, true);
+        resPlace(md('city/street-market-tents.glb'), bx - 22, 0, bz - 20, 0.4, true);
+        resPlace(md('city/street-market-tents.glb'), bx + 24, 0, bz - 16, 2.0, true);
         if (key === '4,6') {
-          // the cafe front faces the spawn crossroads
-          resPlace(md('city/low-poly-city-cafe.glb'), bx - 6, 0, bz + 44, 0, true, RES_STUD * 1.1);
-          resPlace(md('city/low-poly-food-truck.glb'), bx + 34, 0, bz + 40, Math.PI * 0.5 + 0.1, true);
-          resPlace(md('city/street-hot-dog-cart.glb'), bx - 28, 0, bz + 30, 1.0, true);
-          resPlace(md('city/green-newsstand-kiosk.glb'), bx + 12, 0, bz + 22, 2.4, true);
+          // the cafe stands on the corner facing the spawn crossroads
+          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD * 1.15, false);
+          resPlace(md('city/low-poly-food-truck.glb'), bx - 42, 0, bz + 40, Math.PI * 0.5 + 0.15, true);
+          resPlace(md('city/street-hot-dog-cart.glb'), bx - 26, 0, bz + 28, 1.0, true);
+          resPlace(md('city/green-newsstand-kiosk.glb'), bx + 20, 0, bz + 30, 2.4, true);
+          resPlace(md('city/red-phone-booth.glb'), bx - 8, 0, bz + 44, 0, true);
         } else {
-          resPlace(md('city/low-poly-city-cafe.glb'), bx + (rng() - 0.5) * 12, 0, bz + 44, 0, true, RES_STUD * 1.05);
+          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD * 1.05, false);
           resPlace(md('city/low-poly-food-truck.glb'), bx - 34, 0, bz + (rng() - 0.5) * 30, 1.6, true);
           resPlace(md('city/street-hot-dog-cart.glb'), bx + 26, 0, bz - 38, 0.3, true);
         }
@@ -36575,29 +36626,29 @@ async function buildResurgenceMap(isOnline) {
         spawnLootCase(bx - 12, bz + 34, 0.12);
         continue;
       }
-      // ordinary block: two buildings on opposite corners, one kerbside prop
+      // ordinary block: three buildings standing flush on the street corners,
+      // doors facing the streets, around a shared back yard
       const corners = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
       for (let ci = 3; ci > 0; ci--) {
         const j = Math.floor(rng() * (ci + 1));
         const tc = corners[ci]; corners[ci] = corners[j]; corners[j] = tc;
       }
-      const ca = corners[0], cb = corners[1];
       const mainKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
-      const mox = ca[0] * (34 + rng() * 10), moz = ca[1] * (34 + rng() * 10);
-      resPlace(md(mainKey), bx + mox, 0, bz + moz, Math.floor(rng() * 4) * Math.PI / 2, true, RES_STUD * 1.25);
-      if (rng() < 0.32) {
-        const lx = bx + mox + (rng() - 0.5) * 4, lz = bz + moz + (rng() - 0.5) * 4;
+      const pg1 = resStreetPlace(md(mainKey), bx, bz, corners[0][0], corners[0][1], RES_STUD * 1.28, rng() < 0.5);
+      if (pg1 && rng() < 0.32) {
+        const lx = pg1.position.x + (rng() - 0.5) * 4, lz = pg1.position.z + (rng() - 0.5) * 4;
         if (!blocksPointAt(lx, lz, 0.2, 1.8, 0.3)) spawnLootCase(lx, lz, 0.12);
       }
-      if (rng() < 0.62) {
-        const sox = cb[0] * (30 + rng() * 10), soz = cb[1] * (30 + rng() * 10);
-        resPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx + sox, 0, bz + soz, Math.floor(rng() * 4) * Math.PI / 2, true, RES_STUD);
+      resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, corners[1][0], corners[1][1], RES_STUD, rng() < 0.5);
+      if (rng() < 0.8) {
+        const thirdKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
+        resStreetPlace(md(thirdKey), bx, bz, corners[2][0], corners[2][1], RES_STUD * 0.95, rng() < 0.5);
       }
-      if (rng() < 0.5) {
+      if (rng() < 0.65) {
         const onX = rng() < 0.5, edge = rng() < 0.5 ? -1 : 1;
-        const pk = rng() < 0.25 ? vehicleKeys[Math.floor(rng() * vehicleKeys.length)] : lightProps[Math.floor(rng() * lightProps.length)];
-        const px = onX ? bx + edge * 61 : bx + (rng() - 0.5) * 30;
-        const pz = onX ? bz + (rng() - 0.5) * 30 : bz + edge * 61;
+        const pk = rng() < 0.28 ? vehicleKeys[Math.floor(rng() * vehicleKeys.length)] : lightProps[Math.floor(rng() * lightProps.length)];
+        const px = onX ? bx + edge * 64 : bx + (rng() - 0.5) * 34;
+        const pz = onX ? bz + (rng() - 0.5) * 34 : bz + edge * 64;
         resPlace(md(pk), px, 0, pz,
           pk === 'city/red-phone-booth.glb' ? 0 : (onX ? Math.PI / 2 : 0) + (rng() - 0.5) * 0.4, true);
       }
