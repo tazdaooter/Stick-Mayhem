@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-149" />
+<meta name="sm-build" content="20261225-150" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -11290,7 +11290,11 @@ function spawnLootCase(x, z, y = 0.35) {
     rarityIndex,
     lid
   };
-  mapWorldGroup.add(group);
+  // Resurgence caches its loot cases in the same chunks as the city, so a case
+  // in a block across the map is culled with that block.
+  const caseParent = (typeof state !== 'undefined' && state && state.activeMap === 'resurgence' && typeof resChunkFor === 'function')
+    ? resChunkFor(x, z) : mapWorldGroup;
+  caseParent.add(group);
   lootCases.push(group);
   return group;
 }
@@ -37645,7 +37649,10 @@ async function buildResurgenceMap(isOnline) {
       inv.copy(chunk.matrixWorld).invert();
       const sources = [];
       chunk.traverse((o) => {
-        if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position && o.visible !== false) sources.push(o);
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position || o.visible === false) return;
+        // loot cases keep their own meshes: their lids swing open
+        if (o.parent && o.parent.userData && o.parent.userData.isCase) return;
+        sources.push(o);
       });
       if (!sources.length) return;
       const buckets = new Map();
@@ -37695,9 +37702,25 @@ async function buildResurgenceMap(isOnline) {
           g.setAttribute('position', new THREE.BufferAttribute(P, 3));
           g.setAttribute('normal', new THREE.BufferAttribute(N, 3, true));
           g.setAttribute('color', new THREE.BufferAttribute(C, 3, true));
+          // a real bounding sphere (in centimetres, its own units) so a chunk
+          // that is behind the camera is culled as a whole
+          let sx = Infinity, sX = -Infinity, sy = Infinity, sY = -Infinity, sz = Infinity, sZ = -Infinity;
+          for (let i = 0; i < vc * 3; i += 3) {
+            const px = b.pos[i], py = b.pos[i + 1], pz = b.pos[i + 2];
+            if (px < sx) sx = px; if (px > sX) sX = px;
+            if (py < sy) sy = py; if (py > sY) sY = py;
+            if (pz < sz) sz = pz; if (pz > sZ) sZ = pz;
+          }
+          const cx = (sx + sX) / 2, cy = (sy + sY) / 2, cz = (sz + sZ) / 2;
+          let rad = 0;
+          for (let i = 0; i < vc * 3; i += 3) {
+            const dx = b.pos[i] - cx, dy = b.pos[i + 1] - cy, dz = b.pos[i + 2] - cz;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > rad) rad = d2;
+          }
+          g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx * 100, cy * 100, cz * 100), Math.sqrt(rad) * 100 + 1);
           const mesh = new THREE.Mesh(g, resFlatMat);
           mesh.scale.set(0.01, 0.01, 0.01);
-          mesh.frustumCulled = false;
           chunk.add(mesh);
         } else {
           const P = new Float32Array(b.pos), N = new Float32Array(b.nor), U = new Float32Array(b.uv);
@@ -37706,7 +37729,6 @@ async function buildResurgenceMap(isOnline) {
           if (b.mat.map) g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
           g.computeBoundingSphere();
           const mesh = new THREE.Mesh(g, b.mat);
-          mesh.frustumCulled = false;
           chunk.add(mesh);
         }
       });
