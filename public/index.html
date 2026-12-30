@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-112" />
+<meta name="sm-build" content="20261225-113" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36007,12 +36007,14 @@ async function buildResurgenceMap(isOnline) {
     'sci-fi/space-habitat-module.glb', 'sci-fi/sci-fi-corridor-kit.glb',
     'sci-fi/energy-reactor-core.glb', 'sci-fi/hex-spaceship-landing-pad.glb',
     'sci-fi/sci-fi-comms-tower.glb', 'sci-fi/futuristic-cargo-container-set.glb',
-    'sci-fi/sci-fi-cargo-crates.glb',
+    'sci-fi/sci-fi-cargo-crates.glb', 'sci-fi/sci-fi-command-console.glb',
     'sci-fi/sci-fi-med-bay.glb', 'sci-fi/sci-fi-airlock-door.glb',
     'sci-fi/sci-fi-teleporter-pad.glb', 'sci-fi/satellite-dish-array.glb',
+    'sci-fi/holographic-war-table.glb', 'sci-fi/six-wheeled-planetary-rover.glb',
     'sci-fi/low-poly-space-fighter.glb', 'sci-fi/low-poly-escape-pod.glb',
-    'sci-fi/defence-laser-turret.glb',
-    'sci-fi/alien-bioluminescent-plants.glb', 'sci-fi/sci-fi-vending-machine.glb'
+    'sci-fi/low-poly-cryo-pod.glb', 'sci-fi/defence-laser-turret.glb',
+    'sci-fi/alien-bioluminescent-plants.glb', 'sci-fi/sci-fi-vending-machine.glb',
+    'sci-fi/asteroid-mining-drill-rig.glb'
   ];
   const M = {};
   const allNames = cityModels.concat(sciFiModels);
@@ -36098,25 +36100,25 @@ async function buildResurgenceMap(isOnline) {
         spawnLootCase(bx + 4, bz - 10, 0.12);
         continue;
       }
-      // normal city block: one main building facing a street, sometimes a
-      // smaller one beside it, plus a bit of street dressing
+      // normal city block: buildings hug the block's street corners so every
+      // street reads as a row of facades instead of an empty lot
       const mainKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
       const rot = Math.floor(rng() * 4) * Math.PI / 2;
-      const ox = (rng() - 0.5) * 18, oz = (rng() - 0.5) * 18;
-      const placedMain = resPlace(md(mainKey), bx + ox, 0, bz + oz, rot, true);
+      const cornerX = rng() < 0.5 ? -1 : 1, cornerZ = rng() < 0.5 ? -1 : 1;
+      const ox = cornerX * (36 + rng() * 12), oz = cornerZ * (36 + rng() * 12);
+      const placedMain = resPlace(md(mainKey), bx + ox, 0, bz + oz, rot, true, RES_STUD * 1.3);
       if (placedMain) {
         // the main building's own roof is an open top: crates / props on some
       }
       if (rng() < 0.82) {
         const secondKey = buildingKeys[Math.floor(rng() * 2) + 2]; // cafe / corner shop (smaller)
-        const sx = (ox >= 0 ? -1 : 1) * (30 + rng() * 12);
-        const sz = (oz >= 0 ? -1 : 1) * (24 + rng() * 10);
-        if (Math.hypot(ox - sx, oz - sz) > 26) resPlace(md(secondKey), bx + sx, 0, bz + sz, Math.floor(rng() * 4) * Math.PI / 2, true);
+        const sx2 = -cornerX * (28 + rng() * 12), sz2 = -cornerZ * (28 + rng() * 12);
+        resPlace(md(secondKey), bx + sx2, 0, bz + sz2, Math.floor(rng() * 4) * Math.PI / 2, true, RES_STUD * 1.1);
       }
-      // a street prop or a car by the kerb
+      // a street prop or a car by the kerb, along the middle of a block edge
       if (rng() < 0.55) {
         const pk = (rng() < 0.5 ? vehicleKeys : propKeys)[Math.floor(rng() * (rng() < 0.5 ? 4 : propKeys.length))];
-        resPlace(md(pk), bx + (rng() < 0.5 ? -1 : 1) * 56, 0, bz + (rng() - 0.5) * 44,
+        resPlace(md(pk), bx + (rng() < 0.5 ? -1 : 1) * 61, 0, bz + (rng() - 0.5) * 20,
           pk === 'city/red-phone-booth.glb' ? 0 : (rng() - 0.5) * 0.6, true);
       }
     }
