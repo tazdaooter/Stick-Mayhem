@@ -317,6 +317,40 @@
       collect(pile, foot.geo, m4(x, ankleY - SPEC.legRadius * 0.03, 0.06, foot.scale[0], foot.scale[1], foot.scale[2]), footWeights);
     });
 
+    // ------------------------------------------------------- optional curves
+    // Two soft bumps on the woman rig — the bust on the chest front and the
+    // seat on the back of the hips — added as extra skinned vertices of the
+    // same body so they move with the bones like the rest of her. Curves at 0
+    // leave the body exactly as it was; setCurves() resizes them live.
+    const curveBumps = [];
+    const addCurveBump = (key, center, axes) => {
+      const geo = new THREE.SphereGeometry(1, 20, 14);
+      const upos = geo.attributes.position;
+      const base = pile.positions.length / 3;
+      const unit = new Float32Array(upos.count * 3);
+      for (let i = 0; i < upos.count; i++) {
+        const ux = upos.getX(i), uy = upos.getY(i), uz = upos.getZ(i);
+        unit[i * 3] = ux; unit[i * 3 + 1] = uy; unit[i * 3 + 2] = uz;
+        pile.positions.push(center[0], center[1], center[2]);
+        pile.normals.push(0, 1, 0);
+        // the same weight blend the torso shell has at that height, so the bump
+        // bends with the spine exactly like the skin it grows out of
+        const w = torsoWeights(0, center[1] + uy * axes[1]);
+        pile.skinIndex.push(w[0][0], w[1] ? w[1][0] : 0, 0, 0);
+        pile.skinWeight.push(w[0][1], w[1] ? w[1][1] : 0, 0, 0);
+      }
+      const idx = geo.index;
+      for (let i = 0; i < idx.count; i++) pile.indices.push(base + idx.getX(i));
+      geo.dispose();
+      curveBumps.push({ key, base, count: upos.count, unit, center, axes });
+    };
+    [-1, 1].forEach((side) => {
+      // bust: on the front of the chest, just under the collar bones
+      addCurveBump('bust', [side * 0.061, TORSO_Y + 0.072, 0.100], [0.055, 0.055, 0.080]);
+      // seat: two rounded cheeks on the back of the hips
+      addCurveBump('butt', [side * 0.060, RIG_Y + 0.065, -0.078], [0.060, 0.068, 0.085]);
+    });
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pile.positions, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(pile.normals, 3));
@@ -324,6 +358,34 @@
     geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(pile.skinWeight, 4));
     geo.setIndex(pile.indices);
     geo.computeBoundingSphere();
+
+    function setCurves(curves) {
+      const c = curves || {};
+      const clamp = (v) => Math.max(0, Math.min(1, (typeof v === 'number' && isFinite(v)) ? v : 0));
+      const amount = { bust: clamp(c.bust), butt: clamp(c.butt) };
+      const pos = geo.attributes.position.array;
+      const nrm = geo.attributes.normal.array;
+      for (let k = 0; k < curveBumps.length; k++) {
+        const b = curveBumps[k];
+        const t = Math.max(amount[b.key], 0.0001);
+        const sx = b.axes[0] * t, sy = b.axes[1] * t, sz = b.axes[2] * t;
+        for (let i = 0; i < b.count; i++) {
+          const ux = b.unit[i * 3], uy = b.unit[i * 3 + 1], uz = b.unit[i * 3 + 2];
+          const vi = (b.base + i) * 3;
+          pos[vi] = b.center[0] + ux * sx;
+          pos[vi + 1] = b.center[1] + uy * sy;
+          pos[vi + 2] = b.center[2] + uz * sz;
+          // ellipsoid normal: the unit sphere point divided by the axes
+          let nx = ux / b.axes[0], ny = uy / b.axes[1], nz = uz / b.axes[2];
+          const len = Math.hypot(nx, ny, nz) || 1;
+          nrm[vi] = nx / len; nrm[vi + 1] = ny / len; nrm[vi + 2] = nz / len;
+        }
+      }
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.normal.needsUpdate = true;
+      geo.computeBoundingSphere();
+    }
+    setCurves(opts.curves);
 
     const material = new THREE.MeshLambertMaterial({ color });
     // three.js r128 only skins a mesh when the material asks for it
@@ -597,7 +659,7 @@
       root, mesh, skeleton, bones, list, material, watch, face: faceGroup, eyes,
       lipsMat, mouth,
       pose, preset, update, presets: Object.keys(PRESETS), grip, toeRoll, blink, jaw,
-      SPEC, BIND
+      setCurves, SPEC, BIND
     };
   }
 
