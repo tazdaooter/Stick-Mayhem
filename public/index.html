@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-134" />
+<meta name="sm-build" content="20261225-135" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36846,7 +36846,7 @@ async function buildResurgenceMap(isOnline) {
     '5,1': [20, 15, 7, 0x9a5636], '7,5': [24, 16, 7, 0x6f7372], '2,5': [18, 15, 6, 0x8d5a44],
     '9,6': [22, 16, 7, 0xa59a86], '6,8': [26, 18, 8, 0x7c7f7e], '0,4': [20, 14, 6, 0x9a5636], '8,0': [22, 15, 7, 0x6f7372] };
   const BLOCK_EDGE = 69;
-  const BSCALE = 1.62;   // city buildings stand taller and wider than the raw kit studs
+  const BSCALE = 0.9;   // kit studs -> metres, tuned so real-scale doors and storeys
   // puts a building right against the block's street edge on the given corner,
   // turned so its door faces one of the two streets it stands on
   function resStreetPlace(model, bx, bz, cx, cz, scale, faceX) {
@@ -36892,7 +36892,7 @@ async function buildResurgenceMap(isOnline) {
   // is and only its own geometry becomes the colliders
   function placePanelHouse(px, pz, withLoot) {
     if (!panelHouse) return;
-    const PS = 1.5;
+    const PS = 1.15;
     resPlace(panelHouse, px, 0, pz, 0, true, PS);
     if (withLoot !== false) {
       const spots = [[-2.2, 2.5], [2.4, -1.6], [0.5, 4.2]];
@@ -36919,12 +36919,12 @@ async function buildResurgenceMap(isOnline) {
       }
       if (panelBlocks[key]) {
         // a row of the enterable panel houses along the block's north street
-        placePanelHouse(bx - 38, bz - 48, true);
-        placePanelHouse(bx, bz - 48, true);
-        placePanelHouse(bx + 38, bz - 48, false);
+        placePanelHouse(bx - 34, bz - 54, true);
+        placePanelHouse(bx, bz - 54, true);
+        placePanelHouse(bx + 34, bz - 54, false);
         resPlace(md('city/city-dumpster.glb'), bx - 52, 0, bz - 40, 0.4, true);
         resPlace(md('city/low-poly-park-props.glb'), bx + 20, 0, bz - 26, rng() * 6.28, true);
-        resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD * BSCALE);
+        resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD);
         continue;
       }
       if (parkBlocks[key]) {
@@ -36939,8 +36939,8 @@ async function buildResurgenceMap(isOnline) {
       if (key === '5,6') {
         // the fire house on the spawn corner, its gear bays open to the crossroads
         resStreetPlace(md('city/brick-fire-station.glb'), bx, bz, -1, 1, RES_STUD * 1.25 * BSCALE, false);
-        resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD * BSCALE, true);
-        resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, -1, -1, RES_STUD * BSCALE, false);
+        resStreetPlace(md('city/low-poly-corner-shop.glb'), bx, bz, 1, 1, RES_STUD, true);
+        resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, -1, -1, RES_STUD, false);
         resPlace(md('city/low-poly-taxi-cab.glb'), bx - 26, 0, bz + 6, 0.2, true);
         spawnLootCase(bx - 8, bz + 22, 0.12);
         continue;
@@ -36963,13 +36963,13 @@ async function buildResurgenceMap(isOnline) {
         resPlace(md('city/street-market-tents.glb'), bx + 24, 0, bz - 16, 2.0, true);
         if (key === '4,6') {
           // the cafe stands on the corner facing the spawn crossroads
-          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD * 1.15 * BSCALE, false);
+          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD * 1.05, false);
           resPlace(md('city/low-poly-food-truck.glb'), bx - 42, 0, bz + 40, Math.PI * 0.5 + 0.15, true);
           resPlace(md('city/street-hot-dog-cart.glb'), bx - 26, 0, bz + 28, 1.0, true);
           resPlace(md('city/green-newsstand-kiosk.glb'), bx + 20, 0, bz + 30, 2.4, true);
           resPlace(md('city/red-phone-booth.glb'), bx - 8, 0, bz + 44, 0, true);
         } else {
-          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD * 1.05 * BSCALE, false);
+          resStreetPlace(md('city/low-poly-city-cafe.glb'), bx, bz, 1, 1, RES_STUD, false);
           resPlace(md('city/low-poly-food-truck.glb'), bx - 34, 0, bz + (rng() - 0.5) * 30, 1.6, true);
           resPlace(md('city/street-hot-dog-cart.glb'), bx + 26, 0, bz - 38, 0.3, true);
         }
@@ -36982,7 +36982,7 @@ async function buildResurgenceMap(isOnline) {
         // the apartments: one line of brick houses facing the street on the south edge
         for (const ox2 of [-32, 0, 32]) {
           const px = bx + ox2 + (rng() - 0.5) * 1.5, pz = bz + 54;
-          resPlace(md('city/brick-city-apartment.glb'), px, 0, pz, 0, true, RES_STUD * 1.55);
+          resPlace(md('city/brick-city-apartment.glb'), px, 0, pz, 0, true, RES_STUD * 1.15);
           if (rng() < 0.5) {
             const lx = px + (rng() - 0.5) * 3, lz = pz + 3.2;
             if (!blocksPointAt(lx, lz, 0.2, 1.8, 0.3)) spawnLootCase(lx, lz, 0.12);
@@ -36997,7 +36997,7 @@ async function buildResurgenceMap(isOnline) {
         // the construction site: scaffolds, a site cabin, bins and a parked cab
         resPlace(md('city/scaffolding-kit.glb'), bx - 22, 0, bz - 18, 0, true);
         resPlace(md('city/scaffolding-kit.glb'), bx + 24, 0, bz + 14, Math.PI / 2, true);
-        if (extraModel) resPlace(extraModel, bx + 6, -extraModel.box.min.y * 2.2, bz + 44, 0, true, 2.2);
+        if (extraModel) resPlace(extraModel, bx + 6, -extraModel.box.min.y * 1.3, bz + 44, 0, true, 1.3);
         resPlace(md('city/city-dumpster.glb'), bx - 34, 0, bz + 30, 0.7, true);
         resPlace(md('city/low-poly-taxi-cab.glb'), bx + 36, 0, bz - 26, 1.2, true);
         spawnLootCase(bx + 10, bz - 8, 0.12);
@@ -37017,10 +37017,10 @@ async function buildResurgenceMap(isOnline) {
         const lx = pg1.position.x + (rng() - 0.5) * 4, lz = pg1.position.z + (rng() - 0.5) * 4;
         if (!blocksPointAt(lx, lz, 0.2, 1.8, 0.3)) spawnLootCase(lx, lz, 0.12);
       }
-      resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, corners[1][0], corners[1][1], RES_STUD * BSCALE, rng() < 0.5);
+      resStreetPlace(md(shopKeys[Math.floor(rng() * shopKeys.length)]), bx, bz, corners[1][0], corners[1][1], RES_STUD, rng() < 0.5);
       if (rng() < 0.55) {
         const thirdKey = buildingKeys[Math.floor(rng() * buildingKeys.length)];
-        resStreetPlace(md(thirdKey), bx, bz, corners[2][0], corners[2][1], RES_STUD * 0.95 * BSCALE, rng() < 0.5);
+        resStreetPlace(md(thirdKey), bx, bz, corners[2][0], corners[2][1], RES_STUD * 0.95, rng() < 0.5);
       }
       if (rng() < 0.45) {
         const onX = rng() < 0.5, edge = rng() < 0.5 ? -1 : 1;
@@ -37036,7 +37036,7 @@ async function buildResurgenceMap(isOnline) {
 
   // ---- the sci-fi outpost: a landed station cluster on the reserved blocks
   {
-    resScaleMul = 1.45;   // its modules stand taller too
+    resScaleMul = 1.1;   // its modules at real-world proportions
     const ox = GRID0 + 6.5 * GRID_STEP, oz = GRID0 + 1.5 * GRID_STEP + 75; // centre of blocks 6-7, 1-2
     const cx = GRID0 + 7 * GRID_STEP, cz = GRID0 + 1.5 * GRID_STEP + 75;
     resPlace(md('sci-fi/hex-spaceship-landing-pad.glb'), cx, 0, cz, 0, false);
