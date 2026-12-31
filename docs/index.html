@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-155" />
+<meta name="sm-build" content="20261225-156" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -23378,10 +23378,7 @@ const CLOTHES_SLOTS = {
     'jumpred', 'jumpwhite', 'jumpgrey', 'jump11', 'jump4',
     'dunkblack', 'dunkpanda', 'airrun', 'chunkygrey', 'speedknit',
     'wheatboot', 'orangefoam', 'bluecourt', 'purplegum'],
-  hat: ['cap', 'beanie', 'shades', 'trucker', 'bucket',
-    'bullcap', 'starbeanie', 'monogramcap',
-    'blackcap', 'blackbeanie', 'bucketblack', 'truckerblack', 'headband',
-    'greencap', 'creambeanie'],
+  hat: ['beanie', 'starbeanie', 'blackbeanie', 'creambeanie'],
   back: ['schoolpack', 'tacticalpack', 'courtpack', 'monoback', 'sling',
     'courtsidebag', 'starbag', 'monobag',
     'blackpack', 'techsling', 'blackduffel', 'waistbag', 'shoulderbag',
@@ -23391,21 +23388,20 @@ const CLOTHES_SLOTS = {
   // in models/hair/hair.json, and hairCatalogLoad() fills this slot from it.
   hair: []
 };
-const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'cap', back: 'schoolpack', face: 'mask' };
+const CLOTHES_DEFAULT_VARIANT = { shirt: 'jacket', pants: 'cargo', shoes: 'sneakers', hat: 'beanie', back: 'schoolpack', face: 'mask' };
 const CLOTHES_LABELS = {
   jacket: 'JACKET', tee: 'TEE', vest: 'TACTICAL VEST', jersey: 'JERSEY', hoodie: 'HOODIE',
   solohood: 'SOLO HOODIE', techjacket: 'APEX TECH JACKET', scuba: 'LUMEN SCUBA HOODIE', flametee: 'HEATWAVE FLAME TEE',
   cargo: 'CARGO PANTS', shorts: 'SHORTS', tactical: 'TACTICAL PANTS', sagging: 'SAGGING PANTS',
   techpants: 'APEX TECH JOGGERS', leggings: 'LUMEN LEGGINGS', ripped: 'MIRAGE RIPPED JEANS',
   sneakers: 'SNEAKERS', boots: 'COMBAT BOOTS', hightops: 'COURT ONE HIGH-TOPS',
-  cap: 'CAP', beanie: 'BEANIE', shades: 'SHADES', trucker: 'HEATWAVE TRUCKER',
+  beanie: 'BEANIE',
   schoolpack: 'SCHOOL BACKPACK', tacticalpack: 'TACTICAL PACK', courtpack: 'COURT PACK',
   mask: 'BLACKOUT MASK', sneakmask: 'BALACLAVA',
   wreathhood: 'COTTON WREATH HOODIE', chromehood: 'CHROME CROSS HOODIE', esshood: 'EVERYDAY HOODIE',
   gatepuffer: 'NIGHTGATE PUFFER', camohood: 'APE CAMO HOODIE',
   rulzpants: 'RULZ CARGO PANTS', wreathjeans: 'WREATH BAGGY JEANS',
   chunky: 'MONSTER CHUNKY SNEAKERS',
-  bucket: 'MONOGRAM BUCKET HAT',
   monoback: 'MONOGRAM PACK', sling: 'CROSS SLING',
   jordanjersey: 'COURTSIDE 23 JERSEY', heartshirt: 'HEART PLAY SHIRT',
   ggjacket: 'MONOGRAM JACKET', starjacket: 'STAR TRACK JACKET', obliquehood: 'OBLIQUE HOODIE',
@@ -23413,8 +23409,7 @@ const CLOTHES_LABELS = {
   jordanshorts: 'COURTSIDE SHORTS',
   courtshoes: 'COURTSIDE HIGH-TOPS', loafers: 'MONOGRAM LOAFERS',
   oblique: 'OBLIQUE RUNNERS',
-  bullcap: 'COURTSIDE CAP', starbeanie: 'STAR BEANIE',
-  monogramcap: 'MONOGRAM TRUCKER',
+  starbeanie: 'STAR BEANIE',
   courtsidebag: 'COURTSIDE PACK', starbag: 'STAR PACK', monobag: 'MONOGRAM SLING',
   blackhood: 'BLACK BOX HOODIE', varsity: 'VARSITY JACKET', puffer: 'BLACK PUFFER',
   techhood: 'TECH FLEECE HOODIE', graphictee: 'GRAPHIC TEE', longsleeve: 'LONGSLEEVE TEE',
@@ -23431,8 +23426,7 @@ const CLOTHES_LABELS = {
   jump4: 'BLACK/PURPLE HIGH-TOPS', dunkblack: 'BLACK/WHITE LOW COURT',
   dunkpanda: 'WHITE/BLACK LOW COURT', airrun: 'AIR RUNNERS',
   chunkygrey: 'GREY CHUNKY RUNNERS', speedknit: 'KNIT RUNNERS',
-  blackcap: 'BLACK SNAPBACK', blackbeanie: 'BLACK BEANIE',
-  bucketblack: 'BLACK BUCKET HAT', truckerblack: 'BLACK TRUCKER', headband: 'HEADBAND',
+  blackbeanie: 'BLACK BEANIE',
   bandana: 'BLACK BANDANA', blackgaiter: 'NECK GAITER',
   blackpack: 'BLACK BACKPACK', techsling: 'TECH SLING',
   blackduffel: 'BLACK DUFFEL', waistbag: 'WAIST BAG', shoulderbag: 'SHOULDER BAG',
@@ -23443,7 +23437,7 @@ const CLOTHES_LABELS = {
   greencargo: 'OLIVE CARGO JOGGERS', pinkjeans: 'WASHED PINK JEANS', monogramshorts: 'MONOGRAM SHORTS',
   wheatboot: 'WHEAT WORK BOOTS', orangefoam: 'ORANGE FOAM RUNNERS', bluecourt: 'ROYAL BLUE HIGH-TOPS',
   purplegum: 'PURPLE GUM-SOLE LOWS',
-  greencap: 'GREEN SNAPBACK', creambeanie: 'CREAM BEANIE', purplepack: 'PURPLE BACKPACK'
+  creambeanie: 'CREAM BEANIE', purplepack: 'PURPLE BACKPACK'
 };
 // The character colors: the COLOR slot paints the character itself (the rig),
 // never its clothes. Black (and anything nearly as dark) is refused so nobody
@@ -24432,19 +24426,6 @@ function dressCharacter(character, look) {
       });
     }
 
-    if (L.hat === 'cap') {
-      // CAP: a red baseball cap with a dark curved brim, a head band and a
-      // crown button.
-      const capR = S.headRadius + 0.014;
-      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(C.cap), 0, 0.004, 0);
-      dome.scale.set(1.02, 0.86, 1.04);
-      // brim: a half disc pointing forward (+z), dipped a little at the front
-      add(d.headMesh, new THREE.CylinderGeometry(0.16, 0.16, 0.018, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(C.capBrim), 0, 0.072, 0.1, 0.16).scale.set(0.92, 1, 1);
-      // dark band round the base of the dome and the crown button
-      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.12) * 1.02, 0.012, 8, 22), clothMat(C.capBrim), 0, 0.004 + capR * 0.86 * Math.cos(1.12), 0, Math.PI * 0.5);
-      add(d.headMesh, ball(0.016), clothMat(C.capBrim), 0, 0.004 + capR * 0.86, 0);
-    }
-
     if (L.hat === 'beanie') {
       // BEANIE: a teal knit beanie pulled down over the brow, with a rolled
       // cuff and a pom-pom on the crown.
@@ -24455,19 +24436,6 @@ function dressCharacter(character, look) {
       add(d.headMesh, new THREE.TorusGeometry(hatR * Math.sin(1.18), 0.026, 8, 22), clothMat(C.beanieTrim), 0, hatR * Math.cos(1.18) * 1.06, 0, Math.PI * 0.5);
       // pom-pom on the crown
       add(d.headMesh, ball(0.042), clothMat(C.beanieTrim), 0, hatR * 1.06 + 0.02, 0);
-    }
-
-    if (L.hat === 'shades') {
-      // SHADES: dark wrap sunglasses with cyan lenses and a bar across the
-      // brow, bowed round the front of the head.
-      const browR = Math.sqrt(S.headRadius * S.headRadius - 0.062 * 0.062) + 0.006;
-      addArc(d.headMesh, browR, 0.016, clothMat(C.shadeFrame), 0.062, 2.0);
-      addArc(d.headMesh, browR + 0.004, 0.010, clothMat(C.shadeFrame), -0.022, 1.8);
-      // two lenses, and the bridge between them
-      [-0.058, 0.058].forEach((x) => {
-        add(d.headMesh, ball(0.048), clothMat(C.shadeLens), x, 0.02, 0.186).scale.set(1.0, 0.8, 0.34);
-      });
-      add(d.headMesh, new THREE.BoxGeometry(0.024, 0.024, 0.026), clothMat(C.shadeFrame), 0, 0.02, 0.19);
     }
 
     if (L.back === 'schoolpack') {
@@ -24761,21 +24729,6 @@ function dressCharacter(character, look) {
       });
     }
 
-    if (L.hat === 'trucker') {
-      // HEATWAVE TRUCKER: a washed charcoal trucker cap with a mesh back, a
-      // flame print on the foam front and a flat brim.
-      const capR = S.headRadius + 0.014;
-      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(C.flame), 0, 0.004, 0);
-      dome.scale.set(1.02, 0.86, 1.04);
-      add(d.headMesh, new THREE.SphereGeometry(capR + 0.002, 18, 8, Math.PI, Math.PI, 0.45, 0.68), clothMat(C.flameWash), 0, 0.004, 0);
-      add(d.headMesh, new THREE.CylinderGeometry(0.168, 0.168, 0.016, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(C.flame), 0, 0.07, 0.1, 0.1);
-      add(d.headMesh, new THREE.ConeGeometry(0.03, 0.075, 4), clothMat(C.flameHot), 0, 0.075, capR * 0.97, 0.3);
-      add(d.headMesh, new THREE.ConeGeometry(0.03, 0.075, 4), clothMat(C.flameRed), -0.045, 0.068, capR * 0.92, 0.3, 0, 0.3);
-      add(d.headMesh, new THREE.ConeGeometry(0.03, 0.075, 4), clothMat(C.flameRed), 0.045, 0.068, capR * 0.92, 0.3, 0, -0.3);
-      add(d.headMesh, new THREE.BoxGeometry(0.12, 0.026, 0.02), clothMat(C.flameWash), 0, 0.03, -(capR * 0.96));
-      add(d.headMesh, ball(0.016), clothMat(C.flameWash), 0, 0.004 + capR * 0.86, 0);
-    }
-
     if (L.back === 'courtpack') {
       // COURT PACK: a black bookbag with a white tick, a front zip pocket
       // with a grey zip and pull, a mesh side pocket, a padded back and
@@ -25048,25 +25001,6 @@ function dressCharacter(character, look) {
         });
         [-1, 1].forEach((sx) => add(l.jointPivot, new THREE.BoxGeometry(0.012, 0.05, 0.05), clothMat(C.chunkyDark), sx * 0.082, -0.44, 0.03));
       });
-    }
-
-    if (L.hat === 'bucket') {
-      // MONOGRAM BUCKET HAT: a cognac bucket hat with a soft dome, a wide
-      // drooping brim, a repeating gold monogram pattern and a dark band.
-      const capR = S.headRadius + 0.018;
-      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.1), clothMat(C.mono), 0, 0.008, 0);
-      dome.scale.set(1.02, 0.9, 1.04);
-      const brim = add(d.headMesh, new THREE.CylinderGeometry(capR + 0.006, capR + 0.11, 0.05, 26, 1, true), clothMat(C.mono), 0, -0.02, 0);
-      brim.scale.set(1.0, 1, 1.02);
-      add(d.headMesh, new THREE.TorusGeometry(capR + 0.004, 0.014, 8, 24), clothMat(C.monoTrim), 0, 0.045, 0, Math.PI * 0.5);
-      // the monogram marks round the dome and the dark band
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2;
-        add(d.headMesh, new THREE.BoxGeometry(0.022, 0.016, 0.01), clothMat(C.monoMark), Math.sin(a) * capR * 0.98, 0.07, Math.cos(a) * capR * 0.98, 0, a, 0);
-        add(d.headMesh, new THREE.BoxGeometry(0.01, 0.014, 0.01), clothMat(C.monoGold), Math.sin(a) * (capR + 0.06), -0.03, Math.cos(a) * (capR + 0.06), 0, a, 0);
-      }
-      add(d.headMesh, new THREE.BoxGeometry(0.05, 0.022, 0.016), clothMat(C.monoGold), 0, 0.075, capR * 0.99);
-      add(d.headMesh, ball(0.014), clothMat(C.monoGold), 0, 0.008 + capR * 0.9, 0);
     }
 
     if (L.back === 'monoback') {
@@ -25458,20 +25392,6 @@ function dressCharacter(character, look) {
       });
     }
 
-    if (L.hat === 'bullcap') {
-      // COURTSIDE CAP: black baseball cap with a red brim, a red band and a
-      // white front patch carrying a little red horned mark.
-      const capR = S.headRadius + 0.014;
-      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(C.jordan), 0, 0.004, 0);
-      dome.scale.set(1.02, 0.86, 1.04);
-      add(d.headMesh, new THREE.CylinderGeometry(0.16, 0.16, 0.018, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(C.jordanRed), 0, 0.072, 0.1, 0.16).scale.set(0.92, 1, 1);
-      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.12) * 1.02, 0.012, 8, 22), clothMat(C.jordanRed), 0, 0.004 + capR * 0.86 * Math.cos(1.12), 0, Math.PI * 0.5);
-      add(d.headMesh, new THREE.BoxGeometry(0.025, 0.025, 0.012), clothMat(C.jordanRed), 0, 0.004 + capR * 0.86, 0);
-      add(d.headMesh, new THREE.CylinderGeometry(0.055, 0.055, 0.012, 16), clothMat(C.jordanWhite), 0, 0.075, capR * 0.84, Math.PI * 0.5);
-      add(d.headMesh, new THREE.BoxGeometry(0.035, 0.014, 0.014), clothMat(C.jordanRed), 0, 0.085, capR * 0.88);
-      [-1, 1].forEach((sx) => add(d.headMesh, new THREE.BoxGeometry(0.014, 0.03, 0.014), clothMat(C.jordanRed), sx * 0.026, 0.09, capR * 0.88, 0, 0, sx * 0.4));
-    }
-
     if (L.hat === 'starbeanie') {
       // STAR BEANIE: black knit beanie with a double white stripe cuff and
       // a white star patch on the front.
@@ -25492,24 +25412,6 @@ function dressCharacter(character, look) {
         starPts.push({ x, y, z });
       }
       addDecal(d.headMesh, clothMat(C.starWhite), [{ pts: starPts }]);
-    }
-
-    if (L.hat === 'monogramcap') {
-      // MONOGRAM TRUCKER: tan monogram canvas trucker cap with a dark mesh
-      // back, a flat brim, a green-red web band and gold monogram marks.
-      const capR = S.headRadius + 0.015;
-      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.1), clothMat(C.gg), 0, 0.004, 0);
-      dome.scale.set(1.02, 0.88, 1.04);
-      add(d.headMesh, new THREE.SphereGeometry(capR + 0.002, 18, 8, Math.PI, Math.PI, 0.42, 0.7), clothMat(C.ggDark), 0, 0.004, 0);
-      add(d.headMesh, new THREE.CylinderGeometry(0.165, 0.165, 0.016, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(C.ggDark), 0, 0.07, 0.1, 0.1);
-      const bandY = 0.004 + capR * 0.88 * Math.cos(1.1);
-      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.1) * 1.02, 0.01, 8, 22), clothMat(C.ggGreen), 0, bandY, 0, Math.PI * 0.5);
-      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.1) * 1.02 + 0.002, 0.007, 8, 22), clothMat(C.ggRed), 0, bandY - 0.012, 0, Math.PI * 0.5);
-      const zf = (px, py) => Math.sqrt(Math.max(0, capR * capR - px * px - ((py - 0.004) / 0.88) * ((py - 0.004) / 0.88))) + 0.004;
-      const marks = [];
-      for (let i = -1; i <= 1; i++) marks.push(diamondPoly(i * 0.045, 0.075, 0.018, 0.024, zf, false));
-      addDecal(d.headMesh, clothMat(C.ggGold), marks);
-      add(d.headMesh, new THREE.BoxGeometry(0.09, 0.014, 0.012), clothMat(C.ggTrim), 0, 0.05, capR * 0.97);
     }
 
     if (L.back === 'courtsidebag') {
@@ -26207,19 +26109,6 @@ function dressCharacter(character, look) {
       });
     };
 
-    if (L.hat === 'blackcap') {
-      // BLACK SNAPBACK: plain black flat-brim cap with a dark band, a small
-      // white box mark on the front and a snap strap at the back.
-      const capR = S.headRadius + 0.014;
-      add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(BL.black), 0, 0.004, 0).scale.set(1.02, 0.86, 1.04);
-      add(d.headMesh, new THREE.CylinderGeometry(0.165, 0.165, 0.016, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(BL.black), 0, 0.07, 0.1, 0.1);
-      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.12) * 1.02, 0.012, 8, 22), clothMat(BL.black2), 0, 0.004 + capR * 0.86 * Math.cos(1.12), 0, Math.PI * 0.5);
-      add(d.headMesh, new THREE.BoxGeometry(0.11, 0.02, 0.016), clothMat(BL.black2), 0, 0.004 + capR * 0.86 * 0.42, -(capR * 0.9));
-      add(d.headMesh, new THREE.BoxGeometry(0.05, 0.05, 0.012), clothMat(BL.white), 0, 0.075, capR * 0.82);
-      add(d.headMesh, new THREE.BoxGeometry(0.03, 0.03, 0.014), clothMat(BL.black), 0, 0.075, capR * 0.84);
-      add(d.headMesh, ball(0.016), clothMat(BL.black2), 0, 0.004 + capR * 0.86, 0);
-    }
-
     if (L.hat === 'blackbeanie') {
       // BLACK BEANIE: plain black ribbed knit beanie pulled low with a folded
       // cuff, knit rib lines round the cuff and a small pale label.
@@ -26232,43 +26121,6 @@ function dressCharacter(character, look) {
         add(d.headMesh, new THREE.BoxGeometry(0.008, 0.062, 0.008), clothMat(BL.black3), Math.cos(a) * (hatR * Math.sin(1.2) + 0.032), cuffY, Math.sin(a) * (hatR * Math.sin(1.2) + 0.032));
       }
       add(d.headMesh, new THREE.BoxGeometry(0.036, 0.024, 0.012), clothMat(BL.white), 0, cuffY + 0.01, hatR * Math.sin(1.2) + 0.036);
-    }
-
-    if (L.hat === 'bucketblack') {
-      // BLACK BUCKET HAT: black cotton bucket hat with a soft dome, a wide
-      // drooping brim, a stitched brim edge and a small pale tab on the band.
-      const capR = S.headRadius + 0.018;
-      const dome = add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.1), clothMat(BL.black), 0, 0.008, 0);
-      dome.scale.set(1.02, 0.9, 1.04);
-      add(d.headMesh, new THREE.CylinderGeometry(capR + 0.006, capR + 0.11, 0.05, 26, 1, true), clothMat(BL.black), 0, -0.02, 0).scale.set(1.0, 1, 1.02);
-      add(d.headMesh, new THREE.TorusGeometry(capR + 0.004, 0.014, 8, 24), clothMat(BL.black2), 0, 0.045, 0, Math.PI * 0.5);
-      add(d.headMesh, new THREE.TorusGeometry(capR + 0.108, 0.010, 6, 26), clothMat(BL.black2), 0, -0.048, 0, Math.PI * 0.5).scale.set(1.0, 1.02, 1);
-      add(d.headMesh, new THREE.BoxGeometry(0.04, 0.026, 0.012), clothMat(BL.white), 0, 0.05, capR + 0.014);
-      add(d.headMesh, new THREE.BoxGeometry(0.026, 0.012, 0.014), clothMat(BL.black), 0, 0.05, capR + 0.016);
-    }
-
-    if (L.hat === 'truckerblack') {
-      // BLACK TRUCKER: black foam-front trucker cap with a dark mesh back, a
-      // white box patch on the front and a flat brim.
-      const capR = S.headRadius + 0.014;
-      add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(BL.black), 0, 0.004, 0).scale.set(1.02, 0.86, 1.04);
-      add(d.headMesh, new THREE.SphereGeometry(capR + 0.002, 18, 8, Math.PI, Math.PI, 0.45, 0.68), clothMat(BL.black3), 0, 0.004, 0);
-      add(d.headMesh, new THREE.CylinderGeometry(0.168, 0.168, 0.016, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(BL.black), 0, 0.07, 0.1, 0.1);
-      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.12) * 1.02, 0.010, 8, 22), clothMat(BL.black2), 0, 0.004 + capR * 0.86 * Math.cos(1.12), 0, Math.PI * 0.5);
-      add(d.headMesh, new THREE.BoxGeometry(0.075, 0.06, 0.014), clothMat(BL.white), 0, 0.078, capR * 0.84);
-      add(d.headMesh, new THREE.BoxGeometry(0.055, 0.04, 0.016), clothMat(BL.black), 0, 0.078, capR * 0.85);
-      add(d.headMesh, new THREE.BoxGeometry(0.12, 0.02, 0.016), clothMat(BL.black2), 0, 0.004 + capR * 0.86 * 0.42, -(capR * 0.9));
-      add(d.headMesh, ball(0.016), clothMat(BL.black2), 0, 0.004 + capR * 0.86, 0);
-    }
-
-    if (L.hat === 'headband') {
-      // HEADBAND: a black sports sweatband round the forehead with a pale mark
-      // at the front and a rolled edge.
-      const hbR = S.headRadius + 0.012;
-      add(d.headMesh, new THREE.TorusGeometry(hbR, 0.024, 8, 24), clothMat(BL.black), 0, 0.062, 0, Math.PI * 0.5).scale.set(1.0, 1.0, 0.98);
-      add(d.headMesh, new THREE.TorusGeometry(hbR + 0.004, 0.008, 8, 24), clothMat(BL.black2), 0, 0.084, 0, Math.PI * 0.5);
-      add(d.headMesh, new THREE.BoxGeometry(0.045, 0.02, 0.014), clothMat(BL.white), 0, 0.062, hbR + 0.022);
-      add(d.headMesh, new THREE.BoxGeometry(0.028, 0.012, 0.016), clothMat(BL.black), 0, 0.062, hbR + 0.024);
     }
 
     if (L.face === 'bandana') {
@@ -26787,19 +26639,6 @@ function dressCharacter(character, look) {
         collar: CD.purpleDark, collarY: -0.345, tongue: CD.cream, tongueH: 0.1, tongueY: -0.4,
         lace: CD.white, laceYs: [-0.4, -0.43, -0.46], side: CD.purpleDark, wing: CD.purpleDark,
         heelTab: CD.cream, mid: CD.sole, out: CD.gum, shaft: 0.16 });
-    }
-
-    if (L.hat === 'greencap') {
-      // GREEN SNAPBACK: forest-green flat-brim cap with a dark band, a suit
-      // box mark on the front and a dark snap strap at the back.
-      const capR = S.headRadius + 0.014;
-      add(d.headMesh, new THREE.SphereGeometry(capR, 22, 10, 0, Math.PI * 2, 0, 1.12), clothMat(CD.green), 0, 0.004, 0).scale.set(1.02, 0.86, 1.04);
-      add(d.headMesh, new THREE.CylinderGeometry(0.165, 0.165, 0.016, 18, 1, false, -Math.PI / 2, Math.PI), clothMat(CD.greenDark), 0, 0.07, 0.1, 0.1);
-      add(d.headMesh, new THREE.TorusGeometry(capR * Math.sin(1.12) * 1.02, 0.012, 8, 22), clothMat(CD.greenDark), 0, 0.004 + capR * 0.86 * Math.cos(1.12), 0, Math.PI * 0.5);
-      add(d.headMesh, new THREE.BoxGeometry(0.11, 0.02, 0.016), clothMat(CD.greenDark), 0, 0.004 + capR * 0.86 * 0.42, -(capR * 0.9));
-      add(d.headMesh, new THREE.BoxGeometry(0.05, 0.05, 0.012), clothMat(CD.white), 0, 0.075, capR * 0.82);
-      add(d.headMesh, new THREE.BoxGeometry(0.03, 0.03, 0.014), clothMat(CD.green), 0, 0.075, capR * 0.84);
-      add(d.headMesh, ball(0.016), clothMat(CD.greenDark), 0, 0.004 + capR * 0.86, 0);
     }
 
     if (L.hat === 'creambeanie') {
