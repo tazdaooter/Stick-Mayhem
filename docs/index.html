@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-169" />
+<meta name="sm-build" content="20261225-170" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37437,6 +37437,110 @@ const RES_SYNTH_DOOR = {};
 // a real room you can walk into.
 const RES_MODEL_SCALE = { 'models/br/fill/house.glb': 0.02714 };  // 0.0095 m / 0.35 stud: baked in kit units, placed with RES_STUD
 const RES_DOOR_RENAME = { 'models/br/fill/house.glb': /^door2?(_|$)/i };
+// models whose wall colliders come straight off their own upright faces
+const RES_PLANE_WALLS = { 'models/br/fill/house.glb': true };
+// Wall colliders taken straight off a model's own upright faces, plane by plane
+// at a fine grid (used for the filler house): only the cells the geometry really
+// covers become a collider, so a doorway stays exactly as wide as its cut and a
+// door standing close to a corner can never eat the wall beside it.
+function resWallBoxColliders(parts, box) {
+  const CELL = 0.3;
+  const minY = box.min.y;
+  const ny = Math.max(1, Math.ceil((box.max.y - minY) / CELL));
+  const planes = new Map();
+  for (let pi = 0; pi < parts.length; pi++) {
+    const g = parts[pi].geo;
+    if (!g || !g.attributes || !g.attributes.position) continue;
+    const p = g.attributes.position.array;
+    for (let i = 0; i + 8 < p.length; i += 9) {
+      const x0 = p[i], y0 = p[i + 1], z0 = p[i + 2];
+      const x1 = p[i + 3], y1 = p[i + 4], z1 = p[i + 5];
+      const x2 = p[i + 6], y2 = p[i + 7], z2 = p[i + 8];
+      const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0, wx = x2 - x0, wy = y2 - y0, wz = z2 - z0;
+      const nx = uy * wz - uz * wy, nyv = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      const nl = Math.hypot(nx, nyv, nz);
+      if (nl < 1e-9 || Math.abs(nyv) / nl > 0.8) continue;
+      const axis = Math.abs(nx) >= Math.abs(nz) ? 'x' : 'z';
+      const at = axis === 'x' ? (x0 + x1 + x2) / 3 : (z0 + z1 + z2) / 3;
+      const key = axis + ':' + Math.round(at / 0.5);
+      let pl = planes.get(key);
+      if (!pl) { pl = { axis: axis, at: 0, atN: 0, tris: [] }; planes.set(key, pl); }
+      pl.at += at; pl.atN++;
+      pl.tris.push(axis === 'x'
+        ? [z0, y0, z1, y1, z2, y2]
+        : [x0, y0, x1, y1, x2, y2]);
+    }
+  }
+  const rects = [], lintels = [];
+  planes.forEach((pl) => {
+    if (!pl.tris.length) return;
+    const at = pl.at / pl.atN;
+    let lo = Infinity, hi = -Infinity;
+    for (let t = 0; t < pl.tris.length; t++) {
+      const tr = pl.tris[t];
+      for (let k = 0; k < 3; k++) { const a = tr[k * 2]; if (a < lo) lo = a; if (a > hi) hi = a; }
+    }
+    const nx = Math.max(1, Math.ceil((hi - lo) / CELL));
+    const occ = new Uint8Array(nx * ny);
+    for (let t = 0; t < pl.tris.length; t++) {
+      const tr = pl.tris[t];
+      const a0 = tr[0], b0 = tr[1], a1 = tr[2], b1 = tr[3], a2 = tr[4], b2 = tr[5];
+      const den = (b1 - b2) * (a0 - a2) + (a2 - a1) * (b0 - b2);
+      if (Math.abs(den) < 1e-9) continue;
+      const ix0 = Math.max(0, Math.floor((Math.min(a0, a1, a2) - lo) / CELL));
+      const ix1 = Math.min(nx - 1, Math.floor((Math.max(a0, a1, a2) - lo) / CELL));
+      const iy0 = Math.max(0, Math.floor((Math.min(b0, b1, b2) - minY) / CELL));
+      const iy1 = Math.min(ny - 1, Math.floor((Math.max(b0, b1, b2) - minY) / CELL));
+      for (let iy = iy0; iy <= iy1; iy++) {
+        for (let ix = ix0; ix <= ix1; ix++) {
+          if (occ[ix * ny + iy]) continue;
+          const pa = lo + (ix + 0.5) * CELL, pb = minY + (iy + 0.5) * CELL;
+          const u = ((b1 - b2) * (pa - a2) + (a2 - a1) * (pb - b2)) / den;
+          const v = ((b2 - b0) * (pa - a2) + (a0 - a2) * (pb - b2)) / den;
+          if (u >= -0.02 && v >= -0.02 && u + v <= 1.02) occ[ix * ny + iy] = 1;
+        }
+      }
+    }
+    const col = [];
+    for (let ix = 0; ix < nx; ix++) {
+      let b = Infinity, t = -Infinity;
+      for (let iy = 0; iy < ny; iy++) {
+        if (!occ[ix * ny + iy]) continue;
+        const yy = minY + iy * CELL;
+        if (yy < b) b = yy;
+        if (yy + CELL > t) t = yy + CELL;
+      }
+      col.push(b === Infinity ? null : { b: b, t: t });
+    }
+    let run = null, runStart = -1;
+    const flushRun = (endIx) => {
+      if (!run) return;
+      const a0 = lo + runStart * CELL, a1 = lo + endIx * CELL;
+      const out = run.grounded
+        ? { minX: 0, maxX: 0, minZ: 0, maxZ: 0, top: run.t }
+        : { minX: 0, maxX: 0, minZ: 0, maxZ: 0, bottom: run.b, top: run.t };
+      if (pl.axis === 'x') { out.minX = at - 0.25; out.maxX = at + 0.25; out.minZ = a0; out.maxZ = a1; }
+      else { out.minZ = at - 0.25; out.maxZ = at + 0.25; out.minX = a0; out.maxX = a1; }
+      if (run.grounded) rects.push(out); else lintels.push(out);
+    };
+    for (let ix = 0; ix < nx; ix++) {
+      const c = col[ix];
+      if (!c) { flushRun(ix); run = null; runStart = -1; continue; }
+      const grounded = c.b <= minY + 1.1;
+      if (!run || run.grounded !== grounded || Math.abs(run.t - c.t) > 0.45) {
+        flushRun(ix);
+        run = { grounded: grounded, b: c.b, t: c.t };
+        runStart = ix;
+      } else {
+        if (c.t > run.t) run.t = c.t;
+        if (c.b < run.b) run.b = c.b;
+      }
+    }
+    flushRun(nx);
+  });
+  return { rects: rects, lintels: lintels };
+}
+
 function resBakeModelByName(gltf, name) {
   const preScale = RES_MODEL_SCALE[name];
   if (preScale) gltf.scene.scale.setScalar(preScale);
@@ -37450,6 +37554,11 @@ function resBakeModelByName(gltf, name) {
   const mode = enterable ? ((RES_ENTERABLE[name] || RES_SYNTH_DOOR[name]) ? 'doors' : 'open') : false;
   const baked = resBake(gltf.scene, mode, !!RES_SYNTH_DOOR[name]);
   if (enterable) baked.floorHex = RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || 0x8a8d8c;
+  if (RES_PLANE_WALLS[name]) {
+    const w = resWallBoxColliders(baked.parts, baked.box);
+    baked.collideRects = w.rects;
+    baked.lintels = w.lintels;
+  }
   return baked;
 }
 async function resLoadModel(name, fromZip) {
