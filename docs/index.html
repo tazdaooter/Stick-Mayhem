@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-158" />
+<meta name="sm-build" content="20261225-159" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -61,11 +61,11 @@
   body.in-match.in-overhaul #overhaul-minimap { display: block; }
 
   /* Battle Royale minimap: the Resurgence street grid, the storm ring, the next
-     ring and you, in the free space under the ADS button on the left. */
+     ring and you. Draggable in the HUD layout editor like the buttons. */
   #br-minimap {
     display: none; position: absolute;
-    left: calc(12px + env(safe-area-inset-left, 0px));
-    top: calc(100px + env(safe-area-inset-top, 0px));
+    left: calc(140px + env(safe-area-inset-left, 0px));
+    top: calc(98px + env(safe-area-inset-top, 0px));
     width: 104px; height: 104px; border: 2px solid #1a1a1a; border-radius: 8px;
     background: rgba(26, 26, 26, 0.62); z-index: 12;
   }
@@ -1744,7 +1744,7 @@
 
 <div id="hud">
   <canvas id="overhaul-minimap" width="224" height="224"></canvas>
-  <canvas id="br-minimap" width="208" height="208" aria-label="Battle Royale map"></canvas>
+  <canvas id="br-minimap" class="hud-movable" width="208" height="208" aria-label="Battle Royale map"></canvas>
   <div id="top-bar">
     <span id="hud-mode-label" class="score-blue">SHOOTING RANGE</span>
     <span>|</span>
