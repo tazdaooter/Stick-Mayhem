@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-172" />
+<meta name="sm-build" content="20261225-173" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37532,7 +37532,7 @@ function resWallBoxColliders(parts, box) {
     for (let ix = 0; ix < nx; ix++) {
       const c = col[ix];
       if (!c) { flushRun(ix); run = null; runStart = -1; continue; }
-      const grounded = c.b <= minY + 1.1;
+      const grounded = c.b <= minY + 3.2;   // walls sit on the floor slab (about 0.6 m up); only headers over doors and windows float above that
       if (!run || run.grounded !== grounded || Math.abs(run.t - c.t) > 0.45) {
         flushRun(ix);
         run = { grounded: grounded, b: c.b, t: c.t };
