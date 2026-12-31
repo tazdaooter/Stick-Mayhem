@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-167" />
+<meta name="sm-build" content="20261225-168" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -36682,7 +36682,7 @@ async function resZipBytes(name) {
 // (it swings open on its hinge), the wall behind it is cut through so there is
 // a real doorway, and the walls are turned into walk-around colliders so the
 // player can step inside instead of bumping into one solid box.
-const RES_DOOR_ROOT = /^(Door|GarageDoor_\d+|AirlockDoor)$/i;
+const RES_DOOR_ROOT = /^(Door\d*|GarageDoor_\d+|AirlockDoor)$/i;
 
 function resSplitPoly(poly, pl) {
   const inside = [], outside = [];
@@ -37414,7 +37414,8 @@ const RES_ENTERABLE = {
   'city/brick-city-apartment.glb': 0x7b5f42, 'city/low-poly-corner-shop.glb': 0xa9a49a,
   'city/low-poly-city-cafe.glb': 0xb8b2a4, 'city/brick-fire-station.glb': 0x7f8486,
   'sci-fi/space-habitat-module.glb': 0x6f7d8c,
-  'sci-fi/futuristic-cargo-container-set.glb': 0x59626c
+  'sci-fi/futuristic-cargo-container-set.glb': 0x59626c,
+  'models/br/fill/house.glb': 0xcfc4a8
 };
 // enterable with its openings already there (no doors to cut)
 const RES_OPEN_MODELS = {
@@ -37424,6 +37425,29 @@ const RES_OPEN_MODELS = {
 // (models/br/extra.glb turned out to be a pair of cars, not a building, so it
 // is placed as a street prop now rather than cut with a doorway)
 const RES_SYNTH_DOOR = {};
+// The filler house is in its own Sketchfab units (about 1500 units wide) and
+// carries its two door leaves as plain meshes called door / door2. It is scaled
+// to metres before baking and its doors renamed so the door cutter finds them:
+// baking it like the other enterable buildings turns its walls, porch, floor and
+// roof into colliders and cuts the doorways through the walls, so the inside is
+// a real room you can walk into.
+const RES_MODEL_SCALE = { 'models/br/fill/house.glb': 0.0095 };
+const RES_DOOR_RENAME = { 'models/br/fill/house.glb': /^door2?(_|$)/i };
+function resBakeModelByName(gltf, name) {
+  const preScale = RES_MODEL_SCALE[name];
+  if (preScale) gltf.scene.scale.setScalar(preScale);
+  const doorRe = RES_DOOR_RENAME[name];
+  if (doorRe) {
+    gltf.scene.traverse((o) => {
+      if (o.isMesh && o.name && doorRe.test(o.name)) o.name = /^door2/i.test(o.name) ? 'Door2' : 'Door';
+    });
+  }
+  const enterable = !!(RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || RES_SYNTH_DOOR[name]);
+  const mode = enterable ? ((RES_ENTERABLE[name] || RES_SYNTH_DOOR[name]) ? 'doors' : 'open') : false;
+  const baked = resBake(gltf.scene, mode, !!RES_SYNTH_DOOR[name]);
+  if (enterable) baked.floorHex = RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || 0x8a8d8c;
+  return baked;
+}
 async function resLoadModel(name, fromZip) {
   if (resModelCache[name] !== undefined) return resModelCache[name];
   try {
@@ -37437,10 +37461,7 @@ async function resLoadModel(name, fromZip) {
     }
     if (!ab) throw new Error('missing ' + name);
     const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
-    const enterable = !!(RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || RES_SYNTH_DOOR[name]);
-    const mode = enterable ? ((RES_ENTERABLE[name] || RES_SYNTH_DOOR[name]) ? 'doors' : 'open') : false;
-    const baked = resBake(gltf.scene, mode, !!RES_SYNTH_DOOR[name]);
-    if (enterable) baked.floorHex = RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || 0x8a8d8c;
+    const baked = resBakeModelByName(gltf, name);
     resModelCache[name] = baked;
     return baked;
   } catch (err) {
@@ -37995,7 +38016,7 @@ async function buildResurgenceMap(isOnline) {
       if (!r.ok) return null;
       const ab = await r.arrayBuffer();
       const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
-      resModelCache[name] = resBake(gltf.scene, false, false);
+      resModelCache[name] = resBakeModelByName(gltf, name);
       return resModelCache[name];
     } catch (_) { return null; }
   };
@@ -38603,7 +38624,7 @@ async function buildResurgenceMap(isOnline) {
   {
     const fr = resRng(0xf111e2);
     const fillerKinds = [];
-    if (fillHouse) fillerKinds.push({ m: fillHouse, s: 0.0095, w: 16 });    // 1504 x 676 x 960 units -> ~14.3 x 6.4 x 9.1 m
+    if (fillHouse) fillerKinds.push({ m: fillHouse, s: 1, w: 16 });         // baked in metres: ~14.3 x 6.4 x 9.1 m
     if (fillOffice) fillerKinds.push({ m: fillOffice, s: 0.8, w: 36 });     // 20 x 26.9 x 16 m -> ~16 x 21.5 x 12.8 m
     const pickFiller = () => {
       if (!fillerKinds.length) return null;
