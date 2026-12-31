@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-162" />
+<meta name="sm-build" content="20261225-166" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37983,6 +37983,11 @@ async function buildResurgenceMap(isOnline) {
   }
   const panelHouse = await panelP;
   const extraModel = await extraP;
+  // the cheap filler buildings: the house (with its rooms) and the office block,
+  // each placed as it is with its own meshes and its own collider
+  const fillHouse = await resLoadModel('models/br/fill/house.glb', false);
+  const fillOffice = await resLoadModel('models/br/fill/office.glb', false);
+  const fillProp = await resLoadModel('models/br/fill/block.glb', false);
   const md = (key) => M[key];
 
   // ---- the street grid of blocks: a laid-out city with its own districts,
@@ -38574,6 +38579,85 @@ async function buildResurgenceMap(isOnline) {
     }
   }
   resChunkNow = null;
+
+  // ---- filler pass: the cheap filler buildings (the house and the office
+  // block) pack the lots out so the map reads as a dense Battle Royale city
+  // instead of lawns. Every gap left along a block's street edge is lined
+  // first, then rows of offices and houses fill the back lot either side of an
+  // alley cross, with the parks, the plaza and the construction site kept open.
+  // Nothing leaves the block pavement and nothing overlaps what already stands.
+  {
+    const fr = resRng(0xf111e2);
+    const fillerKinds = [];
+    if (fillHouse) fillerKinds.push({ m: fillHouse, s: 0.0095, w: 16 });    // 1504 x 676 x 960 units -> ~14.3 x 6.4 x 9.1 m
+    if (fillOffice) fillerKinds.push({ m: fillOffice, s: 0.8, w: 36 });     // 20 x 26.9 x 16 m -> ~16 x 21.5 x 12.8 m
+    const pickFiller = () => {
+      let tot = 0;
+      for (let i = 0; i < fillerKinds.length; i++) tot += fillerKinds[i].w;
+      let r = fr() * tot;
+      for (let i = 0; i < fillerKinds.length; i++) { r -= fillerKinds[i].w; if (r <= 0) return fillerKinds[i]; }
+      return fillerKinds[fillerKinds.length - 1];
+    };
+    let fillerCount = 0;
+    for (let ix = 0; ix < 10; ix++) {
+      for (let iz = 0; iz < 10; iz++) {
+        const key = ix + ',' + iz;
+        if (scifiBlocks[key]) continue;
+        const bx = GRID0 + (ix + 0.5) * GRID_STEP, bz = GRID0 + (iz + 0.5) * GRID_STEP;
+        // 1) line the street edges in every gap the buildings left
+        for (let pass = 0; pass < 3; pass++) {
+          const sides = [0, 1, 2, 3];
+          for (let i = 3; i > 0; i--) { const j = Math.floor(fr() * (i + 1)); const t = sides[i]; sides[i] = sides[j]; sides[j] = t; }
+          let added = 0;
+          for (let si = 0; si < 4; si++) {
+            const f = pickFiller();
+            if (resEdgeBuilding(f.m, bx, bz, sides[si], f.s, fr)) { added++; fillerCount++; }
+          }
+          if (!added) break;
+        }
+        // 2) the back lot: rows either side of an alley cross through the block
+        const isPark = !!parkBlocks[key];
+        const isMarket = !!marketBlocks[key];
+        const isSite = !!siteBlocks[key];
+        const slotsX = [-44, -22, 0, 22, 44];
+        const slotsZ = [-44, -22, 22, 44];
+        let put = 0;
+        for (let sx = 0; sx < slotsX.length && put < 10; sx++) {
+          for (let sz = 0; sz < slotsZ.length && put < 10; sz++) {
+            const ox = slotsX[sx], oz = slotsZ[sz];
+            if (isPark && Math.hypot(ox, oz) < 48) continue;      // the park stays open
+            if (isMarket && Math.hypot(ox, oz) < 40) continue;    // the plaza stays open
+            if (isSite && fr() < 0.55) continue;                  // the site stays a site
+            if (fr() < 0.12) continue;                            // a stray yard stays
+            const f = pickFiller();
+            const ry = Math.floor(fr() * 4) * Math.PI / 2;
+            const ext = resExtent(f.m, f.s, ry);
+            const hw = (ext.maxX - ext.minX) / 2, hd = (ext.maxZ - ext.minZ) / 2;
+            const cxW = bx + ox, czW = bz + oz;
+            const edge = BLOCK_EDGE - 1.6;
+            if (Math.abs(ox) + hw > edge || Math.abs(oz) + hd > edge) continue;
+            if (!takeFree(bx, bz, cxW - hw, cxW + hw, czW - hd, czW + hd, 1.6)) continue;
+            if (resCentered(f.m, bx, bz, cxW, czW, ry, true, f.s)) { fillerCount++; put++; }
+          }
+        }
+        // 3) a low filler prop tucked into a free yard corner
+        if (fillProp && fr() < 0.6) {
+          const ps = 1.0;
+          for (let tries = 0; tries < 4; tries++) {
+            const px = bx + (fr() < 0.5 ? -1 : 1) * (30 + fr() * 22);
+            const pz = bz + (fr() < 0.5 ? -1 : 1) * (30 + fr() * 22);
+            const ry = Math.floor(fr() * 4) * Math.PI / 2;
+            const ext = resExtent(fillProp, ps, ry);
+            const hw = (ext.maxX - ext.minX) / 2, hd = (ext.maxZ - ext.minZ) / 2;
+            if (Math.abs(px - bx) + hw > BLOCK_EDGE - 2 || Math.abs(pz - bz) + hd > BLOCK_EDGE - 2) continue;
+            if (!takeFree(bx, bz, px - hw, px + hw, pz - hd, pz + hd, 0.8)) continue;
+            if (resCentered(fillProp, bx, bz, px, pz, ry, true, ps)) break;
+          }
+        }
+      }
+    }
+    state.resFillerCount = fillerCount;
+  }
 
   // ---- grass tufts scattered over the open lawns of every block (clear of
   // buildings and props, they only take on the bare grass)
