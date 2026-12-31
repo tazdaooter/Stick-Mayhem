@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-175" />
+<meta name="sm-build" content="20261225-176" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37586,6 +37586,21 @@ function resBakeModelByName(gltf, name) {
       if (o.isMesh && o.name && doorRe.test(o.name)) o.name = /^door2/i.test(o.name) ? 'Door2' : 'Door';
     });
   }
+  if (name === 'models/br/fill/office.glb') {
+    // the office block comes untextured white with its window glass as the
+    // shiny material: the glass is baked dark and the walls white here, so the
+    // per-building tint colours the walls and the windows stay dark glass
+    gltf.scene.traverse((o) => {
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null;
+      if (!mats) return;
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!m || !m.color) continue;
+        if (m.metalness > 0.05) m.color.setHex(0x243040);
+        else m.color.setHex(0xffffff);
+      }
+    });
+  }
   const enterable = !!(RES_ENTERABLE[name] || RES_OPEN_MODELS[name] || RES_SYNTH_DOOR[name]);
   const mode = enterable ? ((RES_ENTERABLE[name] || RES_SYNTH_DOOR[name]) ? 'doors' : 'open') : false;
   const baked = resBake(gltf.scene, mode, !!RES_SYNTH_DOOR[name], RES_DOOR_DEPTH[name] || 1.6, RES_DOOR_WIDTH[name] || 0.44);
@@ -38784,6 +38799,23 @@ async function buildResurgenceMap(isOnline) {
       return fillerKinds[fillerKinds.length - 1];
     };
     let fillerCount = 0;
+    // the office block comes untextured white: each one is tinted from a city
+    // palette (its window panes were baked dark), so the towers read as
+    // concrete, stone, brick and slate instead of white
+    const officeTints = [0x8f949a, 0x9c9286, 0xa59a86, 0x8d5f48, 0x9a6c50, 0x6f747a, 0xb3a892, 0x7d8590, 0x94725c, 0x5f6a70];
+    const officeTintMats = new Map();
+    const tintOffice = (g) => {
+      if (!g || g.userData.__tinted) return g;
+      g.userData.__tinted = true;
+      const hex = officeTints[Math.floor(fr() * officeTints.length)];
+      let mat = officeTintMats.get(hex);
+      if (!mat) {
+        mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: hex });
+        officeTintMats.set(hex, mat);
+      }
+      g.traverse((o) => { if (o.isMesh && o.material === resFlatMat) o.material = mat; });
+      return g;
+    };
     for (let ix = 0; ix < 10; ix++) {
       for (let iz = 0; iz < 10; iz++) {
         const key = ix + ',' + iz;
@@ -38797,7 +38829,8 @@ async function buildResurgenceMap(isOnline) {
           for (let si = 0; si < 4; si++) {
             const f = pickFiller();
             if (!f) break;
-            if (resEdgeBuilding(f.m, bx, bz, sides[si], f.s, fr)) { added++; fillerCount++; }
+            const eg = resEdgeBuilding(f.m, bx, bz, sides[si], f.s, fr);
+            if (eg) { if (f.m === fillOffice) tintOffice(eg); added++; fillerCount++; }
           }
           if (!added) break;
         }
@@ -38824,7 +38857,8 @@ async function buildResurgenceMap(isOnline) {
             const edge = BLOCK_EDGE - 1.6;
             if (Math.abs(ox) + hw > edge || Math.abs(oz) + hd > edge) continue;
             if (!takeFree(bx, bz, cxW - hw, cxW + hw, czW - hd, czW + hd, 1.6)) continue;
-            if (resCentered(f.m, bx, bz, cxW, czW, ry, true, f.s)) { fillerCount++; put++; }
+            const bg = resCentered(f.m, bx, bz, cxW, czW, ry, true, f.s);
+            if (bg) { if (f.m === fillOffice) tintOffice(bg); fillerCount++; put++; }
           }
         }
         // 3) a low filler prop tucked into a free yard corner
