@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-154" />
+<meta name="sm-build" content="20261225-155" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -12278,7 +12278,9 @@ function updateStorm(dt) {
   for (let i = 0; i < targets.length; i++) {
     const bot = targets[i];
     const bd = bot.userData;
-    if (!bd || bd.isDead || !bot.visible) continue;
+    if (!bd || bd.isDead) continue;
+    // the storm bites bots wherever they are — including the ones the 120 m
+    // draw cull has hidden, which is most of the far side of the map
     if (Math.hypot(bot.position.x, bot.position.z) > R) {
       damageBotFromBot(bot, STORM_DAMAGE);
     }
@@ -29557,6 +29559,7 @@ function updateBotsArticulationAndAI(dt) {
     d.aiSlideCooldown = Math.max(0, d.aiSlideCooldown - dt);
     d.aiTacSprintTimer = Math.max(0, d.aiTacSprintTimer - dt);
     d.aiGrappleCooldown = Math.max(0, d.aiGrappleCooldown - dt);
+    d.zoneSlideTimer = Math.max(0, (d.zoneSlideTimer || 0) - dt);
     d.aiFireCooldown = Math.max(0, d.aiFireCooldown - dt);
     d.aiReloadTimer = Math.max(0, (d.aiReloadTimer || 0) - dt);
     // a bot's own reload timer drives the third-person reload pose
@@ -29666,6 +29669,11 @@ function updateBotsArticulationAndAI(dt) {
         } else if (!state.playerDead && distToPlayer < 55) {
           d.aiTargetType = 'player';
           d.aiTargetBot = null;
+        } else if (state.activeMode === 'battle-royale' && state.stormActive) {
+          // Battle Royale: with nobody in sight, keep drifting in toward the
+          // middle of the ring instead of wandering off into the storm
+          d.aiTargetType = 'zone';
+          d.aiTargetBot = null;
         } else {
           d.aiTargetType = null;
           d.aiTargetBot = null;
@@ -29702,7 +29710,7 @@ function updateBotsArticulationAndAI(dt) {
     // caught in the storm: forget the loot and run for the safe zone
     if (state.activeMode === 'battle-royale' && state.stormActive) {
       const safeR = state.stormRadius;
-      if (Math.hypot(bot.position.x, bot.position.z) > safeR - 10) {
+      if (Math.hypot(bot.position.x, bot.position.z) > safeR - 14) {
         d.aiTargetType = 'zone';
         d.aiLootTarget = null;
         d.aiLootCase = null;
@@ -29716,8 +29724,10 @@ function updateBotsArticulationAndAI(dt) {
     } else if (d.aiTargetType === 'case' && d.aiLootCase && !d.aiLootCase.userData.opened) {
       aimPos = botTempVec.copy(d.aiLootCase.position);
     } else if (d.aiTargetType === 'zone') {
-      // head for the middle of the map (the storm's safe zone)
-      aimPos = botTempVec.set(0, bot.position.y + 1.0, 0);
+      // head for the middle of the map (the storm's safe zone), each bot at its
+      // own spot round the centre so they don't stack on one point
+      const za = i * 2.399963229728653;
+      aimPos = botTempVec.set(Math.cos(za) * 6, bot.position.y + 1.0, Math.sin(za) * 6);
     } else if (d.aiTargetType === 'bot' && d.aiTargetBot && d.aiTargetBot.visible && !d.aiTargetBot.userData.isDead) {
       aimPos = botTempVec.set(
         d.aiTargetBot.position.x,
@@ -29770,6 +29780,11 @@ function updateBotsArticulationAndAI(dt) {
     }
 
     d.aiIsADS = !!(d.hasFirearm && aimPos && d.aiSlideTimer <= 0 && d.aiTacSprintTimer <= 0 && horizDist >= 7.0 && horizDist <= 28.0);
+    if (d.aiTargetType === 'zone') {
+      // running for the ring: gun down, full sprint
+      d.aiIsADS = false;
+      d.aiTacSprintTimer = Math.max(d.aiTacSprintTimer, 0.3);
+    }
 
     if (d.aiSlideTimer > 0) {
       d.aiSlideTimer = Math.max(0, d.aiSlideTimer - dt);
@@ -29820,13 +29835,19 @@ function updateBotsArticulationAndAI(dt) {
           approach = horizDist > 1.1 ? 1.0 : 0.1;
           strafeAmt = horizDist > 1.1 ? 0.08 : 0.0;
         } else if (d.aiTargetType === 'zone') {
-          approach = 1.0;
-          strafeAmt = 0.08;
+          // run for the middle, then slow and circle once there
+          approach = horizDist > 5.0 ? 1.0 : 0.18;
+          strafeAmt = horizDist > 5.0 ? 0.08 : 0.5;
         } else {
           approach = horizDist > 16.0 ? 0.72 : (horizDist < 5.5 ? -0.45 : 0.18);
         }
         desiredVx = (fwdX * approach + rightX * d.aiStrafeDir * strafeAmt) * moveSpeed;
         desiredVz = (fwdZ * approach + rightZ * d.aiStrafeDir * strafeAmt) * moveSpeed;
+        if (d.aiTargetType === 'zone' && d.zoneSlideTimer > 0) {
+          // blocked straight ahead on the way to the middle: slide along the wall
+          desiredVx = d.zoneSlideX * moveSpeed;
+          desiredVz = d.zoneSlideZ * moveSpeed;
+        }
       } else {
         desiredVx = Math.cos(d.animPhase * 0.5) * 3.8;
         desiredVz = Math.sin(d.animPhase * 0.5) * 3.8;
@@ -29854,6 +29875,13 @@ function updateBotsArticulationAndAI(dt) {
     } else {
       d.velX = 0;
       d.aiStrafeDir *= -1;
+      if (d.aiTargetType === 'zone' && d.zoneSlideTimer <= 0) {
+        // blocked on the way to the middle: walk along the wall toward the centre
+        const sz = -Math.sign(bot.position.z);
+        d.zoneSlideX = 0;
+        d.zoneSlideZ = sz !== 0 ? sz : (Math.random() < 0.5 ? 1 : -1);
+        d.zoneSlideTimer = 0.75;
+      }
     }
 
     const nextZ = bot.position.z + d.velZ * dt;
@@ -29862,6 +29890,12 @@ function updateBotsArticulationAndAI(dt) {
     } else {
       d.velZ = 0;
       d.aiStrafeDir *= -1;
+      if (d.aiTargetType === 'zone' && d.zoneSlideTimer <= 0) {
+        const sx = -Math.sign(bot.position.x);
+        d.zoneSlideZ = 0;
+        d.zoneSlideX = sx !== 0 ? sx : (Math.random() < 0.5 ? 1 : -1);
+        d.zoneSlideTimer = 0.75;
+      }
     }
 
     bot.position.y += d.velY * dt;
