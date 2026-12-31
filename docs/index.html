@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-164" />
+<meta name="sm-build" content="20261225-165" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37930,8 +37930,9 @@ const INDUSTRIAL_HALF = 300;   // storm bookkeeping half size: the ring holds th
 const IND_CHUNK = 50;          // draw chunk size in metres
 const IND_FLOOR_CELL = 4;      // spatial grid for the model's floors and ceilings
 const IND_WALL_CELL = 6;       // spatial grid for the model's walls
-let indTri = null;             // the active Industrial map's triangle colliders
-let indCollidersCached = null; // built from the model once per game session
+// var, not let: clearCurrentMap runs at page start, before this line is reached
+var indTri = null;             // the active Industrial map's triangle colliders
+var indCollidersCached = null; // built from the model once per game session
 
 function indBucketAdd(map, cell, idx, x0, x1, z0, z1) {
   const ix0 = Math.floor(x0 / cell), ix1 = Math.floor(x1 / cell);
