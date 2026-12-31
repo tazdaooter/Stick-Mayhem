@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-159" />
+<meta name="sm-build" content="20261225-160" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -60,14 +60,16 @@
   }
   body.in-match.in-overhaul #overhaul-minimap { display: block; }
 
-  /* Battle Royale minimap: the Resurgence street grid, the storm ring, the next
-     ring and you. Draggable in the HUD layout editor like the buttons. */
+  /* Battle Royale minimap: a map zoomed in on you, the storm ring and you;
+     tap it to cycle the zoom (near / far / whole map). It is a HUD piece like
+     the buttons, so it can be dragged and resized in the HUD layout editor. */
   #br-minimap {
     display: none; position: absolute;
     left: calc(140px + env(safe-area-inset-left, 0px));
-    top: calc(98px + env(safe-area-inset-top, 0px));
-    width: 104px; height: 104px; border: 2px solid #1a1a1a; border-radius: 8px;
+    top: calc(96px + env(safe-area-inset-top, 0px));
+    width: 116px; height: 116px; border: 2px solid #1a1a1a; border-radius: 8px;
     background: rgba(26, 26, 26, 0.62); z-index: 12;
+    pointer-events: auto; touch-action: manipulation; cursor: pointer;
   }
   body.in-match.in-br #br-minimap { display: block; }
 
@@ -1744,7 +1746,7 @@
 
 <div id="hud">
   <canvas id="overhaul-minimap" width="224" height="224"></canvas>
-  <canvas id="br-minimap" class="hud-movable" width="208" height="208" aria-label="Battle Royale map"></canvas>
+  <canvas id="br-minimap" class="hud-movable" width="232" height="232" aria-label="Battle Royale map"></canvas>
   <div id="top-bar">
     <span id="hud-mode-label" class="score-blue">SHOOTING RANGE</span>
     <span>|</span>
@@ -35753,42 +35755,76 @@ function drawOverhaulMinimap() {
   }
 }
 
-// ---- Battle Royale minimap: the Resurgence street grid from above, the storm
-// ring, the ring it is closing toward and your own arrow ----------------------
+// ---- Battle Royale minimap: a map zoomed in around you (tap it to cycle the
+// zoom), with the Resurgence blocks and streets, the storm ring, the ring it is
+// closing toward, your own arrow and the way back to the safe zone -----------
 const brMinimapEl = document.getElementById('br-minimap');
 const brMinimapCtx = brMinimapEl ? brMinimapEl.getContext('2d') : null;
+// half the width of the world shown across the minimap, in metres: near, far,
+// and 0 for the whole map
+const BR_MINIMAP_SPANS = [120, 300, 0];
+const BR_MINIMAP_ZOOM_NAMES = ['NEAR', 'FAR', 'MAP'];
+let brMinimapZoom = 0;
+if (brMinimapEl) {
+  let tapX = 0, tapY = 0, tapT = 0;
+  brMinimapEl.addEventListener('pointerdown', (e) => {
+    if (state.isCustomizingHUD) return;
+    tapX = e.clientX; tapY = e.clientY; tapT = performance.now();
+  });
+  brMinimapEl.addEventListener('pointerup', (e) => {
+    if (state.isCustomizingHUD) return;
+    if (Math.hypot(e.clientX - tapX, e.clientY - tapY) > 14) return;
+    if (performance.now() - tapT > 700) return;
+    brMinimapZoom = (brMinimapZoom + 1) % BR_MINIMAP_SPANS.length;
+  });
+}
 function drawBrMinimap() {
   const ctx = brMinimapCtx;
   if (!ctx || !brMinimapEl) return;
-  const w = brMinimapEl.width, h = brMinimapEl.height;
+  // drawn in the minimap's own on-screen pixels (the canvas is 2x for sharpness)
+  const w = 116, h = 116;
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
   const half = state.stormMapHalf || 190;
-  const scale = w / (half * 2);
-  const tx = (x) => (x + half) * scale;
-  const tz = (z) => (z + half) * scale;
+  const wantSpan = BR_MINIMAP_SPANS[brMinimapZoom] || 0;
+  const whole = !wantSpan;
+  const span = whole ? half : wantSpan;
+  const px = head.position.x, pz = head.position.z;
+  // zoomed in on you; the whole-map view sits on the middle of the map
+  const cxw = whole ? 0 : px, czw = whole ? 0 : pz;
+  const scale = (w * 0.5) / span;
+  const tx = (x) => w * 0.5 + (x - cxw) * scale;
+  const tz = (z) => h * 0.5 + (z - czw) * scale;
   const cx = w * 0.5, cz = h * 0.5;
   ctx.clearRect(0, 0, w, h);
-  // the city floor: asphalt with the Resurgence blocks in their lawn green, so
-  // the streets read as the gaps between them
-  ctx.fillStyle = '#33383a';
+  // off the map: a flat dark edge
+  ctx.fillStyle = '#1f2427';
   ctx.fillRect(0, 0, w, h);
+  // the map floor in asphalt
+  ctx.fillStyle = '#33383a';
+  ctx.fillRect(tx(-half), tz(-half), half * 2 * scale, half * 2 * scale);
+  // Resurgence: the 10 x 10 blocks in their lawn green, the streets the gaps,
+  // and a dark mass in the middle of each lot for the buildings
   if (state.activeMap === 'resurgence') {
     const GRID0 = -750, STEP = 150;
+    const s = (STEP - 14) * scale;
     for (let ix = 0; ix < 10; ix++) {
       for (let iz = 0; iz < 10; iz++) {
-        const bx = GRID0 + (ix + 0.5) * STEP, bz = GRID0 + (iz + 0.5) * STEP;
-        const s = (STEP - 14) * scale;
+        const bx = tx(GRID0 + (ix + 0.5) * STEP), bz = tz(GRID0 + (iz + 0.5) * STEP);
+        if (bx + s < 0 || bx - s > w || bz + s < 0 || bz - s > h) continue;
         ctx.fillStyle = (ix + iz) & 1 ? '#4c7a3a' : '#457136';
-        ctx.fillRect(tx(bx) - s * 0.5, tz(bz) - s * 0.5, s, s);
+        ctx.fillRect(bx - s * 0.5, bz - s * 0.5, s, s);
+        ctx.fillStyle = 'rgba(22, 32, 22, 0.34)';
+        ctx.fillRect(bx - s * 0.26, bz - s * 0.26, s * 0.52, s * 0.52);
       }
     }
   }
   // the storm: everything outside the ring is washed yellow
   const R = state.stormActive ? (state.stormRadius || half) : half * 2;
-  const Rpx = R * scale;
+  const ringX = tx(0), ringZ = tz(0), ringPx = R * scale;
   ctx.beginPath();
   ctx.rect(0, 0, w, h);
-  ctx.arc(cx, cz, Rpx, 0, Math.PI * 2, true);
-  ctx.fillStyle = 'rgba(243, 196, 62, 0.34)';
+  ctx.arc(ringX, ringZ, ringPx, 0, Math.PI * 2, true);
+  ctx.fillStyle = 'rgba(243, 196, 62, 0.32)';
   ctx.fill('evenodd');
   // the ring the storm is closing toward, dashed
   const factors = stormFactorsFor(state.activeMap);
@@ -35799,41 +35835,89 @@ function drawBrMinimap() {
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
-    ctx.arc(cx, cz, nextR * scale, 0, Math.PI * 2);
+    ctx.arc(ringX, ringZ, nextR * scale, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
   ctx.strokeStyle = '#f3c43e';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(cx, cz, Rpx, 0, Math.PI * 2);
+  ctx.arc(ringX, ringZ, ringPx, 0, Math.PI * 2);
   ctx.stroke();
-  // you: a white arrow pointing the way you face
-  if (!state.playerDead) {
-    const px = tx(head.position.x), pz = tz(head.position.z);
-    const ax = -Math.sin(state.yaw), az = -Math.cos(state.yaw);
+  // out in the storm, or the ring beyond the window: an arrow on the rim
+  // pointing back to the middle, and how far the safe zone still is
+  const distToCentre = Math.hypot(px, pz);
+  if (!whole && state.stormActive && distToCentre > R - 8) {
+    const ux = distToCentre > 0.001 ? -px / distToCentre : 0;
+    const uz = distToCentre > 0.001 ? -pz / distToCentre : 1;
     ctx.save();
-    ctx.translate(px, pz);
-    ctx.rotate(Math.atan2(ax, -az));
-    ctx.fillStyle = '#ffffff';
+    ctx.translate(cx + ux * (w * 0.5 - 15), cz + uz * (h * 0.5 - 15));
+    ctx.rotate(Math.atan2(ux, uz));
+    ctx.fillStyle = '#f3c43e';
     ctx.strokeStyle = '#1a1a1a';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, -9);
-    ctx.lineTo(6.5, 7);
-    ctx.lineTo(0, 3.5);
-    ctx.lineTo(-6.5, 7);
+    ctx.moveTo(0, -11);
+    ctx.lineTo(8, 7);
+    ctx.lineTo(-8, 7);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+    const gap = Math.max(0, Math.round(distToCentre - R));
+    if (gap > 0) {
+      ctx.font = 'bold 17px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(15, 15, 15, 0.8)';
+      ctx.fillStyle = '#f6e9b8';
+      ctx.strokeText(gap + 'm', 8, 34);
+      ctx.fillText(gap + 'm', 8, 34);
+    }
   }
+  // you: a white arrow pointing the way you face
+  const ax = -Math.sin(state.yaw), az = -Math.cos(state.yaw);
+  ctx.save();
+  ctx.translate(tx(px), tz(pz));
+  ctx.rotate(Math.atan2(ax, -az));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, 26, -Math.PI * 0.5 - 0.5, -Math.PI * 0.5 + 0.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, -11);
+  ctx.lineTo(8, 8);
+  ctx.lineTo(0, 4);
+  ctx.lineTo(-8, 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
   // north marker at the top of the map
-  ctx.fillStyle = 'rgba(247, 244, 238, 0.85)';
   ctx.font = 'bold 18px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.fillText('N', w * 0.5, 4);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(15, 15, 15, 0.8)';
+  ctx.fillStyle = 'rgba(247, 244, 238, 0.9)';
+  ctx.strokeText('N', cx, 4);
+  ctx.fillText('N', cx, 4);
+  // the zoom it is on, bottom right: NEAR / FAR / MAP
+  const zoomLabel = BR_MINIMAP_ZOOM_NAMES[brMinimapZoom] || 'MAP';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(15, 15, 15, 0.8)';
+  ctx.fillStyle = 'rgba(247, 244, 238, 0.92)';
+  ctx.strokeText(zoomLabel, w - 8, h - 4);
+  ctx.fillText(zoomLabel, w - 8, h - 4);
 }
 
 // ---- controller (gamepad) support --------------------------------------------
