@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-168" />
+<meta name="sm-build" content="20261225-169" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37030,7 +37030,9 @@ function resGridColliders(parts, box, cuts, doors) {
           const qx = d.axis === 'x' ? cx : cx + sgn * pr;
           const qz = d.axis === 'x' ? cz + sgn * pr : cz;
           const qix = Math.floor((qx - minX) / CELL), qiz = Math.floor((qz - minZ) / CELL);
-          if (qix >= 0 && qiz >= 0 && qix < nx && qiz < nz && outShut[qiz * nx + qix]) {
+          // beyond the model's own lot is outdoors too (a door standing on the
+          // edge of the footprint would otherwise read as neither side)
+          if (qix < 0 || qiz < 0 || qix >= nx || qiz >= nz || outShut[qiz * nx + qix]) {
             if (sgn > 0) outPlus = true; else outMinus = true;
             break;
           }
@@ -37059,7 +37061,9 @@ function resGridColliders(parts, box, cuts, doors) {
           const nor = d.axis === 'x' ? dz : dx;
           if (Math.abs(lat) > latHalf) continue;
           const out = nor * bestSgn;
-          if (out < -halfD - 0.3 || out > halfD + 16) continue;
+          // the doorway itself and a short approach in front of it (never a
+          // long lane that would cut clean through the next wall along)
+          if (out < -halfD - 0.3 || out > halfD + 6) continue;
           occ[iz * nx + ix] = 0;
         }
       }
@@ -37431,7 +37435,7 @@ const RES_SYNTH_DOOR = {};
 // baking it like the other enterable buildings turns its walls, porch, floor and
 // roof into colliders and cuts the doorways through the walls, so the inside is
 // a real room you can walk into.
-const RES_MODEL_SCALE = { 'models/br/fill/house.glb': 0.0095 };
+const RES_MODEL_SCALE = { 'models/br/fill/house.glb': 0.02714 };  // 0.0095 m / 0.35 stud: baked in kit units, placed with RES_STUD
 const RES_DOOR_RENAME = { 'models/br/fill/house.glb': /^door2?(_|$)/i };
 function resBakeModelByName(gltf, name) {
   const preScale = RES_MODEL_SCALE[name];
@@ -38624,7 +38628,7 @@ async function buildResurgenceMap(isOnline) {
   {
     const fr = resRng(0xf111e2);
     const fillerKinds = [];
-    if (fillHouse) fillerKinds.push({ m: fillHouse, s: 1, w: 16 });         // baked in metres: ~14.3 x 6.4 x 9.1 m
+    if (fillHouse) fillerKinds.push({ m: fillHouse, s: RES_STUD, w: 16 });  // kit units x RES_STUD: ~14.3 x 6.4 x 9.1 m
     if (fillOffice) fillerKinds.push({ m: fillOffice, s: 0.8, w: 36 });     // 20 x 26.9 x 16 m -> ~16 x 21.5 x 12.8 m
     const pickFiller = () => {
       if (!fillerKinds.length) return null;
