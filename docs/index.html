@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-160" />
+<meta name="sm-build" content="20261225-161" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -29972,20 +29972,30 @@ function damageBotFromBot(victimBot, dmg, attackerBot) {
 function botPickRoamPoint(d, x, z, inward) {
   const mapHalf = state.stormMapHalf || 190;
   const ringR = state.stormActive ? (state.stormRadius || mapHalf) : mapHalf;
-  const safeR = Math.max(16, Math.min(mapHalf * 0.9, ringR * (inward ? 0.7 : 0.82)));
-  let px = 0, pz = 0;
-  for (let tries = 0; tries < 8; tries++) {
+  // the whole map while the opening ring still holds it, then the safe circle
+  // of the storm as it closes
+  const safeR = Math.max(16, Math.min(mapHalf * 1.08, inward ? ringR * 0.7 : ringR - 24));
+  // keep to the bot's own distance from the middle (plus or minus a couple of
+  // blocks), so its patrols circle the districts out there instead of every
+  // patrol pulling it in toward one spot in the middle
+  const hereR = Math.hypot(x, z);
+  const loR = inward ? 0 : Math.max(0, Math.min(safeR - 20, hereR - 200));
+  const hiR = inward ? safeR : Math.min(safeR, Math.max(loR + 20, hereR + 200));
+  let px = 0, pz = 0, best = -1;
+  for (let tries = 0; tries < 16; tries++) {
     const a = Math.random() * Math.PI * 2;
-    const r = safeR * Math.sqrt(Math.random());
-    px = Math.cos(a) * r;
-    pz = Math.sin(a) * r;
-    const dist = Math.hypot(px - x, pz - z);
-    if (inward && dist < 24) continue;
-    if (dist > 26 && dist < 140) break;
+    const r = Math.sqrt(loR * loR + Math.random() * Math.max(0, hiR * hiR - loR * loR));
+    const tx = Math.cos(a) * r, tz = Math.sin(a) * r;
+    const dist = Math.hypot(tx - x, tz - z);
+    if (dist > best) { best = dist; px = tx; pz = tz; }
+    if (dist >= 70 && dist <= 520) { px = tx; pz = tz; break; }
   }
   d.roamX = px;
   d.roamZ = pz;
-  d.roamTimer = 14 + Math.random() * 10;
+  d.roamTimer = 26 + Math.random() * 18;
+  d.roamCheckTimer = 0;
+  d.roamCheckX = x;
+  d.roamCheckZ = z;
 }
 
 function updateBotsArticulationAndAI(dt) {
@@ -30239,6 +30249,22 @@ function updateBotsArticulationAndAI(dt) {
     d.aiGrappleCooldown = Math.max(0, d.aiGrappleCooldown - dt);
     d.zoneSlideTimer = Math.max(0, (d.zoneSlideTimer || 0) - dt);
     d.roamTimer = Math.max(0, (d.roamTimer || 0) - dt);
+    // a patrolling bot that has not got anywhere in the last couple of seconds
+    // (pinned on a corner, or circling on its spot) picks a new place to walk to
+    if (d.aiTargetType === 'roam') {
+      d.roamCheckTimer = (d.roamCheckTimer || 0) + dt;
+      if (d.roamCheckTimer >= 2.2) {
+        const roamMoved = Math.hypot(bot.position.x - (d.roamCheckX || 0), bot.position.z - (d.roamCheckZ || 0));
+        d.roamCheckX = bot.position.x;
+        d.roamCheckZ = bot.position.z;
+        d.roamCheckTimer = 0;
+        if (roamMoved < 1.2) botPickRoamPoint(d, bot.position.x, bot.position.z, false);
+      }
+    } else {
+      d.roamCheckTimer = 0;
+      d.roamCheckX = bot.position.x;
+      d.roamCheckZ = bot.position.z;
+    }
     d.aiFireCooldown = Math.max(0, d.aiFireCooldown - dt);
     d.aiReloadTimer = Math.max(0, (d.aiReloadTimer || 0) - dt);
     // a bot's own reload timer drives the third-person reload pose
@@ -30319,7 +30345,9 @@ function updateBotsArticulationAndAI(dt) {
           // nothing to grab nearby: walk on across the city looking for more
           d.aiTargetType = 'roam';
           d.aiTargetBot = null;
-          botPickRoamPoint(d, bot.position.x, bot.position.z, false);
+          if (typeof d.roamX !== 'number' || (d.roamTimer || 0) <= 0) {
+            botPickRoamPoint(d, bot.position.x, bot.position.z, false);
+          }
         }
       } else {
         d.aiLootTarget = null;
@@ -30349,11 +30377,14 @@ function updateBotsArticulationAndAI(dt) {
           d.aiTargetType = 'player';
           d.aiTargetBot = null;
         } else if (state.activeMode === 'battle-royale' && state.stormActive) {
-          // Battle Royale: with nobody in sight, patrol on to a spot elsewhere
-          // on the map inside the ring instead of all converging on the middle
+          // Battle Royale: with nobody in sight, keep walking the map. Hold the
+          // patrol spot it is already heading for — picking a fresh one every
+          // think made it turn on the spot instead of crossing the city
           d.aiTargetType = 'roam';
           d.aiTargetBot = null;
-          botPickRoamPoint(d, bot.position.x, bot.position.z, false);
+          if (typeof d.roamX !== 'number' || (d.roamTimer || 0) <= 0) {
+            botPickRoamPoint(d, bot.position.x, bot.position.z, false);
+          }
         } else {
           d.aiTargetType = null;
           d.aiTargetBot = null;
@@ -30404,10 +30435,13 @@ function updateBotsArticulationAndAI(dt) {
     } else if (d.aiTargetType === 'case' && d.aiLootCase && !d.aiLootCase.userData.opened) {
       aimPos = botTempVec.copy(d.aiLootCase.position);
     } else if (d.aiTargetType === 'zone') {
-      // head for the middle of the map (the storm's safe zone), each bot at its
-      // own spot round the centre so they don't stack on one point
-      const za = i * 2.399963229728653;
-      aimPos = botTempVec.set(Math.cos(za) * 6, bot.position.y + 1.0, Math.sin(za) * 6);
+      // getting out of the storm: run to a spot inside the safe ring on the
+      // side the bot is already on — not all of them to the middle of the map,
+      // where they would meet in one pile and brawl
+      const Rnow = state.stormActive ? (state.stormRadius || 200) : 200;
+      const za = Math.atan2(bot.position.z, bot.position.x) + (((i % 5) - 2) * 0.14);
+      const zr = Math.max(12, Rnow * 0.6);
+      aimPos = botTempVec.set(Math.cos(za) * zr, bot.position.y + 1.0, Math.sin(za) * zr);
     } else if (d.aiTargetType === 'roam') {
       // patrolling: walk on to its own spot elsewhere inside the safe circle,
       // and pick a new one when it gets there or the timer runs out
@@ -38697,19 +38731,47 @@ async function buildResurgenceMap(isOnline) {
   // near the player are drawn: each one is a full character rig, and forty of
   // them would cost more than the whole city.
   if (!isOnline) {
+    // every bot gets a block of its own, taken in shuffled order, so the thirty
+    // of them start spread over the whole city instead of in a huddle round
+    // the middle or right on the player's drop
     const br = resRng(0xb07f11);
     const brBots = [];
-    let placedBots = 0, guard = 0;
     const wantBots = 30;
-    while (placedBots < wantBots && guard < 6000) {
-      guard++;
-      const ang = placedBots * 2.399963229728653 + br() * 0.4;
-      const rad = 40 + 520 * Math.sqrt((placedBots + 0.4) / wantBots);
-      const bx = Math.sin(ang) * rad, bz = Math.cos(ang) * rad;
-      const y = getSupportHeightAtPoint(bx, bz, 1.0);
-      if (y > 1.2) continue;
-      if (blocksPointAt(bx, bz, y + 0.2, y + 1.9, 0.5)) continue;
-      const bot = spawnTarget(bx, bz, 'roam', {
+    const allBlocks = [];
+    for (let ix = 0; ix < 10; ix++) for (let iz = 0; iz < 10; iz++) allBlocks.push([ix, iz]);
+    for (let i = allBlocks.length - 1; i > 0; i--) {
+      const j = Math.floor(br() * (i + 1));
+      const t = allBlocks[i]; allBlocks[i] = allBlocks[j]; allBlocks[j] = t;
+    }
+    let placedBots = 0;
+    for (let bi = 0; bi < allBlocks.length && placedBots < wantBots; bi++) {
+      const bix = allBlocks[bi][0], biz = allBlocks[bi][1];
+      const bcx = -750 + (bix + 0.5) * 150, bcz = -750 + (biz + 0.5) * 150;
+      let spot = null;
+      for (let tries = 0; tries < 16 && !spot; tries++) {
+        const side = tries & 3;
+        const along = (br() - 0.5) * 104;
+        let x, z;
+        if (side === 0) { x = bcx + 75; z = bcz + along; }
+        else if (side === 1) { x = bcx - 75; z = bcz + along; }
+        else if (side === 2) { x = bcx + along; z = bcz + 75; }
+        else { x = bcx + along; z = bcz - 75; }
+        if (Math.abs(x) > RESURGENCE_HALF - 26 || Math.abs(z) > RESURGENCE_HALF - 26) continue;
+        // not right on top of the player's drop
+        if (Math.hypot(x, z - 300) < 140) continue;
+        let tooClose = false;
+        for (let k = 0; k < brBots.length; k++) {
+          const ob = brBots[k];
+          if (Math.hypot(ob.position.x - x, ob.position.z - z) < 70) { tooClose = true; break; }
+        }
+        if (tooClose) continue;
+        const y = getSupportHeightAtPoint(x, z, 1.0);
+        if (y > 1.2) continue;
+        if (blocksPointAt(x, z, y + 0.2, y + 1.9, 0.5)) continue;
+        spot = [x, z];
+      }
+      if (!spot) continue;
+      const bot = spawnTarget(spot[0], spot[1], 'roam', {
         maxHp: 300, isPvP: true, startWithMelee: true,
         name: 'BOT-' + String.fromCharCode(65 + (placedBots % 26)) + (placedBots >= 26 ? placedBots : '')
       });
