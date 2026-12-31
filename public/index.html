@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-165" />
+<meta name="sm-build" content="20261225-162" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -1710,13 +1710,6 @@
           <span class="mode-card-tag">BATTLE ROYALE · 1.8 KM</span>
         </div>
         <div class="mode-card-sub">A 1.8 km warzone city built from the city and sci-fi kits: street grid of kit buildings, a landed sci-fi outpost, enterable buildings holding loot, and a storm that closes in stages.</div>
-      </button>
-      <button id="btn-map-industrial" class="mode-card-btn" type="button">
-        <div class="mode-card-top">
-          <span>INDUSTRIAL</span>
-          <span class="mode-card-tag">BATTLE ROYALE · NEW MAP</span>
-        </div>
-        <div class="mode-card-sub">An industrial compound built from one sculpted model: hangars, houses, an overpass and yards. Colliders fitted to its own walls, floors, ceilings and stairs, loot across the map and a storm that closes in stages.</div>
       </button>
     </div>
     <button id="btn-maps-back" class="menu-btn" type="button" style="width: 100%;">BACK</button>
@@ -3645,11 +3638,7 @@ function collidersNear(px, pz, radius) {
 // and door stoops have real steps of about half a metre, so its step-up is
 // higher than the arena maps'.
 function stepUpAllowance() {
-  if (typeof state !== 'undefined' && state) {
-    if (state.activeMap === 'resurgence') return 0.9;
-    if (state.activeMap === 'industrial') return 0.5;
-  }
-  return 0.35;
+  return (typeof state !== 'undefined' && state && state.activeMap === 'resurgence') ? 0.9 : 0.35;
 }
 function getSupportHeightAtPoint(px, pz, currentFeetY = 999) {
   // Role Play's clay New York: real hills, the street slab and interiors
@@ -3667,11 +3656,6 @@ function getSupportHeightAtPoint(px, pz, currentFeetY = 999) {
         supportY = c.maxY;
       }
     }
-  }
-  // the Industrial compound: the model's own floors and stair treads
-  if (typeof indFloorTop === 'function' && typeof indTri !== 'undefined' && indTri) {
-    const iy = indFloorTop(px, pz, currentFeetY + stepUp);
-    if (iy !== null && iy > supportY) supportY = iy;
   }
   return supportY;
 }
@@ -3693,19 +3677,11 @@ function getCeilingHeightAbove(px, pz, feetY, radius = 0.34) {
     if (c.minY < feetY + 0.7) continue;   // the step or floor we are standing on
     if (c.minY < ceilY) ceilY = c.minY;
   }
-  // the Industrial compound: the undersides of the model's roofs and decks
-  if (typeof indCeilAbove === 'function' && typeof indTri !== 'undefined' && indTri) {
-    const iy = indCeilAbove(px, pz, feetY);
-    if (iy !== null && iy < ceilY) ceilY = iy;
-  }
   return ceilY;
 }
 
 function blocksPointAt(testX, testZ, feetY, headTopY, radius = 0.42) {
   if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.blocksAt(testX, testZ, feetY, radius)) return true;
-  // the Industrial compound: the model's own walls, doors, railings and risers
-  if (typeof indWallBlock === 'function' && typeof indTri !== 'undefined' && indTri &&
-      indWallBlock(testX, testZ, feetY, headTopY, radius)) return true;
   const stepUp = stepUpAllowance();
   const list = collidersNear(testX, testZ, radius + 0.6);
   for (let n = 0; n < list.length; n++) {
@@ -9992,9 +9968,6 @@ function clearCurrentMap() {
   }
   colliders.length = 0;
   if (typeof colliderGrid !== 'undefined') { colliderGrid = null; colliderGridCount = -1; }
-  // the Industrial map's triangle colliders belong to that map only
-  if (typeof indTri !== 'undefined') indTri = null;
-  if (typeof state !== 'undefined' && state) state.indBounds = null;
   grappleableMeshes.length = 0;
   targets.length = 0;
   hittableBotMeshes.length = 0;
@@ -12169,13 +12142,9 @@ const STORM_RING_FACTORS_PROJECTS = [1.42, 1.12, 0.86, 0.64, 0.44, 0.26, 0.10];
 // Resurgence City is a 1.5 km square: its opening ring holds the whole city
 // (the outer blocks and the corners too), then closes in.
 const STORM_RING_FACTORS_RESURGENCE = [1.18, 0.88, 0.64, 0.44, 0.28, 0.16, 0.07];
-// The Industrial compound is about 450 m x 400 m: its opening ring holds the
-// corners (about 300 m out), then closes in on the middle.
-const STORM_RING_FACTORS_INDUSTRIAL = [1.45, 1.0, 0.72, 0.5, 0.32, 0.18, 0.07];
 function stormFactorsFor(mapKey) {
   if (mapKey === 'projects') return STORM_RING_FACTORS_PROJECTS;
   if (mapKey === 'resurgence') return STORM_RING_FACTORS_RESURGENCE;
-  if (mapKey === 'industrial') return STORM_RING_FACTORS_INDUSTRIAL;
   return STORM_RING_FACTORS;
 }
 const stormGroup = new THREE.Group();
@@ -12212,9 +12181,8 @@ function initStorm() {
   const isHarbor = state.activeMap === 'harbor';
   const isOverhaul = state.activeMap === 'overhaul';
   const isResurgence = state.activeMap === 'resurgence';
-  const isIndustrial = state.activeMap === 'industrial';
-  const mapHalf = isHarbor ? HARBOR_HALF : (isOverhaul ? OVERHAUL_HALF : (isResurgence ? RESURGENCE_HALF : (isIndustrial ? INDUSTRIAL_HALF : 190)));
-  const height = isHarbor ? 90 : (isOverhaul ? 26 : (isResurgence ? 130 : (isIndustrial ? 60 : 50)));
+  const mapHalf = isHarbor ? HARBOR_HALF : (isOverhaul ? OVERHAUL_HALF : (isResurgence ? RESURGENCE_HALF : 190));
+  const height = isHarbor ? 90 : (isOverhaul ? 26 : (isResurgence ? 130 : 50));
   const startR = mapHalf * stormFactorsFor(state.activeMap)[0];
 
   // the wall of the storm: a big open cylinder, yellow and slightly see-through
@@ -16963,8 +16931,8 @@ function applyDrawDistance() {
   const ddCap = state.graphicsQuality === 'low' ? 180 : 460;
   const dd = Math.max(80, Math.min(ddCap, state.drawDistance || 220));
   if (harborSky) harborSky.scale.setScalar(Math.max(60, dd + 30));
-  if (state.activeMap === 'harbor' || state.activeMap === 'resurgence' || state.activeMap === 'industrial') {
-    const resMap = state.activeMap === 'resurgence' || state.activeMap === 'industrial';
+  if (state.activeMap === 'harbor' || state.activeMap === 'resurgence') {
+    const resMap = state.activeMap === 'resurgence';
     scene.fog.near = Math.max(18, dd * (resMap ? 0.5 : 0.2));
     scene.fog.far = dd * (resMap ? 1.9 : 1);
     // keep the far plane out past the storm wall so the ring can be seen
@@ -22100,8 +22068,7 @@ const PICK_MAP_NAMES = {
   'shooting-range': 'SHOOTING RANGE', 'city-lights': 'CITY LIGHTS',
   'overhaul': 'OVERHAUL', 'neon': 'NEON',
   'dustline': 'DUSTLINE', 'foundry': 'FOUNDRY',
-  'sakura': 'SAKURA', 'roleplay': 'NEW YORK', 'resurgence': 'RESURGENCE CITY',
-  'industrial': 'INDUSTRIAL'
+  'sakura': 'SAKURA', 'roleplay': 'NEW YORK', 'resurgence': 'RESURGENCE CITY'
 };
 // Sakura (the shrine courtyard) plays in the arena modes; the duel-like ones
 // keep their marks on it, the free-for-all ones their lanes
@@ -22139,7 +22106,7 @@ function isGtaMoveMode(m) { return true; }
 function isRespawnArenaMode(m) { return isFfaFamilyMode(m) || isDuelLikeMode(m); }
 // the map a mode must play on (the newest modes always use their own map)
 function modePickMap(mode, map) {
-  if (mode === 'battle-royale') return map === 'industrial' ? 'industrial' : 'resurgence';
+  if (mode === 'battle-royale') return 'resurgence';
   if (isArenaPoolMap(map) && isSakuraMode(mode)) return map;
   if (MODE_OWN_MAP[mode]) return MODE_OWN_MAP[mode];
   if (mode === 'gun-roulette') return 'overhaul';
@@ -22241,10 +22208,7 @@ function pickMatch(modeKey, mapKey) {
     map = 'overhaul';
   }
   // the newer modes play on their own map, or on any arena-pool map
-  if (mode === 'battle-royale') {
-    // Battle Royale's own maps: Resurgence City or the Industrial compound
-    if (map !== 'industrial') map = 'resurgence';
-  } else if (isArenaPoolMap(map) && isSakuraMode(mode)) {
+  if (isArenaPoolMap(map) && isSakuraMode(mode)) {
     // the arena map stays picked
   } else if (MODE_OWN_MAP[mode]) {
     map = MODE_OWN_MAP[mode];
@@ -22475,9 +22439,6 @@ function showMapLoadingScreen(mapKey) {
   } else if (mapKey === 'resurgence') {
     if (desc) desc.textContent = 'Resurgence City: a 1.8 km warzone built from the city and sci-fi kits. Loot cases indoors and out, a storm closing in stages, last one standing wins.';
     if (size) size.textContent = 'LARGE';
-  } else if (mapKey === 'industrial') {
-    if (desc) desc.textContent = 'An industrial compound from one sculpted model: hangars, houses, an overpass and yards. Walkable floors, stairs, walls and ceilings fitted to the model itself, a storm closing in stages, last one standing wins.';
-    if (size) size.textContent = 'MEDIUM';
   } else if (mapKey === 'overhaul') {
     if (desc) desc.textContent = 'A tiny container yard built like Shipment. Tight lanes, stacked containers, and no room to hide.';
     if (size) size.textContent = 'TINY';
@@ -22544,9 +22505,8 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     : (mapKey === 'projects' ? 'projects'
     : (mapKey === 'harbor' ? 'harbor'
     : (mapKey === 'resurgence' ? 'resurgence'
-    : (mapKey === 'industrial' ? 'industrial'
     : (mapKey === 'overhaul' ? 'overhaul'
-    : (mapKey === 'neon' ? 'neon' : 'range'))))));
+    : (mapKey === 'neon' ? 'neon' : 'range')))));
   state.brNoBots = false;
   state.xpMatchAwarded = false;
   state.spawnProtectTimer = 0;
@@ -22736,21 +22696,16 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     state.yaw = team === 0 ? 0 : Math.PI;    // look across the map at the other team
     state.pitch = 0;
   } else if (modeKey === 'battle-royale') {
-    // BATTLE ROYALE: no guns at the drop (melee only), the storm is up, bots
-    // fill the map offline, last one standing wins. Resurgence City or the
-    // Industrial compound, whichever map is picked.
-    const brMapKey = mapKey === 'industrial' ? 'industrial' : 'resurgence';
-    const resInfo = brMapKey === 'industrial'
-      ? await buildIndustrialMap(!!(net && net.online))
-      : await buildResurgenceMap(!!(net && net.online));
+    // BATTLE ROYALE on Resurgence City: no guns at the drop (melee only), the
+    // storm is up, bots fill the map offline, last one standing wins
+    const resInfo = await buildResurgenceMap(!!(net && net.online));
     state.brHasPrimary = false;
     state.brHasSecondary = false;
     state.brHeals = 0;
     loadoutState.activeSlot = 'melee';
     state.ammo = 0;
     const resSp = (resInfo && resInfo.spawn) ? resInfo.spawn : [0, 300];
-    const resSy = (resInfo && typeof resInfo.spawnY === 'number')
-      ? resInfo.spawnY : getSupportHeightAtPoint(resSp[0], resSp[1], 0.05);
+    const resSy = getSupportHeightAtPoint(resSp[0], resSp[1], 0.05);
     head.position.set(resSp[0], resSy + 1.65, resSp[1]);
     state.yaw = 0;
     state.pitch = 0;
@@ -22853,7 +22808,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
   const mapTitleNames = {
     'city-lights': 'CITY LIGHTS', overhaul: 'OVERHAUL',
     neon: 'NEON', sakura: 'SAKURA', dustline: 'DUSTLINE', foundry: 'FOUNDRY',
-    roleplay: 'NEW YORK', resurgence: 'RESURGENCE CITY', industrial: 'INDUSTRIAL'
+    roleplay: 'NEW YORK', resurgence: 'RESURGENCE CITY'
   };
   const mapTitle = ARENA_MAP_DEFS[mapKey] ? ARENA_MAP_DEFS[mapKey].name : (mapTitleNames[mapKey] || 'SHOOTING RANGE');
   hudModeLabel.textContent = `${modeTitle} · ${mapTitle}`;
@@ -28322,7 +28277,6 @@ bindAction(document.getElementById('btn-mode-gun-roulette'), () => openMapSelect
 bindAction(document.getElementById('btn-mode-tomahawk-tag'), () => openMapSelectForMode('tomahawk-tag'));
 bindAction(document.getElementById('btn-mode-battle-royale'), () => openMapSelectForMode('battle-royale'));
 bindAction(document.getElementById('btn-map-resurgence'), () => pickMatch('battle-royale', 'resurgence'));
-bindAction(document.getElementById('btn-map-industrial'), () => pickMatch('battle-royale', 'industrial'));
 bindAction(document.getElementById('btn-mode-role-play'), () => openMapSelectForMode('role-play'));
 // the six themed arenas each get their own map card (picked in the map screen)
 Object.keys(ARENA_MAP_DEFS).forEach((k) => {
@@ -30035,13 +29989,6 @@ function botPickRoamPoint(d, x, z, inward) {
     const dist = Math.hypot(tx - x, tz - z);
     if (dist > best) { best = dist; px = tx; pz = tz; }
     if (dist >= 70 && dist <= 520) { px = tx; pz = tz; break; }
-  }
-  // stay on the map's own ground: the Industrial compound is smaller than the
-  // safe circle at the start, so a patrol target must sit inside its bounds
-  if (state.indBounds) {
-    const b = state.indBounds;
-    px = Math.max(b.minX + 12, Math.min(b.maxX - 12, px));
-    pz = Math.max(b.minZ + 12, Math.min(b.maxZ - 12, pz));
   }
   d.roamX = px;
   d.roamZ = pz;
@@ -35904,15 +35851,6 @@ function drawBrMinimap() {
         ctx.fillRect(bx - s * 0.26, bz - s * 0.26, s * 0.52, s * 0.52);
       }
     }
-  } else if (state.activeMap === 'industrial' && state.indBounds) {
-    // the Industrial compound: its ground footprint from the model's own bounds
-    const b = state.indBounds;
-    const x0 = tx(b.minX), z0 = tz(b.minZ), bw = (b.maxX - b.minX) * scale, bh = (b.maxZ - b.minZ) * scale;
-    ctx.fillStyle = '#4a4f45';
-    ctx.fillRect(x0, z0, bw, bh);
-    ctx.strokeStyle = 'rgba(210, 214, 200, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x0 + 0.5, z0 + 0.5, bw - 1, bh - 1);
   }
   // the storm: everything outside the ring is washed yellow
   const R = state.stormActive ? (state.stormRadius || half) : half * 2;
@@ -37911,487 +37849,6 @@ function resFindClear(x, z, rMax, rnd) {
     }
   }
   return null;
-}
-
-// ============================================================================
-// INDUSTRIAL — a Battle Royale map built from one sculpted GLB. The model is a
-// template and is never changed: its own triangles are what the player stands
-// on, bumps into and ducks under, and its own meshes (merged by material and
-// split into 50 m chunks) are what is drawn — inside the draw distance only.
-// ============================================================================
-const INDUSTRIAL_URL = 'models/br/industrial-map.glb';
-// GitHub Pages stops serving a file over 50 MB (the 51.7 MB model 404s there),
-// so a raw copy from the same repository is the fallback
-const INDUSTRIAL_URLS = [
-  INDUSTRIAL_URL,
-  'https://raw.githubusercontent.com/tazdaooter/Stick-Mayhem/main/public/models/br/industrial-map.glb'
-];
-const INDUSTRIAL_HALF = 300;   // storm bookkeeping half size: the ring holds the corners
-const IND_CHUNK = 50;          // draw chunk size in metres
-const IND_FLOOR_CELL = 4;      // spatial grid for the model's floors and ceilings
-const IND_WALL_CELL = 6;       // spatial grid for the model's walls
-// var, not let: clearCurrentMap runs at page start, before this line is reached
-var indTri = null;             // the active Industrial map's triangle colliders
-var indCollidersCached = null; // built from the model once per game session
-
-function indBucketAdd(map, cell, idx, x0, x1, z0, z1) {
-  const ix0 = Math.floor(x0 / cell), ix1 = Math.floor(x1 / cell);
-  const iz0 = Math.floor(z0 / cell), iz1 = Math.floor(z1 / cell);
-  for (let ix = ix0; ix <= ix1; ix++) {
-    for (let iz = iz0; iz <= iz1; iz++) {
-      const k = ix + ',' + iz;
-      let a = map.get(k);
-      if (!a) { a = []; map.set(k, a); }
-      a.push(idx);
-    }
-  }
-}
-
-// Every triangle of the model becomes a collider. Floors (their upper face) and
-// ceilings (their underside) are kept as their ground footprint plus the plane
-// through them, so the height at any point inside them is exact — stair treads,
-// ramps, decks and roofs included. Upright faces (walls, doors, railings, stair
-// risers) are kept as the segment their footprint makes on the ground and the
-// heights they span, so a low kerb can be stepped over while a wall stops you.
-function indBuildColliders(root) {
-  const floors = [], ceils = [], walls = [];
-  const floorGrid = new Map(), ceilGrid = new Map(), wallGrid = new Map();
-  const areaAt = new Map();      // horizontal floor area per 0.5 m height
-  const p0 = [0, 0, 0], p1 = [0, 0, 0], p2 = [0, 0, 0];
-  root.updateMatrixWorld(true);
-  root.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
-    const geo = o.geometry, pos = geo.attributes.position;
-    if (!pos) return;
-    const index = geo.index;
-    const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
-    const me = o.matrixWorld.elements;
-    const tp = (i, out) => {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      out[0] = me[0] * x + me[4] * y + me[8] * z + me[12];
-      out[1] = me[1] * x + me[5] * y + me[9] * z + me[13];
-      out[2] = me[2] * x + me[6] * y + me[10] * z + me[14];
-    };
-    for (let t = 0; t < triCount; t++) {
-      const i0 = index ? index.getX(t * 3) : t * 3;
-      const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
-      const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
-      tp(i0, p0); tp(i1, p1); tp(i2, p2);
-      const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
-      const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const len = Math.hypot(nx, ny, nz);
-      if (len < 1e-8) continue;
-      const nyn = ny / len;
-      if (Math.abs(nyn) >= 0.55) {
-        // near-horizontal: a floor (upper face) or a ceiling (underside)
-        const ux2 = nx / len, uy2 = ny / len, uz2 = nz / len;
-        const dd = ux2 * p0[0] + uy2 * p0[1] + uz2 * p0[2];
-        const up = nyn > 0;
-        const arr = up ? floors : ceils;
-        const idx = arr.length / 9;
-        arr.push(p0[0], p0[2], p1[0], p1[2], p2[0], p2[2], dd / uy2, -ux2 / uy2, -uz2 / uy2);
-        const x0 = Math.min(p0[0], p1[0], p2[0]), x1 = Math.max(p0[0], p1[0], p2[0]);
-        const z0 = Math.min(p0[2], p1[2], p2[2]), z1 = Math.max(p0[2], p1[2], p2[2]);
-        indBucketAdd(up ? floorGrid : ceilGrid, IND_FLOOR_CELL, idx, x0, x1, z0, z1);
-        if (up) {
-          const bin = Math.round(((p0[1] + p1[1] + p2[1]) / 3) / 0.5);
-          areaAt.set(bin, (areaAt.get(bin) || 0) + len * 0.5);
-        }
-      } else {
-        // upright (or steep): its footprint segment and the heights it covers
-        const d01 = (p1[0] - p0[0]) * (p1[0] - p0[0]) + (p1[2] - p0[2]) * (p1[2] - p0[2]);
-        const d02 = (p2[0] - p0[0]) * (p2[0] - p0[0]) + (p2[2] - p0[2]) * (p2[2] - p0[2]);
-        const d12 = (p2[0] - p1[0]) * (p2[0] - p1[0]) + (p2[2] - p1[2]) * (p2[2] - p1[2]);
-        let a = p0, b = p1;
-        if (d02 >= d01 && d02 >= d12) { a = p0; b = p2; }
-        else if (d12 >= d01 && d12 >= d02) { a = p1; b = p2; }
-        if (a[0] === b[0] && a[2] === b[2]) continue;
-        const y0 = Math.min(p0[1], p1[1], p2[1]), y1 = Math.max(p0[1], p1[1], p2[1]);
-        const idx = walls.length / 6;
-        walls.push(a[0], a[2], b[0], b[2], y0, y1);
-        indBucketAdd(wallGrid, IND_WALL_CELL, idx,
-          Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[2], b[2]), Math.max(a[2], b[2]));
-      }
-    }
-  });
-  // the ground level: the height carrying the most horizontal floor area
-  let groundY = 0, bestArea = -1;
-  areaAt.forEach((area, bin) => { if (area > bestArea) { bestArea = area; groundY = bin * 0.5; } });
-  const pack = (grid) => {
-    const out = new Map();
-    grid.forEach((a, k) => out.set(k, Uint32Array.from(a)));
-    return out;
-  };
-  return {
-    floors: new Float32Array(floors), floorGrid: pack(floorGrid),
-    ceils: new Float32Array(ceils), ceilGrid: pack(ceilGrid),
-    walls: new Float32Array(walls), wallGrid: pack(wallGrid),
-    groundY
-  };
-}
-
-function indInTri(d, i, px, pz) {
-  const ax = d[i], az = d[i + 1], bx = d[i + 2], bz = d[i + 3], cx = d[i + 4], cz = d[i + 5];
-  const v0x = bx - ax, v0z = bz - az, v1x = cx - ax, v1z = cz - az, v2x = px - ax, v2z = pz - az;
-  const den = v0x * v1z - v1x * v0z;
-  if (Math.abs(den) < 1e-10) return false;
-  const u = (v2x * v1z - v1x * v2z) / den;
-  const v = (v0x * v2z - v2x * v0z) / den;
-  return u >= -0.004 && v >= -0.004 && u + v <= 1.004;
-}
-
-// highest floor under (px, pz) that is no higher than maxY
-function indFloorTop(px, pz, maxY) {
-  if (!indTri) return null;
-  const list = indTri.floorGrid.get(Math.floor(px / IND_FLOOR_CELL) + ',' + Math.floor(pz / IND_FLOOR_CELL));
-  if (!list) return null;
-  const d = indTri.floors;
-  let best = null;
-  for (let n = 0; n < list.length; n++) {
-    const i = list[n] * 9;
-    if (!indInTri(d, i, px, pz)) continue;
-    const y = d[i + 6] + d[i + 7] * px + d[i + 8] * pz;
-    if (y <= maxY && (best === null || y > best)) best = y;
-  }
-  return best;
-}
-
-// lowest ceiling above (px, pz)
-function indCeilAbove(px, pz, feetY) {
-  if (!indTri) return null;
-  const list = indTri.ceilGrid.get(Math.floor(px / IND_FLOOR_CELL) + ',' + Math.floor(pz / IND_FLOOR_CELL));
-  if (!list) return null;
-  const d = indTri.ceils;
-  let best = null;
-  for (let n = 0; n < list.length; n++) {
-    const i = list[n] * 9;
-    if (!indInTri(d, i, px, pz)) continue;
-    const y = d[i + 6] + d[i + 7] * px + d[i + 8] * pz;
-    if (y >= feetY + 0.7 && (best === null || y < best)) best = y;
-  }
-  return best;
-}
-
-// a wall, door, railing or stair riser of the model standing in the way
-function indWallBlock(px, pz, feetY, headTopY, radius) {
-  if (!indTri) return false;
-  const stepUp = stepUpAllowance();
-  const ix0 = Math.floor((px - radius) / IND_WALL_CELL), ix1 = Math.floor((px + radius) / IND_WALL_CELL);
-  const iz0 = Math.floor((pz - radius) / IND_WALL_CELL), iz1 = Math.floor((pz + radius) / IND_WALL_CELL);
-  const d = indTri.walls;
-  const r2 = (radius + 0.02) * (radius + 0.02);
-  for (let ix = ix0; ix <= ix1; ix++) {
-    for (let iz = iz0; iz <= iz1; iz++) {
-      const list = indTri.wallGrid.get(ix + ',' + iz);
-      if (!list) continue;
-      for (let n = 0; n < list.length; n++) {
-        const i = list[n] * 6;
-        const y0 = d[i + 4], y1 = d[i + 5];
-        if (y1 <= feetY + stepUp) continue;   // low enough to step straight over
-        if (y0 >= headTopY) continue;         // over the head
-        const x0 = d[i], z0 = d[i + 1], x1 = d[i + 2], z1 = d[i + 3];
-        const dx = x1 - x0, dz = z1 - z0;
-        const l2 = dx * dx + dz * dz;
-        let t = l2 > 1e-9 ? ((px - x0) * dx + (pz - z0) * dz) / l2 : 0;
-        t = t < 0 ? 0 : (t > 1 ? 1 : t);
-        const cx = x0 + dx * t, cz = z0 + dz * t;
-        const ex = px - cx, ez = pz - cz;
-        if (ex * ex + ez * ez < r2) return true;
-      }
-    }
-  }
-  return false;
-}
-
-// clear standing room on the model's floor: floor under the feet and no wall
-// inside a body's width
-function indStandClear(x, z, y) {
-  const ceil = indCeilAbove(x, z, y);
-  if (ceil !== null && ceil < y + 2.05) return false;
-  if (indWallBlock(x, z, y + 0.02, y + 1.75, 0.42)) return false;
-  return true;
-}
-
-// every open standing spot on the compound's main floor, on a 2.5 m lattice
-function indFindSpots(col, bounds) {
-  const g = col.groundY;
-  const spots = [];
-  for (let x = bounds.minX + 1.5; x <= bounds.maxX - 1.5; x += 2.5) {
-    for (let z = bounds.minZ + 1.5; z <= bounds.maxZ - 1.5; z += 2.5) {
-      const y = indFloorTop(x, z, g + 0.9);
-      if (y === null || Math.abs(y - g) > 1.2) continue;
-      if (!indStandClear(x, z, y)) continue;
-      spots.push({ x, z, y });
-    }
-  }
-  return spots;
-}
-
-// merge a chunk's meshes that share a material into one geometry, keeping the
-// model's own positions, normals, UVs and material — nothing about the look
-// changes, it just draws as one call instead of hundreds
-function indMergeEntries(list) {
-  let vTotal = 0, iTotal = 0, hasN = true, hasUv = true;
-  for (let e = 0; e < list.length; e++) {
-    const g = list[e].geo;
-    if (!g.attributes || !g.attributes.position) continue;
-    vTotal += g.attributes.position.count;
-    const idx = g.index;
-    iTotal += idx ? idx.count : g.attributes.position.count;
-    if (!g.attributes.normal) hasN = false;
-    if (!g.attributes.uv) hasUv = false;
-  }
-  if (!vTotal || !iTotal) return null;
-  const pos = new Float32Array(vTotal * 3);
-  const nor = hasN ? new Float32Array(vTotal * 3) : null;
-  const uv = hasUv ? new Float32Array(vTotal * 2) : null;
-  const idxArr = vTotal > 65535 ? new Uint32Array(iTotal) : new Uint16Array(iTotal);
-  const nm = new THREE.Matrix3();
-  let vo = 0, io = 0;
-  for (let e = 0; e < list.length; e++) {
-    const g = list[e].geo, m = list[e].matrix;
-    if (!g.attributes || !g.attributes.position) continue;
-    const me = m.elements;
-    nm.getNormalMatrix(m);
-    const ne = nm.elements;
-    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
-    const count = p.count;
-    for (let i = 0; i < count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const o = (vo + i) * 3;
-      pos[o] = me[0] * x + me[4] * y + me[8] * z + me[12];
-      pos[o + 1] = me[1] * x + me[5] * y + me[9] * z + me[13];
-      pos[o + 2] = me[2] * x + me[6] * y + me[10] * z + me[14];
-      if (nor) {
-        const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
-        let tx = ne[0] * nx + ne[3] * ny + ne[6] * nz;
-        let ty = ne[1] * nx + ne[4] * ny + ne[7] * nz;
-        let tz = ne[2] * nx + ne[5] * ny + ne[8] * nz;
-        const tl = Math.hypot(tx, ty, tz) || 1;
-        nor[o] = tx / tl; nor[o + 1] = ty / tl; nor[o + 2] = tz / tl;
-      }
-      if (uv) { uv[(vo + i) * 2] = u.getX(i); uv[(vo + i) * 2 + 1] = u.getY(i); }
-    }
-    const gi = g.index;
-    if (gi) for (let i = 0; i < gi.count; i++) idxArr[io++] = vo + gi.getX(i);
-    else for (let i = 0; i < count; i++) idxArr[io++] = vo + i;
-    vo += count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  if (nor) out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  out.setIndex(new THREE.BufferAttribute(idxArr, 1));
-  if (!nor) out.computeVertexNormals();
-  out.computeBoundingBox();
-  out.computeBoundingSphere();
-  return out;
-}
-
-// load the Industrial compound: chunk meshes for drawing (only the chunks inside
-// the draw distance are switched on) and triangle colliders for walking
-async function loadIndustrialMap() {
-  let ab = null;
-  for (let u = 0; u < INDUSTRIAL_URLS.length && !ab; u++) {
-    try {
-      const r = await fetch(INDUSTRIAL_URLS[u]);
-      if (r.ok) ab = await r.arrayBuffer();
-    } catch (_) {}
-  }
-  if (!ab) throw new Error('industrial map model missing');
-  const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
-  const root = gltf.scene;
-  root.updateMatrixWorld(true);
-
-  const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, minY: Infinity, maxY: -Infinity };
-  const pieces = [];
-  const vtmp = new THREE.Vector3();
-  root.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
-    const g = o.geometry;
-    if (!g.boundingBox) g.computeBoundingBox();
-    const bb = g.boundingBox;
-    if (!bb) return;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (let c = 0; c < 8; c++) {
-      vtmp.set(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyMatrix4(o.matrixWorld);
-      if (vtmp.x < minX) minX = vtmp.x;
-      if (vtmp.x > maxX) maxX = vtmp.x;
-      if (vtmp.y < minY) minY = vtmp.y;
-      if (vtmp.y > maxY) maxY = vtmp.y;
-      if (vtmp.z < minZ) minZ = vtmp.z;
-      if (vtmp.z > maxZ) maxZ = vtmp.z;
-    }
-    if (minX < bounds.minX) bounds.minX = minX;
-    if (maxX > bounds.maxX) bounds.maxX = maxX;
-    if (minZ < bounds.minZ) bounds.minZ = minZ;
-    if (maxZ > bounds.maxZ) bounds.maxZ = maxZ;
-    if (minY < bounds.minY) bounds.minY = minY;
-    if (maxY > bounds.maxY) bounds.maxY = maxY;
-    pieces.push({ mesh: o, geo: g, mat: o.material, minX, maxX, minZ, maxZ });
-  });
-
-  // the collider triangles are fitted to the model once per session and reused
-  let col = indCollidersCached;
-  if (!col) {
-    col = indBuildColliders(root);
-    col.bounds = bounds;
-    indTri = col;
-    col.spots = indFindSpots(col, bounds);
-    indCollidersCached = col;
-  }
-  indTri = col;
-  col.bounds = bounds;
-
-  // 50 m chunks, merged per material inside each chunk
-  const chunks = new Map();
-  for (let i = 0; i < pieces.length; i++) {
-    const p = pieces[i];
-    const ix = Math.floor(((p.minX + p.maxX) * 0.5) / IND_CHUNK);
-    const iz = Math.floor(((p.minZ + p.maxZ) * 0.5) / IND_CHUNK);
-    const key = ix + '|' + iz;
-    let ch = chunks.get(key);
-    if (!ch) { ch = { mats: new Map() }; chunks.set(key, ch); }
-    const mk = (p.mat && p.mat.uuid) ? p.mat.uuid : 'm';
-    let arr = ch.mats.get(mk);
-    if (!arr) { arr = { mat: p.mat, list: [] }; ch.mats.set(mk, arr); }
-    arr.list.push({ geo: p.geo, matrix: p.mesh.matrixWorld });
-  }
-  let chunkCount = 0, meshCount = 0, triDrawn = 0;
-  chunks.forEach((ch) => {
-    const group = new THREE.Group();
-    group.name = 'ind_chunk';
-    group.matrixAutoUpdate = false;
-    let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity, by0 = Infinity, by1 = -Infinity;
-    ch.mats.forEach((bucket) => {
-      const merged = indMergeEntries(bucket.list);
-      if (!merged) return;
-      const mesh = new THREE.Mesh(merged, bucket.mat);
-      group.add(mesh);
-      meshCount++;
-      triDrawn += merged.index ? merged.index.count / 3 : 0;
-      const bb = merged.boundingBox;
-      if (bb) {
-        if (bb.min.x < bx0) bx0 = bb.min.x;
-        if (bb.max.x > bx1) bx1 = bb.max.x;
-        if (bb.min.z < bz0) bz0 = bb.min.z;
-        if (bb.max.z > bz1) bz1 = bb.max.z;
-        if (bb.min.y < by0) by0 = bb.min.y;
-        if (bb.max.y > by1) by1 = bb.max.y;
-      }
-    });
-    if (!group.children.length) return;
-    mapWorldGroup.add(group);
-    chunkCount++;
-    const cx = (bx0 + bx1) * 0.5, cz = (bz0 + bz1) * 0.5;
-    const r = Math.hypot(bx1 - bx0, by1 - by0, bz1 - bz0) * 0.5;
-    harborChunks.push({ mesh: group, x: cx, z: cz, r: Math.max(20, r) });
-  });
-  state.indStats = { chunks: chunkCount, meshes: meshCount, tris: Math.round(triDrawn) };
-  // the source geometries are merged now: let them go before the match runs
-  for (let i = 0; i < pieces.length; i++) {
-    const g = pieces[i].geo;
-    if (g && g.dispose) { try { g.dispose(); } catch (_) {} }
-  }
-  return { collider: col, bounds };
-}
-
-async function buildIndustrialMap(isOnline) {
-  clearCurrentMap();
-  lootCases.length = 0;
-  groundLoot.length = 0;
-  harborChunks.length = 0;
-  resChunksMap.clear();
-  applyHarborLighting(false);
-  scene.background = new THREE.Color(0x8e97a0);
-  if (scene.fog) scene.fog.color.setHex(0x8e97a0);
-  state.drawDistance = state.drawDistance || 220;
-  applyDrawDistance();
-
-  const ind = await loadIndustrialMap();
-  state.indBounds = ind.bounds;
-  const spots = ind.collider.spots;
-  const rng = resRng(0x1d0577);
-
-  // the drop: the clear spot nearest the middle of the compound, with room to
-  // stand all round it
-  let spawn = null, bestD = Infinity;
-  for (let i = 0; i < spots.length; i++) {
-    const s = spots[i];
-    const d = Math.hypot(s.x, s.z);
-    if (d >= bestD) continue;
-    if (!indStandClear(s.x + 1.1, s.z, s.y) || !indStandClear(s.x - 1.1, s.z, s.y) ||
-        !indStandClear(s.x, s.z + 1.1, s.y) || !indStandClear(s.x, s.z - 1.1, s.y)) continue;
-    bestD = d;
-    spawn = s;
-  }
-  if (!spawn) spawn = spots.length ? spots[0] : { x: 0, z: 0, y: 0 };
-
-  // loot cases spread across the compound
-  {
-    const chosen = [];
-    const order = spots.slice();
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      const t = order[i]; order[i] = order[j]; order[j] = t;
-    }
-    for (let i = 0; i < order.length && chosen.length < 44; i++) {
-      const s = order[i];
-      if (Math.hypot(s.x - spawn.x, s.z - spawn.z) < 6) continue;
-      let ok = true;
-      for (let k = 0; k < chosen.length; k++) {
-        if (Math.hypot(chosen[k].x - s.x, chosen[k].z - s.z) < 16) { ok = false; break; }
-      }
-      if (!ok) continue;
-      chosen.push(s);
-      spawnLootCase(s.x, s.z, s.y + 0.12);
-    }
-  }
-
-  // offline bots, each on a spot of its own across the compound
-  if (!isOnline) {
-    const brBots = [];
-    const wantBots = 24;
-    const order = spots.slice();
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      const t = order[i]; order[i] = order[j]; order[j] = t;
-    }
-    for (let i = 0; i < order.length && brBots.length < wantBots; i++) {
-      const s = order[i];
-      if (Math.hypot(s.x - spawn.x, s.z - spawn.z) < 28) continue;
-      let tooClose = false;
-      for (let k = 0; k < brBots.length; k++) {
-        if (Math.hypot(brBots[k].position.x - s.x, brBots[k].position.z - s.z) < 22) { tooClose = true; break; }
-      }
-      if (tooClose) continue;
-      const bot = spawnTarget(s.x, s.z, 'roam', {
-        maxHp: 300, isPvP: true, startWithMelee: true,
-        name: 'BOT-' + String.fromCharCode(65 + (brBots.length % 26)) + (brBots.length >= 26 ? brBots.length : '')
-      });
-      bot.position.y = s.y;
-      brBots.push(bot);
-    }
-    state.brAliveCount = brBots.length;
-    if (state._indBotCull) clearInterval(state._indBotCull);
-    state._indBotCull = setInterval(() => {
-      if (state.activeMode !== 'battle-royale' || state.activeMap !== 'industrial') {
-        clearInterval(state._indBotCull); state._indBotCull = null; return;
-      }
-      for (let i = 0; i < brBots.length; i++) {
-        const b = brBots[i];
-        if (!b || !b.userData || b.userData.isDead) continue;
-        const dx = b.position.x - head.position.x, dz = b.position.z - head.position.z;
-        if (dx * dx + dz * dz > 120 * 120) {
-          if (b.visible) { b.visible = false; b.userData._indCulled = true; }
-        } else if (b.userData._indCulled) {
-          b.visible = true; b.userData._indCulled = false;
-        }
-      }
-    }, 200);
-  }
-  return { spawn: [spawn.x, spawn.z], spawnY: spawn.y };
 }
 
 async function buildResurgenceMap(isOnline) {
