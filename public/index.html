@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-166" />
+<meta name="sm-build" content="20261225-167" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37984,10 +37984,24 @@ async function buildResurgenceMap(isOnline) {
   const panelHouse = await panelP;
   const extraModel = await extraP;
   // the cheap filler buildings: the house (with its rooms) and the office block,
-  // each placed as it is with its own meshes and its own collider
-  const fillHouse = await resLoadModel('models/br/fill/house.glb', false);
-  const fillOffice = await resLoadModel('models/br/fill/office.glb', false);
-  const fillProp = await resLoadModel('models/br/fill/block.glb', false);
+  // each placed as it is with its own meshes and its own collider. GitHub Pages
+  // can take a while to serve a newly added model, so the repository's raw copy
+  // is the backup.
+  const loadFillModel = async (name) => {
+    const m = await resLoadModel(name, false);
+    if (m) return m;
+    try {
+      const r = await fetch('https://raw.githubusercontent.com/tazdaooter/Stick-Mayhem/main/public/' + name);
+      if (!r.ok) return null;
+      const ab = await r.arrayBuffer();
+      const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
+      resModelCache[name] = resBake(gltf.scene, false, false);
+      return resModelCache[name];
+    } catch (_) { return null; }
+  };
+  const fillHouse = await loadFillModel('models/br/fill/house.glb');
+  const fillOffice = await loadFillModel('models/br/fill/office.glb');
+  const fillProp = await loadFillModel('models/br/fill/block.glb');
   const md = (key) => M[key];
 
   // ---- the street grid of blocks: a laid-out city with its own districts,
@@ -38592,6 +38606,7 @@ async function buildResurgenceMap(isOnline) {
     if (fillHouse) fillerKinds.push({ m: fillHouse, s: 0.0095, w: 16 });    // 1504 x 676 x 960 units -> ~14.3 x 6.4 x 9.1 m
     if (fillOffice) fillerKinds.push({ m: fillOffice, s: 0.8, w: 36 });     // 20 x 26.9 x 16 m -> ~16 x 21.5 x 12.8 m
     const pickFiller = () => {
+      if (!fillerKinds.length) return null;
       let tot = 0;
       for (let i = 0; i < fillerKinds.length; i++) tot += fillerKinds[i].w;
       let r = fr() * tot;
@@ -38611,6 +38626,7 @@ async function buildResurgenceMap(isOnline) {
           let added = 0;
           for (let si = 0; si < 4; si++) {
             const f = pickFiller();
+            if (!f) break;
             if (resEdgeBuilding(f.m, bx, bz, sides[si], f.s, fr)) { added++; fillerCount++; }
           }
           if (!added) break;
@@ -38630,6 +38646,7 @@ async function buildResurgenceMap(isOnline) {
             if (isSite && fr() < 0.55) continue;                  // the site stays a site
             if (fr() < 0.12) continue;                            // a stray yard stays
             const f = pickFiller();
+            if (!f) continue;
             const ry = Math.floor(fr() * 4) * Math.PI / 2;
             const ext = resExtent(f.m, f.s, ry);
             const hw = (ext.maxX - ext.minX) / 2, hd = (ext.maxZ - ext.minZ) / 2;
