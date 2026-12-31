@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-163" />
+<meta name="sm-build" content="20261225-164" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -22546,7 +22546,7 @@ async function enterMatchLocal(modeKey, mapKey, net) {
     : (mapKey === 'resurgence' ? 'resurgence'
     : (mapKey === 'industrial' ? 'industrial'
     : (mapKey === 'overhaul' ? 'overhaul'
-    : (mapKey === 'neon' ? 'neon' : 'range')))));
+    : (mapKey === 'neon' ? 'neon' : 'range'))))));
   state.brNoBots = false;
   state.xpMatchAwarded = false;
   state.spawnProtectTimer = 0;
@@ -37920,6 +37920,12 @@ function resFindClear(x, z, rMax, rnd) {
 // split into 50 m chunks) are what is drawn — inside the draw distance only.
 // ============================================================================
 const INDUSTRIAL_URL = 'models/br/industrial-map.glb';
+// GitHub Pages stops serving a file over 50 MB (the 51.7 MB model 404s there),
+// so a raw copy from the same repository is the fallback
+const INDUSTRIAL_URLS = [
+  INDUSTRIAL_URL,
+  'https://raw.githubusercontent.com/tazdaooter/Stick-Mayhem/main/public/models/br/industrial-map.glb'
+];
 const INDUSTRIAL_HALF = 300;   // storm bookkeeping half size: the ring holds the corners
 const IND_CHUNK = 50;          // draw chunk size in metres
 const IND_FLOOR_CELL = 4;      // spatial grid for the model's floors and ceilings
@@ -38185,9 +38191,14 @@ function indMergeEntries(list) {
 // load the Industrial compound: chunk meshes for drawing (only the chunks inside
 // the draw distance are switched on) and triangle colliders for walking
 async function loadIndustrialMap() {
-  const r = await fetch(INDUSTRIAL_URL);
-  if (!r.ok) throw new Error('industrial map model missing');
-  const ab = await r.arrayBuffer();
+  let ab = null;
+  for (let u = 0; u < INDUSTRIAL_URLS.length && !ab; u++) {
+    try {
+      const r = await fetch(INDUSTRIAL_URLS[u]);
+      if (r.ok) ab = await r.arrayBuffer();
+    } catch (_) {}
+  }
+  if (!ab) throw new Error('industrial map model missing');
   const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().parse(ab, '', res, rej));
   const root = gltf.scene;
   root.updateMatrixWorld(true);
