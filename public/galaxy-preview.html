@@ -1,0 +1,134 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh}canvas{width:92vw;height:92vw;max-height:92vh;max-width:92vh;image-rendering:pixelated;border:1px solid #444}</style>
+</head><body><canvas id="c"></canvas><script>
+const S = 256;
+const cv = document.getElementById('c');
+cv.width = cv.height = S;
+const g = cv.getContext('2d');
+let seed = 0;
+const skinId = 'galaxy';
+for (let i = 0; i < skinId.length; i++) seed = (seed * 31 + skinId.charCodeAt(i)) >>> 0;
+const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+
+const img = g.createImageData(S, S);
+const px = img.data;
+const makeNoise = (P) => {
+  const lat = new Float32Array(P * P);
+  for (let i = 0; i < lat.length; i++) lat[i] = rnd();
+  const out = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    const fy = (y / S) * P;
+    const yi = Math.floor(fy);
+    const y0 = yi % P, y1 = (y0 + 1) % P, ty = fy - yi;
+    const sy = ty * ty * (3 - 2 * ty);
+    for (let x = 0; x < S; x++) {
+      const fx = (x / S) * P;
+      const xi = Math.floor(fx);
+      const x0 = xi % P, x1 = (x0 + 1) % P, tx = fx - xi;
+      const sx = tx * tx * (3 - 2 * tx);
+      const a = lat[y0 * P + x0], b = lat[y0 * P + x1];
+      const c = lat[y1 * P + x0], d = lat[y1 * P + x1];
+      const t = a + (b - a) * sx;
+      const u2 = c + (d - c) * sx;
+      out[y * S + x] = t + (u2 - t) * sy;
+    }
+  }
+  return out;
+};
+const fbm = (base, octs) => {
+  const out = new Float32Array(S * S);
+  let p = base, amp = 1, norm = 0;
+  for (let o = 0; o < octs; o++) {
+    const n = makeNoise(p);
+    for (let i = 0; i < out.length; i++) out[i] += n[i] * amp;
+    norm += amp; amp *= 0.5; p *= 2;
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= norm;
+  return out;
+};
+const t0 = performance.now();
+const nBig = fbm(3, 5);
+const nMed = fbm(6, 4);
+const nFine = fbm(12, 3);
+const nDust = fbm(4, 4);
+const nBlue = fbm(2, 3);
+const clamp01 = (v) => (v < 0 ? 0 : (v > 1 ? 1 : v));
+const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+for (let y = 0; y < S; y++) {
+  const v = y / S;
+  for (let x = 0; x < S; x++) {
+    const u = x / S;
+    const i = y * S + x;
+    let b = (u - v + 0.12) % 1;
+    if (b < 0) b += 1;
+    b -= 0.5;
+    b += (nBig[i] - 0.5) * 0.16;
+    const band = Math.exp(-(b * b) / (2 * 0.19 * 0.19));
+    let cb = (u + v * 0.7 - 0.42) % 1;
+    if (cb < 0) cb += 1;
+    cb -= 0.5;
+    const core = Math.exp(-(cb * cb) / (2 * 0.16 * 0.16));
+    const m = band * (0.3 + 0.85 * nBig[i] + 0.35 * nMed[i]);
+    const ridge = 1 - Math.abs(nDust[i] * 2 - 1);
+    const dust = smooth(0.55, 0.92, ridge + nFine[i] * 0.2) * smooth(0.05, 0.5, band) * 0.92;
+    let r = 8 + nBlue[i] * 22;
+    let gg = 10 + nBlue[i] * 34;
+    let bl = 26 + nBlue[i] * 66;
+    const purple = clamp01(m * 1.75 + nMed[i] * 0.25 - 0.08);
+    r += 104 * purple; gg += 54 * purple; bl += 152 * purple;
+    const pink = clamp01((m - 0.22) * 2.1) * clamp01(nMed[i] * 1.8);
+    r += 84 * pink; gg += 26 * pink; bl += 34 * pink;
+    const cream = clamp01((core * (0.45 + 0.75 * band) * 1.5) - 0.28) * (0.35 + nFine[i] * 0.9);
+    r += 212 * cream; gg += 168 * cream; bl += 136 * cream;
+    const dark = 1 - dust * 0.9;
+    r = r * dark + dust * 26;
+    gg = gg * dark + dust * 14;
+    bl = bl * dark + dust * 22;
+    px[i * 4] = clamp01(r / 255) * 255;
+    px[i * 4 + 1] = clamp01(gg / 255) * 255;
+    px[i * 4 + 2] = clamp01(bl / 255) * 255;
+    px[i * 4 + 3] = 255;
+  }
+}
+g.putImageData(img, 0, 0);
+g.globalCompositeOperation = 'lighter';
+const starCols = ['255,255,255', '206,226,255', '255,226,236', '255,244,214', '186,206,255'];
+for (let i = 0; i < 2200; i++) {
+  const x = rnd() * S, y = rnd() * S;
+  const a = 0.28 + rnd() * 0.72;
+  g.fillStyle = 'rgba(' + starCols[(rnd() * starCols.length) | 0] + ',' + a.toFixed(2) + ')';
+  const s = rnd() < 0.86 ? 1 : 1.6;
+  g.fillRect(x, y, s, s);
+}
+for (let i = 0; i < 110; i++) {
+  const x = rnd() * S, y = rnd() * S, r = 1.6 + rnd() * 2.6;
+  const col = starCols[(rnd() * starCols.length) | 0];
+  const ng = g.createRadialGradient(x, y, 0, x, y, r * 2.6);
+  ng.addColorStop(0, 'rgba(' + col + ',0.95)');
+  ng.addColorStop(0.35, 'rgba(' + col + ',0.35)');
+  ng.addColorStop(1, 'rgba(' + col + ',0)');
+  g.fillStyle = ng;
+  g.fillRect(x - r * 2.6, y - r * 2.6, r * 5.2, r * 5.2);
+}
+for (let i = 0; i < 12; i++) {
+  const x = rnd() * S, y = rnd() * S;
+  const col = starCols[(rnd() * 3) | 0];
+  const r = 6 + rnd() * 8;
+  const ng = g.createRadialGradient(x, y, 0, x, y, r);
+  ng.addColorStop(0, 'rgba(255,255,255,1)');
+  ng.addColorStop(0.16, 'rgba(' + col + ',0.85)');
+  ng.addColorStop(0.45, 'rgba(' + col + ',0.22)');
+  ng.addColorStop(1, 'rgba(' + col + ',0)');
+  g.fillStyle = ng;
+  g.fillRect(x - r, y - r, r * 2, r * 2);
+  g.strokeStyle = 'rgba(' + col + ',0.5)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(x - r * 1.4, y); g.lineTo(x + r * 1.4, y);
+  g.moveTo(x, y - r * 1.4); g.lineTo(x, y + r * 1.4);
+  g.stroke();
+}
+g.globalCompositeOperation = 'source-over';
+document.title = 'gen ' + Math.round(performance.now() - t0) + 'ms';
+</script></body></html>
