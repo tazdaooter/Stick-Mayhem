@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-184" />
+<meta name="sm-build" content="20261225-185" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -6556,18 +6556,21 @@ function getCamoTexture(skinId) {
 // the 24 s period, so the animation loops seamlessly.
 let fadeSkin = null;
 function paintFadeSkin(g, S, t) {
+  const bg = g.createLinearGradient(0, 0, S, S);
+  bg.addColorStop(0, '#0c0718');
+  bg.addColorStop(1, '#140a26');
   g.globalCompositeOperation = 'source-over';
-  g.fillStyle = '#07040d';
+  g.fillStyle = bg;
   g.fillRect(0, 0, S, S);
   g.globalCompositeOperation = 'lighter';
   const a = (t / 24) * Math.PI * 2;
   // [r, g, b], radius (share of S), orbit x, orbit y, harmonic x, harmonic y, phase
   const blobs = [
-    [[255, 42, 140], 0.78, 0.26, 0.20, 1, 2, 0.0],
-    [[196, 56, 255], 0.74, 0.24, 0.26, 2, 1, 1.9],
-    [[58, 110, 255], 0.78, 0.22, 0.22, 1, 1, 3.4],
-    [[38, 220, 255], 0.50, 0.32, 0.28, 2, 3, 4.6],
-    [[255, 110, 190], 0.56, 0.20, 0.30, 3, 2, 5.5]
+    [[255, 34, 140], 0.62, 0.30, 0.24, 1, 2, 0.0],
+    [[214, 44, 230], 0.58, 0.28, 0.30, 2, 1, 1.9],
+    [[44, 96, 255], 0.64, 0.28, 0.26, 1, 1, 3.4],
+    [[28, 214, 255], 0.42, 0.34, 0.30, 2, 3, 4.6],
+    [[255, 96, 176], 0.46, 0.26, 0.34, 3, 2, 5.5]
   ];
   for (let i = 0; i < blobs.length; i++) {
     const b = blobs[i];
@@ -6576,26 +6579,26 @@ function paintFadeSkin(g, S, t) {
     const y = (0.5 + Math.sin(a * b[5] + b[6]) * b[3]) * S;
     const r = b[1] * S;
     const rg = g.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.62)');
-    rg.addColorStop(0.45, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.26)');
+    rg.addColorStop(0, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.44)');
+    rg.addColorStop(0.5, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.18)');
     rg.addColorStop(1, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0)');
     g.fillStyle = rg;
     g.fillRect(0, 0, S, S);
   }
   // a pale hot heart drifting in the middle, like the lamp's bright core
-  const cx = (0.5 + Math.cos(a) * 0.14) * S;
-  const cy = (0.5 + Math.sin(a * 2 + 1.3) * 0.12) * S;
-  const core = g.createRadialGradient(cx, cy, 0, cx, cy, 0.34 * S);
-  core.addColorStop(0, 'rgba(255,238,248,0.55)');
-  core.addColorStop(0.5, 'rgba(255,170,220,0.20)');
-  core.addColorStop(1, 'rgba(255,170,220,0)');
+  const cx = (0.5 + Math.cos(a) * 0.16) * S;
+  const cy = (0.5 + Math.sin(a * 2 + 1.3) * 0.14) * S;
+  const core = g.createRadialGradient(cx, cy, 0, cx, cy, 0.26 * S);
+  core.addColorStop(0, 'rgba(255,232,246,0.30)');
+  core.addColorStop(0.5, 'rgba(255,150,210,0.12)');
+  core.addColorStop(1, 'rgba(255,150,210,0)');
   g.fillStyle = core;
   g.fillRect(0, 0, S, S);
   // the corners fall back to the dark room
   g.globalCompositeOperation = 'source-over';
-  const vg = g.createRadialGradient(S * 0.5, S * 0.5, S * 0.18, S * 0.5, S * 0.5, S * 0.72);
+  const vg = g.createRadialGradient(S * 0.5, S * 0.5, S * 0.22, S * 0.5, S * 0.5, S * 0.74);
   vg.addColorStop(0, 'rgba(6,3,12,0)');
-  vg.addColorStop(1, 'rgba(6,3,12,0.78)');
+  vg.addColorStop(1, 'rgba(6,3,12,0.7)');
   g.fillStyle = vg;
   g.fillRect(0, 0, S, S);
 }
