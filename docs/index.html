@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-183" />
+<meta name="sm-build" content="20261225-184" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -6343,13 +6343,10 @@ function getCamoTexture(skinId) {
     }
     g.shadowBlur = 0;
   } else if (skinId === 'fade') {
-    const gr = g.createLinearGradient(0, 0, S, S);
-    gr.addColorStop(0, rgb(40, 210, 200)); gr.addColorStop(0.5, rgb(90, 140, 220)); gr.addColorStop(1, rgb(240, 80, 160));
-    g.fillStyle = gr; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 260; i++) {
-      g.fillStyle = 'rgba(255,255,255,' + (0.1 + rnd() * 0.35).toFixed(2) + ')';
-      g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
-    }
+    // FADE — an animated mood light (see paintFadeSkin and updateFadeSkin):
+    // this first frame is drawn here, then the game loop repaints it so the
+    // pink, violet, blue and cyan glow drifts slowly across the gun
+    paintFadeSkin(g, S, 0);
   } else if (skinId === 'paperink') {
     // PAPER & INK: a white sketchbook page, ink brush strokes across it and
     // pen hatching round the edges
@@ -6537,7 +6534,7 @@ function getCamoTexture(skinId) {
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   if (skinId === 'heartbreak') tex.repeat.set(1.25, 1.25);
-  else if (skinId === 'galaxy') tex.repeat.set(1, 1);
+  else if (skinId === 'galaxy' || skinId === 'fade') tex.repeat.set(1, 1);
   else tex.repeat.set(1.5, 1.5);
   // sharp at a glance across a gun side: anisotropic filtering where the phone
   // has it, so a pattern does not blur away on a surface seen at a shallow angle
@@ -6546,7 +6543,73 @@ function getCamoTexture(skinId) {
     if (maxAniso > 1) tex.anisotropy = Math.min(8, maxAniso);
   } catch (_) {}
   camoTexCache[skinId] = tex;
+  // the fade skin is alive: keep its canvas so the game loop can repaint it
+  if (skinId === 'fade') fadeSkin = { tex: tex, g: g, S: S, t: 0, acc: 0 };
   return tex;
+}
+
+// FADE — the animated mood-light skin: a dark room with soft LED-lamp blobs
+// of hot pink, magenta, violet, electric blue and cyan drifting in slow loops
+// and glowing into each other. Drawn with radial gradients in 'lighter' blend
+// so the colours add up into white-hot centres where they meet, then a
+// vignette pulls the edges back to dark. Every motion is a whole harmonic of
+// the 24 s period, so the animation loops seamlessly.
+let fadeSkin = null;
+function paintFadeSkin(g, S, t) {
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#07040d';
+  g.fillRect(0, 0, S, S);
+  g.globalCompositeOperation = 'lighter';
+  const a = (t / 24) * Math.PI * 2;
+  // [r, g, b], radius (share of S), orbit x, orbit y, harmonic x, harmonic y, phase
+  const blobs = [
+    [[255, 42, 140], 0.78, 0.26, 0.20, 1, 2, 0.0],
+    [[196, 56, 255], 0.74, 0.24, 0.26, 2, 1, 1.9],
+    [[58, 110, 255], 0.78, 0.22, 0.22, 1, 1, 3.4],
+    [[38, 220, 255], 0.50, 0.32, 0.28, 2, 3, 4.6],
+    [[255, 110, 190], 0.56, 0.20, 0.30, 3, 2, 5.5]
+  ];
+  for (let i = 0; i < blobs.length; i++) {
+    const b = blobs[i];
+    const col = b[0];
+    const x = (0.5 + Math.cos(a * b[4] + b[6]) * b[2]) * S;
+    const y = (0.5 + Math.sin(a * b[5] + b[6]) * b[3]) * S;
+    const r = b[1] * S;
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.62)');
+    rg.addColorStop(0.45, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.26)');
+    rg.addColorStop(1, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0)');
+    g.fillStyle = rg;
+    g.fillRect(0, 0, S, S);
+  }
+  // a pale hot heart drifting in the middle, like the lamp's bright core
+  const cx = (0.5 + Math.cos(a) * 0.14) * S;
+  const cy = (0.5 + Math.sin(a * 2 + 1.3) * 0.12) * S;
+  const core = g.createRadialGradient(cx, cy, 0, cx, cy, 0.34 * S);
+  core.addColorStop(0, 'rgba(255,238,248,0.55)');
+  core.addColorStop(0.5, 'rgba(255,170,220,0.20)');
+  core.addColorStop(1, 'rgba(255,170,220,0)');
+  g.fillStyle = core;
+  g.fillRect(0, 0, S, S);
+  // the corners fall back to the dark room
+  g.globalCompositeOperation = 'source-over';
+  const vg = g.createRadialGradient(S * 0.5, S * 0.5, S * 0.18, S * 0.5, S * 0.5, S * 0.72);
+  vg.addColorStop(0, 'rgba(6,3,12,0)');
+  vg.addColorStop(1, 'rgba(6,3,12,0.78)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, S, S);
+}
+
+// Called every frame: refills the fade skin about 12 times a second, which is
+// plenty for such a slow glow and keeps the upload (a small canvas) cheap.
+function updateFadeSkin(dt) {
+  if (!fadeSkin) return;
+  fadeSkin.acc += dt;
+  if (fadeSkin.acc < 1 / 12) return;
+  fadeSkin.t = (fadeSkin.t + fadeSkin.acc) % 24;
+  fadeSkin.acc = 0;
+  paintFadeSkin(fadeSkin.g, fadeSkin.S, fadeSkin.t);
+  fadeSkin.tex.needsUpdate = true;
 }
 
 // A gun's parts are boxes made in code, so every face of every part carries
@@ -6694,12 +6757,16 @@ function applyWeaponSkinToModel(model, skinId) {
         mat.color.setHex(0xffffff);
         mat.needsUpdate = true;
       }
-      if (skin.id === 'galaxy' && camoTex && mat.emissiveMap !== undefined) {
+      if ((skin.id === 'galaxy' || skin.id === 'fade') && camoTex && mat.emissiveMap !== undefined) {
         // galaxy: the nebula lights itself a little, so its colours read like
-        // the photo instead of dimming to grey in a shadowed corner
+        // the photo instead of dimming to grey in a shadowed corner.
+        // fade: a mood lamp glows on its own, stronger still, and the same
+        // canvas repaints into the emissive map so the glow animates too
         mat.emissive.setHex(0xffffff);
         mat.emissiveMap = camoTex;
-        mat.emissiveIntensity = model.userData.playerHeld ? 0.35 : 0.45;
+        mat.emissiveIntensity = skin.id === 'fade'
+          ? (model.userData.playerHeld ? 0.7 : 0.85)
+          : (model.userData.playerHeld ? 0.35 : 0.45);
         mat.needsUpdate = true;
       }
       if (skin.glow && mat.emissive) {
@@ -36768,6 +36835,8 @@ function animate(now) {
   const realDt = (now - lastTime) / 1000;
   const dt = Math.min(0.05, realDt);
   lastTime = now;
+  // the fade gun skin is an animated mood light: keep its canvas glowing
+  updateFadeSkin(dt);
 
   // Role Play's full map is a nearly opaque full-screen overlay: while it is
   // open the 3D scene behind it is not drawn at all (the map itself is cached
