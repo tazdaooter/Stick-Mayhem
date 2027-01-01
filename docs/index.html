@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-186" />
+<meta name="sm-build" content="20261225-187" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -38031,10 +38031,10 @@ function resHoleRect(rect, hole) {
 }
 
 // Plans the stairwell of a multi-storey model: finds a shaft clear of walls and
-// doors on every floor, lays a flight from each level to the next (alternating
-// direction, each arriving on a solid landing strip), cuts the openings through
-// the slabs above, and returns the solid collider rects, the step boxes, the
-// cut boxes for the model geometry and the stair mesh itself.
+// doors on every floor, lays a switchback stair (two lanes, a flight from each
+// level to the next up one lane then back down the other), cuts the openings
+// through the slabs above, and returns the solid collider rects, the step
+// boxes and the cut boxes for the model geometry.
 function resPlanStoreyClimb(parts, box, storeys, doors) {
   if (!storeys || storeys.length < 2) return null;
   const inner = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
@@ -38049,7 +38049,6 @@ function resPlanStoreyClimb(parts, box, storeys, doors) {
 
   // storey gaps, and the flight that climbs each one
   const RUN = 0.78;              // units per step (~0.26 m)
-  const LS = 2.4;                // units of solid landing at the arrival end
   const gaps = [];
   let maxRun = 0;
   for (let k = 0; k + 1 < storeys.length; k++) {
@@ -38061,8 +38060,11 @@ function resPlanStoreyClimb(parts, box, storeys, doors) {
     gaps.push({ from: storeys[k].top, to: storeys[k + 1].top, steps: steps, rise: gap / steps, runLen: runLen });
     if (runLen > maxRun) maxRun = runLen;
   }
-  const W = 3.4;
-  const L = maxRun + LS + 0.4;
+  // a switchback stairwell: two side-by-side lanes, the flights climb one lane
+  // then the next, so no flight ever hangs over the one below it
+  const LANE = 3.2;
+  const L = maxRun + 0.3;
+  const W = LANE * 2 + 0.3;
 
   // what stands in the way: any upright triangle of the model, at any height
   const STEP = 0.5;
@@ -38145,20 +38147,26 @@ function resPlanStoreyClimb(parts, box, storeys, doors) {
   const steps = [];
   const holes = [];
   for (let i = 0; i < storeys.length; i++) holes.push([]);
+  const laneA0 = cross0, laneA1 = cross0 + LANE;
+  const laneB0 = cross1 - LANE, laneB1 = cross1;
   for (let k = 0; k < gaps.length; k++) {
     const g = gaps[k];
     const even = (k % 2) === 0;
     const start = even ? run0 : run1;
     const dir = even ? 1 : -1;
     const end = start + dir * g.runLen;
-    // the opening through the slab above: the flight's own footprint
-    const hole = rectAt(Math.min(start, end), Math.max(start, end), cross0 + 0.15, cross1 - 0.15);
+    // the opening through the slab above: the flight's own lane and footprint
+    const hc0 = (even ? laneA0 : laneB0) + 0.15;
+    const hc1 = (even ? laneA1 : laneB1) - 0.15;
+    const hole = rectAt(Math.min(start, end), Math.max(start, end), hc0, hc1);
     holes[k + 1].push(hole);
     cuts.push({ minX: hole.minX, maxX: hole.maxX, minY: g.from + 0.15, maxY: g.to + 0.5, minZ: hole.minZ, maxZ: hole.maxZ });
     // the steps: solid boxes from the lower floor up to each step's top
+    const sc0 = (even ? laneA0 : laneB0) + 0.2;
+    const sc1 = (even ? laneA1 : laneB1) - 0.2;
     for (let i = 0; i < g.steps; i++) {
       const a0 = start + dir * i * RUN, a1 = start + dir * (i + 1) * RUN;
-      const r = rectAt(Math.min(a0, a1), Math.max(a0, a1), cross0 + 0.2, cross1 - 0.2);
+      const r = rectAt(Math.min(a0, a1), Math.max(a0, a1), sc0, sc1);
       const top = g.from + (i + 1) * g.rise;
       steps.push({ minX: r.minX, maxX: r.maxX, minY: g.from, maxY: top, minZ: r.minZ, maxZ: r.maxZ });
     }
