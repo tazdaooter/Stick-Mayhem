@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-177" />
+<meta name="sm-build" content="20261225-178" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37610,7 +37610,36 @@ function resBakeModelByName(gltf, name) {
     baked.collideRects = w.rects;
     baked.lintels = w.lintels;
   }
-  if (name === 'models/br/fill/office.glb') baked.exactBox = true;
+  if (name === 'models/br/fill/office.glb') {
+    baked.exactBox = true;
+    // the roof collider sits on the real roof surface — the up-facing roof
+    // plane with the most area — instead of the little vents and units poking
+    // above it, so nobody floats over the roof
+    const og = baked.parts && baked.parts[0] && baked.parts[0].geo;
+    if (og && og.attributes && og.attributes.position) {
+      const p = og.attributes.position.array;
+      const yBot = baked.box.min.y + (baked.box.max.y - baked.box.min.y) * 0.75;
+      const bins = new Map();
+      for (let i = 0; i + 8 < p.length; i += 9) {
+        const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2];
+        const vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const nl = Math.hypot(nx, ny, nz);
+        if (nl < 1e-9 || ny / nl < 0.7) continue;
+        const y = (p[i + 1] + p[i + 4] + p[i + 7]) / 3;
+        if (y < yBot) continue;
+        const k = Math.round(y / 0.25);
+        let b = bins.get(k);
+        if (!b) { b = { area: 0, ysum: 0 }; bins.set(k, b); }
+        const area = nl * 0.5;
+        b.area += area;
+        b.ysum += y * area;
+      }
+      let bestK = null, bestArea = -1;
+      bins.forEach((b, k) => { if (b.area > bestArea) { bestArea = b.area; bestK = k; } });
+      if (bestK !== null) baked.roofY = bins.get(bestK).ysum / bestArea;
+    }
+  }
   return baked;
 }
 async function resLoadModel(name, fromZip) {
@@ -37907,8 +37936,12 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
       const c = Math.abs(Math.cos(ry)), sn2 = Math.abs(Math.sin(ry));
       const w = (size.x * c + size.z * sn2) * s;
       const d = (size.x * sn2 + size.z * c) * s;
-      const h = Math.max(0.6, size.y * s);
-      const yb = y0 + Math.min(0, model.box.min.y * s);
+      const baseY = Math.min(0, model.box.min.y);
+      // a model with a measured roof surface (the filler office) tops its box
+      // there, so standing on its roof is flush with the roof it shows
+      const topSpan = (typeof model.roofY === 'number') ? (model.roofY - baseY) : size.y;
+      const h = Math.max(0.6, topSpan * s);
+      const yb = y0 + baseY * s;
       // plain box colliders sit 8% inside the model; the filler office's box is
       // its own walls, so it is kept at the full footprint the walls really have
       const shrink = model.exactBox ? 1.0 : 0.92;
