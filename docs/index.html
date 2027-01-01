@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-182" />
+<meta name="sm-build" content="20261225-183" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -6284,9 +6284,10 @@ function getCamoTexture(skinId) {
     const starCols = ['255,255,255', '206,226,255', '255,226,236', '255,244,214', '186,206,255'];
     for (let i = 0; i < 5200; i++) {
       const x = rnd() * S, y = rnd() * S;
-      const a = 0.1 + rnd() * rnd() * 0.9;
+      const a = 0.2 + rnd() * rnd() * 0.8;
       g.fillStyle = 'rgba(' + starCols[(rnd() * starCols.length) | 0] + ',' + a.toFixed(2) + ')';
-      g.fillRect(x, y, 1, 1);
+      const sz = rnd() < 0.9 ? 1 : 1.5;
+      g.fillRect(x, y, sz, sz);
     }
     for (let i = 0; i < 42; i++) {
       const x = rnd() * S, y = rnd() * S, r = 1.0 + rnd() * 1.6;
@@ -6536,9 +6537,45 @@ function getCamoTexture(skinId) {
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   if (skinId === 'heartbreak') tex.repeat.set(1.25, 1.25);
+  else if (skinId === 'galaxy') tex.repeat.set(1, 1);
   else tex.repeat.set(1.5, 1.5);
+  // sharp at a glance across a gun side: anisotropic filtering where the phone
+  // has it, so a pattern does not blur away on a surface seen at a shallow angle
+  try {
+    const maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 0;
+    if (maxAniso > 1) tex.anisotropy = Math.min(8, maxAniso);
+  } catch (_) {}
   camoTexCache[skinId] = tex;
   return tex;
+}
+
+// A gun's parts are boxes made in code, so every face of every part carries
+// the same 0..1 UV square no matter how long or thin the part is: a photo-like
+// skin (the galaxy sky) got stretched into streaks on a barrel and its stars
+// vanished. This remaps a mesh's UVs from its own shape instead — each vertex
+// takes the two axes of its face's plane, measured in real metres — so the
+// texture keeps its proportions and its detail all over the gun.
+const SKIN_UV_TILE_M = 0.34;
+function reprojectSkinUV(mesh, tile) {
+  const geo = mesh.geometry;
+  const pos = geo && geo.attributes ? geo.attributes.position : null;
+  const nor = geo && geo.attributes ? geo.attributes.normal : null;
+  if (!pos || !nor) return;
+  let uv = geo.attributes.uv;
+  if (!uv || uv.count !== pos.count) {
+    uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+    geo.setAttribute('uv', uv);
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i)), nz = Math.abs(nor.getZ(i));
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    let u, v;
+    if (nx >= ny && nx >= nz) { u = z; v = y; }
+    else if (ny >= nx && ny >= nz) { u = x; v = z; }
+    else { u = x; v = y; }
+    uv.setXY(i, u / tile, v / tile);
+  }
+  uv.needsUpdate = true;
 }
 
 // A tiny gold "studio" reflection map for the gold gun skin: six 64 px faces
@@ -6605,6 +6642,8 @@ function applyWeaponSkinToModel(model, skinId) {
   model.traverse((o) => {
     if (!o.isMesh || !o.material || typeof o.material.clone !== 'function') return;
     if (o.material.isMeshBasicMaterial) return;
+    // galaxy: map the sky by the part's real shape so it is never stretched
+    if (skin.id === 'galaxy') reprojectSkinUV(o, SKIN_UV_TILE_M);
     let mat = cache.get(o.material);
     if (!mat) {
       if (skin.id === 'gold') {
@@ -6660,7 +6699,7 @@ function applyWeaponSkinToModel(model, skinId) {
         // the photo instead of dimming to grey in a shadowed corner
         mat.emissive.setHex(0xffffff);
         mat.emissiveMap = camoTex;
-        mat.emissiveIntensity = model.userData.playerHeld ? 0.45 : 0.6;
+        mat.emissiveIntensity = model.userData.playerHeld ? 0.35 : 0.45;
         mat.needsUpdate = true;
       }
       if (skin.glow && mat.emissive) {
