@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-176" />
+<meta name="sm-build" content="20261225-177" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37610,6 +37610,7 @@ function resBakeModelByName(gltf, name) {
     baked.collideRects = w.rects;
     baked.lintels = w.lintels;
   }
+  if (name === 'models/br/fill/office.glb') baked.exactBox = true;
   return baked;
 }
 async function resLoadModel(name, fromZip) {
@@ -37908,7 +37909,10 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
       const d = (size.x * sn2 + size.z * c) * s;
       const h = Math.max(0.6, size.y * s);
       const yb = y0 + Math.min(0, model.box.min.y * s);
-      addBoxCollider(w * 0.92, h, d * 0.92, x, yb + h / 2, z);
+      // plain box colliders sit 8% inside the model; the filler office's box is
+      // its own walls, so it is kept at the full footprint the walls really have
+      const shrink = model.exactBox ? 1.0 : 0.92;
+      addBoxCollider(w * shrink, h, d * shrink, x, yb + h / 2, z);
     }
   }
   // a loot case inside the building, on one of its own clear floor spots
