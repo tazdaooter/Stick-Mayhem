@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-187" />
+<meta name="sm-build" content="20261225-188" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -38100,7 +38100,7 @@ function resPlanStoreyClimb(parts, box, storeys, doors) {
     const bx = doors[i].box;
     if (bx && !bx.isEmpty()) doorBoxes.push({ minX: bx.min.x - 0.8, maxX: bx.max.x + 0.8, minZ: bx.min.z - 0.8, maxZ: bx.max.z + 0.8 });
   }
-  const M = 0.9;
+  const M = 1.8;
   const isFree = (x0, x1, z0, z1) => {
     if (x0 < inner.minX + M || x1 > inner.maxX - M || z0 < inner.minZ + M || z1 > inner.maxZ - M) return false;
     for (let r = 0; r < rowsN; r++) {
