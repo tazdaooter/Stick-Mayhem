@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-185" />
+<meta name="sm-build" content="20261225-186" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -37961,6 +37961,324 @@ function resWallBoxColliders(parts, box, doors) {
   return { rects: outRects, lintels: lintels };
 }
 
+// ---------------------------------------------------------------------------
+// MULTI-STOREY ENTERABLE BUILDINGS
+// ---------------------------------------------------------------------------
+// Some enterable kit models have several floors (the brick apartment block has
+// four under its roof). Their storey slabs are read off the model's own
+// geometry: every level whose flat up-facing surface fills a real footprint
+// becomes a solid floor collider (and the ceiling of the room below), and a
+// stair flight is built from floor to floor through a real opening cut in the
+// slab above, so every storey and the roof can be walked to. The geometry is
+// shared by every placed instance; only the colliders are made per building.
+const RES_STOREY_UNIT_M = 0.35;   // metres per model unit (kit studs)
+
+// The storeys of a baked model, bottom to top: groups of flat up-facing
+// triangles at one height whose surface covers most of a real footprint.
+function resDetectStoreys(parts, box) {
+  const buckets = [];
+  const TOL = 0.9;
+  for (let pi = 0; pi < parts.length; pi++) {
+    const geo = parts[pi].geo;
+    const arr = geo && geo.attributes && geo.attributes.position ? geo.attributes.position.array : null;
+    if (!arr) continue;
+    for (let i = 0; i + 8 < arr.length; i += 9) {
+      const x0 = arr[i], y0 = arr[i + 1], z0 = arr[i + 2];
+      const x1 = arr[i + 3], y1 = arr[i + 4], z1 = arr[i + 5];
+      const x2 = arr[i + 6], y2 = arr[i + 7], z2 = arr[i + 8];
+      const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0, wx = x2 - x0, wy = y2 - y0, wz = z2 - z0;
+      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      const nl = Math.hypot(nx, ny, nz);
+      if (nl < 1e-9 || ny / nl < 0.95) continue;
+      const area = nl * 0.5;
+      const cy = (y0 + y1 + y2) / 3;
+      let b = null;
+      for (let k = 0; k < buckets.length; k++) {
+        if (Math.abs(buckets[k].y / buckets[k].w - cy) < TOL) { b = buckets[k]; break; }
+      }
+      if (!b) { b = { y: 0, w: 0, area: 0, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity }; buckets.push(b); }
+      b.y += cy * area; b.w += area; b.area += area;
+      if (x0 < b.minX) b.minX = x0; if (x1 < b.minX) b.minX = x1; if (x2 < b.minX) b.minX = x2;
+      if (x0 > b.maxX) b.maxX = x0; if (x1 > b.maxX) b.maxX = x1; if (x2 > b.maxX) b.maxX = x2;
+      if (z0 < b.minZ) b.minZ = z0; if (z1 < b.minZ) b.minZ = z1; if (z2 < b.minZ) b.minZ = z2;
+      if (z0 > b.maxZ) b.maxZ = z0; if (z1 > b.maxZ) b.maxZ = z1; if (z2 > b.maxZ) b.maxZ = z2;
+    }
+  }
+  const spanX = box.max.x - box.min.x, spanZ = box.max.z - box.min.z;
+  const out = [];
+  for (let k = 0; k < buckets.length; k++) {
+    const b = buckets[k];
+    const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
+    if (w < spanX * 0.45 || d < spanZ * 0.45) continue;
+    if (b.area < w * d * 0.45) continue;
+    out.push({ top: b.y / b.w, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ });
+  }
+  out.sort((a, b) => a.top - b.top);
+  return out;
+}
+
+// Knocks a rectangular hole out of a slab rect: the rect comes back as the up
+// to four bands around the hole (nothing is left where the hole is).
+function resHoleRect(rect, hole) {
+  if (hole.maxX <= rect.minX || hole.minX >= rect.maxX || hole.maxZ <= rect.minZ || hole.minZ >= rect.maxZ) return [rect];
+  const out = [];
+  const ix0 = Math.max(rect.minX, hole.minX), ix1 = Math.min(rect.maxX, hole.maxX);
+  if (hole.minX > rect.minX) out.push({ minX: rect.minX, maxX: hole.minX, minZ: rect.minZ, maxZ: rect.maxZ });
+  if (hole.maxX < rect.maxX) out.push({ minX: hole.maxX, maxX: rect.maxX, minZ: rect.minZ, maxZ: rect.maxZ });
+  if (hole.minZ > rect.minZ) out.push({ minX: ix0, maxX: ix1, minZ: rect.minZ, maxZ: hole.minZ });
+  if (hole.maxZ < rect.maxZ) out.push({ minX: ix0, maxX: ix1, minZ: hole.maxZ, maxZ: rect.maxZ });
+  return out;
+}
+
+// Plans the stairwell of a multi-storey model: finds a shaft clear of walls and
+// doors on every floor, lays a flight from each level to the next (alternating
+// direction, each arriving on a solid landing strip), cuts the openings through
+// the slabs above, and returns the solid collider rects, the step boxes, the
+// cut boxes for the model geometry and the stair mesh itself.
+function resPlanStoreyClimb(parts, box, storeys, doors) {
+  if (!storeys || storeys.length < 2) return null;
+  const inner = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
+  for (let i = 0; i < storeys.length; i++) {
+    const s = storeys[i];
+    if (s.minX > inner.minX) inner.minX = s.minX;
+    if (s.maxX < inner.maxX) inner.maxX = s.maxX;
+    if (s.minZ > inner.minZ) inner.minZ = s.minZ;
+    if (s.maxZ < inner.maxZ) inner.maxZ = s.maxZ;
+  }
+  if (inner.maxX - inner.minX < 6 || inner.maxZ - inner.minZ < 6) return null;
+
+  // storey gaps, and the flight that climbs each one
+  const RUN = 0.78;              // units per step (~0.26 m)
+  const LS = 2.4;                // units of solid landing at the arrival end
+  const gaps = [];
+  let maxRun = 0;
+  for (let k = 0; k + 1 < storeys.length; k++) {
+    const gap = storeys[k + 1].top - storeys[k].top;
+    const gapM = gap * RES_STOREY_UNIT_M;
+    if (gapM < 1.7 || gapM > 6.0) return null;
+    const steps = Math.max(6, Math.min(40, Math.ceil(gapM / 0.22)));
+    const runLen = steps * RUN;
+    gaps.push({ from: storeys[k].top, to: storeys[k + 1].top, steps: steps, rise: gap / steps, runLen: runLen });
+    if (runLen > maxRun) maxRun = runLen;
+  }
+  const W = 3.4;
+  const L = maxRun + LS + 0.4;
+
+  // what stands in the way: any upright triangle of the model, at any height
+  const STEP = 0.5;
+  const cols = Math.ceil((inner.maxX - inner.minX) / STEP);
+  const rowsN = Math.ceil((inner.maxZ - inner.minZ) / STEP);
+  const occ = new Uint8Array(cols * rowsN);
+  const mark = (x, z) => {
+    const c = Math.floor((x - inner.minX) / STEP), r = Math.floor((z - inner.minZ) / STEP);
+    if (c >= 0 && c < cols && r >= 0 && r < rowsN) occ[r * cols + c] = 1;
+  };
+  for (let pi = 0; pi < parts.length; pi++) {
+    const geo = parts[pi].geo;
+    const arr = geo && geo.attributes && geo.attributes.position ? geo.attributes.position.array : null;
+    if (!arr) continue;
+    for (let i = 0; i + 8 < arr.length; i += 9) {
+      const x0 = arr[i], y0 = arr[i + 1], z0 = arr[i + 2];
+      const x1 = arr[i + 3], y1 = arr[i + 4], z1 = arr[i + 5];
+      const x2 = arr[i + 6], y2 = arr[i + 7], z2 = arr[i + 8];
+      const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0, wx = x2 - x0, wy = y2 - y0, wz = z2 - z0;
+      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+      const nl = Math.hypot(nx, ny, nz);
+      if (nl < 1e-9 || Math.abs(ny / nl) > 0.75) continue;
+      for (let t = 0; t <= 6; t++) {
+        const a = t / 6, b = 1 - a;
+        mark(x0 * b + x2 * a, z0 * b + z2 * a);
+        mark(x1 * b + x2 * a, z1 * b + z2 * a);
+      }
+      mark((x0 + x1 + x2) / 3, (z0 + z1 + z2) / 3);
+    }
+  }
+  const doorBoxes = [];
+  if (doors) for (let i = 0; i < doors.length; i++) {
+    const bx = doors[i].box;
+    if (bx && !bx.isEmpty()) doorBoxes.push({ minX: bx.min.x - 0.8, maxX: bx.max.x + 0.8, minZ: bx.min.z - 0.8, maxZ: bx.max.z + 0.8 });
+  }
+  const M = 0.9;
+  const isFree = (x0, x1, z0, z1) => {
+    if (x0 < inner.minX + M || x1 > inner.maxX - M || z0 < inner.minZ + M || z1 > inner.maxZ - M) return false;
+    for (let r = 0; r < rowsN; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!occ[r * cols + c]) continue;
+        const cx = inner.minX + (c + 0.5) * STEP, cz = inner.minZ + (r + 0.5) * STEP;
+        if (cx > x0 && cx < x1 && cz > z0 && cz < z1) return false;
+      }
+    }
+    for (let i = 0; i < doorBoxes.length; i++) {
+      const dB = doorBoxes[i];
+      if (x1 > dB.minX && x0 < dB.maxX && z1 > dB.minZ && z0 < dB.maxZ) return false;
+    }
+    return true;
+  };
+  // a shaft hugging a wall is the best: try both run directions and keep the
+  // free spot nearest to the nearest wall
+  let best = null;
+  const scan = (alongZ) => {
+    const w = alongZ ? W : L, l = alongZ ? L : W;
+    for (let x0 = inner.minX + M; x0 + w <= inner.maxX - M + 1e-6; x0 += 0.5) {
+      for (let z0 = inner.minZ + M; z0 + l <= inner.maxZ - M + 1e-6; z0 += 0.5) {
+        if (!isFree(x0, x0 + w, z0, z0 + l)) continue;
+        const wallD = Math.min(x0 - inner.minX, inner.maxX - (x0 + w), z0 - inner.minZ, inner.maxZ - (z0 + l));
+        if (!best || wallD < best.wallD) best = { alongZ: alongZ, x0: x0, z0: z0, w: w, l: l, wallD: wallD };
+      }
+    }
+  };
+  scan(true);
+  scan(false);
+  if (!best) return null;
+
+  const sx0 = best.x0, sx1 = best.x0 + best.w, sz0 = best.z0, sz1 = best.z0 + best.l;
+  // the run axis and the cross axis of the shaft
+  const run0 = best.alongZ ? sz0 : sx0;
+  const run1 = best.alongZ ? sz1 : sx1;
+  const cross0 = best.alongZ ? sx0 : sz0;
+  const cross1 = best.alongZ ? sx1 : sz1;
+  const rectAt = (a0, a1, c0, c1) => best.alongZ
+    ? { minX: c0, maxX: c1, minZ: a0, maxZ: a1 }
+    : { minX: a0, maxX: a1, minZ: c0, maxZ: c1 };
+
+  const cuts = [];
+  const steps = [];
+  const holes = [];
+  for (let i = 0; i < storeys.length; i++) holes.push([]);
+  for (let k = 0; k < gaps.length; k++) {
+    const g = gaps[k];
+    const even = (k % 2) === 0;
+    const start = even ? run0 : run1;
+    const dir = even ? 1 : -1;
+    const end = start + dir * g.runLen;
+    // the opening through the slab above: the flight's own footprint
+    const hole = rectAt(Math.min(start, end), Math.max(start, end), cross0 + 0.15, cross1 - 0.15);
+    holes[k + 1].push(hole);
+    cuts.push({ minX: hole.minX, maxX: hole.maxX, minY: g.from + 0.15, maxY: g.to + 0.5, minZ: hole.minZ, maxZ: hole.maxZ });
+    // the steps: solid boxes from the lower floor up to each step's top
+    for (let i = 0; i < g.steps; i++) {
+      const a0 = start + dir * i * RUN, a1 = start + dir * (i + 1) * RUN;
+      const r = rectAt(Math.min(a0, a1), Math.max(a0, a1), cross0 + 0.2, cross1 - 0.2);
+      const top = g.from + (i + 1) * g.rise;
+      steps.push({ minX: r.minX, maxX: r.maxX, minY: g.from, maxY: top, minZ: r.minZ, maxZ: r.maxZ });
+    }
+  }
+  // each storey slab: its full bounds with the stair openings taken out
+  const slabs = [];
+  for (let i = 0; i < storeys.length; i++) {
+    let rects = [{ minX: storeys[i].minX, maxX: storeys[i].maxX, minZ: storeys[i].minZ, maxZ: storeys[i].maxZ }];
+    for (let h = 0; h < holes[i].length; h++) {
+      const hole = holes[i][h];
+      const next = [];
+      for (let r = 0; r < rects.length; r++) {
+        const split = resHoleRect(rects[r], hole);
+        for (let q = 0; q < split.length; q++) next.push(split[q]);
+      }
+      rects = next;
+    }
+    slabs.push({ top: storeys[i].top, rects: rects });
+  }
+  return { storeys: slabs, steps: steps, cuts: cuts };
+}
+
+// Cuts boxes out of already-baked parts (same polygon clipping the door cuts
+// use), keeping every other vertex attribute: positions, normals and either
+// vertex colours or UVs.
+function resCutPartsWithBoxes(parts, boxes) {
+  if (!boxes || !boxes.length) return;
+  for (let pi = 0; pi < parts.length; pi++) {
+    const part = parts[pi];
+    const src = part.geo;
+    if (!src || !src.attributes || !src.attributes.position) continue;
+    const pos = src.attributes.position, nor = src.attributes.normal;
+    const col = src.attributes.color, uv = src.attributes.uv;
+    const nPos = [], nNor = [], nCol = [], nUv = [];
+    for (let i = 0; i + 2 < pos.count; i += 3) {
+      const tv = [];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let k = 0; k < 3; k++) {
+        const vi = i + k;
+        const x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
+        tv.push([
+          x, y, z,
+          nor ? nor.getX(vi) : 0, nor ? nor.getY(vi) : 1, nor ? nor.getZ(vi) : 0,
+          uv ? uv.getX(vi) : 0, uv ? uv.getY(vi) : 0,
+          col ? col.getX(vi) : 1, col ? col.getY(vi) : 1, col ? col.getZ(vi) : 1
+        ]);
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+      let polys = null;
+      for (let bi = 0; bi < boxes.length; bi++) {
+        const bx = boxes[bi];
+        if (maxX < bx.minX || minX > bx.maxX || maxY < bx.minY || minY > bx.maxY || maxZ < bx.minZ || minZ > bx.maxZ) continue;
+        const cur = polys || [tv];
+        const next = [];
+        for (let q = 0; q < cur.length; q++) {
+          const pieces = resClipPolyOutsideBox(cur[q], bx);
+          for (let t = 0; t < pieces.length; t++) next.push(pieces[t]);
+        }
+        polys = next;
+        if (!polys.length) break;
+      }
+      const push = (a, b, c) => {
+        const tri = [a, b, c];
+        for (let k = 0; k < 3; k++) {
+          const q = tri[k];
+          nPos.push(q[0], q[1], q[2]);
+          if (nor) nNor.push(q[3], q[4], q[5]);
+          if (uv) nUv.push(q[6], q[7]);
+          if (col) nCol.push(q[8], q[9], q[10]);
+        }
+      };
+      if (polys) {
+        for (let q = 0; q < polys.length; q++) {
+          const poly = polys[q];
+          for (let k = 1; k + 1 < poly.length; k++) push(poly[0], poly[k], poly[k + 1]);
+        }
+      } else {
+        push(tv[0], tv[1], tv[2]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(nPos, 3));
+    if (nor) g.setAttribute('normal', new THREE.Float32BufferAttribute(nNor, 3));
+    if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(nCol, 3));
+    if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(nUv, 2));
+    g.computeBoundingBox();
+    part.geo = g;
+  }
+}
+
+// The stair mesh: one vertex-coloured geometry of every step box, shared by
+// every placed instance of the model.
+function resStoreyStairGeometry(boxes) {
+  const pos = [], nor = [], col = [];
+  const R = 0.60, G = 0.58, B = 0.54;
+  const quad = (nx, ny, nz, p1, p2, p3, p4) => {
+    const push = (p) => { pos.push(p[0], p[1], p[2]); nor.push(nx, ny, nz); col.push(R, G, B); };
+    push(p1); push(p2); push(p3);
+    push(p1); push(p3); push(p4);
+  };
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    const x0 = b.minX, x1 = b.maxX, y0 = b.minY, y1 = b.maxY, z0 = b.minZ, z1 = b.maxZ;
+    quad(0, 1, 0, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]);
+    quad(0, -1, 0, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
+    quad(0, 0, 1, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+    quad(0, 0, -1, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]);
+    quad(1, 0, 0, [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]);
+    quad(-1, 0, 0, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingBox();
+  return g;
+}
+
 function resBakeModelByName(gltf, name) {
   const preScale = RES_MODEL_SCALE[name];
   if (preScale) gltf.scene.scale.setScalar(preScale);
@@ -38023,6 +38341,22 @@ function resBakeModelByName(gltf, name) {
       bins.forEach((b, k) => { if (b.area > bestArea) { bestArea = b.area; bestK = k; } });
       if (bestK !== null) baked.roofY = bins.get(bestK).ysum / bestArea;
     }
+  }
+  if (enterable) {
+    // multi-storey buildings: solid floors at every level, with a real stair
+    // flight from floor to floor through an opening cut in the slab above
+    try {
+      const storeys = resDetectStoreys(baked.parts, baked.box);
+      if (storeys.length >= 2) {
+        const climb = resPlanStoreyClimb(baked.parts, baked.box, storeys, baked.doors);
+        if (climb) {
+          resCutPartsWithBoxes(baked.parts, climb.cuts);
+          baked.parts.push({ geo: resStoreyStairGeometry(climb.steps), mat: resFlatMat });
+          baked.storeys = climb.storeys;
+          baked.stairBoxes = climb.steps;
+        }
+      }
+    } catch (_) { baked.storeys = null; baked.stairBoxes = null; }
   }
   return baked;
 }
@@ -38271,8 +38605,9 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
         addBoxCollider(mxx - mnx, h, mxz - mnz, (mnx + mxx) / 2, yb + h / 2, (mnz + mxz) / 2);
       }
       // the model's own floors and porch steps are walkable surfaces (ground
-      // level only: higher ledges and awnings are not stepped onto on foot)
-      if (model.floors && model.floors.length) {
+      // level only: higher ledges and awnings are not stepped onto on foot).
+      // A multi-storey model gets every storey slab instead, below.
+      if (model.floors && model.floors.length && !(model.storeys && model.storeys.length)) {
         for (let ri = 0; ri < model.floors.length; ri++) {
           const f = model.floors[ri];
           const heightAbove = (f.top - model.box.min.y) * s;
@@ -38287,7 +38622,8 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
       }
       // the roof, at the model's real roof height and outline: stand on it,
       // and it also stops a jump from inside the building at the roof
-      if (model.roofs && model.roofs.length) {
+      // (multi-storey models carry their roof as their top storey slab instead)
+      if (model.roofs && model.roofs.length && !(model.storeys && model.storeys.length)) {
         for (let ri = 0; ri < model.roofs.length; ri++) {
           const r = model.roofs[ri];
           const fa = toWorld(r.minX, r.minZ), fb = toWorld(r.maxX, r.minZ);
@@ -38312,6 +38648,34 @@ function resPlace(model, x, y, z, rotY, collide, scale) {
           if (topW > botW + 0.05) {
             addBoxCollider(lmxx - lmnx, topW - botW, lmxz - lmnz, (lmnx + lmxx) / 2, (botW + topW) / 2, (lmnz + lmxz) / 2);
           }
+        }
+      }
+      // multi-storey models: every storey slab is solid (the floor you stand
+      // on, and the ceiling of the room below) with the stair openings left
+      // open, and every stair step is solid too
+      if (model.storeys && model.storeys.length) {
+        for (let si = 0; si < model.storeys.length; si++) {
+          const st = model.storeys[si];
+          for (let ri = 0; ri < st.rects.length; ri++) {
+            const r = st.rects[ri];
+            const a = toWorld(r.minX, r.minZ), b = toWorld(r.maxX, r.minZ);
+            const c = toWorld(r.maxX, r.maxZ), dd = toWorld(r.minX, r.maxZ);
+            const mnx = Math.min(a[0], b[0], c[0], dd[0]), mxx = Math.max(a[0], b[0], c[0], dd[0]);
+            const mnz = Math.min(a[1], b[1], c[1], dd[1]), mxz = Math.max(a[1], b[1], c[1], dd[1]);
+            const topW = y0 + st.top * s;
+            addBoxCollider(mxx - mnx, 0.24, mxz - mnz, (mnx + mxx) / 2, topW - 0.12, (mnz + mxz) / 2);
+          }
+        }
+      }
+      if (model.stairBoxes && model.stairBoxes.length) {
+        for (let bi = 0; bi < model.stairBoxes.length; bi++) {
+          const b = model.stairBoxes[bi];
+          const a = toWorld(b.minX, b.minZ), bb = toWorld(b.maxX, b.minZ);
+          const c = toWorld(b.maxX, b.maxZ), dd = toWorld(b.minX, b.maxZ);
+          const mnx = Math.min(a[0], bb[0], c[0], dd[0]), mxx = Math.max(a[0], bb[0], c[0], dd[0]);
+          const mnz = Math.min(a[1], bb[1], c[1], dd[1]), mxz = Math.max(a[1], bb[1], c[1], dd[1]);
+          const wb = y0 + b.minY * s, wt = y0 + b.maxY * s;
+          addBoxCollider(mxx - mnx, wt - wb, mxz - mnz, (mnx + mxx) / 2, (wb + wt) / 2, (mnz + mxz) / 2);
         }
       }
     } else {
