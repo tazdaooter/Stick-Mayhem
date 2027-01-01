@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-179" />
+<meta name="sm-build" content="20261225-180" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -6154,14 +6154,24 @@ function getCamoTexture(skinId) {
     g.fillStyle = 'rgba(255,120,40,0.35)';
     for (let i = 0; i < 200; i++) g.fillRect(rnd() * S, rnd() * S, 2, 2);
   } else if (skinId === 'gold') {
+    // polished gold: a warm gold gradient with a soft sheen and faint brushed
+    // streaks, no grit — the shine itself comes from the metal material
+    // (applyWeaponSkinToModel gives gold its own glossy, reflective surface)
     const gr = g.createLinearGradient(0, 0, S, S);
-    gr.addColorStop(0, rgb(255, 226, 120)); gr.addColorStop(0.45, rgb(201, 154, 46)); gr.addColorStop(1, rgb(120, 82, 18));
+    gr.addColorStop(0, rgb(255, 232, 150)); gr.addColorStop(0.35, rgb(232, 184, 74));
+    gr.addColorStop(0.65, rgb(196, 146, 40)); gr.addColorStop(1, rgb(148, 102, 20));
     g.fillStyle = gr; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 380; i++) {
-      const v = 200 + rnd() * 55;
-      g.fillStyle = rgb(v, v * 0.82, v * 0.35);
-      g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
+    for (let i = 0; i < 90; i++) {
+      const y = rnd() * S;
+      g.strokeStyle = (rnd() < 0.5 ? 'rgba(255,242,196,' : 'rgba(118,82,16,') + (0.05 + rnd() * 0.07).toFixed(3) + ')';
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(S, y + (rnd() - 0.5) * 6); g.stroke();
     }
+    const sheen = g.createLinearGradient(0, S * 0.2, S, S * 0.62);
+    sheen.addColorStop(0, 'rgba(255,250,220,0)');
+    sheen.addColorStop(0.5, 'rgba(255,250,220,0.45)');
+    sheen.addColorStop(1, 'rgba(255,250,220,0)');
+    g.fillStyle = sheen; g.fillRect(0, 0, S, S);
   } else if (skinId === 'diamond') {
     g.fillStyle = rgb(30, 86, 140); g.fillRect(0, 0, S, S);
     for (let i = 0; i < 150; i++) {
@@ -6408,6 +6418,60 @@ function getCamoTexture(skinId) {
   return tex;
 }
 
+// A tiny gold "studio" reflection map for the gold gun skin: six 64 px faces
+// of bright pale gold above, deep bronze below and a soft light box on the
+// sides. Sampled reflectively by the gun's glossy metal material, it is what
+// makes the gold read as polished metal instead of matte yellow paint.
+let goldEnvMap = null;
+function getGoldEnvMap() {
+  if (goldEnvMap) return goldEnvMap;
+  const S = 64;
+  const face = (kind) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    // the base: bright gold up top falling to deep bronze at the bottom
+    const gr = g.createLinearGradient(0, 0, 0, S);
+    gr.addColorStop(0, '#fff0b8');
+    gr.addColorStop(0.42, '#e2ae36');
+    gr.addColorStop(0.74, '#a2741a');
+    gr.addColorStop(1, '#33210a');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    if (kind === 'top') {
+      // the sky: warm pale gold with a soft hotspot
+      g.fillStyle = '#fff3c4'; g.fillRect(0, 0, S, S);
+      const rg = g.createRadialGradient(S * 0.42, S * 0.42, 2, S * 0.42, S * 0.42, S * 0.7);
+      rg.addColorStop(0, 'rgba(255,255,240,0.95)');
+      rg.addColorStop(1, 'rgba(255,238,178,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, S, S);
+    } else if (kind === 'bottom') {
+      // the ground: dark burnished bronze
+      g.fillStyle = '#2a1a06'; g.fillRect(0, 0, S, S);
+      g.fillStyle = 'rgba(150,104,26,0.4)';
+      g.fillRect(0, 0, S, S * 0.5);
+    } else {
+      // the sides: a bright vertical softbox streak (a hard shine to catch)
+      const sx = kind === 'px' ? 20 : (kind === 'nx' ? 44 : (kind === 'pz' ? 32 : 50));
+      const sg = g.createLinearGradient(sx - 15, 0, sx + 15, 0);
+      sg.addColorStop(0, 'rgba(255,250,222,0)');
+      sg.addColorStop(0.5, 'rgba(255,250,226,0.95)');
+      sg.addColorStop(1, 'rgba(255,250,222,0)');
+      g.fillStyle = sg; g.fillRect(sx - 15, 4, 30, 46);
+      // a darker band low down so the reflection has contrast to slide over
+      g.fillStyle = 'rgba(44,28,8,0.45)';
+      g.fillRect(0, S * 0.72, S, S * 0.28);
+    }
+    return cv;
+  };
+  goldEnvMap = new THREE.CubeTexture([
+    face('px'), face('nx'), face('top'), face('bottom'), face('pz'), face('nz')
+  ]);
+  // the faces are canvases (RGBA): say so, so every phone GPU uploads them plainly
+  goldEnvMap.format = THREE.RGBAFormat;
+  goldEnvMap.needsUpdate = true;
+  return goldEnvMap;
+}
+
 function applyWeaponSkinToModel(model, skinId) {
   if (!model || !skinId || skinId === 'default') return;
   const skin = WEAPON_SKINS[skinId];
@@ -6420,6 +6484,36 @@ function applyWeaponSkinToModel(model, skinId) {
     if (o.material.isMeshBasicMaterial) return;
     let mat = cache.get(o.material);
     if (!mat) {
+      if (skin.id === 'gold') {
+        // GOLD: polished metal, not flat paint. A glossy Phong surface with a
+        // bright warm specular and a small gold studio reflection map, so the
+        // gun throws highlights and shifts as it turns in the hand like real gold.
+        mat = new THREE.MeshPhongMaterial({
+          color: 0xffffff,
+          map: camoTex,
+          specular: 0xffe9a4,
+          shininess: 120,
+          envMap: getGoldEnvMap(),
+          combine: THREE.MixOperation,
+          reflectivity: 0.62,
+          emissive: 0x3a2606,
+          emissiveIntensity: 0.4
+        });
+        const src = o.material;
+        if (src.transparent) { mat.transparent = true; mat.opacity = src.opacity; }
+        if (src.alphaTest) mat.alphaTest = src.alphaTest;
+        if (src.side !== undefined) mat.side = src.side;
+        if (src.vertexColors) mat.vertexColors = src.vertexColors;
+        if (src.polygonOffset) {
+          mat.polygonOffset = true;
+          mat.polygonOffsetFactor = src.polygonOffsetFactor;
+          mat.polygonOffsetUnits = src.polygonOffsetUnits;
+        }
+        mat.userData = { ...(mat.userData || {}), weaponSkin: skinId };
+        cache.set(o.material, mat);
+        o.material = mat;
+        return;
+      }
       mat = o.material.clone();
       if (mat.color) {
         if (skin.white) {
