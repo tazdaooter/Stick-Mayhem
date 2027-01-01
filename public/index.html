@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-178" />
+<meta name="sm-build" content="20261225-179" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -32563,6 +32563,46 @@ function smSpawnFor(mapKey, slot, total) {
   return [0, 40];
 }
 
+// Battle Royale: where the host client puts the bots it simulates in an online
+// room. One bot per 150 m city block of Resurgence, in a fixed shuffled order,
+// on a street edge of its block, so the online bots start spread over the
+// whole city instead of all in a huddle at the middle. Never right on top of
+// the player's drop.
+let smBrBotBlocks = null;
+function smBrBotSpot(slot, total) {
+  if (!smBrBotBlocks) {
+    const rng = resRng(0xb07f11);
+    const blocks = [];
+    for (let ix = 0; ix < 10; ix++) for (let iz = 0; iz < 10; iz++) blocks.push([ix, iz]);
+    for (let i = blocks.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const t = blocks[i]; blocks[i] = blocks[j]; blocks[j] = t;
+    }
+    smBrBotBlocks = blocks;
+  }
+  const n = Math.max(1, total | 0);
+  const s = (((slot | 0) % n) + n) % n;
+  const block = smBrBotBlocks[s % smBrBotBlocks.length];
+  const bcx = -750 + (block[0] + 0.5) * 150, bcz = -750 + (block[1] + 0.5) * 150;
+  const rng = resRng(0x9e37 + s * 7919);
+  for (let tries = 0; tries < 16; tries++) {
+    const side = tries & 3;
+    const along = (rng() - 0.5) * 104;
+    let x, z;
+    if (side === 0) { x = bcx + 75; z = bcz + along; }
+    else if (side === 1) { x = bcx - 75; z = bcz + along; }
+    else if (side === 2) { x = bcx + along; z = bcz + 75; }
+    else { x = bcx + along; z = bcz - 75; }
+    if (Math.abs(x) > RESURGENCE_HALF - 26 || Math.abs(z) > RESURGENCE_HALF - 26) continue;
+    if (Math.hypot(x, z - 300) < 140) continue;
+    const y = getSupportHeightAtPoint(x, z, 1.0);
+    if (y > 1.2) continue;
+    if (blocksPointAt(x, z, y + 0.2, y + 1.9, 0.5)) continue;
+    return [x, z];
+  }
+  return [bcx + 75, bcz];
+}
+
 const SMNet = {
   online: false,
   connecting: false,
@@ -33355,6 +33395,14 @@ const SMNet = {
         }
         group.visible = !!p.alive;
         if (isMine) {
+          // Battle Royale: the bots this client hosts take spread street slots
+          // over the city, not the room's default middle spot
+          if (state.activeMode === 'battle-royale') {
+            const bsp = smBrBotSpot(p.spawnIndex, this.maxPlayers);
+            const bsy = getSupportHeightAtPoint(bsp[0], bsp[1], 1.0);
+            group.position.set(bsp[0], (typeof bsy === 'number' ? bsy : 0), bsp[1]);
+            nd.netPos.set(bsp[0], group.position.y, bsp[1]);
+          }
           this.hostedBots.push(group);
         } else {
           group.position.set(p.x, p.y, p.z);

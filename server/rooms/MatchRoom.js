@@ -63,6 +63,8 @@ const MODE_LIMITS = {
   "gun-roulette": { maxClients: 7, minHumans: 2 },
   // role play: clay New York free roam, no score — one persistent room of 30
   "role-play": { maxClients: 30, minHumans: 1 },
+  // battle royale: Resurgence City, 25 seats, storm closing, no respawn
+  "battle-royale": { maxClients: 25, minHumans: 1 },
   // duel: maxClients = teamSize * 2, filled in onCreate
   "duel": { maxClients: 6, minHumans: 1 },
 };
@@ -193,6 +195,7 @@ export class MatchRoom extends Room {
     else if (opts.mode === "gun-roulette") mode = "gun-roulette";
     else if (opts.mode === "tomahawk-tag") mode = "tomahawk-tag";
     else if (opts.mode === "role-play") mode = "role-play";
+    else if (opts.mode === "battle-royale") mode = "battle-royale";
     let map = typeof opts.map === "string" ? opts.map : "overhaul";
     // Sakura and the six themed arenas play in the arena modes; every other
     // mode keeps its own maps
@@ -213,6 +216,8 @@ export class MatchRoom extends Room {
       if (mode === "quick-draw") map = "dustline";
       if (mode === "juggernaut") map = "foundry";
       if (mode === "role-play") map = "roleplay";
+      // battle royale plays on Resurgence City (Projects is the old small one)
+      if (mode === "battle-royale") map = opts.map === "projects" ? "projects" : "resurgence";
     }
     const limits = MODE_LIMITS[mode];
     const duelLike = mode === "duel" || mode === "quick-draw";
