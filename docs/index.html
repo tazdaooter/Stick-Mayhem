@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-188" />
+<meta name="sm-build" content="20261225-189" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -31203,6 +31203,26 @@ const TPS_AIM_UP = 0.42;
 const TPS_HIP_SIDE = 0.40;      // idle, hip-fire: shifted right off her
 const TPS_RUN_SIDE = 0.22;      // added while running: as far over as the sights
 const TPS_AIM_SIDE = 0.62;      // aiming: over her right shoulder
+
+// Lowest solid underside above a point: the ceiling the third-person camera
+// has to stay under. Unlike getCeilingHeightAbove this one is judged from the
+// camera's own height, so a floor slab just over the player's head counts.
+function cameraCeilingAt(x, z, fromY, radius = 0.24) {
+  let ceilY = 999;
+  if (typeof NYCRolePlay !== 'undefined' && NYCRolePlay.ceilingAbove) {
+    const ny = NYCRolePlay.ceilingAbove(x, z, fromY);
+    if (ny !== null && ny < ceilY) ceilY = ny;
+  }
+  const list = collidersNear(x, z, radius + 0.4);
+  for (let n = 0; n < list.length; n++) {
+    const c = colliders[list[n]];
+    if (x + radius <= c.minX || x - radius >= c.maxX || z + radius <= c.minZ || z - radius >= c.maxZ) continue;
+    if (c.minY < fromY) continue;
+    if (c.minY < ceilY) ceilY = c.minY;
+  }
+  return ceilY;
+}
+
 function updatePerspectiveCamera(dt) {
   const third = isThirdPerson() && !state.playerDead;
   if (!third) {
@@ -31214,6 +31234,7 @@ function updatePerspectiveCamera(dt) {
     }
     state.perspAimBlend = 0;
     state.perspDist = undefined;
+    state.perspSeatY = undefined;
     return;
   }
   const aimTarget = state.isADS ? 1 : 0;
@@ -31247,21 +31268,36 @@ function updatePerspectiveCamera(dt) {
     pz + cy * wantDist - sy * wantSide
   );
 
-  // the floor under the seat: the camera stays above it
-  const seatFloor = getSupportHeightAtPoint(tpsDesired.x, tpsDesired.z, tpsDesired.y);
+  // the floor under the seat: the camera stays above the storey the player is
+  // standing on. Only that floor counts — a slab above the player's head is the
+  // ceiling, not a step for the camera to climb onto.
+  const eyeH = getEyeHeightForCurrentPose();
+  const feetNow = py - eyeH;
+  const seatFloor = getSupportHeightAtPoint(tpsDesired.x, tpsDesired.z, py - 0.8);
   let seatY = Math.max(py + wantUp, seatFloor + 0.35);
+  // interiors: stay under the ceiling above the player and above the seat, so
+  // the camera ducks with the room instead of rising through the slab overhead
+  if (typeof cameraCeilingAt === 'function') {
+    const ceilLimit = Math.min(cameraCeilingAt(px, pz, py + 0.12), cameraCeilingAt(tpsDesired.x, tpsDesired.z, feetNow + 0.5));
+    if (ceilLimit < 900) seatY = Math.min(seatY, Math.max(feetNow + 0.35, ceilLimit - 0.28));
+  }
   let seatUnderground = false;
   // underground (subway station, stair, tunnel or train car) the camera is held
   // inside the space — never lifted to the city ground above the station
   if (typeof RPSubway !== 'undefined' && RPSubway.cameraSeatY) {
-    const subSeatY = RPSubway.cameraSeatY(px, pz, py, getEyeHeightForCurrentPose(), tpsDesired.x, tpsDesired.z, py + wantUp);
+    const subSeatY = RPSubway.cameraSeatY(px, pz, py, eyeH, tpsDesired.x, tpsDesired.z, py + wantUp);
     if (subSeatY !== null && subSeatY !== undefined) { seatY = subSeatY; seatUnderground = true; }
   }
-  tpsDesired.y = seatY;
+  // the seat height eases so stepping under a low ceiling never snaps the view
+  state.perspSeatY = state.perspSeatY === undefined
+    ? seatY
+    : THREE.MathUtils.lerp(state.perspSeatY, seatY, Math.min(1, 14 * dt));
+  tpsDesired.y = state.perspSeatY;
 
-  // the arm: step back from her head to the seat and stop at the first wall
+  // the arm: step back from her head to the seat and stop at the first wall or
+  // ceiling on the way
   let dist = wantDist;
-  const steps = 8;
+  const steps = 12;
   const subwayCamBlocked = function (cx, cy, cz) {
     return typeof RPSubway !== 'undefined' && RPSubway.cameraBlocked ? RPSubway.cameraBlocked(cx, cz, cy) : false;
   };
@@ -31269,8 +31305,9 @@ function updatePerspectiveCamera(dt) {
     const t = i / steps;
     tpsPoint.lerpVectors(head.position, tpsDesired, t);
     const feet = tpsPoint.y - 0.9;
+    const hitCeil = !seatUnderground && tpsPoint.y + 0.24 > cameraCeilingAt(tpsPoint.x, tpsPoint.z, tpsPoint.y - 0.35);
     if (subwayCamBlocked(tpsPoint.x, tpsPoint.y, tpsPoint.z) ||
-        (!seatUnderground && blocksPointAt(tpsPoint.x, tpsPoint.z, feet, tpsPoint.y + 0.25, 0.26))) {
+        (!seatUnderground && (blocksPointAt(tpsPoint.x, tpsPoint.z, feet, tpsPoint.y + 0.25, 0.26) || hitCeil))) {
       dist = Math.max(0.35, wantDist * ((i - 1) / steps));
       break;
     }
