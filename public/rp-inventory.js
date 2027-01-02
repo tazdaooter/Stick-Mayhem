@@ -1701,6 +1701,22 @@
     window.showRpToast('BLUNT LIT');
     smokeTell(true);
   };
+  // a lit blunt passed to her: the server says which item arrived from the
+  // other player's hand, and she takes it lit at once — in her hand, puffing,
+  // with the blunt showing in her hand on every client
+  if (typeof RPWorld !== 'undefined' && RPWorld.on) {
+    RPWorld.on('blunt', function (d) {
+      if (!d || !d.uid || !d.on) return;
+      // the passed blunt may have stacked into one she already carried, in
+      // which case its own uid is gone: take the blunt she has
+      let at = findSlot(RP.inv, d.uid);
+      if (at < 0) at = RP.inv.findIndex((x) => x && x.id === 'blunt');
+      if (at < 0 || !RP.inv[at]) return;
+      SMOKE.light(RP.inv[at]);
+      window.showRpToast('THEY PASSED YOU THE BLUNT');
+      render();
+    });
+  }
   SMOKE.putOut = function () {
     SMOKE.on = false;
     smokeTell(false);
@@ -1713,7 +1729,9 @@
     const uid = SMOKE.uid || (RP.inv.find((x) => x && x.id === 'blunt') || {}).uid;
     if (!uid) { window.showRpToast('NO BLUNT'); return; }
     const other = RPWorld.nearestPlayer(head.position.x, head.position.z, 3.2);
-    if (!other || !RPWorld.send('give', { to: other.sid, uid: uid })) { window.showRpToast('NOBODY CLOSE ENOUGH'); return; }
+    // lit: 1 — it leaves her hand still burning, so the other player takes it
+    // lit in theirs instead of pocketing an unlit one
+    if (!other || !RPWorld.send('give', { to: other.sid, uid: uid, lit: 1 })) { window.showRpToast('NOBODY CLOSE ENOUGH'); return; }
     SMOKE.on = false; SMOKE.uid = '';
     smokeTell(false);
     window.showRpToast('PASSED IT TO ' + String(other.name || 'THEM').slice(0, 12));

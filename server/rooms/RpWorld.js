@@ -526,6 +526,9 @@ class RpWorld {
     worldDirty = true;
     this.apply(key); this.apply(toKey);
     this.note(key, "HANDED IT OVER");
+    // a lit blunt handed over is taken lit in the other player's hand: their
+    // client is told which item it is and lights it straight away
+    if (d.lit && it.id === "blunt") this.sendKey(toKey, "blunt", { on: 1, uid: it.uid });
     this.save(false);
   }
   dropTake(client, key, d) {
