@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-192" />
+<meta name="sm-build" content="20261225-193" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -9080,7 +9080,11 @@ function applyGtaModeBody(d, dt) {
   torsoYaw += -0.16 * swBehind - 0.12 * swOut;
   headYaw += -0.07 * swOut - 0.03 * swBehind;
   leanX += 0.04 * swBehind;
-  bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, pelvisY, k);
+  // the pelvis rides on the soles' own lift: her own body is raised by the
+  // same soleLift in applyCharacterSnapshot, so without it every bot and
+  // every other player's eyes and shoes sank into the floor (Role Play's
+  // shared GTA body driver is what draws them)
+  bodyRig.position.y = THREE.MathUtils.lerp(bodyRig.position.y, pelvisY + (d.soleLift || 0), k);
   bodyRig.position.x = THREE.MathUtils.lerp(bodyRig.position.x, 0, k);
   bodyRig.position.z = THREE.MathUtils.lerp(bodyRig.position.z, bodyZ, k);
   gtaLerpRot(bodyRig, leanX, pelvisYaw, leanZ, k);
@@ -9695,7 +9699,7 @@ function animateBotArticulation(botGroup, dt) {
   }
 
   const lerpK = Math.min(1, 14.0 * dt);
-  d.bodyRig.position.y = THREE.MathUtils.lerp(d.bodyRig.position.y, targetPelvisY, lerpK);
+  d.bodyRig.position.y = THREE.MathUtils.lerp(d.bodyRig.position.y, targetPelvisY + (d.soleLift || 0), lerpK);
   d.bodyRig.rotation.x = THREE.MathUtils.lerp(d.bodyRig.rotation.x, targetPitch, lerpK);
   d.bodyRig.rotation.z = THREE.MathUtils.lerp(d.bodyRig.rotation.z, targetRoll, lerpK);
   if (d.torsoMesh) {
@@ -30348,11 +30352,6 @@ function updateBotsArticulationAndAI(dt) {
   for (let i = 0; i < targets.length; i++) {
     const bot = targets[i];
     const d = bot.userData;
-    // stand the body on its own soles: the rig's shoes hang d.soleLift below
-    // the standing origin, the same lift her own body gets in
-    // applyCharacterSnapshot. Without it every other player's feet sank into
-    // the ground by a shoe's depth, everywhere.
-    if (d.bodyRig) d.bodyRig.position.y = d.soleLift || 0;
 
     // Remote bodies (other human players, and bots hosted by another client)
     // are driven by the network: interpolate to the last network transform and
