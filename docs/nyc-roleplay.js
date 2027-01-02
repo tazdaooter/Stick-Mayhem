@@ -2777,7 +2777,7 @@
         // street lamps on BOTH sidewalks of every street, staggered half a step
         // apart (32–40 m each side) so the pools of light overlap and the whole
         // block reads lit at night instead of a few lamps 100 m apart
-        const lampStep = 32 + (si % 3) * 4;
+        const lampStep = 28 + (si % 3) * 2;
         let ll = nextL - acc;
         while (ll < l) {
           for (let ls = 0; ls < 2; ls++) {
@@ -3171,31 +3171,35 @@
       const poolCv = document.createElement('canvas');
       poolCv.width = poolCv.height = 128;
       const pg = poolCv.getContext('2d');
-      const rad = pg.createRadialGradient(64, 64, 2, 64, 64, 62);
-      rad.addColorStop(0, 'rgba(255,255,255,0.95)');
-      rad.addColorStop(0.35, 'rgba(255,255,255,0.55)');
-      rad.addColorStop(0.7, 'rgba(255,255,255,0.16)');
+      const rad = pg.createRadialGradient(64, 64, 4, 64, 64, 63);
+      rad.addColorStop(0, 'rgba(255,255,255,1)');
+      rad.addColorStop(0.3, 'rgba(255,255,255,0.9)');
+      rad.addColorStop(0.6, 'rgba(255,255,255,0.5)');
+      rad.addColorStop(0.85, 'rgba(255,255,255,0.16)');
       rad.addColorStop(1, 'rgba(255,255,255,0)');
       pg.fillStyle = rad;
       pg.fillRect(0, 0, 128, 128);
       const poolTex = new THREE.CanvasTexture(poolCv);
       poolTex.wrapS = poolTex.wrapT = THREE.ClampToEdgeWrapping;
       R.poolMat = new THREE.MeshBasicMaterial({
-        map: poolTex, color: 0xffc47a, transparent: true, opacity: 0,
-        blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+        map: poolTex, color: 0xffcf8a, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
       });
       const pos = [], uv = [], idx = [];
-      const HS = 6.4;
+      // a lamp's pooled light is about 20 m across, so the lamps up the same
+      // sidewalk (30 m apart) overlap and the whole block reads lit
+      const HS = 10.2;
       let vi = 0;
       for (let i = 0; i < R.lampSpots.length; i++) {
         const sp = R.lampSpots[i];
         const ax = Math.sin(sp.yaw || 0), az = Math.cos(sp.yaw || 0);
-        // the pool sits where the lamp head throws its light: over the kerb and
-        // the near lane, never just around the pole
-        const cx = sp.x + ax * 2.6, cz = sp.z + az * 2.6;
+        // the pool sits where the lamp head throws its light: across the kerb
+        // onto the road, and back over the sidewalk she walks on
+        const cx = sp.x + ax * 1.3, cz = sp.z + az * 1.3;
         // the kerb height is read once at the lamp's own street, then each grid
         // vertex only follows the hill under it
-        const topOff = streetTopAt(cx, cz) + 0.06;
+        const topOff = streetTopAt(cx, cz) + 0.09;
         const base = vi;
         for (let gz = 0; gz < 3; gz++) {
           for (let gx = 0; gx < 3; gx++) {
@@ -4244,7 +4248,7 @@
     if (R.poolMat) {
       const pon = clamp((0.55 - day) / 0.4, 0, 1);
       R.poolOn = pon > 0.02;
-      R.poolMat.opacity = pon * 0.85;
+      R.poolMat.opacity = pon;
     }
     // the sky dome rides with the camera so the horizon stays unbroken
     if (typeof camera !== 'undefined' && R.skyMesh) {
