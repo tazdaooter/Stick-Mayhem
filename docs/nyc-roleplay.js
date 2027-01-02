@@ -3163,10 +3163,36 @@
     }
     // the road paint, the real doors and the street life, one tiled clay layer
     addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300, 200);
+    // real street furniture models (the CC0 Poly Haven sets already in the
+    // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
+    // near the station, merged per material so they cost almost no draw calls
+    loadStreetModels(root);
+    // the approved building models (models/nyc/*.glb) are loaded after the
+    // station below, so "the biggest footprints near the station" is the real
+    // station
+
+    // night lights (street lamps and lit windows), shown after dusk
+    const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
+    const glowMesh = new THREE.Mesh(glowB.geo(), glowMat);
+    glowMesh.name = 'nyc-night-lights';
+    glowMesh.visible = false;
+    root.add(glowMesh);
+    R.glowMat = glowMat; R.glowMesh = glowMesh;
+
+    // the train station: everyone spawns at it (player + bots)
+    buildStation(root, clayMat, G, onAnyRoad);
+    // the real NYC subway system (the city subway, added after the city so
+    // the stations, tunnels and trains are built on the real city ground)
+    if (global.RPSubway && global.RPSubway.build) global.RPSubway.build(root, R);
+    // the approved building models (models/nyc/*.glb) on the biggest real
+    // footprints near the station, fitted to the footprint, height and turn
+    loadNycBuildingModels(root);
     // pools of warm light under every street lamp: a soft radial additive patch
     // laid as a 3x3 grid per lamp so it follows the ground on a slope, and the
-    // whole set is tiled and hidden past the near distance. Shown after dusk
-    // with the bulbs (R.poolOn / R.poolMat.opacity in update).
+    // whole set is tiled and hidden past the near distance. Built after the
+    // building models so each patch sits on the real walking surface there (the
+    // model's own pavement over the street), and shown after dusk with the
+    // bulbs (R.poolOn / R.poolMat.opacity in update).
     if (R.lampSpots && R.lampSpots.length) {
       const poolCv = document.createElement('canvas');
       poolCv.width = poolCv.height = 128;
@@ -3198,16 +3224,18 @@
         // onto the road, and back over the sidewalk she walks on
         const cx = sp.x + ax * 1.3, cz = sp.z + az * 1.3;
         // the kerb height is read once at the lamp's own street, then each grid
-        // vertex only follows the hill under it; the patch rides 22 cm up so it
-        // lies over the higher sidewalk slab too instead of being cut off by it
-        const topOff = streetTopAt(cx, cz) + 0.22;
+        // vertex takes the higher of the hill road under it and the pavement
+        // slab the building models lay over it, riding 14 cm clear
+        const kerb = streetTopAt(cx, cz);
         const base = vi;
         for (let gz = 0; gz < 3; gz++) {
           for (let gx = 0; gx < 3; gx++) {
             const fx = gx * 0.5, fz = gz * 0.5;
             const x = cx + (fx - 0.5) * 2 * HS, z = cz + (fz - 0.5) * 2 * HS;
-            const y = worldGroundY(x, z) + topOff;
-            pos.push(x, y, z);
+            let y = worldGroundY(x, z) + kerb;
+            const deck = modelDeckAt(x, z);
+            if (deck !== null && deck > y) y = deck;
+            pos.push(x, y + 0.14, z);
             uv.push(fx, fz);
             vi++;
           }
@@ -3227,30 +3255,6 @@
       R.poolOn = false;
       addTiled(root, pgGeo, R.poolMat, 'nyc-lamp-pools', 200);
     }
-    // real street furniture models (the CC0 Poly Haven sets already in the
-    // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
-    // near the station, merged per material so they cost almost no draw calls
-    loadStreetModels(root);
-    // the approved building models (models/nyc/*.glb) are loaded after the
-    // station below, so "the biggest footprints near the station" is the real
-    // station
-
-    // night lights (street lamps and lit windows), shown after dusk
-    const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false });
-    const glowMesh = new THREE.Mesh(glowB.geo(), glowMat);
-    glowMesh.name = 'nyc-night-lights';
-    glowMesh.visible = false;
-    root.add(glowMesh);
-    R.glowMat = glowMat; R.glowMesh = glowMesh;
-
-    // the train station: everyone spawns at it (player + bots)
-    buildStation(root, clayMat, G, onAnyRoad);
-    // the real NYC subway system (the city subway, added after the city so
-    // the stations, tunnels and trains are built on the real city ground)
-    if (global.RPSubway && global.RPSubway.build) global.RPSubway.build(root, R);
-    // the approved building models (models/nyc/*.glb) on the biggest real
-    // footprints near the station, fitted to the footprint, height and turn
-    loadNycBuildingModels(root);
     // the job board and the ATM stand beside the station canopy
     if (global.RPShops) { try { global.RPShops.addStationTargets(R.station); } catch (_) {} }
 
