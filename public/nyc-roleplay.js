@@ -4188,7 +4188,7 @@
     if (R.poolMat) {
       const pon = clamp((0.55 - day) / 0.4, 0, 1);
       R.poolOn = pon > 0.02;
-      R.poolMat.opacity = pon * 0.95;
+      R.poolMat.opacity = pon * 0.85;
     }
     // the sky dome rides with the camera so the horizon stays unbroken
     if (typeof camera !== 'undefined' && R.skyMesh) {
@@ -6036,19 +6036,25 @@
       if (R.poolMat.dispose) R.poolMat.dispose();
       R.poolMat = null;
     }
-    const poolCv = document.createElement('canvas');
-    poolCv.width = poolCv.height = 128;
-    const pg = poolCv.getContext('2d');
-    const rad = pg.createRadialGradient(64, 64, 4, 64, 64, 63);
-    rad.addColorStop(0, 'rgba(255,255,255,0.95)');
-    rad.addColorStop(0.3, 'rgba(255,255,255,0.82)');
-    rad.addColorStop(0.6, 'rgba(255,255,255,0.46)');
-    rad.addColorStop(0.85, 'rgba(255,255,255,0.15)');
-    rad.addColorStop(1, 'rgba(255,255,255,0)');
-    pg.fillStyle = rad;
-    pg.fillRect(0, 0, 128, 128);
-    const poolTex = new THREE.CanvasTexture(poolCv);
+    // the soft radial falloff as a 64 px data texture: a hot spot under the
+    // head fading to nothing at the rim, so no edge of the 20 m patch ever shows
+    const N = 64, px = new Uint8Array(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const dx = (x + 0.5) / N - 0.5, dz = (y + 0.5) / N - 0.5;
+        const r = Math.min(1, Math.hypot(dx, dz) * 2);
+        const edge = r < 0.7 ? 1 : (1 - (r - 0.7) / 0.3);
+        const a = 0.95 * Math.exp(-2.6 * r * r) * edge * edge;
+        const i = (y * N + x) * 4;
+        px[i] = 255; px[i + 1] = 255; px[i + 2] = 255;
+        px[i + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+      }
+    }
+    const poolTex = new THREE.DataTexture(px, N, N, THREE.RGBAFormat);
+    poolTex.minFilter = THREE.LinearFilter;
+    poolTex.magFilter = THREE.LinearFilter;
     poolTex.wrapS = poolTex.wrapT = THREE.ClampToEdgeWrapping;
+    poolTex.needsUpdate = true;
     R.poolMat = new THREE.MeshBasicMaterial({
       map: poolTex, color: 0xffc98a, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
