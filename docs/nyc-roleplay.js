@@ -2774,16 +2774,26 @@
           nextH += 80 + (si % 3) * 30;
           hl = nextH - acc;
         }
+        // street lamps on BOTH sidewalks of every street, staggered half a step
+        // apart (32–40 m each side) so the pools of light overlap and the whole
+        // block reads lit at night instead of a few lamps 100 m apart
+        const lampStep = 32 + (si % 3) * 4;
         let ll = nextL - acc;
         while (ll < l) {
-          const sp = sidewalkSpot(ll, false);
-          if (sp) {
-            const px = x0 + ux * ll, pz = z0 + uz * ll;
-            const side = sp[2];
-            const lx = px + nx * (st.w / 2 + 0.65) * side, lz = pz + nz * (st.w / 2 + 0.65) * side;
-            if (inLand(lx, lz) && !insideObstacle(lx, lz, 0.5) && !onAnyRoad(lx, lz, 0.35)) addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
+          for (let ls = 0; ls < 2; ls++) {
+            const along = ll + (ls ? lampStep * 0.5 : 0);
+            if (along >= l) continue;
+            const side = ls ? 1 : -1;
+            const off = st.w / 2 + 0.65;
+            const lx = x0 + ux * along + nx * off * side;
+            const lz = z0 + uz * along + nz * off * side;
+            if (!inLand(lx, lz)) continue;
+            if (inModelPlan(lx, lz)) continue;
+            if (global.RPSubway && global.RPSubway.inEntranceArea && global.RPSubway.inEntranceArea(lx, lz, 1.5)) continue;
+            if (insideObstacle(lx, lz, 0.5) || onAnyRoad(lx, lz, 0.35)) continue;
+            addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
           }
-          nextL += 70 + (si % 4) * 20;
+          nextL += lampStep;
           ll = nextL - acc;
         }
         let cl = nextC - acc;
@@ -3154,6 +3164,65 @@
     }
     // the road paint, the real doors and the street life, one tiled clay layer
     addTiled(root, pb.geo(), clayMat, 'nyc-street-life', 300, 200);
+    // pools of warm light under every street lamp: a soft radial additive patch
+    // laid as a 3x3 grid per lamp so it follows the ground on a slope, and the
+    // whole set is tiled and hidden past the near distance. Shown after dusk
+    // with the bulbs (R.poolOn / R.poolMat.opacity in update).
+    if (R.lampSpots && R.lampSpots.length) {
+      const poolCv = document.createElement('canvas');
+      poolCv.width = poolCv.height = 128;
+      const pg = poolCv.getContext('2d');
+      const rad = pg.createRadialGradient(64, 64, 2, 64, 64, 62);
+      rad.addColorStop(0, 'rgba(255,255,255,0.95)');
+      rad.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+      rad.addColorStop(0.7, 'rgba(255,255,255,0.16)');
+      rad.addColorStop(1, 'rgba(255,255,255,0)');
+      pg.fillStyle = rad;
+      pg.fillRect(0, 0, 128, 128);
+      const poolTex = new THREE.CanvasTexture(poolCv);
+      poolTex.wrapS = poolTex.wrapT = THREE.ClampToEdgeWrapping;
+      R.poolMat = new THREE.MeshBasicMaterial({
+        map: poolTex, color: 0xffc47a, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+      });
+      const pos = [], uv = [], idx = [];
+      const HS = 6.4;
+      let vi = 0;
+      for (let i = 0; i < R.lampSpots.length; i++) {
+        const sp = R.lampSpots[i];
+        const ax = Math.sin(sp.yaw || 0), az = Math.cos(sp.yaw || 0);
+        // the pool sits where the lamp head throws its light: over the kerb and
+        // the near lane, never just around the pole
+        const cx = sp.x + ax * 2.6, cz = sp.z + az * 2.6;
+        // the kerb height is read once at the lamp's own street, then each grid
+        // vertex only follows the hill under it
+        const topOff = streetTopAt(cx, cz) + 0.06;
+        const base = vi;
+        for (let gz = 0; gz < 3; gz++) {
+          for (let gx = 0; gx < 3; gx++) {
+            const fx = gx * 0.5, fz = gz * 0.5;
+            const x = cx + (fx - 0.5) * 2 * HS, z = cz + (fz - 0.5) * 2 * HS;
+            const y = worldGroundY(x, z) + topOff;
+            pos.push(x, y, z);
+            uv.push(fx, fz);
+            vi++;
+          }
+        }
+        for (let gz = 0; gz < 2; gz++) {
+          for (let gx = 0; gx < 2; gx++) {
+            const a = base + gz * 3 + gx, b2 = a + 1, c2 = a + 3, dd = c2 + 1;
+            idx.push(a, c2, b2, b2, c2, dd);
+          }
+        }
+      }
+      const pgGeo = new THREE.BufferGeometry();
+      pgGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      pgGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      pgGeo.setIndex(idx);
+      pgGeo.computeBoundingSphere();
+      R.poolOn = false;
+      addTiled(root, pgGeo, R.poolMat, 'nyc-lamp-pools', 200);
+    }
     // real street furniture models (the CC0 Poly Haven sets already in the
     // repo): lamps, benches, trash cans, planters and shrubs on the sidewalks
     // near the station, merged per material so they cost almost no draw calls
@@ -4173,6 +4242,11 @@
       R.glowMesh.visible = on > 0.02;
       R.glowMat.opacity = on;
     }
+    if (R.poolMat) {
+      const pon = clamp((0.55 - day) / 0.4, 0, 1);
+      R.poolOn = pon > 0.02;
+      R.poolMat.opacity = pon * 0.85;
+    }
     // the sky dome rides with the camera so the horizon stays unbroken
     if (typeof camera !== 'undefined' && R.skyMesh) {
       R.skyMesh.position.set(camera.position.x, camera.position.y - 40, camera.position.z);
@@ -4884,7 +4958,7 @@
     // paint, street life) stop being drawn long before the fog ends: a pane
     // or a tree is a pixel past ~340 m while the wall texture still reads,
     // and those layers are 4 of the 5 heaviest tile sets in the frame
-    const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life|street-signs|door-faces)$/.test(name);
+    const small = /^nyc-(doors|shop-signs|street-names|road-marks|street-life|street-signs|door-faces|lamp-pools)$/.test(name);
     function emit(list, minX, minY, minZ, maxX, maxY, maxZ, cull) {
       const g = new THREE.BufferGeometry();
       for (let q = 0; q < attrNames.length; q++) g.setAttribute(attrNames[q], geo.attributes[attrNames[q]]);
@@ -4929,6 +5003,8 @@
       // underground in the subway the flat base land sheet would slice through
       // the stations and stairs, so it is hidden (the subway hides it too)
       if (hideLand && m.name === 'nyc-land') vis = false;
+      // the lamp light pools only exist after dusk
+      if (m.name === 'nyc-lamp-pools' && !R.poolOn) vis = false;
       if (m.visible !== vis) m.visible = vis;
     }
   }
@@ -6480,6 +6556,8 @@
     R.policeStation = null; R.trapHouses = []; R.school = null;
     R.time = 10.5; R.skyT = -1; R.day = 1;
     R.skyMesh = null; R.skyGeo = null; R.glowMat = null; R.glowMesh = null;
+    R.poolMat = null; R.poolMesh = null; R.poolOn = false;
+    R._propGrid = null; R._propGridN = -1;
     R.signMat = null; R.nameMat = null; R.sigMat = null; R.waterMat = null; R.waterMesh = null;
     R.hideLand = false;
     R.bldName = '';
@@ -6772,19 +6850,54 @@
     out.push(pts[pts.length - 1]);
     return out;
   }
-  function propBlocked(x, z, rr) {
+  // props are bucketed into a coarse 16 m grid once, so a step only tests the
+  // handful of things standing in its own cell and its neighbours instead of
+  // the whole city's street furniture every frame
+  const PROP_CELL = 16;
+  function propGrid() {
     const list = R.props;
-    if (!list) return false;
+    if (!list) return null;
+    if (R._propGrid && R._propGridN === list.length) return R._propGrid;
+    const g = new Map();
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      const dx = x - p.x, dz = z - p.z;
-      if (p.r !== undefined) {
-        const rr2 = p.r + rr;
-        if (dx * dx + dz * dz < rr2 * rr2) return true;
-      } else {
-        const cs = Math.cos(p.yaw), sn = Math.sin(p.yaw);
-        const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-        if (Math.abs(lx) < p.hw + rr && Math.abs(lz) < p.hd + rr) return true;
+      const rad = p.r !== undefined ? p.r : Math.hypot(p.hw, p.hd);
+      const x0 = Math.floor((p.x - rad) / PROP_CELL), x1 = Math.floor((p.x + rad) / PROP_CELL);
+      const z0 = Math.floor((p.z - rad) / PROP_CELL), z1 = Math.floor((p.z + rad) / PROP_CELL);
+      for (let gz = z0; gz <= z1; gz++) {
+        for (let gx = x0; gx <= x1; gx++) {
+          const k = gx + ',' + gz;
+          let a = g.get(k);
+          if (!a) { a = []; g.set(k, a); }
+          a.push(p);
+        }
+      }
+    }
+    R._propGrid = g;
+    R._propGridN = list.length;
+    return g;
+  }
+  function propBlocked(x, z, rr) {
+    const list = R.props;
+    if (!list || !list.length) return false;
+    const g = propGrid();
+    const gx = Math.floor(x / PROP_CELL), gz = Math.floor(z / PROP_CELL);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const a = g.get((gx + dx) + ',' + (gz + dz));
+        if (!a) continue;
+        for (let i = 0; i < a.length; i++) {
+          const p = a[i];
+          const ddx = x - p.x, ddz = z - p.z;
+          if (p.r !== undefined) {
+            const rr2 = p.r + rr;
+            if (ddx * ddx + ddz * ddz < rr2 * rr2) return true;
+          } else {
+            const cs = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+            const lx = ddx * cs - ddz * sn, lz = ddx * sn + ddz * cs;
+            if (Math.abs(lx) < p.hw + rr && Math.abs(lz) < p.hd + rr) return true;
+          }
+        }
       }
     }
     return false;
