@@ -2788,7 +2788,6 @@
             const lx = x0 + ux * along + nx * off * side;
             const lz = z0 + uz * along + nz * off * side;
             if (!inLand(lx, lz)) continue;
-            if (inModelPlan(lx, lz)) continue;
             if (global.RPSubway && global.RPSubway.inEntranceArea && global.RPSubway.inEntranceArea(lx, lz, 1.5)) continue;
             if (insideObstacle(lx, lz, 0.5) || onAnyRoad(lx, lz, 0.35)) continue;
             addLamp(lx, lz, Math.atan2(-nx * side, -nz * side));
