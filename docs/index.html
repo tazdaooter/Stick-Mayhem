@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0908" />
 <!-- build stamp: this page checks the live copy for a newer build and
      refreshes itself (Safari keeps an old HTML copy for minutes after a push) -->
-<meta name="sm-build" content="20261225-190" />
+<meta name="sm-build" content="20261225-191" />
 <meta http-equiv="Cache-Control" content="no-cache" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" as="image" href="rp-loading.png" />
@@ -2313,10 +2313,10 @@ function playSample(out, name, o = {}) {
 // short fade at the end so the cut itself never clicks.
 const SHOT_CUTS = {
   shotRifle: { offset: 0.02, duration: 0.34, fadeOut: 0.12, volume: 0.48 },
-  shotAkm: { offset: 0.10, duration: 0.26, fadeOut: 0.08, volume: 1.5 },
-  shotPistol: { offset: 0.0, duration: 0.32, fadeOut: 0.12, volume: 0.6 },
+  shotAkm: { offset: 0.10, duration: 0.26, fadeOut: 0.08, volume: 1.28 },
+  shotPistol: { offset: 0.0, duration: 0.32, fadeOut: 0.12, volume: 0.59 },
   shotGeneric: { offset: 0.02, duration: 0.24, fadeOut: 0.06, volume: 1.2 },
-  shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2, volume: 1.02 }
+  shotShotgun: { offset: 0.31, duration: 0.62, fadeOut: 0.2, volume: 1.43 }
 };
 
 // A short room tail for the gunshots: real recordings played dry sound like a
@@ -2350,7 +2350,11 @@ function playM4ShotSound(destIn) {
   const dest = destIn || ctx.destination;
 
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.44, now);
+  // your own shot is right at the camera, so it is held well under the shots
+  // other people fire (which already arrive through their distance-attenuated
+  // output): the player's gun must never blast the speaker
+  const own = !destIn;
+  master.gain.setValueAtTime(own ? 0.15 : 0.44, now);
   // The recorded gunshots peak over 1.0 (the pistol is 1.28) and fast guns
   // overlap two or three shots. A soft limiter on the way out keeps those
   // overlaps clean and full instead of clipping — or, cranked too hard,
@@ -2395,7 +2399,7 @@ function playM4ShotSound(destIn) {
   sub.frequency.exponentialRampToValueAtTime(44, now + 0.12);
   const subGain = ctx.createGain();
   subGain.gain.setValueAtTime(0.0001, now);
-  subGain.gain.linearRampToValueAtTime(0.32, now + 0.005);
+  subGain.gain.linearRampToValueAtTime(own ? 0.10 : 0.32, now + 0.005);
   subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
   sub.connect(subGain);
   subGain.connect(master);
@@ -2408,7 +2412,7 @@ function playM4ShotSound(destIn) {
     const conv = ctx.createConvolver();
     conv.buffer = getShotReverb(ctx);
     wetNode = ctx.createGain();
-    wetNode.gain.setValueAtTime(0.32, now);
+    wetNode.gain.setValueAtTime(own ? 0.14 : 0.32, now);
     master.connect(conv);
     conv.connect(wetNode);
     wetNode.connect(outNode);
