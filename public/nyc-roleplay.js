@@ -3187,74 +3187,9 @@
     // the approved building models (models/nyc/*.glb) on the biggest real
     // footprints near the station, fitted to the footprint, height and turn
     loadNycBuildingModels(root);
-    // pools of warm light under every street lamp: a soft radial additive patch
-    // laid as a 3x3 grid per lamp so it follows the ground on a slope, and the
-    // whole set is tiled and hidden past the near distance. Built after the
-    // building models so each patch sits on the real walking surface there (the
-    // model's own pavement over the street), and shown after dusk with the
-    // bulbs (R.poolOn / R.poolMat.opacity in update).
-    if (R.lampSpots && R.lampSpots.length) {
-      const poolCv = document.createElement('canvas');
-      poolCv.width = poolCv.height = 128;
-      const pg = poolCv.getContext('2d');
-      const rad = pg.createRadialGradient(64, 64, 4, 64, 64, 63);
-      rad.addColorStop(0, 'rgba(255,255,255,0.95)');
-      rad.addColorStop(0.3, 'rgba(255,255,255,0.82)');
-      rad.addColorStop(0.6, 'rgba(255,255,255,0.46)');
-      rad.addColorStop(0.85, 'rgba(255,255,255,0.15)');
-      rad.addColorStop(1, 'rgba(255,255,255,0)');
-      pg.fillStyle = rad;
-      pg.fillRect(0, 0, 128, 128);
-      const poolTex = new THREE.CanvasTexture(poolCv);
-      poolTex.wrapS = poolTex.wrapT = THREE.ClampToEdgeWrapping;
-      R.poolMat = new THREE.MeshBasicMaterial({
-        map: poolTex, color: 0xffc98a, transparent: true, opacity: 0,
-        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
-      });
-      const pos = [], uv = [], idx = [];
-      // a lamp's pooled light is about 20 m across, so the lamps up the same
-      // sidewalk (30 m apart) overlap and the whole block reads lit
-      const HS = 10.2;
-      let vi = 0;
-      for (let i = 0; i < R.lampSpots.length; i++) {
-        const sp = R.lampSpots[i];
-        const ax = Math.sin(sp.yaw || 0), az = Math.cos(sp.yaw || 0);
-        // the pool sits where the lamp head throws its light: across the kerb
-        // onto the road, and back over the sidewalk she walks on
-        const cx = sp.x + ax * 1.3, cz = sp.z + az * 1.3;
-        // the kerb height is read once at the lamp's own street, then each grid
-        // vertex takes the higher of the hill road under it and the pavement
-        // slab the building models lay over it, riding 14 cm clear
-        const kerb = streetTopAt(cx, cz);
-        const base = vi;
-        for (let gz = 0; gz < 3; gz++) {
-          for (let gx = 0; gx < 3; gx++) {
-            const fx = gx * 0.5, fz = gz * 0.5;
-            const x = cx + (fx - 0.5) * 2 * HS, z = cz + (fz - 0.5) * 2 * HS;
-            let y = worldGroundY(x, z) + kerb;
-            const deck = modelDeckAt(x, z);
-            if (deck !== null && deck > y) y = deck;
-            pos.push(x, y + 0.14, z);
-            uv.push(fx, fz);
-            vi++;
-          }
-        }
-        for (let gz = 0; gz < 2; gz++) {
-          for (let gx = 0; gx < 2; gx++) {
-            const a = base + gz * 3 + gx, b2 = a + 1, c2 = a + 3, dd = c2 + 1;
-            idx.push(a, c2, b2, b2, c2, dd);
-          }
-        }
-      }
-      const pgGeo = new THREE.BufferGeometry();
-      pgGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      pgGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      pgGeo.setIndex(idx);
-      pgGeo.computeBoundingSphere();
-      R.poolOn = false;
-      addTiled(root, pgGeo, R.poolMat, 'nyc-lamp-pools', 200);
-    }
+    // pools of warm light under every street lamp (rebuilt once the building
+    // models have loaded, so each patch then sits on the model's own pavement)
+    buildLampPools(root);
     // the job board and the ATM stand beside the station canopy
     if (global.RPShops) { try { global.RPShops.addStationTargets(R.station); } catch (_) {} }
 
@@ -6081,6 +6016,87 @@
     }
     if (cuts.length) pl.cuts = cuts;
   }
+  // pools of warm light under every street lamp: a soft radial additive patch
+  // laid as a 3x3 grid per lamp so it follows the ground on a slope, and the
+  // whole set is tiled and hidden past the near distance. Built first on the
+  // street, then once more when the building models have loaded so each patch
+  // sits on the model's own pavement where one covers the street. Shown after
+  // dusk with the bulbs (R.poolOn / R.poolMat.opacity in update).
+  function buildLampPools(root2) {
+    if (!root2 || !R.lampSpots || !R.lampSpots.length) return;
+    if (R.poolMat) {
+      for (let i = R.tiles.length - 1; i >= 0; i--) {
+        const t = R.tiles[i];
+        if (t.name !== 'nyc-lamp-pools') continue;
+        if (t.parent) t.parent.remove(t);
+        if (t.geometry && t.geometry.dispose) t.geometry.dispose();
+        R.tiles.splice(i, 1);
+      }
+      if (R.poolMat.map && R.poolMat.map.dispose) R.poolMat.map.dispose();
+      if (R.poolMat.dispose) R.poolMat.dispose();
+      R.poolMat = null;
+    }
+    const poolCv = document.createElement('canvas');
+    poolCv.width = poolCv.height = 128;
+    const pg = poolCv.getContext('2d');
+    const rad = pg.createRadialGradient(64, 64, 4, 64, 64, 63);
+    rad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    rad.addColorStop(0.3, 'rgba(255,255,255,0.82)');
+    rad.addColorStop(0.6, 'rgba(255,255,255,0.46)');
+    rad.addColorStop(0.85, 'rgba(255,255,255,0.15)');
+    rad.addColorStop(1, 'rgba(255,255,255,0)');
+    pg.fillStyle = rad;
+    pg.fillRect(0, 0, 128, 128);
+    const poolTex = new THREE.CanvasTexture(poolCv);
+    poolTex.wrapS = poolTex.wrapT = THREE.ClampToEdgeWrapping;
+    R.poolMat = new THREE.MeshBasicMaterial({
+      map: poolTex, color: 0xffc98a, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    });
+    const pos = [], uv = [], idx = [];
+    // a lamp's pooled light is about 20 m across, so the lamps up the same
+    // sidewalk (30 m apart) overlap and the whole block reads lit
+    const HS = 10.2;
+    let vi = 0;
+    for (let i = 0; i < R.lampSpots.length; i++) {
+      const sp = R.lampSpots[i];
+      const ax = Math.sin(sp.yaw || 0), az = Math.cos(sp.yaw || 0);
+      // the pool sits where the lamp head throws its light: across the kerb
+      // onto the road, and back over the sidewalk she walks on
+      const cx = sp.x + ax * 1.3, cz = sp.z + az * 1.3;
+      // the kerb height is read once at the lamp's own street, then each grid
+      // vertex takes the higher of the hill road under it and the pavement
+      // slab the building models lay over it, riding 14 cm clear
+      const kerb = streetTopAt(cx, cz);
+      const base = vi;
+      for (let gz = 0; gz < 3; gz++) {
+        for (let gx = 0; gx < 3; gx++) {
+          const fx = gx * 0.5, fz = gz * 0.5;
+          const x = cx + (fx - 0.5) * 2 * HS, z = cz + (fz - 0.5) * 2 * HS;
+          let y = worldGroundY(x, z) + kerb;
+          const deck = modelDeckAt(x, z);
+          if (deck !== null && deck > y) y = deck;
+          pos.push(x, y + 0.14, z);
+          uv.push(fx, fz);
+          vi++;
+        }
+      }
+      for (let gz = 0; gz < 2; gz++) {
+        for (let gx = 0; gx < 2; gx++) {
+          const a = base + gz * 3 + gx, b2 = a + 1, c2 = a + 3, dd = c2 + 1;
+          idx.push(a, c2, b2, b2, c2, dd);
+        }
+      }
+    }
+    const pgGeo = new THREE.BufferGeometry();
+    pgGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    pgGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    pgGeo.setIndex(idx);
+    pgGeo.computeBoundingSphere();
+    R.poolOn = false;
+    addTiled(root2, pgGeo, R.poolMat, 'nyc-lamp-pools', 200);
+  }
   function loadNycBuildingModels(root) {
     if (!THREE.GLTFLoader) return;
     const station = R.station || { x: 0, z: 0 };
@@ -6272,6 +6288,8 @@
     let qi = 0;
     function nextTask() {
       if (qi >= tasks.length) {
+        // the models are all in place: the lamp pools now sit on their pavement
+        buildLampPools(R.root);
         // the model buildings' doors are in the door list now: one more door
         // panel for each of them (the panel mesh was sized before they loaded)
         if (R.ready && R.root) rebuildDoorPanels();
