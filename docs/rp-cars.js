@@ -425,8 +425,12 @@
     }
     const placeholder = g.children.slice();
     const headGlow = new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.28, depthWrite: false });
+    // the cone's point sits at the lamp and its wide end opens out 6.5 m in
+    // front of the car: the tip must face back toward the grille, not out down
+    // the road (a cone rotated +90° put its apex 6.5 m ahead and its wide base
+    // at the headlight, so the beams read as facing backwards)
     const beamL = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.5, 12, 1, true), headGlow);
-    beamL.rotation.x = Math.PI / 2;
+    beamL.rotation.x = -Math.PI / 2;
     beamL.position.set(-W * 0.33, floor + bodyLow * 0.6 + bodyMid * 0.80, frontZ + 3.2);
     beamL.visible = false;
     g.add(beamL);
